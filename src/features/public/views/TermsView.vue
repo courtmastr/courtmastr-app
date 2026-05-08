@@ -9,7 +9,7 @@ usePublicPageMetadata({
   canonicalPath: '/terms',
 });
 
-const lastUpdated = 'March 14, 2026';
+const lastUpdated = 'May 8, 2026';
 const legalEntityName = BRAND_COMPANY_NAME;
 const legalContactEmail = 'legal@courtmastr.com';
 const governingLawRegion = 'State of Illinois, United States';
@@ -59,8 +59,8 @@ const disputeVenue = 'state or federal courts located in Illinois, United States
           4. Acceptable Use
         </h2>
         <p class="text-body-2 text-medium-emphasis mb-0">
-          You agree not to misuse the service, attempt unauthorized access, scrape protected data, interfere with platform availability,
-          or violate applicable law.
+          You agree not to misuse the service, attempt unauthorized access, scrape, harvest, or extract platform data, interfere with
+          platform availability, bypass technical limits, impersonate another person or organization, or violate applicable law.
         </p>
       </section>
 
@@ -78,14 +78,50 @@ const disputeVenue = 'state or federal courts located in Illinois, United States
           6. Intellectual Property
         </h2>
         <p class="text-body-2 text-medium-emphasis mb-0">
-          CourtMastr software, branding, and product assets remain the property of {{ legalEntityName }}. You retain rights to your original
-          tournament content, subject to licenses required for platform operation.
+          CourtMastr software, source code, user interface, workflows, page design expression, copy, trademarks, logos, screenshots,
+          documentation, and product assets remain the property of {{ legalEntityName }} or its licensors. You retain rights to your
+          original tournament content, subject to the licenses required for platform operation.
         </p>
       </section>
 
       <section class="mb-5">
         <h2 class="text-h6 mb-2">
-          7. Disclaimers and Liability Limits
+          7. Restrictions on Copying and Reverse Engineering
+        </h2>
+        <p class="text-body-2 text-medium-emphasis mb-0">
+          Except where expressly allowed by law or by written permission from {{ legalEntityName }}, you may not copy, reproduce, distribute,
+          publicly display, frame, mirror, scrape, clone, modify, create derivative works from, reverse engineer, decompile, disassemble,
+          or attempt to extract source code, non-public APIs, product structure, scoring workflows, scheduling workflows, or interface
+          designs from CourtMastr.
+        </p>
+      </section>
+
+      <section class="mb-5">
+        <h2 class="text-h6 mb-2">
+          8. User Content and Public Tournament Pages
+        </h2>
+        <p class="text-body-2 text-medium-emphasis mb-0">
+          When you submit tournament names, schedules, registrations, scores, sponsor materials, logos, announcements, or other content,
+          you grant {{ legalEntityName }} a limited license to host, process, display, publish, transmit, and reproduce that content as
+          needed to operate CourtMastr, provide public tournament pages, support scorekeeping, and maintain service records. You are
+          responsible for having the rights needed to submit and publish that content.
+        </p>
+      </section>
+
+      <section class="mb-5">
+        <h2 class="text-h6 mb-2">
+          9. Copyright Complaints
+        </h2>
+        <p class="text-body-2 text-medium-emphasis mb-0">
+          If you believe content on CourtMastr infringes your copyright, contact <strong>{{ legalContactEmail }}</strong> with enough
+          information to identify the work, the allegedly infringing material, your contact information, and a statement that you are
+          authorized to act for the rights holder. We may remove or restrict access to content when appropriate.
+        </p>
+      </section>
+
+      <section class="mb-5">
+        <h2 class="text-h6 mb-2">
+          10. Disclaimers and Liability Limits
         </h2>
         <p class="text-body-2 text-medium-emphasis mb-0">
           Service is provided on an "as is" and "as available" basis. To the fullest extent permitted by law, {{ legalEntityName }} disclaims
@@ -95,7 +131,7 @@ const disputeVenue = 'state or federal courts located in Illinois, United States
 
       <section class="mb-5">
         <h2 class="text-h6 mb-2">
-          8. Suspension and Termination
+          11. Suspension and Termination
         </h2>
         <p class="text-body-2 text-medium-emphasis mb-0">
           We may suspend or terminate accounts for material Terms violations, legal risk, abuse, or security concerns. You may discontinue use
@@ -105,7 +141,7 @@ const disputeVenue = 'state or federal courts located in Illinois, United States
 
       <section class="mb-5">
         <h2 class="text-h6 mb-2">
-          9. Governing Law and Disputes
+          12. Governing Law and Disputes
         </h2>
         <p class="text-body-2 text-medium-emphasis mb-0">
           These Terms are governed by the laws of {{ governingLawRegion }}, without regard to conflict-of-law principles. Disputes are resolved
@@ -115,7 +151,7 @@ const disputeVenue = 'state or federal courts located in Illinois, United States
 
       <section>
         <h2 class="text-h6 mb-2">
-          10. Contact
+          13. Contact
         </h2>
         <p class="text-body-2 text-medium-emphasis mb-0">
           Legal contact: <strong>{{ legalContactEmail }}</strong> ({{ legalEntityName }})
@@ -124,7 +160,7 @@ const disputeVenue = 'state or federal courts located in Illinois, United States
 
       <section class="mt-5">
         <h2 class="text-h6 mb-2">
-          11. Notices and Changes
+          14. Notices and Changes
         </h2>
         <p class="text-body-2 text-medium-emphasis mb-0">
           We may revise these Terms as the product evolves. Material updates will be posted on this page with a revised effective date.
