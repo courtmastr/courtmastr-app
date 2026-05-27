@@ -25,6 +25,10 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
+    # Deployment environment — gates security-sensitive CORS rules.
+    # Set to "production" or "prod" in production deployments.
+    app_env: str = ""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
