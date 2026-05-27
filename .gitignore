@@ -86,3 +86,12 @@ skills
 screenshots
 !public/help/screenshots/
 !public/help/screenshots/**
+
+# v2 backend
+backend/.venv/
+backend/**/__pycache__/
+backend/**/*.pyc
+backend/*.egg-info/
+
+# Allow v2 backend project manifest (overrides global pyproject.toml ignore above)
+!backend/pyproject.toml
