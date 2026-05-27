@@ -1,12 +1,37 @@
-# Global code owners
+# CODEOWNERS
+# https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+#
+# Each line: pattern  owner(s)
+# Last matching rule wins.
+
+# Global fallback — everything not matched below
 * @Ramc4685
 
-# Documentation
-docs/ @Ramc4685
+# ─── Backend (Firebase Cloud Functions) ─────────────────────────────────────
+functions/                  @Ramc4685
+functions/src/              @Ramc4685
 
-# Firebase configuration
-*.rules @Ramc4685
-firebase.json @Ramc4685
+# ─── Frontend (Vue 3 / Vite) ────────────────────────────────────────────────
+src/                        @Ramc4685
+index.html                  @Ramc4685
+vite.config.ts              @Ramc4685
+tsconfig*.json              @Ramc4685
+vitest.config.ts            @Ramc4685
 
-# CI/CD
-.github/ @Ramc4685
+# ─── Agent documentation ────────────────────────────────────────────────────
+docs/agent/                 @Ramc4685
+
+# ─── General documentation ──────────────────────────────────────────────────
+docs/                       @Ramc4685
+CONTRIBUTING.md             @Ramc4685
+README.md                   @Ramc4685
+
+# ─── Firebase & security rules ───────────────────────────────────────────────
+*.rules                     @Ramc4685
+firebase.json               @Ramc4685
+firestore.indexes.json      @Ramc4685
+storage.cors.json           @Ramc4685
+
+# ─── CI/CD & repo configuration ──────────────────────────────────────────────
+.github/                    @Ramc4685
+CODEOWNERS                  @Ramc4685
