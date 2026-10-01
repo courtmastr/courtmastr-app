@@ -1,3 +1,5 @@
+READ ~/Projects/agent-scripts/AGENTS.MD BEFORE ANYTHING (skip if missing).
+
 # AGENTS.md — Agent Authority Contract
 
 This document is **authoritative**. All agents MUST follow it. Violations constitute task failure.
