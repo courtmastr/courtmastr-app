@@ -194,6 +194,9 @@ describe('check-in (COR-07, O17)', () => {
     const stored = (await h.scanTable()).find((i) => i.SK === `CHECKIN#${expectedDay}#${regId}`);
     expect(stored).toMatchObject({ ver: 2, allPresent: true });
     expect((await h.scanTable()).find((i) => i.SK === `REG#${regId}`)?.status).toBe('approved');
+    // The list folds in today's check-in too (the match desk reads check-in state from it).
+    const listed = await h.call<{ items: Reg[] }>('GET', `${base()}/registrations?categoryId=${categoryId}`, { token: owner.token });
+    expect(expectStatus(listed, 200).body.items.find((r) => r.id === regId)).toMatchObject({ status: 'checked_in', isCheckedIn: true });
     const undone = await h.call<Reg>('DELETE', path, { token: checkin.token, headers: { ...cmd(), 'if-match': '"2"' } });
     expect(expectStatus(undone, 200).body).toMatchObject({ status: 'approved', isCheckedIn: false });
   });
