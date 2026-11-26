@@ -14,9 +14,9 @@ describe('front desk check-in route', () => {
     expect(String(routeComponent)).toContain('FrontDeskCheckInView.vue');
   });
 
-  it('requires authenticated admin access', () => {
+  it('requires authenticated check-in access', () => {
     const route = router.getRoutes().find((item) => item.name === 'tournament-checkin');
     expect(route?.meta.requiresAuth).toBe(true);
-    expect(route?.meta.requiresAdmin).toBe(true);
+    expect(route?.meta.requiresCheckin).toBe(true);
   });
 });

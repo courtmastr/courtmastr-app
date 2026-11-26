@@ -2,6 +2,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
+import { hasTournamentAccess } from '@/guards/tournamentAccess';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 import {
@@ -238,7 +239,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/register',
     name: 'self-registration',
     component: SelfRegistration,
-    meta: { requiresAuth: false },
+    meta: { requiresAuth: true },
   },
   {
     path: '/tournaments/:tournamentId/self-checkin',
@@ -340,7 +341,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/checkin',
     name: 'tournament-checkin',
     component: () => import('@/features/checkin/views/FrontDeskCheckInView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true },
+    meta: { requiresAuth: true, requiresCheckin: true },
   },
   {
     path: '/tournaments/:tournamentId/live-view',
@@ -625,6 +626,7 @@ router.beforeEach(async (to, _from, next) => {
   const requiresAdmin = to.meta.requiresAdmin === true;
   const requiresWebAdmin = to.meta.requiresWebAdmin === true;
   const requiresScorekeeper = to.meta.requiresScorekeeper === true;
+  const requiresCheckin = to.meta.requiresCheckin === true;
 
   // Redirect authenticated users away from guest-only pages
   if (guestOnly && authStore.isAuthenticated) {
@@ -638,21 +640,42 @@ router.beforeEach(async (to, _from, next) => {
     return;
   }
 
-  // Check admin role
-  if (requiresAdmin && !authStore.isAdmin) {
+  // Staff routes: rights come from GET /me memberships. A tournament route checks that tournament (organizer,
+  // scorekeeper or check-in membership, org admin of its org, or platform admin); other staff routes need
+  // management rights somewhere.
+  if (requiresAdmin) {
+    const permitted = tournamentId
+      ? await hasTournamentAccess(tournamentId, 'manage')
+      : authStore.isOrganizer;
+    if (!permitted) {
+      next({ name: 'dashboard' });
+      return;
+    }
+  }
+
+  if (requiresWebAdmin && !authStore.isSuperAdmin) {
     next({ name: 'dashboard' });
     return;
   }
 
-  if (requiresWebAdmin && authStore.currentUser?.role !== 'admin') {
-    next({ name: 'dashboard' });
-    return;
+  if (requiresScorekeeper) {
+    const permitted = tournamentId
+      ? await hasTournamentAccess(tournamentId, 'score')
+      : authStore.isScorekeeper;
+    if (!permitted) {
+      next({ name: 'dashboard' });
+      return;
+    }
   }
 
-  // Check scorekeeper role
-  if (requiresScorekeeper && !authStore.isScorekeeper) {
-    next({ name: 'dashboard' });
-    return;
+  if (requiresCheckin) {
+    const permitted = tournamentId
+      ? await hasTournamentAccess(tournamentId, 'checkin')
+      : authStore.isScorekeeper;
+    if (!permitted) {
+      next({ name: 'dashboard' });
+      return;
+    }
   }
 
   next();

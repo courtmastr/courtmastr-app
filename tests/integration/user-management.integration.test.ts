@@ -3,56 +3,16 @@ import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import type { User } from '@/types';
 import UserManagementView from '@/features/admin/views/UserManagementView.vue';
+import { apiOk, page } from '@tests/setup/mockApi';
 
 const runtime = {
   authUser: { id: 'admin-1', role: 'admin' },
 };
 
-const mockDeps = vi.hoisted(() => {
-  const collection = vi.fn((_db: unknown, path: string) => path);
-  const query = vi.fn((source: unknown, ...constraints: unknown[]) => ({ source, constraints }));
-  const orderBy = vi.fn((...args: unknown[]) => ({ type: 'orderBy', args }));
-  const getDocs = vi.fn();
-  const onSnapshot = vi.fn();
-  const doc = vi.fn((_db: unknown, path: string, id: string) => `${path}/${id}`);
-  const setDoc = vi.fn();
-  const serverTimestamp = vi.fn(() => 'SERVER_TS');
-  const routerPush = vi.fn();
-  const showToast = vi.fn();
-  let usersNext: ((snapshot: any) => void) | null = null;
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
+const mockDeps = vi.hoisted(() => ({ routerPush: vi.fn(), showToast: vi.fn() }));
 
-  class MockTimestamp {
-    private readonly date: Date;
-
-    constructor(date = new Date('2026-02-27T09:00:00.000Z')) {
-      this.date = date;
-    }
-
-    toDate(): Date {
-      return this.date;
-    }
-  }
-
-  onSnapshot.mockImplementation((_queryRef: unknown, next: (snapshot: any) => void) => {
-    usersNext = next;
-    return vi.fn();
-  });
-
-  return {
-    collection,
-    query,
-    orderBy,
-    getDocs,
-    onSnapshot,
-    doc,
-    setDoc,
-    serverTimestamp,
-    Timestamp: MockTimestamp,
-    routerPush,
-    showToast,
-    getUsersNext: () => usersNext,
-  };
-});
+vi.mock('@/services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/services/api')>()), api }));
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({
@@ -60,7 +20,8 @@ vi.mock('vue-router', () => ({
   }),
 }));
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   useAuthStore: () => ({
     currentUser: runtime.authUser,
   }),
@@ -72,23 +33,20 @@ vi.mock('@/stores/notifications', () => ({
   }),
 }));
 
-vi.mock('@/services/firebase', () => ({
-  db: { __mock: true },
-  collection: mockDeps.collection,
-  doc: mockDeps.doc,
-  getDocs: mockDeps.getDocs,
-  onSnapshot: mockDeps.onSnapshot,
-  orderBy: mockDeps.orderBy,
-  query: mockDeps.query,
-  setDoc: mockDeps.setDoc,
-  serverTimestamp: mockDeps.serverTimestamp,
-  Timestamp: mockDeps.Timestamp,
-}));
+const apiUser = (id: string, role: User['role'], isActive = true): Record<string, unknown> => ({
+  id,
+  email: `${id}@courtmastr.local`,
+  displayName: id === 'admin-1' ? 'Admin User' : 'Operator User',
+  role,
+  isActive,
+  createdAt: '2026-02-27T09:00:00.000Z',
+  updatedAt: '2026-02-27T09:00:00.000Z',
+});
 
 const makeUser = (id: string, role: User['role'], isActive = true): User => ({
   id,
   displayName: id === 'admin-1' ? 'Admin User' : 'Operator User',
-  email: `${id}@courtmaster.local`,
+  email: `${id}@courtmastr.local`,
   role,
   isActive,
   createdAt: new Date('2026-02-27T09:00:00.000Z'),
@@ -119,41 +77,16 @@ describe('user management integration', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     runtime.authUser = { id: 'admin-1', role: 'admin' };
-
-    mockDeps.setDoc.mockReset().mockResolvedValue(undefined);
+    Object.values(api).forEach((fn) => fn.mockReset());
+    api.GET.mockResolvedValue(apiOk(page([apiUser('admin-1', 'admin'), apiUser('user-2', 'viewer')])));
     mockDeps.showToast.mockReset();
     mockDeps.routerPush.mockReset();
   });
 
-  it('enforces self-protection and writes activation metadata through the users store', async () => {
+  it('enforces self-protection and changes role and activation through the users API', async () => {
     const wrapper = mountView();
     await flushPromises();
-
-    mockDeps.getUsersNext()?.({
-      docs: [
-        {
-          id: 'admin-1',
-          data: () => ({
-            email: 'admin-1@courtmaster.local',
-            displayName: 'Admin User',
-            role: 'admin',
-            createdAt: new mockDeps.Timestamp(),
-            updatedAt: new mockDeps.Timestamp(),
-          }),
-        },
-        {
-          id: 'user-2',
-          data: () => ({
-            email: 'user-2@courtmaster.local',
-            displayName: 'Operator User',
-            role: 'viewer',
-            isActive: true,
-            createdAt: new mockDeps.Timestamp(),
-            updatedAt: new mockDeps.Timestamp(),
-          }),
-        },
-      ],
-    });
+    expect(api.GET).toHaveBeenCalledWith('/users', expect.anything());
 
     const vm = wrapper.vm as unknown as {
       handleRoleChange: (user: User, role: User['role']) => Promise<void>;
@@ -162,31 +95,24 @@ describe('user management integration', () => {
     };
 
     await vm.handleRoleChange(makeUser('admin-1', 'admin'), 'viewer');
-    expect(mockDeps.setDoc).not.toHaveBeenCalled();
+    expect(api.PUT).not.toHaveBeenCalled();
     expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'You cannot remove your own admin role');
 
+    api.PUT.mockResolvedValueOnce(apiOk(apiUser('user-2', 'organizer')));
     await vm.handleRoleChange(makeUser('user-2', 'viewer'), 'organizer');
-    expect(mockDeps.setDoc).toHaveBeenCalledWith(
-      'users/user-2',
-      expect.objectContaining({
-        role: 'organizer',
-        updatedAt: 'SERVER_TS',
-      }),
-      { merge: true }
+    expect(api.PUT).toHaveBeenCalledWith(
+      '/users/{userId}/platform-role',
+      expect.objectContaining({ params: expect.objectContaining({ path: { userId: 'user-2' } }), body: { role: 'organizer' } }),
     );
 
-    mockDeps.setDoc.mockClear();
+    api.PATCH.mockResolvedValueOnce(apiOk(apiUser('user-2', 'organizer', false)));
     vm.requestStatusChange(makeUser('user-2', 'viewer', true));
     await vm.confirmStatusChange();
 
-    expect(mockDeps.setDoc).toHaveBeenCalledWith(
-      'users/user-2',
-      expect.objectContaining({
-        isActive: false,
-        deactivatedBy: 'admin-1',
-        deactivatedAt: 'SERVER_TS',
-      }),
-      { merge: true }
+    expect(api.PATCH).toHaveBeenCalledWith(
+      '/users/{userId}',
+      expect.objectContaining({ params: { path: { userId: 'user-2' } }, body: { isActive: false } }),
     );
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'User deactivated');
   });
 });

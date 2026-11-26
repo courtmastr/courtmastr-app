@@ -88,7 +88,8 @@ async function handleRoleChange(user: User, newRole: UserRole): Promise<void> {
     await userStore.updateUserRole(user.id, newRole);
     notificationStore.showToast('success', 'User role updated');
   } catch (error) {
-    notificationStore.showToast('error', 'Failed to update user role');
+    // The store already surfaced the API's reason as a toast.
+    console.error('Error updating user role:', error);
   }
 }
 
@@ -106,12 +107,11 @@ async function saveUserProfile(): Promise<void> {
   try {
     await userStore.updateUserProfile(editForm.value.id, {
       displayName: editForm.value.displayName.trim(),
-      email: editForm.value.email.trim(),
     });
     showEditDialog.value = false;
     notificationStore.showToast('success', 'User profile updated');
   } catch (error) {
-    notificationStore.showToast('error', 'Failed to update user profile');
+    console.error('Error updating user profile:', error);
   }
 }
 
@@ -135,10 +135,10 @@ async function confirmStatusChange(): Promise<void> {
   const newStatus = user.isActive === false;
 
   try {
-    await userStore.setUserActive(user.id, newStatus, authStore.currentUser.id);
+    await userStore.setUserActive(user.id, newStatus);
     notificationStore.showToast('success', newStatus ? 'User reactivated' : 'User deactivated');
   } catch (error) {
-    notificationStore.showToast('error', 'Failed to update user status');
+    console.error('Error updating user status:', error);
   } finally {
     showStatusDialog.value = false;
     statusDialogTarget.value = null;
@@ -268,6 +268,9 @@ async function confirmStatusChange(): Promise<void> {
           <v-text-field
             v-model="editForm.email"
             label="Email"
+            hint="Email is managed by the sign-in provider"
+            persistent-hint
+            readonly
             class="mb-3"
           />
           <v-text-field

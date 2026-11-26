@@ -1,0 +1,179 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+interface Callbacks {
+  onSuccess: (session: unknown) => void;
+  onFailure: (err: unknown) => void;
+  newPasswordRequired: () => void;
+}
+
+const sdk = vi.hoisted(() => ({
+  authenticate: vi.fn<(username: string, password: string, callbacks: Callbacks) => void>(),
+  refresh: vi.fn<(token: string, cb: (err: unknown, session: unknown) => void) => void>(),
+  signUp: vi.fn<(username: string, password: string, attrs: unknown[], cb: (err: unknown, result: unknown) => void) => void>(),
+  confirm: vi.fn<(code: string, cb: (err: unknown) => void) => void>(),
+  userSignOut: vi.fn(),
+}));
+
+vi.mock('amazon-cognito-identity-js', () => {
+  class CognitoUserPool {
+    constructor(readonly data: unknown) {}
+    signUp(username: string, password: string, attrs: unknown[], _validation: unknown[], cb: (err: unknown, result: unknown) => void): void {
+      sdk.signUp(username, password, attrs, cb);
+    }
+  }
+  class CognitoUser {
+    readonly username: string;
+    constructor(data: { Username: string }) {
+      this.username = data.Username;
+    }
+    getUsername(): string {
+      return this.username;
+    }
+    setAuthenticationFlowType(): void {}
+    authenticateUser(details: { Username: string; Password: string }, callbacks: Callbacks): void {
+      sdk.authenticate(details.Username, details.Password, callbacks);
+    }
+    refreshSession(token: { RefreshToken: string }, cb: (err: unknown, session: unknown) => void): void {
+      sdk.refresh(token.RefreshToken, cb);
+    }
+    confirmRegistration(code: string, _force: boolean, cb: (err: unknown) => void): void {
+      sdk.confirm(code, cb);
+    }
+    signOut(): void {
+      sdk.userSignOut();
+    }
+  }
+  class AuthenticationDetails {
+    readonly Username: string;
+    readonly Password: string;
+    constructor(data: { Username: string; Password: string }) {
+      this.Username = data.Username;
+      this.Password = data.Password;
+    }
+  }
+  class CognitoRefreshToken {
+    readonly RefreshToken: string;
+    constructor(data: { RefreshToken: string }) {
+      this.RefreshToken = data.RefreshToken;
+    }
+    getToken(): string {
+      return this.RefreshToken;
+    }
+  }
+  class CognitoUserAttribute {
+    constructor(readonly data: { Name: string; Value: string }) {}
+  }
+  class CognitoIdToken {
+    constructor(readonly data: unknown) {}
+  }
+  class CognitoAccessToken {
+    constructor(readonly data: unknown) {}
+  }
+  class CognitoUserSession {
+    constructor(readonly data: unknown) {}
+  }
+  return { AuthenticationDetails, CognitoAccessToken, CognitoIdToken, CognitoRefreshToken, CognitoUser, CognitoUserAttribute, CognitoUserPool, CognitoUserSession };
+});
+
+import { CognitoAuthProvider, mapCognitoError } from '@/services/auth/CognitoAuthProvider';
+import { createMemoryRefreshTokenStore } from '@/services/auth/refreshTokenStore';
+
+const fakeSession = (opts: { access: string; exp: number; refresh: string; sub?: string; email?: string; name?: string }) => ({
+  getAccessToken: () => ({ getJwtToken: () => opts.access, getExpiration: () => opts.exp, decodePayload: () => ({ sub: opts.sub ?? 'sub-1' }) }),
+  getIdToken: () => ({ decodePayload: () => ({ sub: opts.sub ?? 'sub-1', email: opts.email ?? 'a@b.co', name: opts.name }) }),
+  getRefreshToken: () => ({ getToken: () => opts.refresh }),
+});
+
+const config = { userPoolId: 'eu-west-1_pool', clientId: 'client-1' };
+
+describe('CognitoAuthProvider', () => {
+  beforeEach(() => {
+    Object.values(sdk).forEach((fn) => fn.mockReset());
+  });
+
+  it('refuses to start without a pool and client id', () => {
+    expect(() => new CognitoAuthProvider({ userPoolId: '', clientId: '' })).toThrow(/VITE_COGNITO_USER_POOL_ID/);
+  });
+
+  it('signs in with USER_PASSWORD_AUTH and persists only the refresh token', async () => {
+    const tokenStore = createMemoryRefreshTokenStore();
+    sdk.authenticate.mockImplementation((_u, _p, cb) => cb.onSuccess(fakeSession({ access: 'access-1', exp: 2_000, refresh: 'refresh-1', name: 'Ann' })));
+    const provider = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => 0 });
+
+    const session = await provider.signInWithPassword(' Ann@Example.com ', 'secret-pass');
+
+    expect(sdk.authenticate).toHaveBeenCalledWith('ann@example.com', 'secret-pass', expect.anything());
+    expect(session).toMatchObject({ sub: 'sub-1', email: 'a@b.co', displayName: 'Ann', accessToken: 'access-1', expiresAtMs: 2_000_000 });
+    expect(await tokenStore.load()).toEqual({ username: 'ann@example.com', refreshToken: 'refresh-1' });
+    expect(await provider.getAccessToken()).toBe('access-1');
+  });
+
+  it('maps Cognito failures to stable codes', async () => {
+    sdk.authenticate.mockImplementation((_u, _p, cb) => cb.onFailure({ code: 'NotAuthorizedException', message: 'Incorrect username or password.' }));
+    const provider = new CognitoAuthProvider(config, { tokenStore: createMemoryRefreshTokenStore(), redirectStorage: null });
+    await expect(provider.signInWithPassword('a@b.co', 'bad')).rejects.toMatchObject({ code: 'invalid_credentials' });
+
+    expect(mapCognitoError({ code: 'NotAuthorizedException', message: 'User is disabled.' }).code).toBe('user_disabled');
+    expect(mapCognitoError({ name: 'UsernameExistsException' }).code).toBe('user_exists');
+    expect(mapCognitoError({ code: 'Weird' }).code).toBe('unknown');
+  });
+
+  it('refreshes an expiring access token and saves a rotated refresh token', async () => {
+    let nowMs = 0;
+    const tokenStore = createMemoryRefreshTokenStore();
+    sdk.authenticate.mockImplementation((_u, _p, cb) => cb.onSuccess(fakeSession({ access: 'access-1', exp: 100, refresh: 'refresh-1' })));
+    sdk.refresh.mockImplementation((_t, cb) => cb(null, fakeSession({ access: 'access-2', exp: 10_000, refresh: 'refresh-2' })));
+    const provider = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => nowMs });
+    await provider.signInWithPassword('a@b.co', 'pw');
+
+    nowMs = 90_000; // 10s before expiry, inside the margin
+    expect(await provider.getAccessToken()).toBe('access-2');
+    expect(sdk.refresh).toHaveBeenCalledWith('refresh-1', expect.any(Function));
+    expect(await tokenStore.load()).toEqual({ username: 'a@b.co', refreshToken: 'refresh-2' });
+  });
+
+  it('restores from the stored refresh token and signs out when it was revoked', async () => {
+    const tokenStore = createMemoryRefreshTokenStore();
+    await tokenStore.save({ username: 'a@b.co', refreshToken: 'stored' });
+    sdk.refresh.mockImplementationOnce((_t, cb) => cb(null, fakeSession({ access: 'restored', exp: 10_000, refresh: 'stored' })));
+    const provider = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => 0 });
+    expect((await provider.restore())?.accessToken).toBe('restored');
+
+    sdk.refresh.mockImplementationOnce((_t, cb) => cb({ code: 'NotAuthorizedException', message: 'Refresh Token has been revoked' }, null));
+    const revoked = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => 0 });
+    expect(await revoked.restore()).toBeNull();
+    expect(await tokenStore.load()).toBeNull();
+  });
+
+  it('reports a sign-up that needs an emailed confirmation code', async () => {
+    sdk.signUp.mockImplementation((_u, _p, _a, cb) => cb(null, { userConfirmed: false }));
+    sdk.confirm.mockImplementation((_c, cb) => cb(null));
+    const provider = new CognitoAuthProvider(config, { tokenStore: createMemoryRefreshTokenStore(), redirectStorage: null });
+
+    await expect(provider.signUp('new@b.co', 'long-password', 'New')).resolves.toEqual({ status: 'confirmation_required', email: 'new@b.co' });
+    await expect(provider.confirmSignUp('new@b.co', ' 123456 ')).resolves.toBeUndefined();
+    expect(sdk.confirm).toHaveBeenCalledWith('123456', expect.any(Function));
+  });
+
+  it('starts Google sign-in with PKCE and rejects a redirect whose state does not match', async () => {
+    const stored = new Map<string, string>();
+    const redirectStorage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) };
+    const navigate = vi.fn();
+    const provider = new CognitoAuthProvider(
+      { ...config, domain: 'https://auth.example.com/', redirectUri: 'https://app.example.com/login' },
+      { tokenStore: createMemoryRefreshTokenStore(), redirectStorage, navigate, randomBytes: (n) => new Uint8Array(n).fill(7) },
+    );
+    expect(provider.supportsGoogle).toBe(true);
+
+    await expect(provider.signInWithGoogle()).resolves.toBeNull();
+    const url = new URL(String(navigate.mock.calls[0][0]));
+    expect(url.origin + url.pathname).toBe('https://auth.example.com/oauth2/authorize');
+    expect(url.searchParams.get('identity_provider')).toBe('Google');
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(url.searchParams.get('code_challenge')).toBeTruthy();
+
+    await expect(provider.completeRedirect('https://app.example.com/login?code=abc&state=wrong')).rejects.toMatchObject({ code: 'invalid_code' });
+    // Nothing pending any more: a plain /login visit completes nothing.
+    await expect(provider.completeRedirect('https://app.example.com/login')).resolves.toBeNull();
+  });
+});

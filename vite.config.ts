@@ -2,9 +2,24 @@ import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath, URL } from 'node:url';
+import { readFileSync } from 'node:fs';
+
+const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string };
+
+// The local API stack (npm run api:dev) has no CORS: the dev server proxies the API, the dev token issuer,
+// presigned upload targets and the realtime socket to it so the SPA stays same-origin.
+const apiProxyTarget = process.env.VITE_API_PROXY_TARGET ?? 'http://127.0.0.1:3010';
+const apiProxy = {
+  '/v1': { target: apiProxyTarget, changeOrigin: true },
+  '/__dev': { target: apiProxyTarget, changeOrigin: true },
+  '/ws': { target: apiProxyTarget, changeOrigin: true, ws: true },
+};
 
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(process.env.VITE_APP_VERSION ?? packageJson.version ?? '0.0.0-dev'),
+  },
   plugins: [
     vue(),
     VitePWA({
@@ -59,6 +74,10 @@ export default defineConfig({
   server: {
     port: 3000,
     host: true,
+    proxy: apiProxy,
+  },
+  preview: {
+    proxy: apiProxy,
   },
   build: {
     sourcemap: true,
@@ -68,6 +87,7 @@ export default defineConfig({
           'vendor-vue': ['vue', 'vue-router', 'pinia'],
           'vendor-vuetify': ['vuetify'],
           'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/functions'],
+          'vendor-api': ['openapi-fetch'],
         },
       },
     },

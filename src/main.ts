@@ -12,6 +12,8 @@ import App from './App.vue';
 import router from './router';
 import vuetify from './plugins/vuetify';
 import { useAuthStore } from './stores/auth';
+import { useNotificationStore } from './stores/notifications';
+import { setApiToaster } from '@/services/api';
 import { installI18n } from './i18n';
 import { logger } from '@/utils/logger';
 import './style.scss'; // Import global styles
@@ -32,6 +34,10 @@ const app = createApp(App);
 // Install plugins
 const pinia = createPinia();
 app.use(pinia);
+
+// API failures surface as toasts (problem+json detail), see src/services/api.ts.
+const notificationStore = useNotificationStore();
+setApiToaster((type, message) => notificationStore.showToast(type, message));
 app.use(router);
 app.use(vuetify);
 installI18n(app);

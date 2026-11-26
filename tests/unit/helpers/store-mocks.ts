@@ -8,7 +8,13 @@ export interface MockAuthStore {
   isAdmin: boolean;
   isOrganizer: boolean;
   isScorekeeper: boolean;
+  isSuperAdmin: boolean;
   userRole: UserRole;
+  orgMemberships: { orgId: string; role: string }[];
+  tournamentMemberships: { tournamentId: string; orgId?: string; role: string }[];
+  canManageTournament: ReturnType<typeof vi.fn>;
+  canScoreTournament: ReturnType<typeof vi.fn>;
+  canCheckInTournament: ReturnType<typeof vi.fn>;
   initAuth: ReturnType<typeof vi.fn>;
   signIn: ReturnType<typeof vi.fn>;
   signOut: ReturnType<typeof vi.fn>;
@@ -41,15 +47,24 @@ export const createAuthStoreMock = (
   const role = overrides.userRole ?? 'viewer';
   const currentUser = overrides.currentUser ?? buildMockUser(role);
   const isAuthenticated = overrides.isAuthenticated ?? Boolean(currentUser);
+  const isAdmin = overrides.isAdmin ?? (role === 'admin' || role === 'organizer');
+  const isScorekeeper = overrides.isScorekeeper ?? (role === 'scorekeeper' || role === 'organizer' || role === 'admin');
 
   return {
     currentUser,
     loading: overrides.loading ?? false,
     isAuthenticated,
-    isAdmin: overrides.isAdmin ?? (role === 'admin' || role === 'organizer'),
+    isAdmin,
     isOrganizer: overrides.isOrganizer ?? (role === 'organizer' || role === 'admin'),
-    isScorekeeper: overrides.isScorekeeper ?? (role === 'scorekeeper' || role === 'organizer' || role === 'admin'),
+    isScorekeeper,
+    isSuperAdmin: overrides.isSuperAdmin ?? role === 'admin',
     userRole: role,
+    orgMemberships: overrides.orgMemberships ?? [],
+    tournamentMemberships: overrides.tournamentMemberships ?? [],
+    // Membership-derived rights (GET /me); the mock grants them from the role flags.
+    canManageTournament: overrides.canManageTournament ?? vi.fn().mockReturnValue(isAuthenticated && isAdmin),
+    canScoreTournament: overrides.canScoreTournament ?? vi.fn().mockReturnValue(isAuthenticated && isScorekeeper),
+    canCheckInTournament: overrides.canCheckInTournament ?? vi.fn().mockReturnValue(isAuthenticated && isScorekeeper),
     initAuth: overrides.initAuth ?? vi.fn().mockResolvedValue(undefined),
     signIn: overrides.signIn ?? vi.fn().mockResolvedValue(undefined),
     signOut: overrides.signOut ?? vi.fn().mockResolvedValue(undefined),
@@ -64,6 +79,7 @@ export const createGuestAuthStoreMock = (
   isAdmin: false,
   isOrganizer: false,
   isScorekeeper: false,
+  isSuperAdmin: false,
   userRole: 'viewer',
   ...overrides,
 });
