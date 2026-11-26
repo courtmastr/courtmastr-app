@@ -94,6 +94,11 @@ lifecycle, org branding reset, levels Gold, Silver and Bronze, COMPLETED), so th
 Full run after part 3 (`--project='feature-*'` plus the Chromium compat projects; Firefox and WebKit are not
 installed here): 125 passed, 0 failed, 2 skipped (part 2: 112 passed, 20 failed, 2 skipped).
 
+Verifier re-run of `--project='feature-*'`: the first run had 5 `volunteer-checkin` failures (114 passed). The admin
+step read the check-in toggle before the settings form had loaded the seeded access, so its click could turn the
+role off; the spec now waits for the form to hydrate. After that fix: 119 passed, 0 failed, 2 skipped. The verifier also
+fixed the `/t/:slug` winner highlight (CP-134) and the WCAG AA contrast of the schedule chips and pool table (CP-135).
+
 | Spec | Result | Note |
 | --- | --- | --- |
 | `smoke`, `p0-auth-and-role-guards`, `p0-user-management` | pass (7) | |
