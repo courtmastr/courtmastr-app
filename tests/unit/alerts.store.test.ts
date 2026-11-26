@@ -1,152 +1,112 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { apiOk, page } from '../setup/mockApi';
 
-const mockDeps = vi.hoisted(() => {
-  const collection = vi.fn((_db: unknown, path: string) => path);
-  const query = vi.fn((source: unknown, ...constraints: unknown[]) => ({ source, constraints }));
-  const where = vi.fn((...args: unknown[]) => ({ type: 'where', args }));
-  const orderBy = vi.fn((...args: unknown[]) => ({ type: 'orderBy', args }));
-  const limit = vi.fn((value: number) => ({ type: 'limit', value }));
-  const onSnapshot = vi.fn();
-  const getDocs = vi.fn();
-  const addDoc = vi.fn();
-  const updateDoc = vi.fn();
-  const deleteDoc = vi.fn();
-  const doc = vi.fn((_db: unknown, path: string, id: string) => `${path}/${id}`);
-  const serverTimestamp = vi.fn(() => 'SERVER_TS');
-  const snapshotHandlers: {
-    next?: (snapshot: any) => void;
-    error?: (error: unknown) => void;
-  } = {};
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-  onSnapshot.mockImplementation((_queryRef: unknown, next: (snapshot: any) => void, error?: (error: unknown) => void) => {
-    snapshotHandlers.next = next;
-    snapshotHandlers.error = error;
-    return vi.fn();
-  });
+vi.mock('@/services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/services/api')>()), api }));
 
-  return {
-    collection,
-    query,
-    where,
-    orderBy,
-    limit,
-    onSnapshot,
-    getDocs,
-    addDoc,
-    updateDoc,
-    deleteDoc,
-    doc,
-    serverTimestamp,
-    snapshotHandlers,
-  };
+import { useAlertsStore } from '@/stores/alerts';
+
+interface AlertBody {
+  severity: string;
+  category: string;
+  title: string;
+  message?: string;
+  details?: Record<string, unknown>;
+}
+
+const alertFrom = (id: string, body: AlertBody, status = 'active') => ({
+  id,
+  tournamentId: 't1',
+  ...body,
+  status,
+  createdAt: '2026-02-27T10:00:00.000Z',
 });
-
-vi.mock('@/utils/firestore', () => ({
-  convertTimestamps: <T>(value: T): T => value,
-}));
-
-vi.mock('@/services/firebase', () => ({
-  db: { __mock: true },
-  collection: mockDeps.collection,
-  getDocs: mockDeps.getDocs,
-  addDoc: mockDeps.addDoc,
-  updateDoc: mockDeps.updateDoc,
-  deleteDoc: mockDeps.deleteDoc,
-  doc: mockDeps.doc,
-  query: mockDeps.query,
-  where: mockDeps.where,
-  orderBy: mockDeps.orderBy,
-  limit: mockDeps.limit,
-  onSnapshot: mockDeps.onSnapshot,
-  serverTimestamp: mockDeps.serverTimestamp,
-}));
 
 describe('alerts store', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockDeps.addDoc.mockReset();
-    mockDeps.getDocs.mockReset();
-    mockDeps.updateDoc.mockReset();
-    mockDeps.deleteDoc.mockReset();
-    mockDeps.snapshotHandlers.next = undefined;
-    mockDeps.snapshotHandlers.error = undefined;
+    Object.values(api).forEach((fn) => fn.mockReset());
+    let n = 0;
+    api.POST.mockImplementation((_path: string, init: { body: AlertBody }) => {
+      n += 1;
+      return Promise.resolve(apiOk(alertFrom(`a-${n}`, init.body), 201));
+    });
+  });
+
+  afterEach(() => {
+    useAlertsStore().unsubscribe();
+    vi.useRealTimers();
   });
 
   it('escalates long-match alerts to critical when duration exceeds 90 minutes', async () => {
-    const { useAlertsStore } = await import('@/stores/alerts');
     const store = useAlertsStore();
-    mockDeps.addDoc
-      .mockResolvedValueOnce({ id: 'a-critical' })
-      .mockResolvedValueOnce({ id: 'a-warning' });
 
     await store.alertLongMatch('t1', 'm1', 'Alice', 'Bob', 'Court 1', 91);
     await store.alertLongMatch('t1', 'm2', 'Carol', 'Dina', 'Court 2', 90);
 
-    expect(mockDeps.addDoc).toHaveBeenNthCalledWith(
-      1,
-      'tournaments/t1/alerts',
-      expect.objectContaining({
-        severity: 'critical',
-        category: 'match',
-      })
-    );
-    expect(mockDeps.addDoc).toHaveBeenNthCalledWith(
-      2,
-      'tournaments/t1/alerts',
-      expect.objectContaining({
+    expect(api.POST).toHaveBeenNthCalledWith(1, '/tournaments/{tournamentId}/alerts', expect.objectContaining({
+      body: expect.objectContaining({ severity: 'critical', category: 'match' }),
+    }));
+    expect(api.POST).toHaveBeenNthCalledWith(2, '/tournaments/{tournamentId}/alerts', expect.objectContaining({
+      body: expect.objectContaining({
         severity: 'warning',
         category: 'match',
-      })
-    );
+        details: expect.objectContaining({ matchId: 'm2', durationMinutes: 90 }),
+      }),
+    }));
+    const firstCall = api.POST.mock.calls[0][1] as { params: { header: Record<string, string> } };
+    expect(firstCall.params.header['Idempotency-Key']).toBeTruthy();
+    expect(store.activeAlerts.map((a) => a.id)).toEqual(['a-2', 'a-1']);
   });
 
-  it('marks subscription as disconnected when realtime listener errors', async () => {
-    const { useAlertsStore } = await import('@/stores/alerts');
+  it('refetches while subscribed and keeps the error when a refetch fails', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.GET.mockResolvedValueOnce(apiOk(page([alertFrom('a1', { severity: 'info', category: 'court', title: 'Court 1 Available' })])))
+      .mockRejectedValueOnce(new Error('offline'));
     const store = useAlertsStore();
 
     store.subscribeAlerts('t1', 20);
     expect(store.isSubscribed).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.alerts).toHaveLength(1);
 
-    mockDeps.snapshotHandlers.error?.(new Error('stream closed'));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(store.error).toBe('Failed to load alerts');
+    expect(store.alerts).toHaveLength(1);
 
-    expect(store.error).toBe('Lost connection to alerts');
+    store.unsubscribe();
     expect(store.isSubscribed).toBe(false);
   });
 
-  it('builds query constraints when filters are provided', async () => {
-    const { useAlertsStore } = await import('@/stores/alerts');
+  it('passes severity, category, status and limit filters to the API', async () => {
+    api.GET.mockResolvedValue(apiOk(page([])));
     const store = useAlertsStore();
-    mockDeps.getDocs.mockResolvedValue({ docs: [] });
 
-    await store.fetchAlerts('t1', {
-      maxResults: 10,
-      severity: 'warning',
-      category: 'match',
-      status: 'active',
+    await store.fetchAlerts('t1', { maxResults: 10, severity: 'warning', category: 'match', status: 'active' });
+
+    expect(api.GET).toHaveBeenCalledWith('/tournaments/{tournamentId}/alerts', {
+      params: {
+        path: { tournamentId: 't1' },
+        query: { limit: 10, severity: 'warning', category: 'match', status: 'active' },
+      },
     });
+  });
 
-    const queryArgs = mockDeps.query.mock.calls.at(-1) ?? [];
-    const constraints = queryArgs.slice(1) as Array<{ type?: string; args?: unknown[]; value?: number }>;
+  it('acknowledges an alert with a status patch', async () => {
+    api.GET.mockResolvedValue(apiOk(page([alertFrom('a1', { severity: 'info', category: 'court', title: 'T' })])));
+    api.PATCH.mockResolvedValue(apiOk(alertFrom('a1', { severity: 'info', category: 'court', title: 'T' }, 'acknowledged')));
+    const store = useAlertsStore();
+    await store.fetchAlerts('t1');
 
-    expect(constraints.some((constraint) =>
-      constraint.type === 'where'
-      && constraint.args?.[0] === 'severity'
-      && constraint.args?.[2] === 'warning'
-    )).toBe(true);
-    expect(constraints.some((constraint) =>
-      constraint.type === 'where'
-      && constraint.args?.[0] === 'category'
-      && constraint.args?.[2] === 'match'
-    )).toBe(true);
-    expect(constraints.some((constraint) =>
-      constraint.type === 'where'
-      && constraint.args?.[0] === 'status'
-      && constraint.args?.[2] === 'active'
-    )).toBe(true);
-    expect(constraints.some((constraint) =>
-      constraint.type === 'limit'
-      && constraint.value === 10
-    )).toBe(true);
+    await store.acknowledgeAlert('t1', 'a1');
+
+    expect(api.PATCH).toHaveBeenCalledWith('/tournaments/{tournamentId}/alerts/{alertId}', {
+      params: { path: { tournamentId: 't1', alertId: 'a1' } },
+      body: { status: 'acknowledged' },
+    });
+    expect(store.alerts[0].status).toBe('acknowledged');
   });
 });

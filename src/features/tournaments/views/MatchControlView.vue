@@ -5,7 +5,6 @@ import { useTournamentStore } from '@/stores/tournaments';
 import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useNotificationStore } from '@/stores/notifications';
-import { useActivityStore } from '@/stores/activities';
 import { useAuthStore } from '@/stores/auth';
 import { useCourtQueueStore } from '@/stores/courtQueue';
 import { useMatchScheduleStore } from '@/stores/schedule';
@@ -52,7 +51,6 @@ const courtQueueStore = useCourtQueueStore();
 const matchStore = useMatchStore();
 const registrationStore = useRegistrationStore();
 const notificationStore = useNotificationStore();
-const activityStore = useActivityStore();
 const authStore = useAuthStore();
 const { getParticipantName } = useParticipantResolver();
 const { getSlotLabel } = useMatchSlotState();
@@ -602,7 +600,6 @@ onMounted(async () => {
   tournamentStore.subscribeTournament(tournamentId.value);
   registrationStore.subscribeRegistrations(tournamentId.value);
   registrationStore.subscribePlayers(tournamentId.value);
-  activityStore.subscribeActivities(tournamentId.value);
 
   setTimeout(() => courtQueueStore.checkAndFixConsistency(tournamentId.value), 2000);
 });
@@ -611,7 +608,6 @@ onUnmounted(() => {
   tournamentStore.unsubscribeAll();
   if (selectedCategory.value !== 'all') matchStore.unsubscribeCategoryMatches(selectedCategory.value);
   matchStore.unsubscribeAll();
-  activityStore.unsubscribe();
 });
 
 watch(
@@ -1165,11 +1161,6 @@ watch(
           'warning',
           decisionMessage
         );
-        activityStore.logActivity(
-          tournamentId.value,
-          'court_assigned',
-          `${skippedMessage}. Auto-assigned ${getMatchDisplayName(match)} → ${court.name}`
-        );
       }
     } else {
       lastAutoAssignSkipSignature.value = null;
@@ -1184,12 +1175,6 @@ watch(
         match.levelId
       );
       notificationStore.showToast('success', `Auto-assigned to ${court.name}`);
-      const categoryName = getCategoryName(match.categoryId);
-      activityStore.logActivity(
-        tournamentId.value,
-        'court_assigned',
-        `Auto-assigned: ${getMatchDisplayName(match)} → ${court.name} (${categoryName})`
-      );
     } catch (error) {
       logger.error('[AutoAssign] Failed to assign match:', error);
     }
@@ -1239,11 +1224,6 @@ async function confirmUnschedule(): Promise<void> {
       levelId || match.levelId
     );
     notificationStore.showToast('success', 'Match unscheduled and moved to queue');
-    activityStore.logActivity(
-      tournamentId.value,
-      'match_reassigned',
-      `Unscheduled: ${getMatchParticipantLabel(match, 'participant1')} vs ${getMatchParticipantLabel(match, 'participant2')}`
-    );
   } catch (error) {
     logger.error('Failed to unschedule:', error);
     notificationStore.showToast('error', 'Failed to unschedule match');

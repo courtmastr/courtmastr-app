@@ -32,14 +32,14 @@ const uniqueActors = computed(() => {
 
 const actionOptions = [
   { title: 'All Actions', value: 'all' },
-  { title: 'Score Corrected', value: 'match_score_corrected' },
-  { title: 'Match Completed', value: 'match_completed' },
-  { title: 'Registration Approved', value: 'registration_approved' },
-  { title: 'Registration Rejected', value: 'registration_rejected' },
-  { title: 'Registration Checked In', value: 'registration_checked_in' },
-  { title: 'Tournament Created', value: 'tournament_created' },
-  { title: 'Tournament Updated', value: 'tournament_updated' },
-  { title: 'Bracket Generated', value: 'bracket_generated' },
+  { title: 'Score Corrected', value: 'match.corrected' },
+  { title: 'Match Completed', value: 'match.completed' },
+  { title: 'Registration Approved', value: 'registration_approve' },
+  { title: 'Registration Rejected', value: 'registration_reject' },
+  { title: 'Registration Checked In', value: 'check_in' },
+  { title: 'Tournament State Changed', value: 'tournament_state_change' },
+  { title: 'Bracket Generated', value: 'bracket_generate' },
+  { title: 'Schedule Generated', value: 'schedule.generated' },
 ];
 
 const actorFilterOptions = computed(() => [
@@ -92,19 +92,19 @@ function clearFilters(): void {
 }
 
 function getActionColor(action: string): string {
-  if (action.includes('created') || action.includes('generated')) return 'success';
-  if (action.includes('deleted')) return 'error';
+  if (action.includes('create') || action.includes('generate')) return 'success';
+  if (action.includes('delete')) return 'error';
   if (action.includes('updated')) return 'warning';
-  if (action === 'match_score_corrected') return 'deep-orange-accent-3';
-  if (action.includes('rejected') || action.includes('no_show')) return 'error';
-  if (action.includes('approved') || action.includes('checked_in')) return 'info';
+  if (action === 'match.corrected') return 'deep-orange-accent-3';
+  if (action.includes('reject') || action.includes('no_show')) return 'error';
+  if (action.includes('approve') || action.includes('check_in')) return 'info';
   return 'grey';
 }
 
 function getActionIcon(action: string): string {
   if (action.includes('created')) return 'mdi-plus-circle-outline';
   if (action.includes('updated')) return 'mdi-pencil-outline';
-  if (action === 'match_score_corrected') return 'mdi-clipboard-edit-outline';
+  if (action === 'match.corrected') return 'mdi-clipboard-edit-outline';
   if (action.includes('registration')) return 'mdi-account-check-outline';
   if (action.includes('bracket')) return 'mdi-sitemap';
   return 'mdi-history';
@@ -112,7 +112,7 @@ function getActionIcon(action: string): string {
 
 function formatAction(action: string): string {
   return action
-    .split('_')
+    .split(/[_.]/)
     .map(word => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 }
@@ -290,7 +290,7 @@ onUnmounted(() => {
           <template #item.details="{ item }">
             <div class="activity-detail-container pa-2">
               <div class="text-body-2 font-weight-medium mb-1">
-                <template v-if="item.action === 'match_score_corrected'">
+                <template v-if="item.action === 'match.corrected'">
                   <div class="d-flex align-center flex-wrap ga-2">
                     <span class="text-primary font-weight-black">{{ item.details?.participant1Name }}</span>
                     <v-icon size="14">

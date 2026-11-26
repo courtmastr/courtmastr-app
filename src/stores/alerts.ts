@@ -1,24 +1,11 @@
-// Live Ops Alerts Store - Real-time operational alerts for tournament management
+// Live Ops Alerts Store - operational alerts for tournament management (GET/POST/PATCH /tournaments/{id}/alerts).
+// Alerts are fetched, then refetched every 30 s while subscribed (ADR-001 4.5).
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import {
-  db,
-  collection,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  doc,
-  query,
-  orderBy,
-  limit,
-  onSnapshot,
-  serverTimestamp,
-  where,
-} from '@/services/firebase';
-import type { QueryConstraint } from 'firebase/firestore';
-import { convertTimestamps } from '@/utils/firestore';
+import { api, call, newIdempotencyKey, toDate, type Schema } from '@/services/api';
 import { logger } from '@/utils/logger';
+
+const REFRESH_MS = 30_000;
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 export type AlertCategory = 'court' | 'match' | 'schedule' | 'registration' | 'system';
@@ -41,12 +28,34 @@ export interface LiveOpsAlert {
   createdAt: Date;
 }
 
-type LiveOpsAlertDoc = Omit<LiveOpsAlert, 'id'>;
+type AlertDetails = NonNullable<Schema<'LiveOpsAlertCreate'>['details']>;
 
-const toLiveOpsAlert = (id: string, data: Record<string, unknown>): LiveOpsAlert => ({
-  id,
-  ...(convertTimestamps(data) as LiveOpsAlertDoc),
+const toLiveOpsAlert = (a: Schema<'LiveOpsAlert'>): LiveOpsAlert => ({
+  id: a.id,
+  tournamentId: a.tournamentId,
+  severity: a.severity,
+  category: a.category,
+  title: a.title,
+  message: a.message ?? '',
+  details: a.details,
+  status: a.status,
+  acknowledgedBy: a.acknowledgedBy,
+  acknowledgedAt: toDate(a.acknowledgedAt),
+  resolvedBy: a.resolvedBy,
+  resolvedAt: toDate(a.resolvedAt),
+  createdAt: toDate(a.createdAt) ?? new Date(),
 });
+
+/** Alert details are flat scalars on the API; anything else is dropped. */
+const flatDetails = (details: Record<string, unknown> | undefined): AlertDetails | undefined => {
+  if (!details) return undefined;
+  const out: AlertDetails = {};
+  for (const [key, value] of Object.entries(details)) {
+    if (value === null || typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+    else if (typeof value === 'string') out[key] = value.slice(0, 500);
+  }
+  return out;
+};
 
 export const useAlertsStore = defineStore('alerts', () => {
   // State
@@ -55,8 +64,7 @@ export const useAlertsStore = defineStore('alerts', () => {
   const error = ref<string | null>(null);
   const isSubscribed = ref(false);
 
-  // Real-time listener
-  let alertsUnsubscribe: (() => void) | null = null;
+  let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
   // Getters
   const activeAlerts = computed(() =>
@@ -107,32 +115,21 @@ export const useAlertsStore = defineStore('alerts', () => {
     error.value = null;
 
     try {
-      const constraints: QueryConstraint[] = [
-        orderBy('createdAt', 'desc'),
-        limit(options.maxResults ?? 50),
-      ];
-
-      if (options.severity) {
-        constraints.unshift(where('severity', '==', options.severity));
-      }
-
-      if (options.category) {
-        constraints.unshift(where('category', '==', options.category));
-      }
-
-      if (options.status) {
-        constraints.unshift(where('status', '==', options.status));
-      }
-
-      const q = query(
-        collection(db, `tournaments/${tournamentId}/alerts`),
-        ...constraints
+      const page = await call(
+        api.GET('/tournaments/{tournamentId}/alerts', {
+          params: {
+            path: { tournamentId },
+            query: {
+              limit: Math.min(options.maxResults ?? 50, 100),
+              ...(options.severity ? { severity: options.severity } : {}),
+              ...(options.category ? { category: options.category } : {}),
+              ...(options.status ? { status: options.status } : {}),
+            },
+          },
+        }),
+        { toast: false },
       );
-
-      const snapshot = await getDocs(q);
-      alerts.value = snapshot.docs.map((alertDoc) =>
-        toLiveOpsAlert(alertDoc.id, alertDoc.data())
-      );
+      alerts.value = page.items.map(toLiveOpsAlert);
     } catch (err) {
       logger.error('Error fetching alerts:', err);
       error.value = 'Failed to load alerts';
@@ -141,30 +138,12 @@ export const useAlertsStore = defineStore('alerts', () => {
     }
   }
 
-  // Subscribe to real-time alerts
+  // Keep alerts fresh while a view shows them.
   function subscribeAlerts(tournamentId: string, maxResults = 50): void {
-    if (alertsUnsubscribe) alertsUnsubscribe();
-
-    const q = query(
-      collection(db, `tournaments/${tournamentId}/alerts`),
-      orderBy('createdAt', 'desc'),
-      limit(maxResults)
-    );
-
+    unsubscribe();
     isSubscribed.value = true;
-    alertsUnsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        alerts.value = snapshot.docs.map((alertDoc) =>
-          toLiveOpsAlert(alertDoc.id, alertDoc.data())
-        );
-      },
-      (err) => {
-        logger.error('Error in alerts subscription:', err);
-        error.value = 'Lost connection to alerts';
-        isSubscribed.value = false;
-      }
-    );
+    void fetchAlerts(tournamentId, { maxResults });
+    refreshTimer = setInterval(() => void fetchAlerts(tournamentId, { maxResults }), REFRESH_MS);
   }
 
   // Create a new alert
@@ -173,15 +152,21 @@ export const useAlertsStore = defineStore('alerts', () => {
     alert: Omit<LiveOpsAlert, 'id' | 'createdAt' | 'status' | 'acknowledgedBy' | 'acknowledgedAt' | 'resolvedBy' | 'resolvedAt'>
   ): Promise<string> {
     try {
-      const docRef = await addDoc(
-        collection(db, `tournaments/${tournamentId}/alerts`),
-        {
-          ...alert,
-          status: 'active',
-          createdAt: serverTimestamp(),
-        }
+      const created = await call(
+        api.POST('/tournaments/{tournamentId}/alerts', {
+          params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+          body: {
+            severity: alert.severity,
+            category: alert.category,
+            title: alert.title.slice(0, 120),
+            ...(alert.message ? { message: alert.message.slice(0, 1000) } : {}),
+            ...(alert.details ? { details: flatDetails(alert.details) } : {}),
+          },
+        }),
+        { toast: 'Failed to raise alert' },
       );
-      return docRef.id;
+      alerts.value = [toLiveOpsAlert(created), ...alerts.value.filter((a) => a.id !== created.id)];
+      return created.id;
     } catch (err) {
       logger.error('Error creating alert:', err);
       throw err;
@@ -192,53 +177,45 @@ export const useAlertsStore = defineStore('alerts', () => {
   async function acknowledgeAlert(
     tournamentId: string,
     alertId: string,
-    userId: string
+    _userId?: string
   ): Promise<void> {
     try {
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/alerts`, alertId),
-        {
-          status: 'acknowledged',
-          acknowledgedBy: userId,
-          acknowledgedAt: serverTimestamp(),
-        }
+      const updated = await call(
+        api.PATCH('/tournaments/{tournamentId}/alerts/{alertId}', {
+          params: { path: { tournamentId, alertId } },
+          body: { status: 'acknowledged' },
+        }),
+        { toast: 'Failed to update alert' },
       );
+      alerts.value = alerts.value.map((a) => (a.id === alertId ? toLiveOpsAlert(updated) : a));
     } catch (err) {
-      logger.error('Error acknowledging alert:', err);
+      logger.error('Error updating alert:', err);
       throw err;
     }
   }
+
 
   // Resolve an alert
   async function resolveAlert(
     tournamentId: string,
     alertId: string,
-    userId: string
+    _userId?: string
   ): Promise<void> {
     try {
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/alerts`, alertId),
-        {
-          status: 'resolved',
-          resolvedBy: userId,
-          resolvedAt: serverTimestamp(),
-        }
+      const updated = await call(
+        api.PATCH('/tournaments/{tournamentId}/alerts/{alertId}', {
+          params: { path: { tournamentId, alertId } },
+          body: { status: 'resolved' },
+        }),
+        { toast: 'Failed to update alert' },
       );
+      alerts.value = alerts.value.map((a) => (a.id === alertId ? toLiveOpsAlert(updated) : a));
     } catch (err) {
-      logger.error('Error resolving alert:', err);
+      logger.error('Error updating alert:', err);
       throw err;
     }
   }
 
-  // Delete an alert
-  async function deleteAlert(tournamentId: string, alertId: string): Promise<void> {
-    try {
-      await deleteDoc(doc(db, `tournaments/${tournamentId}/alerts`, alertId));
-    } catch (err) {
-      logger.error('Error deleting alert:', err);
-      throw err;
-    }
-  }
 
   // Helper functions for common alert types
 
@@ -354,9 +331,9 @@ export const useAlertsStore = defineStore('alerts', () => {
 
   // Cleanup subscription
   function unsubscribe(): void {
-    if (alertsUnsubscribe) {
-      alertsUnsubscribe();
-      alertsUnsubscribe = null;
+    if (refreshTimer) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
     }
     isSubscribed.value = false;
   }
@@ -386,7 +363,6 @@ export const useAlertsStore = defineStore('alerts', () => {
     createAlert,
     acknowledgeAlert,
     resolveAlert,
-    deleteAlert,
     alertCourtMaintenance,
     alertLongMatch,
     alertScheduleConflict,

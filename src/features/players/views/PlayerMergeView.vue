@@ -2,24 +2,13 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { PLAYER_IDENTITY_V2 } from '@/config/featureFlags';
-import { functions, httpsCallable } from '@/services/firebase';
 import { useNotificationStore } from '@/stores/notifications';
 import { usePlayersStore } from '@/stores/players';
 import { useOrganizationsStore } from '@/stores/organizations';
 import { useAuthStore } from '@/stores/auth';
+import { useMergeRequestsStore } from '@/stores/mergeRequests';
 import type { GlobalPlayer } from '@/types';
 import { logger } from '@/utils/logger';
-
-interface ExecuteMergePayload {
-  sourcePlayerId: string;
-  targetPlayerId: string;
-  mergeRequestId?: string;
-}
-
-interface ExecuteMergeResult {
-  success: boolean;
-  targetPlayerId: string;
-}
 
 interface MergeOption {
   id: string;
@@ -34,6 +23,7 @@ const playersStore = usePlayersStore();
 const orgStore = useOrganizationsStore();
 const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
+const mergeRequestsStore = useMergeRequestsStore();
 
 const sourcePlayerId = ref<string | null>(null);
 const targetPlayerId = ref<string | null>(null);
@@ -109,22 +99,23 @@ const executeMerge = async (): Promise<void> => {
   isExecuting.value = true;
 
   try {
-    const executeMergeFn = httpsCallable<ExecuteMergePayload, ExecuteMergeResult>(
-      functions,
-      'executeMerge'
-    );
-
-    await executeMergeFn({
+    // Request the merge; a platform admin approves and executes it at once, other staff wait for approval.
+    const requestId = await mergeRequestsStore.requestMerge({
       sourcePlayerId: sourcePlayer.value.id,
       targetPlayerId: targetPlayerId.value,
     });
 
-    notificationStore.showToast('success', 'Players merged successfully');
+    if (authStore.isSuperAdmin) {
+      await mergeRequestsStore.reviewRequest(requestId, 'approved');
+      await mergeRequestsStore.executeRequest(requestId);
+      notificationStore.showToast('success', 'Players merged successfully');
+    } else {
+      notificationStore.showToast('success', 'Merge requested. A platform admin will review it.');
+    }
     await router.push({ name: 'players-list' });
   } catch (err) {
+    // The store already toasted the API's reason (CP-005).
     logger.error('Error executing player merge:', err);
-    const message = err instanceof Error ? err.message : 'Failed to merge players';
-    notificationStore.showToast('error', `Merge failed: ${message}`);
   } finally {
     isExecuting.value = false;
     isConfirming.value = false;

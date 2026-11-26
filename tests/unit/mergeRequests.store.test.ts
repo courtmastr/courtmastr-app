@@ -1,59 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { apiOk, page } from '../setup/mockApi';
 
-const mockDeps = vi.hoisted(() => {
-  const collection = vi.fn((_db: unknown, path: string) => path);
-  const doc = vi.fn((_db: unknown, path: string, id: string) => `${path}/${id}`);
-  const addDoc = vi.fn();
-  const updateDoc = vi.fn();
-  const getDocs = vi.fn();
-  const query = vi.fn((source: unknown, ...constraints: unknown[]) => ({ source, constraints }));
-  const where = vi.fn((...args: unknown[]) => ({ type: 'where', args }));
-  const serverTimestamp = vi.fn(() => 'SERVER_TS');
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-  return {
-    collection,
-    doc,
-    addDoc,
-    updateDoc,
-    getDocs,
-    query,
-    where,
-    serverTimestamp,
-  };
+vi.mock('@/services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/services/api')>()), api }));
+
+import { useMergeRequestsStore } from '@/stores/mergeRequests';
+
+const mergeRequest = (id: string, status: string) => ({
+  id,
+  sourcePlayerId: 'player-source',
+  targetPlayerId: 'player-target',
+  requestedBy: 'user-1',
+  requestedByRole: 'admin',
+  status,
+  reason: 'Duplicate signup',
+  createdAt: '2026-02-27T10:00:00.000Z',
+  updatedAt: '2026-02-27T10:00:00.000Z',
 });
-
-vi.mock('@/utils/firestore', () => ({
-  convertTimestamps: <T>(value: T): T => value,
-}));
-
-vi.mock('@/services/firebase', () => ({
-  db: { __mock: true },
-  collection: mockDeps.collection,
-  doc: mockDeps.doc,
-  addDoc: mockDeps.addDoc,
-  updateDoc: mockDeps.updateDoc,
-  getDocs: mockDeps.getDocs,
-  query: mockDeps.query,
-  where: mockDeps.where,
-  serverTimestamp: mockDeps.serverTimestamp,
-}));
 
 describe('useMergeRequestsStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockDeps.addDoc.mockReset();
-    mockDeps.updateDoc.mockReset();
-    mockDeps.getDocs.mockReset();
-    mockDeps.collection.mockClear();
-    mockDeps.doc.mockClear();
-    mockDeps.query.mockClear();
-    mockDeps.where.mockClear();
-    mockDeps.serverTimestamp.mockClear();
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  it('initializes with empty requests', async () => {
-    const { useMergeRequestsStore } = await import('@/stores/mergeRequests');
+  it('initializes with empty requests', () => {
     const store = useMergeRequestsStore();
 
     expect(store.requests).toEqual([]);
@@ -61,90 +34,66 @@ describe('useMergeRequestsStore', () => {
     expect(store.error).toBeNull();
   });
 
-  it('requestMerge writes a pending merge request with audit fields', async () => {
-    mockDeps.addDoc.mockResolvedValueOnce({ id: 'mr-1' });
-
-    const { useMergeRequestsStore } = await import('@/stores/mergeRequests');
+  it('requestMerge creates a pending merge request with an idempotency key', async () => {
+    api.POST.mockResolvedValueOnce(apiOk(mergeRequest('mr-1', 'pending'), 201));
     const store = useMergeRequestsStore();
+
     const requestId = await store.requestMerge({
       sourcePlayerId: 'player-source',
       targetPlayerId: 'player-target',
-      requestedBy: 'user-1',
-      requestedByRole: 'admin',
       reason: 'Duplicate signup',
-      conflictingUserIds: true,
-      conflictOverrideConfirmed: true,
     });
 
     expect(requestId).toBe('mr-1');
-    expect(mockDeps.addDoc).toHaveBeenCalledOnce();
-    expect(mockDeps.addDoc.mock.calls[0][0]).toBe('mergeRequests');
-    expect(mockDeps.addDoc.mock.calls[0][1]).toEqual({
-      sourcePlayerId: 'player-source',
-      targetPlayerId: 'player-target',
-      requestedBy: 'user-1',
-      requestedByRole: 'admin',
-      status: 'pending',
-      reason: 'Duplicate signup',
-      reviewedBy: null,
-      reviewedAt: null,
-      completedAt: null,
-      conflictingUserIds: true,
-      conflictOverrideConfirmed: true,
-      createdAt: 'SERVER_TS',
-      updatedAt: 'SERVER_TS',
+    expect(api.POST).toHaveBeenCalledWith('/merge-requests', {
+      params: { header: { 'Idempotency-Key': expect.any(String) } },
+      body: { sourcePlayerId: 'player-source', targetPlayerId: 'player-target', reason: 'Duplicate signup' },
     });
+    expect(store.requests[0]).toMatchObject({ id: 'mr-1', status: 'pending' });
+    expect(store.requests[0].createdAt).toBeInstanceOf(Date);
   });
 
-  it('reviewRequest updates the merge request decision and audit fields', async () => {
-    const { useMergeRequestsStore } = await import('@/stores/mergeRequests');
+  it('reviewRequest approves or rejects through the decision endpoints', async () => {
+    api.GET.mockResolvedValueOnce(apiOk(page([mergeRequest('mr-1', 'pending'), mergeRequest('mr-2', 'pending')])));
+    api.POST
+      .mockResolvedValueOnce(apiOk(mergeRequest('mr-1', 'approved')))
+      .mockResolvedValueOnce(apiOk(mergeRequest('mr-2', 'rejected')));
+    const store = useMergeRequestsStore();
+    await store.fetchPendingRequests();
+
+    await store.reviewRequest('mr-1', 'approved', 'admin-1', { conflictOverrideConfirmed: true });
+    await store.reviewRequest('mr-2', 'rejected', 'admin-1', { note: 'Different people' });
+
+    expect(api.POST).toHaveBeenNthCalledWith(1, '/merge-requests/{mergeRequestId}/approve', {
+      params: { path: { mergeRequestId: 'mr-1' }, header: { 'Idempotency-Key': expect.any(String) } },
+      body: { conflictOverrideConfirmed: true },
+    });
+    expect(api.POST).toHaveBeenNthCalledWith(2, '/merge-requests/{mergeRequestId}/reject', {
+      params: { path: { mergeRequestId: 'mr-2' }, header: { 'Idempotency-Key': expect.any(String) } },
+      body: { note: 'Different people' },
+    });
+    expect(store.requests.map((r) => r.status)).toEqual(['approved', 'rejected']);
+  });
+
+  it('executeRequest starts the server-side merge', async () => {
+    api.POST.mockResolvedValueOnce(apiOk({ id: 'op-1', status: 'running' }, 202));
     const store = useMergeRequestsStore();
 
-    await store.reviewRequest('mr-2', 'approved', 'admin-2');
+    await store.executeRequest('mr-1');
 
-    expect(mockDeps.updateDoc).toHaveBeenCalledOnce();
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith('mergeRequests/mr-2', {
-      status: 'approved',
-      reviewedBy: 'admin-2',
-      reviewedAt: 'SERVER_TS',
-      updatedAt: 'SERVER_TS',
+    expect(api.POST).toHaveBeenCalledWith('/merge-requests/{mergeRequestId}/execute', {
+      params: { path: { mergeRequestId: 'mr-1' }, header: { 'Idempotency-Key': expect.any(String) } },
     });
   });
 
   it('fetchPendingRequests loads pending requests and clears loading', async () => {
-    mockDeps.getDocs.mockResolvedValueOnce({
-      docs: [
-        {
-          id: 'mr-3',
-          data: () => ({
-            sourcePlayerId: 'player-a',
-            targetPlayerId: 'player-b',
-            requestedBy: 'user-3',
-            requestedByRole: 'player',
-            status: 'pending',
-            reason: null,
-            createdAt: new Date('2026-04-02T18:00:00.000Z'),
-            updatedAt: new Date('2026-04-02T18:00:00.000Z'),
-          }),
-        },
-      ],
-    });
-
-    const { useMergeRequestsStore } = await import('@/stores/mergeRequests');
+    api.GET.mockResolvedValueOnce(apiOk(page([mergeRequest('mr-1', 'pending')])));
     const store = useMergeRequestsStore();
 
     await store.fetchPendingRequests();
 
-    expect(mockDeps.where).toHaveBeenCalledWith('status', '==', 'pending');
-    expect(store.requests).toEqual([
-      expect.objectContaining({
-        id: 'mr-3',
-        sourcePlayerId: 'player-a',
-        targetPlayerId: 'player-b',
-        status: 'pending',
-      }),
-    ]);
+    expect(api.GET).toHaveBeenCalledWith('/merge-requests', { params: { query: { status: 'pending', limit: 100, cursor: undefined } } });
+    expect(store.requests).toHaveLength(1);
     expect(store.loading).toBe(false);
-    expect(store.error).toBeNull();
   });
 });

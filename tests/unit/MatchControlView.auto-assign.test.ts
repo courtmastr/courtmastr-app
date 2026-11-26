@@ -367,11 +367,8 @@ describe('MatchControlView auto-assign reactivity', () => {
       'warning',
       expect.stringContaining('Auto-assigned')
     );
-    expect(mockDeps.logActivity).toHaveBeenCalledWith(
-      't1',
-      'court_assigned',
-      expect.stringContaining('Auto-assigned Match → Court 1')
-    );
+    // The server writes the court_assigned activity with the assignment (SEC-12); the view logs nothing.
+    expect(mockDeps.logActivity).not.toHaveBeenCalled();
     expect(vm.recentAutoAssignDecision).toEqual({
       title: 'Auto-assign skipped blocked match',
       message: expect.stringContaining('Skipped'),

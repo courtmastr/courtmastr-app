@@ -47,12 +47,17 @@ const mockPlayers: GlobalPlayer[] = [
 const mockDeps = vi.hoisted(() => {
   const fetchPlayers = vi.fn();
   const fetchOrgPlayers = vi.fn();
-  const auth = { currentUser: { id: 'admin-1', activeOrgId: null as string | null }, orgMemberships: [] as { orgId: string }[] };
+  const auth = {
+    currentUser: { id: 'admin-1', activeOrgId: null as string | null },
+    orgMemberships: [] as { orgId: string }[],
+    isSuperAdmin: true,
+  };
   const showToast = vi.fn();
   const routerPush = vi.fn();
   const routerBack = vi.fn();
-  const executeMergeCallable = vi.fn();
-  const httpsCallable = vi.fn(() => executeMergeCallable);
+  const requestMerge = vi.fn();
+  const reviewRequest = vi.fn();
+  const executeRequest = vi.fn();
 
   return {
     fetchPlayers,
@@ -61,8 +66,9 @@ const mockDeps = vi.hoisted(() => {
     showToast,
     routerPush,
     routerBack,
-    executeMergeCallable,
-    httpsCallable,
+    requestMerge,
+    reviewRequest,
+    executeRequest,
   };
 });
 
@@ -104,9 +110,12 @@ vi.mock('@/stores/notifications', () => ({
   }),
 }));
 
-vi.mock('@/services/firebase', () => ({
-  functions: {},
-  httpsCallable: mockDeps.httpsCallable,
+vi.mock('@/stores/mergeRequests', () => ({
+  useMergeRequestsStore: () => ({
+    requestMerge: mockDeps.requestMerge,
+    reviewRequest: mockDeps.reviewRequest,
+    executeRequest: mockDeps.executeRequest,
+  }),
 }));
 
 const mountView = () => shallowMount(PlayerMergeView, {
@@ -144,10 +153,10 @@ describe('PlayerMergeView', () => {
     mockDeps.showToast.mockReset();
     mockDeps.routerPush.mockReset().mockResolvedValue(undefined);
     mockDeps.routerBack.mockReset();
-    mockDeps.executeMergeCallable.mockReset().mockResolvedValue({
-      data: { success: true, targetPlayerId: 'player-target' },
-    });
-    mockDeps.httpsCallable.mockClear();
+    mockDeps.auth.isSuperAdmin = true;
+    mockDeps.requestMerge.mockReset().mockResolvedValue('mr-1');
+    mockDeps.reviewRequest.mockReset().mockResolvedValue(undefined);
+    mockDeps.executeRequest.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -168,7 +177,7 @@ describe('PlayerMergeView', () => {
     expect(mockDeps.fetchPlayers).not.toHaveBeenCalled();
   });
 
-  it('calls executeMerge and navigates back to the players list on success', async () => {
+  it('creates, approves and executes a merge request for a platform admin, then navigates back', async () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as PlayerMergeVm;
 
@@ -176,17 +185,18 @@ describe('PlayerMergeView', () => {
     vm.targetPlayerId = 'player-target';
     await vm.executeMerge();
 
-    expect(mockDeps.httpsCallable).toHaveBeenCalledWith({}, 'executeMerge');
-    expect(mockDeps.executeMergeCallable).toHaveBeenCalledWith({
+    expect(mockDeps.requestMerge).toHaveBeenCalledWith(expect.objectContaining({
       sourcePlayerId: 'player-source',
       targetPlayerId: 'player-target',
-    });
+    }));
+    expect(mockDeps.reviewRequest).toHaveBeenCalledWith('mr-1', 'approved');
+    expect(mockDeps.executeRequest).toHaveBeenCalledWith('mr-1');
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Players merged successfully');
     expect(mockDeps.routerPush).toHaveBeenCalledWith({ name: 'players-list' });
   });
 
-  it('shows an error toast when merge execution fails', async () => {
-    mockDeps.executeMergeCallable.mockRejectedValueOnce(new Error('permission denied'));
+  it('only requests the merge for org staff, leaving approval to a platform admin', async () => {
+    mockDeps.auth.isSuperAdmin = false;
 
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as PlayerMergeVm;
@@ -195,6 +205,23 @@ describe('PlayerMergeView', () => {
     vm.targetPlayerId = 'player-target';
     await vm.executeMerge();
 
-    expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'Merge failed: permission denied');
+    expect(mockDeps.requestMerge).toHaveBeenCalledOnce();
+    expect(mockDeps.reviewRequest).not.toHaveBeenCalled();
+    expect(mockDeps.executeRequest).not.toHaveBeenCalled();
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Merge requested. A platform admin will review it.');
+  });
+
+  it('stays on the page without a success toast when merge execution fails (the store toasts the reason)', async () => {
+    mockDeps.executeRequest.mockRejectedValueOnce(new Error('permission denied'));
+
+    const wrapper = mountView();
+    const vm = wrapper.vm as unknown as PlayerMergeVm;
+
+    vm.sourcePlayerId = 'player-source';
+    vm.targetPlayerId = 'player-target';
+    await vm.executeMerge();
+
+    expect(mockDeps.showToast).not.toHaveBeenCalledWith('success', expect.anything());
+    expect(mockDeps.routerPush).not.toHaveBeenCalled();
   });
 });

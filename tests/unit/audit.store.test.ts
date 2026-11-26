@@ -1,140 +1,83 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { apiOk, page } from '../setup/mockApi';
 
-const runtime = {
-  authUser: null as null | { id?: string; email?: string; displayName?: string },
-};
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-const mockDeps = vi.hoisted(() => {
-  const collection = vi.fn((_db: unknown, path: string) => path);
-  const query = vi.fn((source: unknown, ...constraints: unknown[]) => ({ source, constraints }));
-  const where = vi.fn((...args: unknown[]) => ({ type: 'where', args }));
-  const orderBy = vi.fn((...args: unknown[]) => ({ type: 'orderBy', args }));
-  const limit = vi.fn((value: number) => ({ type: 'limit', value }));
-  const onSnapshot = vi.fn();
-  const getDocs = vi.fn();
-  const addDoc = vi.fn();
-  const serverTimestamp = vi.fn(() => 'SERVER_TS');
+vi.mock('@/services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/services/api')>()), api }));
 
-  return {
-    collection,
-    query,
-    where,
-    orderBy,
-    limit,
-    onSnapshot,
-    getDocs,
-    addDoc,
-    serverTimestamp,
-  };
+import { useAuditStore } from '@/stores/audit';
+
+const log = (id: string, action: string, actorId: string) => ({
+  id,
+  tournamentId: 't1',
+  action,
+  actorId,
+  actorName: `Actor ${actorId}`,
+  actorRole: 'organizer',
+  entityId: 'm1',
+  entityType: 'match',
+  metadata: { score: '21-18' },
+  before: { status: 'in_progress' },
+  after: { status: 'completed' },
+  createdAt: '2026-02-27T10:00:00.000Z',
 });
-
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({
-    currentUser: runtime.authUser,
-  }),
-}));
-
-vi.mock('@/utils/firestore', () => ({
-  convertTimestamps: <T>(value: T): T => value,
-}));
-
-vi.mock('@/services/firebase', () => ({
-  db: { __mock: true },
-  collection: mockDeps.collection,
-  getDocs: mockDeps.getDocs,
-  addDoc: mockDeps.addDoc,
-  query: mockDeps.query,
-  where: mockDeps.where,
-  orderBy: mockDeps.orderBy,
-  limit: mockDeps.limit,
-  onSnapshot: mockDeps.onSnapshot,
-  serverTimestamp: mockDeps.serverTimestamp,
-}));
 
 describe('audit store', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    runtime.authUser = null;
-    mockDeps.addDoc.mockReset();
-    mockDeps.getDocs.mockReset();
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('returns empty id and skips write when actor context is missing', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { useAuditStore } = await import('@/stores/audit');
+  it('maps server-written audit entries onto the audit record shape', async () => {
+    api.GET.mockResolvedValue(apiOk(page([log('l1', 'match.completed', 'u1'), log('l2', 'check_in', 'u2')])));
     const store = useAuditStore();
 
-    const result = await store.logAudit('t1', 'schedule_generated', { matches: 12 });
+    await store.fetchAuditLogs('t1');
 
-    expect(result).toBe('');
-    expect(mockDeps.addDoc).not.toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalledWith('Cannot log audit: no authenticated user');
+    expect(store.auditLogs[0]).toMatchObject({
+      id: 'l1',
+      action: 'match.completed',
+      actorId: 'u1',
+      actorName: 'Actor u1',
+      targetId: 'm1',
+      targetType: 'match',
+      details: { score: '21-18' },
+      previousValues: { status: 'in_progress' },
+      newValues: { status: 'completed' },
+    });
+    expect(store.auditLogs[0].createdAt).toBeInstanceOf(Date);
+    expect(Object.keys(store.logsByAction)).toEqual(['match.completed', 'check_in']);
+    expect(Object.keys(store.logsByActor)).toEqual(['u1', 'u2']);
   });
 
-  it('writes actor metadata and returns audit id when user is authenticated', async () => {
-    runtime.authUser = {
-      id: 'uid-1',
-      email: 'admin@courtmaster.local',
-      displayName: 'Admin User',
-    };
-    mockDeps.addDoc.mockResolvedValueOnce({ id: 'audit-1' });
-
-    const { useAuditStore } = await import('@/stores/audit');
+  it('passes action, actor and date filters to the API', async () => {
+    api.GET.mockResolvedValue(apiOk(page([])));
     const store = useAuditStore();
-
-    const result = await store.logAudit(
-      't1',
-      'match_completed',
-      { score: '21-18' },
-      { targetId: 'm1', targetType: 'match' }
-    );
-
-    expect(result).toBe('audit-1');
-    expect(mockDeps.addDoc).toHaveBeenCalledWith(
-      'tournaments/t1/audit_logs',
-      expect.objectContaining({
-        action: 'match_completed',
-        actorId: 'uid-1',
-        actorEmail: 'admin@courtmaster.local',
-        actorName: 'Admin User',
-        targetId: 'm1',
-        targetType: 'match',
-      })
-    );
-  });
-
-  it('builds query constraints when action and actor filters are provided', async () => {
-    const { useAuditStore } = await import('@/stores/audit');
-    const store = useAuditStore();
-    mockDeps.getDocs.mockResolvedValue({ docs: [] });
 
     await store.fetchAuditLogs('t1', {
       maxResults: 25,
-      action: 'match_completed',
+      action: 'match.corrected',
       actorId: 'uid-1',
+      startDate: new Date('2026-02-27T00:00:00.000Z'),
     });
 
-    const queryArgs = mockDeps.query.mock.calls.at(-1) ?? [];
-    const constraints = queryArgs.slice(1) as Array<{ type?: string; args?: unknown[]; value?: number }>;
+    expect(api.GET).toHaveBeenCalledWith('/tournaments/{tournamentId}/audit-logs', {
+      params: {
+        path: { tournamentId: 't1' },
+        query: { limit: 25, action: 'match.corrected', actorId: 'uid-1', from: '2026-02-27T00:00:00.000Z' },
+      },
+    });
+  });
 
-    expect(constraints.some((constraint) =>
-      constraint.type === 'where'
-      && constraint.args?.[0] === 'action'
-      && constraint.args?.[2] === 'match_completed'
-    )).toBe(true);
-    expect(constraints.some((constraint) =>
-      constraint.type === 'where'
-      && constraint.args?.[0] === 'actorId'
-      && constraint.args?.[2] === 'uid-1'
-    )).toBe(true);
-    expect(constraints.some((constraint) =>
-      constraint.type === 'limit'
-      && constraint.value === 25
-    )).toBe(true);
+  it('keeps an error message when the log cannot load', async () => {
+    api.GET.mockRejectedValue(new Error('forbidden'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = useAuditStore();
+
+    await store.fetchAuditLogs('t1');
+
+    expect(store.error).toBe('Failed to load audit logs');
+    expect(store.loading).toBe(false);
   });
 });

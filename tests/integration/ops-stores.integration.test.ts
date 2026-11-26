@@ -1,95 +1,52 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { apiOk, page } from '../setup/mockApi';
 
-const runtime = {
-  authUser: {
-    id: 'uid-1',
-    email: 'admin@courtmaster.local',
-    displayName: 'Admin User',
-  },
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
+
+vi.mock('@/services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/services/api')>()), api }));
+
+import { useNotificationStore } from '@/stores/notifications';
+import { useActivityStore } from '@/stores/activities';
+import { useAlertsStore } from '@/stores/alerts';
+import { useAuditStore } from '@/stores/audit';
+
+// Each ops feed is one API list; the stores refetch them on a timer instead of holding Firestore listeners.
+const responses: Record<string, unknown> = {
+  '/me/notifications': page([{
+    id: 'n1', userId: 'user-1', type: 'announcement', title: 'Heads up', message: 'Court 1 is ready', read: false,
+    createdAt: '2026-02-27T10:00:00.000Z',
+  }]),
+  '/tournaments/{tournamentId}/activities': page([{
+    id: 'a1', tournamentId: 't1', type: 'match_started', message: 'Match started', createdAt: '2026-02-27T10:01:00.000Z',
+  }]),
+  '/tournaments/{tournamentId}/alerts': page([{
+    id: 'al1', tournamentId: 't1', severity: 'critical', category: 'system', title: 'System error',
+    message: 'Feed lag detected', status: 'active', createdAt: '2026-02-27T10:02:00.000Z',
+  }]),
+  '/tournaments/{tournamentId}/audit-logs': page([{
+    id: 'au1', tournamentId: 't1', action: 'match.completed', actorId: 'uid-1', actorName: 'Admin User',
+    createdAt: '2026-02-27T10:03:00.000Z',
+  }]),
 };
-
-const mockDeps = vi.hoisted(() => {
-  const collection = vi.fn((_db: unknown, path: string) => path);
-  const query = vi.fn((source: unknown, ...constraints: unknown[]) => ({ source, constraints }));
-  const where = vi.fn((...args: unknown[]) => ({ type: 'where', args }));
-  const orderBy = vi.fn((...args: unknown[]) => ({ type: 'orderBy', args }));
-  const limit = vi.fn((value: number) => ({ type: 'limit', value }));
-  const onSnapshot = vi.fn();
-  const getDocs = vi.fn();
-  const addDoc = vi.fn();
-  const updateDoc = vi.fn();
-  const deleteDoc = vi.fn();
-  const doc = vi.fn((_db: unknown, path: string, id: string) => `${path}/${id}`);
-  const serverTimestamp = vi.fn(() => 'SERVER_TS');
-  const snapshotHandlers: Record<string, { next?: (snapshot: any) => void; error?: (error: unknown) => void }> = {};
-
-  onSnapshot.mockImplementation((queryRef: unknown, next: (snapshot: any) => void, error?: (error: unknown) => void) => {
-    const path =
-      typeof queryRef === 'string'
-        ? queryRef
-        : String((queryRef as { source?: unknown })?.source ?? 'unknown');
-    snapshotHandlers[path] = { next, error };
-    return vi.fn();
-  });
-
-  return {
-    collection,
-    query,
-    where,
-    orderBy,
-    limit,
-    onSnapshot,
-    getDocs,
-    addDoc,
-    updateDoc,
-    deleteDoc,
-    doc,
-    serverTimestamp,
-    snapshotHandlers,
-  };
-});
-
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({
-    currentUser: runtime.authUser,
-  }),
-}));
-
-vi.mock('@/utils/firestore', () => ({
-  convertTimestamps: <T>(value: T): T => value,
-}));
-
-vi.mock('@/services/firebase', () => ({
-  db: { __mock: true },
-  collection: mockDeps.collection,
-  doc: mockDeps.doc,
-  getDocs: mockDeps.getDocs,
-  addDoc: mockDeps.addDoc,
-  updateDoc: mockDeps.updateDoc,
-  deleteDoc: mockDeps.deleteDoc,
-  query: mockDeps.query,
-  where: mockDeps.where,
-  orderBy: mockDeps.orderBy,
-  limit: mockDeps.limit,
-  onSnapshot: mockDeps.onSnapshot,
-  serverTimestamp: mockDeps.serverTimestamp,
-}));
 
 describe('ops stores integration', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    Object.keys(mockDeps.snapshotHandlers).forEach((key) => {
-      delete mockDeps.snapshotHandlers[key];
-    });
+    vi.useFakeTimers();
+    Object.values(api).forEach((fn) => fn.mockReset());
+    api.GET.mockImplementation((path: string) => Promise.resolve(apiOk(responses[path] ?? page([]))));
   });
 
-  it('routes realtime snapshots into notification, activity, alert, and audit store state', async () => {
-    const { useNotificationStore } = await import('@/stores/notifications');
-    const { useActivityStore } = await import('@/stores/activities');
-    const { useAlertsStore } = await import('@/stores/alerts');
-    const { useAuditStore } = await import('@/stores/audit');
+  afterEach(() => {
+    useNotificationStore().unsubscribe();
+    useActivityStore().unsubscribe();
+    useAlertsStore().unsubscribe();
+    useAuditStore().unsubscribe();
+    vi.useRealTimers();
+  });
 
+  it('loads notification, activity, alert, and audit feeds from the API and keeps them polled', async () => {
     const notificationStore = useNotificationStore();
     const activityStore = useActivityStore();
     const alertsStore = useAlertsStore();
@@ -99,99 +56,18 @@ describe('ops stores integration', () => {
     activityStore.subscribeActivities('t1', 40);
     alertsStore.subscribeAlerts('t1', 20);
     auditStore.subscribeAuditLogs('t1', 20);
-
-    mockDeps.snapshotHandlers['notifications']?.next?.({
-      docs: [
-        {
-          id: 'n1',
-          data: () => ({
-            userId: 'user-1',
-            type: 'announcement',
-            title: 'Heads up',
-            message: 'Court 1 is ready',
-            read: false,
-            createdAt: new Date('2026-02-27T10:00:00.000Z'),
-          }),
-        },
-      ],
-      docChanges: () => [
-        {
-          type: 'added',
-          doc: {
-            id: 'n1',
-            data: () => ({
-              userId: 'user-1',
-              type: 'announcement',
-              title: 'Heads up',
-              message: 'Court 1 is ready',
-              read: false,
-              createdAt: new Date('2026-02-27T10:00:00.000Z'),
-            }),
-          },
-        },
-      ],
-    });
-
-    mockDeps.snapshotHandlers['tournaments/t1/activities']?.next?.({
-      docs: [
-        {
-          id: 'a1',
-          data: () => ({
-            tournamentId: 't1',
-            type: 'match_started',
-            message: 'Match started',
-            createdAt: new Date('2026-02-27T10:01:00.000Z'),
-          }),
-        },
-      ],
-    });
-
-    mockDeps.snapshotHandlers['tournaments/t1/alerts']?.next?.({
-      docs: [
-        {
-          id: 'al1',
-          data: () => ({
-            tournamentId: 't1',
-            severity: 'critical',
-            category: 'system',
-            title: 'System error',
-            message: 'Feed lag detected',
-            status: 'active',
-            createdAt: new Date('2026-02-27T10:02:00.000Z'),
-          }),
-        },
-      ],
-    });
-
-    mockDeps.snapshotHandlers['tournaments/t1/audit_logs']?.next?.({
-      docs: [
-        {
-          id: 'au1',
-          data: () => ({
-            tournamentId: 't1',
-            action: 'match_completed',
-            actorId: 'uid-1',
-            actorEmail: 'admin@courtmaster.local',
-            actorName: 'Admin User',
-            details: {},
-            createdAt: new Date('2026-02-27T10:03:00.000Z'),
-          }),
-        },
-      ],
-    });
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(notificationStore.notifications).toHaveLength(1);
     expect(notificationStore.unreadCount).toBe(1);
-    expect(notificationStore.toastNotifications).toHaveLength(1);
-    expect(notificationStore.toastNotifications[0]).toEqual(
-      expect.objectContaining({
-        type: 'info',
-        message: 'Court 1 is ready',
-      })
-    );
-
     expect(activityStore.recentActivities).toHaveLength(1);
     expect(alertsStore.alertCount).toBe(1);
+    expect(alertsStore.hasCriticalAlerts).toBe(true);
     expect(auditStore.recentLogs).toHaveLength(1);
+    expect(api.GET).toHaveBeenCalledTimes(4);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    // activities, alerts and audit refetch every 30 s; notifications every minute.
+    expect(api.GET).toHaveBeenCalledTimes(7);
   });
 });
