@@ -21,7 +21,7 @@
     "test:log": "node scripts/run-and-log.mjs vitest",
     "test:coverage": "vitest run --coverage",
     "test:integration": "vitest run services/api/test tests/integration",
-    "test:integration:ddb": "DDB_ENDPOINT=${DDB_ENDPOINT:-http://localhost:8000} vitest run services packages tests/integration",
+    "test:integration:ddb": "DDB_ENDPOINT=${DDB_ENDPOINT:-http://localhost:8000} vitest run services packages tests/integration --testTimeout=20000 --hookTimeout=60000",
     "test:authz": "vitest run services/api/test/authz-matrix.test.ts",
     "report:tests": "node scripts/testing/generate-test-catalog-report.mjs",
     "verify:release": "node scripts/testing/verify-release.mjs",
