@@ -3,7 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
-import { type ScheduleResult } from '@/composables/useMatchScheduler';
+import type { ScheduleResult } from '@/scheduling/types';
 import { resolveScheduleTargetsForCategory } from '@/scheduling/autoScheduleTargets';
 import {
   useScheduleOrchestrator,

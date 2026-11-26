@@ -6,6 +6,8 @@ import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
+import { useScoringStore } from '@/stores/scoring';
+import { useMatchScheduleStore } from '@/stores/schedule';
 import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
@@ -23,6 +25,8 @@ import { logger } from '@/utils/logger';
 const route = useRoute();
 const router = useRouter();
 const tournamentStore = useTournamentStore();
+const scheduleStore = useMatchScheduleStore();
+const scoringStore = useScoringStore();
 const matchStore = useMatchStore();
 const registrationStore = useRegistrationStore();
 const authStore = useAuthStore();
@@ -138,7 +142,7 @@ async function confirmCompleteMatch(winnerId: string) {
   if (!matchToComplete.value) return;
   showCompleteMatchDialog.value = false;
   try {
-    await matchStore.completeMatch(
+    await scoringStore.completeMatch(
       tournamentId.value,
       matchToComplete.value.id,
       [],
@@ -261,12 +265,17 @@ async function generateSchedule() {
       return;
     }
 
-    const result = await tournamentStore.generateSchedule(tournamentId.value, {
-      categoryId: selectedCategory.value,
+    const generated = await scheduleStore.generateSchedule(tournamentId.value, {
+      categoryIds: [selectedCategory.value],
     });
+    const result = {
+      scheduled: generated.scheduledCount,
+      unscheduled: generated.unscheduled.length,
+      unscheduledDetails: generated.unscheduled,
+    };
     scheduleResult.value = result;
 
-    if (result.unscheduled > 0 && result.unscheduledDetails) {
+    if (result.unscheduled > 0) {
       notificationStore.showToast(
         'warning',
         `${result.scheduled} matches scheduled, ${result.unscheduled} could not be scheduled`

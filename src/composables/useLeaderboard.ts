@@ -1,28 +1,12 @@
 /**
  * useLeaderboard
  *
- * Generates tournament leaderboards from Firestore data.
- *
- * Architecture:
- *  - Pure functions (aggregation, tiebreaking) are exported for unit testing.
- *  - Firestore-dependent functions (fetch*) stay internal to this module.
- *  - useLeaderboard() is the Vue composable for component consumption.
- *
- * Data join strategy:
- *  match_scores has winnerId + game scores but NOT participant IDs.
- *  /match has opponent1/opponent2 IDs (brackets-manager sequential IDs).
- *  /participant has name = registrationId (the actual Firestore reg ID).
- *  These three are joined to build ResolvedMatch objects.
+ * Generates tournament leaderboards from the API read models (matches, registrations, players, categories).
+ * Pure aggregation and tie-break rules live in @courtmastr/domain; API matches already carry the registration
+ * ids of both sides, so no bracket join is needed.
  */
 
 import { ref, computed } from 'vue';
-import {
-  db,
-  collection,
-  getDocs,
-  query,
-  where,
-} from '@/services/firebase';
 import type {
   Registration,
   Player,
@@ -35,9 +19,6 @@ import type {
   LeaderboardStage,
   ExportFormat,
   ResolvedMatch,
-  LeaderboardParticipantDoc,
-  LeaderboardMatchDoc,
-  LeaderboardMatchScoreDoc,
 } from '@/types/leaderboard';
 import { exportLeaderboard } from '@/services/leaderboardExport';
 import { useMatchStore } from '@/stores/matches';
@@ -50,7 +31,6 @@ import {
   buildCategorySummaries,
   matchesToResolvedMatches,
   resolveEffectiveRankingConfig,
-  resolveMatches,
   resolveRankingPreset,
   selectMatchesForPhaseScope,
   sortWithBWFTiebreaker,
@@ -59,97 +39,25 @@ import { logger } from '@/utils/logger';
 
 // Pure aggregation / tie-break functions live in @courtmastr/domain (ADR-001 E4).
 
-// ============================================
-// Firestore Fetch Functions (internal)
-// ============================================
-
-async function fetchCategories(tournamentId: string): Promise<Category[]> {
-  const snap = await getDocs(
-    collection(db, `tournaments/${tournamentId}/categories`)
-  );
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Category));
-}
-
-async function fetchPlayers(tournamentId: string): Promise<Player[]> {
-  const snap = await getDocs(
-    collection(db, `tournaments/${tournamentId}/players`)
-  );
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Player));
-}
-
-async function fetchCategoryData(
-  tournamentId: string,
-  categoryId: string
-): Promise<{
-  registrations: Registration[];
-  participants: LeaderboardParticipantDoc[];
-  matchDocs: LeaderboardMatchDoc[];
-  matchScoreDocs: LeaderboardMatchScoreDoc[];
-}> {
-  const base = `tournaments/${tournamentId}/categories/${categoryId}`;
-
-  const [registrationSnap, participantSnap, matchSnap, scoreSnap] = await Promise.all([
-    getDocs(
-      query(
-        collection(db, `tournaments/${tournamentId}/registrations`),
-        where('categoryId', '==', categoryId),
-        where('status', 'in', ['approved', 'checked_in'])
-      )
-    ),
-    getDocs(collection(db, `${base}/participant`)),
-    getDocs(collection(db, `${base}/match`)),
-    getDocs(
-      query(
-        collection(db, `${base}/match_scores`),
-        where('status', 'in', ['completed', 'walkover'])
-      )
-    ),
-  ]);
-
-  return {
-    registrations: registrationSnap.docs.map(
-      (d) => ({ id: d.id, ...d.data() } as Registration)
-    ),
-    participants: participantSnap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<LeaderboardParticipantDoc, 'id'>),
-    })),
-    matchDocs: matchSnap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<LeaderboardMatchDoc, 'id'>),
-    })),
-    matchScoreDocs: scoreSnap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<LeaderboardMatchScoreDoc, 'id'>),
-    })),
-  };
-}
-
-async function fetchAllCategoryData(
-  tournamentId: string,
-  categoryIds: string[]
-): Promise<{ allMatches: ResolvedMatch[]; allRegistrations: Registration[] }> {
-  const results = await Promise.all(
-    categoryIds.map((catId) => fetchCategoryData(tournamentId, catId))
-  );
-
-  const allMatches: ResolvedMatch[] = [];
-  const allRegistrations: Registration[] = [];
-
-  for (let i = 0; i < categoryIds.length; i++) {
-    const { registrations, participants, matchDocs, matchScoreDocs } = results[i];
-    const resolved = resolveMatches(
-      categoryIds[i],
-      participants,
-      matchDocs,
-      matchScoreDocs,
-      logger
-    );
-    allMatches.push(...resolved);
-    allRegistrations.push(...registrations);
+/** Loads what a leaderboard reads from the stores (over the API) when the caller did not preload it. */
+async function loadFromStores(tournamentId: string, categoryId?: string): Promise<PreloadedData> {
+  const tournamentStore = useTournamentStore();
+  const registrationStore = useRegistrationStore();
+  const matchStore = useMatchStore();
+  if (tournamentStore.currentTournament?.id !== tournamentId || tournamentStore.categories.length === 0) {
+    await tournamentStore.fetchTournament(tournamentId);
   }
-
-  return { allMatches, allRegistrations };
+  await Promise.all([
+    registrationStore.fetchRegistrations(tournamentId),
+    registrationStore.fetchPlayers(tournamentId),
+    matchStore.fetchMatches(tournamentId, categoryId),
+  ]);
+  return {
+    matches: matchStore.matches,
+    registrations: registrationStore.registrations,
+    categories: tournamentStore.categories,
+    players: registrationStore.players,
+  };
 }
 
 // ============================================
@@ -157,8 +65,7 @@ async function fetchAllCategoryData(
 // ============================================
 
 /**
- * Preloaded data from Pinia stores — avoids duplicate Firestore reads
- * when the stores have already fetched the data.
+ * Preloaded data from Pinia stores — avoids duplicate reads when the stores have already fetched the data.
  */
 export interface PreloadedData {
   matches: Match[];
@@ -173,7 +80,7 @@ export interface PreloadedData {
  * @param tournamentId  Tournament Firestore ID
  * @param categoryId    If provided, generates a per-category leaderboard
  * @param options       Optional filters (includeEliminated, minimumMatches, categoryIds)
- * @param preloaded     When provided, uses store data instead of hitting Firestore directly
+ * @param preloaded     When provided, uses this data instead of loading the stores
  */
 export async function generateLeaderboard(
   tournamentId: string,
@@ -181,56 +88,26 @@ export async function generateLeaderboard(
   options?: LeaderboardOptions,
   preloaded?: PreloadedData
 ): Promise<Leaderboard> {
-  let allCategories: Category[];
-  let players: Player[];
-  let allMatches: ResolvedMatch[];
-  let allRegistrations: Registration[];
   const phaseScope = options?.phaseScope ?? (categoryId ? 'category' : 'tournament');
   const rankingPreset = resolveRankingPreset(options?.rankingPreset);
   const progressionMode = options?.progressionMode ?? DEFAULT_RANKING_PROGRESSION;
+  const data = preloaded ?? (await loadFromStores(tournamentId, categoryId));
 
-  if (preloaded) {
-    // Option B: use store data — proven adapter has already resolved participant IDs
-    allCategories = preloaded.categories;
-    players = preloaded.players;
+  const allCategories: Category[] = data.categories;
+  const players: Player[] = data.players;
+  const scopeCategoryIds = categoryId ? [categoryId] : (options?.categoryIds ?? allCategories.map((c) => c.id));
 
-    const targetCategoryIds = categoryId
-      ? [categoryId]
-      : (options?.categoryIds ?? allCategories.map((c) => c.id));
-
-    // Filter matches to target categories and convert via bridge
-    const categoryMatches = preloaded.matches.filter((m) =>
-      targetCategoryIds.includes(m.categoryId)
-    );
-    const scopedMatches = selectMatchesForPhaseScope(
-      categoryMatches,
-      allCategories,
-      phaseScope,
-      categoryId,
-      progressionMode
-    );
-
-    allMatches = matchesToResolvedMatches(scopedMatches, logger);
-
-    // Filter registrations to target categories
-    allRegistrations = preloaded.registrations.filter(
-      (r) =>
-        targetCategoryIds.includes(r.categoryId) &&
-        ['approved', 'checked_in'].includes(r.status)
-    );
-  } else {
-    // Option A: direct Firestore queries (legacy path)
-    allCategories = await fetchCategories(tournamentId);
-    players = await fetchPlayers(tournamentId);
-
-    const targetCategoryIds = categoryId
-      ? [categoryId]
-      : (options?.categoryIds ?? allCategories.map((c) => c.id));
-
-    const fetched = await fetchAllCategoryData(tournamentId, targetCategoryIds);
-    allMatches = fetched.allMatches;
-    allRegistrations = fetched.allRegistrations;
-  }
+  const scopedMatches = selectMatchesForPhaseScope(
+    data.matches.filter((m) => scopeCategoryIds.includes(m.categoryId)),
+    allCategories,
+    phaseScope,
+    categoryId,
+    progressionMode
+  );
+  const allMatches: ResolvedMatch[] = matchesToResolvedMatches(scopedMatches, logger);
+  const allRegistrations: Registration[] = data.registrations.filter(
+    (r) => scopeCategoryIds.includes(r.categoryId) && ['approved', 'checked_in'].includes(r.status)
+  );
 
   const categoryMap = new Map(allCategories.map((c) => [c.id, c]));
 

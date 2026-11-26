@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { collection, doc, getDoc, getDocs, onSnapshot } from 'firebase/firestore';
-import { db } from '@/services/firebase';
-import { useTournamentStore } from '@/stores/tournaments';
+import { authHeadersFor } from '@/stores/matchApiSupport';
+import { api, call, isApiError } from '@/services/api';
+import { mapCourt } from '@/services/apiMappers';
+import { getRealtimeClient, tournamentChannel } from '@/services/realtime';
 import type { Court } from '@/types';
+import { logger } from '@/utils/logger';
 
 const ScoringInterfaceView = defineAsyncComponent(
   () => import('@/features/scoring/views/ScoringInterfaceView.vue')
@@ -12,175 +14,59 @@ const ScoringInterfaceView = defineAsyncComponent(
 
 const route = useRoute();
 const router = useRouter();
-const tournamentStore = useTournamentStore();
 
 const tournamentId = computed(() => route.params.tournamentId as string);
 const courtId = computed(() => route.params.courtId as string);
 
 const court = ref<Court | null>(null);
 const courtNotFound = ref(false);
-const scoringScope = ref<{ matchId: string; categoryId?: string; levelId?: string } | null>(null);
 let unsubscribeCourt: (() => void) | null = null;
 
-interface MatchScoreScopeData {
-  courtId?: string | null;
-  status?: string | null;
-  updatedAt?: { toDate?: () => Date } | Date | null;
-  assignedAt?: { toDate?: () => Date } | Date | null;
-  startedAt?: { toDate?: () => Date } | Date | null;
-  scheduledTime?: { toDate?: () => Date } | Date | null;
-}
-
-interface MatchScopeCandidate {
-  categoryId: string;
-  levelId?: string;
-  courtMatches: boolean;
-  statusRank: number;
-  updatedAtMs: number;
-}
-
 const currentMatchId = computed(() => court.value?.currentMatchId ?? null);
-const scoringRouteReady = computed(() => {
-  if (!currentMatchId.value || !scoringScope.value) return false;
-  if (scoringScope.value.matchId !== currentMatchId.value) return false;
+// Match ids are opaque on the API: the scorer needs only the match id in the route, no category or level.
+const scoringRouteReady = computed(() => Boolean(currentMatchId.value) && route.params.matchId === currentMatchId.value);
 
-  return (
-    route.params.matchId === currentMatchId.value &&
-    (route.query.category as string | undefined) === scoringScope.value.categoryId &&
-    (route.query.level as string | undefined) === scoringScope.value.levelId
-  );
-});
-
-const MATCH_STATUS_PRIORITY: Record<string, number> = {
-  in_progress: 3,
-  ready: 2,
-  scheduled: 1,
-};
-
-const toMillis = (value: MatchScoreScopeData[keyof MatchScoreScopeData]): number => {
-  if (value instanceof Date) return value.getTime();
-  if (value && typeof value === 'object' && 'toDate' in value && typeof value.toDate === 'function') {
-    return value.toDate().getTime();
-  }
-
-  return 0;
-};
-
-const pickScopeTimestamp = (scoreData: MatchScoreScopeData | undefined): number => {
-  const timestamps = [
-    scoreData?.updatedAt,
-    scoreData?.assignedAt,
-    scoreData?.startedAt,
-    scoreData?.scheduledTime,
-  ];
-
-  for (const candidate of timestamps) {
-    const millis = toMillis(candidate);
-    if (millis > 0) return millis;
-  }
-
-  return 0;
-};
-
-const buildMatchScopeCandidate = async (
-  matchId: string,
-  categoryId: string,
-  levelId?: string,
-): Promise<MatchScopeCandidate | null> => {
-  const basePath = levelId
-    ? `tournaments/${tournamentId.value}/categories/${categoryId}/levels/${levelId}`
-    : `tournaments/${tournamentId.value}/categories/${categoryId}`;
-
-  const [matchSnap, scoreSnap] = await Promise.all([
-    getDoc(doc(db, `${basePath}/match/${matchId}`)),
-    getDoc(doc(db, `${basePath}/match_scores/${matchId}`)),
-  ]);
-
-  if (!matchSnap.exists() && !scoreSnap.exists()) {
-    return null;
-  }
-
-  const scoreData = scoreSnap.exists() ? scoreSnap.data() as MatchScoreScopeData : undefined;
-  const status = typeof scoreData?.status === 'string' ? scoreData.status : '';
-
-  return {
-    categoryId,
-    levelId,
-    courtMatches: scoreData?.courtId === courtId.value,
-    statusRank: MATCH_STATUS_PRIORITY[status] ?? 0,
-    updatedAtMs: pickScopeTimestamp(scoreData),
-  };
-};
-
-const resolveMatchScope = async (matchId: string): Promise<{ categoryId?: string; levelId?: string }> => {
-  const candidates: MatchScopeCandidate[] = [];
-
-  for (const category of tournamentStore.categories) {
-    const baseCandidate = await buildMatchScopeCandidate(matchId, category.id);
-    if (baseCandidate) {
-      candidates.push(baseCandidate);
-    }
-
-    const levelsSnap = await getDocs(
-      collection(db, `tournaments/${tournamentId.value}/categories/${category.id}/levels`)
+const loadCourt = async (): Promise<void> => {
+  try {
+    const fetched = await call(
+      api.GET('/tournaments/{tournamentId}/courts/{courtId}', {
+        params: { path: { tournamentId: tournamentId.value, courtId: courtId.value } },
+        headers: authHeadersFor(tournamentId.value),
+      }),
+      { toast: false, quietStatuses: [404] },
     );
-
-    for (const levelDoc of levelsSnap.docs) {
-      const levelCandidate = await buildMatchScopeCandidate(matchId, category.id, levelDoc.id);
-      if (levelCandidate) {
-        candidates.push(levelCandidate);
-      }
+    court.value = mapCourt(fetched);
+    courtNotFound.value = false;
+  } catch (err) {
+    if (isApiError(err) && (err.status === 404 || err.status === 403)) {
+      courtNotFound.value = true;
+      return;
     }
+    logger.error('Error loading court:', err);
   }
-
-  const bestCandidate = candidates.sort((left, right) =>
-    Number(right.courtMatches) - Number(left.courtMatches)
-    || right.statusRank - left.statusRank
-    || right.updatedAtMs - left.updatedAtMs
-  )[0];
-
-  return bestCandidate
-    ? { categoryId: bestCandidate.categoryId, levelId: bestCandidate.levelId }
-    : {};
 };
 
 // Keep the URL matchId param in sync so ScoringInterfaceView can read route.params.matchId
 watch(currentMatchId, async (matchId) => {
-  scoringScope.value = null;
-  if (!matchId) return;
-
-  const scope = await resolveMatchScope(matchId);
-  scoringScope.value = { matchId, ...scope };
-
+  if (!matchId || route.params.matchId === matchId) return;
   await router.replace({
     name: 'volunteer-court-scorer',
-    params: {
-      tournamentId: tournamentId.value,
-      courtId: courtId.value,
-      matchId,
-    },
-    query: {
-      ...(scope.categoryId ? { category: scope.categoryId } : {}),
-      ...(scope.levelId ? { level: scope.levelId } : {}),
-    },
+    params: { tournamentId: tournamentId.value, courtId: courtId.value, matchId },
   });
 }, { immediate: true });
 
 onMounted(async () => {
-  try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-  } catch {
-    courtNotFound.value = true;
-    return;
-  }
-
-  const courtRef = doc(db, `tournaments/${tournamentId.value}/courts/${courtId.value}`);
-  unsubscribeCourt = onSnapshot(courtRef, (snap) => {
-    if (!snap.exists()) {
-      courtNotFound.value = true;
-      return;
-    }
-    court.value = { id: snap.id, ...snap.data() } as Court;
+  await loadCourt();
+  if (courtNotFound.value) return;
+  // Court changes (a match assigned or released) arrive on the tournament channel.
+  unsubscribeCourt = getRealtimeClient().subscribe(tournamentChannel(tournamentId.value), {
+    onEvents: (events) => {
+      for (const event of events) {
+        if (event.type === 'courtUpdated' && event.courtId === courtId.value) court.value = mapCourt(event.court);
+      }
+    },
+    onResync: () => void loadCourt(),
+    onError: (code, detail) => logger.warn('Realtime court channel refused', { code, detail }),
   });
 });
 

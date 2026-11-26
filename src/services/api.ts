@@ -114,6 +114,9 @@ export const setAccessTokenProvider = (provider: TokenProvider): void => {
   tokenProvider = provider;
 };
 
+/** The signed-in user's access token, for transports outside the HTTP client (the realtime socket). */
+export const getAccessToken = async (): Promise<string | null> => (await tokenProvider()) ?? null;
+
 /** Called when an authenticated call gets 401, so the auth store can end the session. Returns an unsubscribe. */
 export const onUnauthorized = (listener: (error: ApiError) => void): (() => void) => {
   unauthorizedListeners.add(listener);

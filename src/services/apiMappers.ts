@@ -5,6 +5,7 @@ import type {
   Category,
   Court,
   GlobalPlayer,
+  Match,
   Organization,
   OrganizationMember,
   OrgSponsor,
@@ -21,6 +22,7 @@ type ApiRegistration = Schema<'Registration'>;
 type ApiPlayer = Schema<'Player'>;
 type ApiGlobalPlayer = Schema<'GlobalPlayer'>;
 type ApiOrganization = Schema<'Organization'>;
+type ApiMatch = Schema<'Match'>;
 
 /** brackets-manager stage IDs are numbers in the SPA's bracket code and strings on the wire. */
 const toStageId = (value: string | null | undefined): number | null | undefined => {
@@ -265,4 +267,57 @@ export const mapPublicTournamentSummary = (t: Schema<'PublicTournamentSummary'>)
   createdBy: '',
   createdAt: new Date(0),
   updatedAt: new Date(0),
+});
+
+const orUndefined = <T>(value: T | null | undefined): T | undefined => (value === null ? undefined : value);
+
+/** API Match -> SPA Match. The id is the opaque API match id; categoryId/levelId are informational for display. */
+export const mapMatch = (m: ApiMatch): Match => ({
+  id: m.id,
+  tournamentId: m.tournamentId,
+  categoryId: m.categoryId,
+  levelId: orUndefined(m.levelId),
+  stageId: m.stageId,
+  round: m.round,
+  matchNumber: m.matchNumber,
+  bracketPosition: m.bracketPosition ?? { bracket: m.isLosersBracket ? 'losers' : 'winners', round: m.round, position: m.matchNumber },
+  participant1Id: orUndefined(m.participant1Id),
+  participant2Id: orUndefined(m.participant2Id),
+  participant1Name: m.participant1Name ?? undefined,
+  participant2Name: m.participant2Name ?? undefined,
+  winnerId: orUndefined(m.winnerId),
+  status: m.status,
+  groupId: orUndefined(m.groupId),
+  courtId: orUndefined(m.courtId),
+  courtName: orUndefined(m.courtName),
+  scheduledTime: toDate(m.scheduledTime),
+  plannedStartAt: toDate(m.plannedStartAt),
+  plannedEndAt: toDate(m.plannedEndAt),
+  scheduleVersion: orUndefined(m.scheduleVersion),
+  scheduleStatus: orUndefined(m.scheduleStatus),
+  lockedTime: m.lockedTime,
+  plannedCourtId: m.plannedCourtId ?? null,
+  publishedAt: toDate(m.publishedAt),
+  publishedBy: orUndefined(m.publishedBy),
+  queuePosition: m.queuePosition ?? null,
+  queuedAt: toDate(m.queuedAt),
+  calledAt: toDate(m.calledAt),
+  startedAt: toDate(m.startedAt),
+  completedAt: toDate(m.completedAt),
+  scores: (m.scores ?? []).map((g) => ({ gameNumber: g.gameNumber, score1: g.score1, score2: g.score2, isComplete: g.isComplete, ...(g.winnerId ? { winnerId: g.winnerId } : {}) })),
+  scoringConfig: m.scoringConfig,
+  nextMatchId: orUndefined(m.nextMatchId),
+  nextMatchSlot: orUndefined(m.nextMatchSlot),
+  isLosersBracket: m.isLosersBracket,
+  loserNextMatchId: orUndefined(m.loserNextMatchId),
+  loserNextMatchSlot: orUndefined(m.loserNextMatchSlot),
+  corrected: m.corrected,
+  correctionCount: m.correctionCount,
+  categoryName: m.categoryName,
+  score: m.score,
+  bracketMatchId: m.bracketMatchId,
+  version: m.version,
+  lastSeq: m.lastSeq,
+  createdAt: toDate(m.createdAt) ?? new Date(),
+  updatedAt: toDate(m.updatedAt) ?? new Date(),
 });

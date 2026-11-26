@@ -6,6 +6,7 @@ import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { useAuthStore } from '@/stores/auth';
+import { setRealtimeTokenOverride } from '@/services/realtime';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -14,6 +15,8 @@ const router = useRouter();
 const tournamentStore = useTournamentStore();
 const volunteerAccessStore = useVolunteerAccessStore();
 const authStore = useAuthStore();
+// A PIN device has no staff token: its realtime connection authenticates with the volunteer session token.
+setRealtimeTokenOverride(() => (authStore.isAuthenticated ? null : volunteerAccessStore.currentSession?.sessionToken ?? null));
 const tournament = computed(() => tournamentStore.currentTournament);
 const { tournamentLogoUrl } = useTournamentBranding(tournament);
 

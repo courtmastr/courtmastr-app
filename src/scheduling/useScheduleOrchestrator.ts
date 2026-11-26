@@ -2,8 +2,10 @@
  * useScheduleOrchestrator
  *
  * Encapsulates the full auto-schedule orchestration flow extracted from
- * AutoScheduleDialog.vue.  The dialog remains UI-only and delegates all
- * Firestore / algorithm work here.
+ * AutoScheduleDialog.vue.  The dialog remains UI-only and delegates the work here.
+ * The scheduler itself runs on the server (POST /schedule, ARCH-05); this
+ * composable splits the run into scopes (sequential or court partitions),
+ * calls the schedule store and summarises the draft from the refetched matches.
  *
  * Parameters
  * ──────────
@@ -29,19 +31,9 @@
 import { ref, computed } from 'vue';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
-import { useAuthStore } from '@/stores/auth';
-import { useMatchScheduler, type ScheduleResult } from '@/composables/useMatchScheduler';
-import { clearTimedScheduleScopes, publishSchedule } from '@/composables/useTimeScheduler';
-import {
-  resolveScheduleTargetsForCategory,
-  type ScheduleTarget,
-} from './autoScheduleTargets';
-import {
-  buildOccupiedWindows,
-  extractScheduledWindows,
-  findCapacityConflict,
-  type OccupiedScheduleWindow,
-} from './scheduleCapacityGuard';
+import { useMatchScheduleStore } from '@/stores/schedule';
+import { resolveScheduleTargetsForCategory, type ScheduleTarget } from './autoScheduleTargets';
+import type { ScheduledMatch, ScheduleResult } from './types';
 import type { Category, Court, Match } from '@/types';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -60,6 +52,7 @@ export interface RunScheduleParams {
   /** Per-category court budgets — used only in parallel_partitioned mode. */
   categoryCourtBudgets: Record<string, number>;
   isReflowContext: boolean;
+  /** Published times are kept by the server unless they are re-published; kept for the dialog. */
   allowPublishedChanges: boolean;
 }
 
@@ -75,463 +68,172 @@ export interface DraftSummary {
 // Composable
 // ─────────────────────────────────────────────────────────────────────────────
 
-const MAX_CAPACITY_GUARD_ITERATIONS = 24;
+const inScope = (match: Match, target: ScheduleTarget): boolean =>
+  match.categoryId === target.categoryId && (!target.levelId || match.levelId === target.levelId);
 
 export function useScheduleOrchestrator(
   tournamentId: string,
   courts: Court[],
   categories: Category[]
 ) {
-  // ── internal deps ──────────────────────────────────────────────────────────
-  const scheduler = useMatchScheduler();
   const matchStore = useMatchStore();
   const notificationStore = useNotificationStore();
-  const authStore = useAuthStore();
+  const scheduleStore = useMatchScheduleStore();
 
-  // ── reactive state ─────────────────────────────────────────────────────────
   const isRunning = ref(false);
   const isPublishing = ref(false);
   const lastResult = ref<DraftSummary | null>(null);
+  let lastScheduleVersion: number | undefined;
 
-  // ── derived ────────────────────────────────────────────────────────────────
-
-  /**
-   * All schedule targets across every provided category, resolved from the
-   * current match list.  When a category has generated leveling, each level
-   * produces its own target scope; otherwise the category itself is the scope.
-   */
+  /** Schedule targets of every category: one per generated level, else the category itself. */
   const scheduleTargets = computed<ScheduleTarget[]>(() =>
-    categories.flatMap((category) =>
-      resolveScheduleTargetsForCategory(category, matchStore.matches as Match[])
-    )
+    categories.flatMap((category) => resolveScheduleTargetsForCategory(category, matchStore.matches as Match[]))
   );
 
-  const hasDraft = computed(
-    () => Boolean(lastResult.value && lastResult.value.totalScheduled > 0)
-  );
+  const hasDraft = computed(() => Boolean(lastResult.value && lastResult.value.totalScheduled > 0));
 
-  // ── private helpers ────────────────────────────────────────────────────────
+  const activeCourts = (): Court[] =>
+    [...courts].filter((court) => court.status !== 'maintenance').sort((a, b) => a.number - b.number);
 
-  function getActiveCourts(): Court[] {
-    return [...courts]
-      .filter((court) => court.status !== 'maintenance')
-      .sort((a, b) => a.number - b.number);
-  }
+  const targetsOf = (categoryId: string): ScheduleTarget[] => {
+    const category = categories.find((c) => c.id === categoryId);
+    return category ? resolveScheduleTargetsForCategory(category, matchStore.matches as Match[]) : [{ categoryId }];
+  };
 
-  function getActiveCourtIds(): string[] {
-    return getActiveCourts().map((court) => court.id);
-  }
+  /** The draft rows of one scope after the server run (the store refetched the category's matches). */
+  const scheduledRows = (target: ScheduleTarget, durationMinutes: number, since: Date): ScheduledMatch[] => {
+    const courtNumber = new Map(courts.map((c) => [c.id, c.number]));
+    return matchStore.matches
+      .filter((m) => inScope(m, target) && m.plannedStartAt && m.plannedStartAt.getTime() >= since.getTime() && m.scheduleStatus !== 'published')
+      .sort((a, b) => (a.plannedStartAt as Date).getTime() - (b.plannedStartAt as Date).getTime())
+      .map((m, index) => {
+        const start = m.plannedStartAt as Date;
+        const courtId = m.plannedCourtId ?? m.courtId ?? '';
+        return {
+          matchId: m.id,
+          courtId,
+          courtNumber: courtNumber.get(courtId) ?? 0,
+          scheduledTime: start,
+          estimatedEndTime: m.plannedEndAt ?? new Date(start.getTime() + durationMinutes * 60_000),
+          sequence: index + 1,
+        };
+      });
+  };
 
-  function getCategoryName(categoryId: string): string {
-    return categories.find((c) => c.id === categoryId)?.name ?? categoryId;
-  }
-
-  function getTargetScopeLabel(target: ScheduleTarget): string {
-    if (!target.levelId) return getCategoryName(target.categoryId);
-    return `${getCategoryName(target.categoryId)} (${target.levelId})`;
-  }
-
-  function formatDateTime(date: Date): string {
-    return date.toLocaleString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      month: 'short',
-      day: 'numeric',
-    });
-  }
-
-  function buildCapacityOccupiedWindows(
-    targets: ScheduleTarget[],
-    fallbackDurationMinutes: number
-  ): OccupiedScheduleWindow[] {
-    return buildOccupiedWindows(matchStore.matches as Match[], {
-      fallbackDurationMinutes: Math.max(1, fallbackDurationMinutes),
-      excludeScopes: targets,
-    });
-  }
-
-  function notifyAdjustedStart(target: ScheduleTarget, from: Date, to: Date): void {
-    if (from.getTime() === to.getTime()) return;
-    notificationStore.showToast(
-      'warning',
-      `Start adjusted for ${getTargetScopeLabel(target)} from ${formatDateTime(from)} to ${formatDateTime(to)} to avoid overlap with existing draft/published schedule.`
-    );
-  }
-
-  async function scheduleCategoryWithConfig(
-    target: ScheduleTarget,
-    scheduleStart: Date,
-    courtIds: string[],
-    categoryConcurrency: number,
-    params: RunScheduleParams,
-    dryRun = false
-  ): Promise<ScheduleResult> {
-    return scheduler.scheduleMatches(tournamentId, {
-      categoryId: target.categoryId,
-      levelId: target.levelId,
+  /** Runs the server scheduler for one scope; returns its draft rows and refusals. */
+  const scheduleScope = async (target: ScheduleTarget, start: Date, courtIds: string[], params: RunScheduleParams): Promise<ScheduleResult> => {
+    const generated = await scheduleStore.generateSchedule(tournamentId, {
+      categoryIds: [target.categoryId],
+      ...(target.levelId ? { levelIds: [target.levelId] } : {}),
       courtIds,
-      startTime: scheduleStart,
+      startTime: start,
       matchDurationMinutes: params.matchDurationMinutes,
       bufferMinutes: params.bufferMinutes,
-      concurrency: categoryConcurrency,
-      respectDependencies: false,
-      reflowMode: params.isReflowContext,
-      allowPublishedChanges: params.isReflowContext ? params.allowPublishedChanges : false,
-      includeAssignedMatches: params.isReflowContext ? false : undefined,
-      dryRun,
+      respectLockedTimes: true,
     });
-  }
+    lastScheduleVersion = generated.scheduleVersion;
+    const scheduled = scheduledRows(target, params.matchDurationMinutes, start);
+    return {
+      scheduled,
+      unscheduled: generated.unscheduled.map((u) => ({ matchId: u.matchId, reason: u.reason })),
+      stats: {
+        totalMatches: generated.scheduledCount + generated.unscheduled.length,
+        scheduledCount: generated.scheduledCount,
+        unscheduledCount: generated.unscheduled.length,
+        courtUtilization: 0,
+        estimatedDuration: 0,
+      },
+    };
+  };
 
-  interface CapacityGuardRunResult {
-    result: ScheduleResult;
-    resolvedStart: Date;
-    shiftedFrom: Date | null;
-  }
+  const latestEnd = (rows: ScheduledMatch[]): Date | null =>
+    rows.reduce<Date | null>((latest, row) => (!latest || row.estimatedEndTime > latest ? row.estimatedEndTime : latest), null);
 
-  async function runWithCapacityGuard(
-    target: ScheduleTarget,
-    requestedStart: Date,
-    courtIds: string[],
-    categoryConcurrency: number,
-    availableCapacity: number,
-    occupiedWindows: OccupiedScheduleWindow[],
-    params: RunScheduleParams
-  ): Promise<CapacityGuardRunResult> {
-    const originalStart = new Date(requestedStart);
-    const scopedCapacity = Math.max(1, Math.floor(availableCapacity));
+  const merge = (results: ScheduleResult[], start: Date): ScheduleResult => {
+    const scheduled = results.flatMap((r) => r.scheduled);
+    const unscheduled = results.flatMap((r) => r.unscheduled);
+    const scheduledCount = results.reduce((sum, r) => sum + r.stats.scheduledCount, 0);
+    const end = latestEnd(scheduled);
+    return {
+      scheduled,
+      unscheduled,
+      stats: {
+        totalMatches: scheduledCount + unscheduled.length,
+        scheduledCount,
+        unscheduledCount: unscheduled.length,
+        courtUtilization: 0,
+        estimatedDuration: end ? Math.ceil((end.getTime() - start.getTime()) / 60_000) : 0,
+      },
+    };
+  };
 
-    if (occupiedWindows.length === 0) {
-      const directResult = await scheduleCategoryWithConfig(
-        target,
-        originalStart,
-        courtIds,
-        categoryConcurrency,
-        params
-      );
-      return { result: directResult, resolvedStart: originalStart, shiftedFrom: null };
-    }
-
-    let candidateStart = new Date(originalStart);
-    for (let attempt = 0; attempt < MAX_CAPACITY_GUARD_ITERATIONS; attempt += 1) {
-      const dryRunResult = await scheduleCategoryWithConfig(
-        target,
-        candidateStart,
-        courtIds,
-        categoryConcurrency,
-        params,
-        true
-      );
-
-      const candidateWindows = extractScheduledWindows(dryRunResult.scheduled);
-      if (candidateWindows.length === 0) {
-        const commitResult = await scheduleCategoryWithConfig(
-          target,
-          candidateStart,
-          courtIds,
-          categoryConcurrency,
-          params
-        );
-        return {
-          result: commitResult,
-          resolvedStart: candidateStart,
-          shiftedFrom:
-            candidateStart.getTime() === originalStart.getTime() ? null : originalStart,
-        };
-      }
-
-      const conflict = findCapacityConflict(occupiedWindows, candidateWindows, scopedCapacity);
-      if (!conflict) {
-        const commitResult = await scheduleCategoryWithConfig(
-          target,
-          candidateStart,
-          courtIds,
-          categoryConcurrency,
-          params
-        );
-        return {
-          result: commitResult,
-          resolvedStart: candidateStart,
-          shiftedFrom:
-            candidateStart.getTime() === originalStart.getTime() ? null : originalStart,
-        };
-      }
-
-      if (conflict.nextBoundaryMs <= candidateStart.getTime()) break;
-      candidateStart = new Date(conflict.nextBoundaryMs);
-    }
-
-    throw new Error(
-      'Unable to find non-conflicting schedule window with current court capacity'
-    );
-  }
-
-  // ── sequential scheduler ───────────────────────────────────────────────────
-
-  async function runSequentialSchedule(
-    targets: ScheduleTarget[],
-    start: Date,
-    params: RunScheduleParams
-  ): Promise<ScheduleResult> {
-    const activeCourtIds = getActiveCourtIds();
-    const effectiveConcurrency = Math.max(
-      1,
-      params.concurrency > 0
-        ? Math.min(params.concurrency, activeCourtIds.length)
-        : activeCourtIds.length
-    );
-
-    let totalScheduled = 0;
-    let totalUnscheduled = 0;
-    const allScheduled: ScheduleResult['scheduled'] = [];
-    const allUnscheduled: ScheduleResult['unscheduled'] = [];
-    let estimatedEndTime: Date | null = null;
-    let nextStart = new Date(start);
-    const occupiedWindows = buildCapacityOccupiedWindows(targets, params.matchDurationMinutes);
-
+  /** Scopes one after another on the same courts; each starts after the previous one ends (plus the buffer). */
+  const runSequential = async (targets: ScheduleTarget[], params: RunScheduleParams): Promise<ScheduleResult> => {
+    const courtIds = activeCourts().map((c) => c.id);
+    const limited = params.concurrency > 0 ? courtIds.slice(0, Math.min(params.concurrency, courtIds.length)) : courtIds;
+    const results: ScheduleResult[] = [];
+    let nextStart = new Date(params.startTime);
     for (const target of targets) {
-      const capacityResult = await runWithCapacityGuard(
-        target,
-        nextStart,
-        activeCourtIds,
-        effectiveConcurrency,
-        activeCourtIds.length,
-        occupiedWindows,
-        params
-      );
-      notifyAdjustedStart(target, nextStart, capacityResult.resolvedStart);
-      const result = capacityResult.result;
-
-      totalScheduled += result.stats.scheduledCount;
-      totalUnscheduled += result.stats.unscheduledCount;
-      allScheduled.push(
-        ...result.scheduled.map((item) => ({
-          ...item,
-          matchId: `${getTargetScopeLabel(target)} • ${item.matchId}`,
-        }))
-      );
-      allUnscheduled.push(
-        ...result.unscheduled.map((item) => ({
-          ...item,
-          matchId: `${getTargetScopeLabel(target)} • ${item.matchId}`,
-        }))
-      );
-
-      const targetEnd = result.scheduled.reduce<Date | null>((latest, item) => {
-        if (!latest || item.estimatedEndTime > latest) return item.estimatedEndTime;
-        return latest;
-      }, null);
-
-      if (targetEnd && (!estimatedEndTime || targetEnd > estimatedEndTime)) {
-        estimatedEndTime = targetEnd;
-      }
-
-      if (targetEnd) {
-        nextStart = new Date(targetEnd.getTime() + params.bufferMinutes * 60_000);
-      }
+      const result = await scheduleScope(target, nextStart, limited, params);
+      results.push(result);
+      const end = latestEnd(result.scheduled);
+      if (end) nextStart = new Date(end.getTime() + params.bufferMinutes * 60_000);
     }
+    return merge(results, params.startTime);
+  };
 
-    return {
-      scheduled: allScheduled,
-      unscheduled: allUnscheduled,
-      stats: {
-        totalMatches: totalScheduled + totalUnscheduled,
-        scheduledCount: totalScheduled,
-        unscheduledCount: totalUnscheduled,
-        courtUtilization: 0,
-        estimatedDuration: estimatedEndTime
-          ? Math.ceil((estimatedEndTime.getTime() - start.getTime()) / 60_000)
-          : 0,
-      },
-    };
-  }
-
-  // ── parallel-partitioned scheduler ────────────────────────────────────────
-
-  async function runParallelPartitionedSchedule(
-    targets: ScheduleTarget[],
-    start: Date,
-    params: RunScheduleParams,
-    categoryTargets: Map<string, ScheduleTarget[]>
-  ): Promise<ScheduleResult> {
-    const activeCourtIds = getActiveCourtIds();
-    const allScheduled: ScheduleResult['scheduled'] = [];
-    const allUnscheduled: ScheduleResult['unscheduled'] = [];
-    let totalScheduled = 0;
-    let totalUnscheduled = 0;
-    let estimatedEndTime: Date | null = null;
-    let courtCursor = 0;
-    const occupiedWindows = buildCapacityOccupiedWindows(targets, params.matchDurationMinutes);
-
+  /** Each category gets its own slice of the courts and starts at the same time. */
+  const runPartitioned = async (params: RunScheduleParams): Promise<ScheduleResult> => {
+    const courtIds = activeCourts().map((c) => c.id);
+    const results: ScheduleResult[] = [];
+    let cursor = 0;
     for (const categoryId of params.selectedCategoryIds) {
-      const courtBudget = Math.max(
-        0,
-        Math.floor(Number(params.categoryCourtBudgets[categoryId] ?? 0))
-      );
-      const partitionCourtIds = activeCourtIds.slice(courtCursor, courtCursor + courtBudget);
-      courtCursor += courtBudget;
-
-      if (partitionCourtIds.length === 0) {
-        throw new Error(
-          `No courts allocated for ${getCategoryName(categoryId)}`
-        );
+      const budget = Math.max(0, Math.floor(Number(params.categoryCourtBudgets[categoryId] ?? 0)));
+      const partition = courtIds.slice(cursor, cursor + budget);
+      cursor += budget;
+      if (partition.length === 0) {
+        throw new Error(`No courts allocated for ${categories.find((c) => c.id === categoryId)?.name ?? categoryId}`);
       }
-
-      const scopedTargets = categoryTargets.get(categoryId) ?? [{ categoryId }];
-      let categoryStart = new Date(start);
-      let categoryLatestEnd: Date | null = null;
-
-      for (const target of scopedTargets) {
-        const capacityResult = await runWithCapacityGuard(
-          target,
-          categoryStart,
-          partitionCourtIds,
-          partitionCourtIds.length,
-          partitionCourtIds.length,
-          occupiedWindows,
-          params
-        );
-        notifyAdjustedStart(target, categoryStart, capacityResult.resolvedStart);
-        const result = capacityResult.result;
-
-        totalScheduled += result.stats.scheduledCount;
-        totalUnscheduled += result.stats.unscheduledCount;
-        allScheduled.push(
-          ...result.scheduled.map((item) => ({
-            ...item,
-            matchId: `${getTargetScopeLabel(target)} • ${item.matchId}`,
-          }))
-        );
-        allUnscheduled.push(
-          ...result.unscheduled.map((item) => ({
-            ...item,
-            matchId: `${getTargetScopeLabel(target)} • ${item.matchId}`,
-          }))
-        );
-
-        const targetEnd = result.scheduled.reduce<Date | null>((latest, item) => {
-          if (!latest || item.estimatedEndTime > latest) return item.estimatedEndTime;
-          return latest;
-        }, null);
-
-        if (targetEnd) {
-          categoryStart = new Date(targetEnd.getTime() + params.bufferMinutes * 60_000);
-          if (!categoryLatestEnd || targetEnd > categoryLatestEnd) {
-            categoryLatestEnd = targetEnd;
-          }
-        }
-      }
-
-      if (categoryLatestEnd && (!estimatedEndTime || categoryLatestEnd > estimatedEndTime)) {
-        estimatedEndTime = categoryLatestEnd;
+      let start = new Date(params.startTime);
+      for (const target of targetsOf(categoryId)) {
+        const result = await scheduleScope(target, start, partition, params);
+        results.push(result);
+        const end = latestEnd(result.scheduled);
+        if (end) start = new Date(end.getTime() + params.bufferMinutes * 60_000);
       }
     }
+    return merge(results, params.startTime);
+  };
 
-    return {
-      scheduled: allScheduled,
-      unscheduled: allUnscheduled,
-      stats: {
-        totalMatches: totalScheduled + totalUnscheduled,
-        scheduledCount: totalScheduled,
-        unscheduledCount: totalUnscheduled,
-        courtUtilization: 0,
-        estimatedDuration: estimatedEndTime
-          ? Math.ceil((estimatedEndTime.getTime() - start.getTime()) / 60_000)
-          : 0,
-      },
-    };
-  }
-
-  // ── public API ─────────────────────────────────────────────────────────────
-
-  /**
-   * Execute the full schedule flow.
-   *
-   * 1. Optionally clear existing level-scoped draft times (schedule mode only)
-   * 2. Run sequential or parallel-partitioned scheduling
-   * 3. Persist the DraftSummary to lastResult
-   * 4. Emit toast notifications
-   * 5. Return the raw ScheduleResult so the dialog can emit('scheduled', …)
-   */
+  /** Runs the schedule (sequential or partitioned), keeps the draft summary and toasts the outcome. */
   async function run(params: RunScheduleParams): Promise<ScheduleResult> {
-    const resolvedTargets = params.selectedCategoryIds.flatMap((categoryId) => {
-      const category = categories.find((c) => c.id === categoryId);
-      if (!category) return [];
-      return resolveScheduleTargetsForCategory(category, matchStore.matches as Match[]);
-    });
-
-    const isParallelPartitioned =
-      params.mode === 'parallel_partitioned' && params.selectedCategoryIds.length > 1;
+    const targets = params.selectedCategoryIds.flatMap(targetsOf);
+    const partitioned = params.mode === 'parallel_partitioned' && params.selectedCategoryIds.length > 1;
 
     isRunning.value = true;
     lastResult.value = null;
-
     try {
-      // Step 1: clear existing level-scoped draft times (schedule mode only)
-      const levelTargets = resolvedTargets.filter(
-        (target): target is ScheduleTarget & { levelId: string } => Boolean(target.levelId)
-      );
-
-      if (!params.isReflowContext && levelTargets.length > 0) {
-        await clearTimedScheduleScopes(tournamentId, levelTargets);
-      }
-
-      // Step 2: run the chosen scheduling strategy
-      const start = params.startTime;
-
-      let result: ScheduleResult;
-
-      if (isParallelPartitioned) {
-        const categoryTargetsMap = new Map<string, ScheduleTarget[]>(
-          params.selectedCategoryIds.map((categoryId) => {
-            const category = categories.find((c) => c.id === categoryId);
-            const targets = category
-              ? resolveScheduleTargetsForCategory(category, matchStore.matches as Match[])
-              : [{ categoryId }];
-            return [categoryId, targets];
-          })
-        );
-        result = await runParallelPartitionedSchedule(
-          resolvedTargets,
-          start,
-          params,
-          categoryTargetsMap
-        );
-      } else {
-        result = await runSequentialSchedule(resolvedTargets, start, params);
-      }
-
-      // Step 3: compute aggregate end time and store summary
-      const estimatedEndTime = result.scheduled.reduce<Date | null>((latest, item) => {
-        if (!latest || item.estimatedEndTime > latest) return item.estimatedEndTime;
-        return latest;
-      }, null);
-
+      const result = partitioned ? await runPartitioned(params) : await runSequential(targets, params);
       lastResult.value = {
         totalScheduled: result.stats.scheduledCount,
         totalUnscheduled: result.stats.unscheduledCount,
-        estimatedEndTime,
+        estimatedEndTime: latestEnd(result.scheduled),
         unscheduledList: result.unscheduled,
         scheduledCategoryIds: [...params.selectedCategoryIds],
       };
-
-      // Step 4: toast
       if (result.stats.unscheduledCount > 0) {
         notificationStore.showToast(
           'warning',
           `Draft updated: ${result.stats.scheduledCount} matches scheduled, ${result.stats.unscheduledCount} unscheduled`
         );
       } else {
-        notificationStore.showToast(
-          'success',
-          `Draft updated: ${result.stats.scheduledCount} matches scheduled`
-        );
+        notificationStore.showToast('success', `Draft updated: ${result.stats.scheduledCount} matches scheduled`);
       }
-
       return result;
     } catch (error) {
       notificationStore.showToast(
         'error',
-        error instanceof Error
+        error instanceof Error && error.message
           ? error.message
           : params.isReflowContext
             ? 'Failed to re-schedule matches'
@@ -543,26 +245,20 @@ export function useScheduleOrchestrator(
     }
   }
 
-  /**
-   * Publish the last draft by flipping scheduleStatus → 'published'.
-   * Returns the published count.
-   */
+  /** Publishes the draft of the given categories (POST /schedule/publish). */
   async function publish(categoryIds: string[]): Promise<{ publishedCount: number }> {
-    const uid = authStore.currentUser?.id ?? 'unknown';
     isPublishing.value = true;
     try {
-      const result = await publishSchedule(tournamentId, categoryIds, uid);
+      const result = await scheduleStore.publishSchedule(tournamentId, categoryIds, lastScheduleVersion);
       notificationStore.showToast('success', `Published schedule (${result.publishedCount} matches)`);
       return result;
     } catch (error) {
-      notificationStore.showToast('error', 'Failed to publish schedule');
+      notificationStore.showToast('error', error instanceof Error && error.message ? error.message : 'Failed to publish schedule');
       throw error;
     } finally {
       isPublishing.value = false;
     }
   }
-
-  // ── exposed API ────────────────────────────────────────────────────────────
 
   return {
     /** Computed schedule targets for ALL provided categories. */

@@ -8,8 +8,8 @@ import {
   quickPickSizes,
   nearestBracketSize,
 } from '@courtmastr/domain';
-import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
+import { useBracketStore } from '@/stores/brackets';
 import type { QualifierCutMode } from '@/types';
 
 // ---------------------------------------------------------------------------
@@ -31,7 +31,7 @@ const emit = defineEmits<{
 // Store / composable instances
 // ---------------------------------------------------------------------------
 const poolLeveling = usePoolLeveling();
-const tournamentStore = useTournamentStore();
+const bracketStore = useBracketStore();
 const notificationStore = useNotificationStore();
 
 // ---------------------------------------------------------------------------
@@ -110,7 +110,7 @@ async function generate() {
   if (!canGenerate.value || !preview.value) return;
   isGenerating.value = true;
   try {
-    await tournamentStore.generatePoolEliminationBracket(
+    await bracketStore.generatePoolEliminationBracket(
       props.tournamentId,
       props.categoryId,
       {

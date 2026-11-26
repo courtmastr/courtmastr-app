@@ -7,6 +7,8 @@ import { useRegistrationStore } from '@/stores/registrations';
 import { useNotificationStore } from '@/stores/notifications';
 import { useActivityStore } from '@/stores/activities';
 import { useAuthStore } from '@/stores/auth';
+import { useCourtQueueStore } from '@/stores/courtQueue';
+import { useMatchScheduleStore } from '@/stores/schedule';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useMatchSlotState } from '@/composables/useMatchSlotState';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
@@ -26,7 +28,7 @@ import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
 import type { Match, LevelDefinition } from '@/types';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
-import type { ScheduleResult } from '@/composables/useMatchScheduler';
+import type { ScheduleResult } from '@/scheduling/types';
 import {
   buildScheduleExportRows,
   downloadScheduleAsExcel,
@@ -40,12 +42,13 @@ import {
   parseScheduleQueryLayout,
   parseScheduleQueryPublicState,
 } from './matchControlScheduleQuery';
-import { saveDragReschedule } from '@/scheduling/useScheduleStore';
 import { logger } from '@/utils/logger';
 
 const route = useRoute();
 const router = useRouter();
 const tournamentStore = useTournamentStore();
+const scheduleStore = useMatchScheduleStore();
+const courtQueueStore = useCourtQueueStore();
 const matchStore = useMatchStore();
 const registrationStore = useRegistrationStore();
 const notificationStore = useNotificationStore();
@@ -601,7 +604,7 @@ onMounted(async () => {
   registrationStore.subscribePlayers(tournamentId.value);
   activityStore.subscribeActivities(tournamentId.value);
 
-  setTimeout(() => matchStore.checkAndFixConsistency(tournamentId.value), 2000);
+  setTimeout(() => courtQueueStore.checkAndFixConsistency(tournamentId.value), 2000);
 });
 
 onUnmounted(() => {
@@ -915,7 +918,7 @@ async function confirmSchedulePublishNow(): Promise<void> {
 
   schedulePublishLoading.value = true;
   try {
-    await matchStore.saveManualPlannedTime(
+    await scheduleStore.saveManualPlannedTime(
       tournamentId.value,
       schedulePublishMatch.value.id,
       plannedStart,
@@ -924,7 +927,7 @@ async function confirmSchedulePublishNow(): Promise<void> {
       schedulePublishMatch.value.categoryId,
       schedulePublishMatch.value.levelId
     );
-    await matchStore.publishMatchSchedule(
+    await scheduleStore.publishMatchSchedule(
       tournamentId.value,
       schedulePublishMatch.value.id,
       schedulePublishMatch.value.categoryId,
@@ -951,7 +954,7 @@ async function onDragReschedule(payload: {
   newCourtId: string;
 }) {
   try {
-    await saveDragReschedule({
+    await scheduleStore.saveDragReschedule({
       tournamentId: tournamentId.value,
       ...payload,
     });
@@ -978,7 +981,7 @@ async function confirmReleaseCourt() {
   try {
     if (match) {
       const shouldClearInProgressState = match.status === 'in_progress' && releaseScoreHandling.value === 'clear';
-      await matchStore.unscheduleMatch(
+      await courtQueueStore.unscheduleMatch(
         tournamentId.value,
         match.id,
         match.categoryId,
@@ -1067,7 +1070,7 @@ async function confirmResetSchedule(): Promise<void> {
 
   resettingSchedule.value = true;
   try {
-    const result = await tournamentStore.resetScheduleForCategory(
+    const result = await scheduleStore.resetScheduleForCategory(
       tournamentId.value,
       categoryIdsToReset
     );
@@ -1173,7 +1176,7 @@ watch(
     }
 
     try {
-      await matchStore.assignCourt(
+      await courtQueueStore.assignCourt(
         tournamentId.value,
         match.id,
         court.id,
@@ -1202,7 +1205,7 @@ const matchToUnschedule = ref<QueueMatchRef | null>(null);
 async function confirmConsistencyCheck() {
   showConsistencyDialog.value = false;
   try {
-    await matchStore.checkAndFixConsistency(tournamentId.value);
+    await courtQueueStore.checkAndFixConsistency(tournamentId.value);
     notificationStore.showToast('success', 'Data consistency check completed');
   } catch (error) {
     logger.error('Consistency check failed:', error);
@@ -1228,7 +1231,7 @@ async function confirmUnschedule(): Promise<void> {
   const { matchId, categoryId, levelId } = ref;
 
   try {
-    await matchStore.unscheduleMatch(
+    await courtQueueStore.unscheduleMatch(
       tournamentId.value,
       matchId,
       categoryId,

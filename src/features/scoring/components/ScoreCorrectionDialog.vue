@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import type { GameScore, ScoringConfig } from '@/types';
-import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
+import { useScoringStore } from '@/stores/scoring';
 import GameScoreEditor from './GameScoreEditor.vue';
 import { getGamesNeeded, validateCompletedGameScore } from '@courtmastr/domain';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
@@ -19,7 +19,7 @@ interface Props {
 const props = defineProps<Props>();
 const emit = defineEmits(['update:modelValue', 'corrected']);
 
-const matchStore = useMatchStore();
+const scoringStore = useScoringStore();
 const notificationStore = useNotificationStore();
 const { getParticipantName } = useParticipantResolver();
 
@@ -161,7 +161,7 @@ async function submitCorrection() {
   isSubmitting.value = true;
 
   try {
-    await matchStore.correctMatchScore(
+    await scoringStore.correctMatchScore(
       props.tournamentId,
       props.match.id,
       {
@@ -181,7 +181,7 @@ async function submitCorrection() {
     showDialog.value = false;
   } catch (err) {
     logger.error('Error correcting score:', err);
-    notificationStore.showToast('error', 'Failed to correct score');
+    notificationStore.showToast('error', err instanceof Error ? `Failed to correct score: ${err.message}` : 'Failed to correct score');
   } finally {
     isSubmitting.value = false;
   }

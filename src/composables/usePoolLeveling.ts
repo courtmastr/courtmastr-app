@@ -1,13 +1,8 @@
 import { computed, ref } from 'vue';
-import {
-  db,
-  doc,
-  getDoc,
-  getDocs,
-  collection,
-  query,
-  where,
-} from '@/services/firebase';
+import { useBracketStore } from '@/stores/brackets';
+import { useRegistrationStore } from '@/stores/registrations';
+import { useTournamentStore } from '@/stores/tournaments';
+import { toPoolStoredShapes } from '@/features/brackets/utils/bracketData';
 import type {
   Category,
   LevelingMode,
@@ -31,118 +26,48 @@ import {
   type PoolStoredScore,
 } from '@courtmastr/domain';
 
-// Pure pool-leveling rules live in @courtmastr/domain (ADR-001 E4); this composable keeps the Firestore fetch.
-type StoredRound = PoolStoredRound;
-type StoredGroup = PoolStoredGroup;
-type StoredMatch = PoolStoredMatch;
-type StoredScore = PoolStoredScore;
-
-interface StoredStage {
-  id: number | string;
-  type?: 'single_elimination' | 'double_elimination' | 'round_robin';
-}
-
-interface StoredParticipant {
-  id: number;
-  name: string; // registrationId
-}
+// Pure pool-leveling rules live in @courtmastr/domain (ADR-001 E4); this composable reads the pool stage from the
+// API bracket (GET .../bracket) and the registrations and players from their stores.
 
 interface PoolData {
   category: Category;
   registrations: Registration[];
   players: Player[];
-  participants: StoredParticipant[];
-  groups: StoredGroup[];
-  rounds: StoredRound[];
-  matches: StoredMatch[];
-  scoresByMatchId: Map<string, StoredScore>;
-}
-
-function asArray<T>(value: T[] | null): T[] {
-  return Array.isArray(value) ? value : [];
+  participantById: Map<number, string>;
+  groups: PoolStoredGroup[];
+  rounds: PoolStoredRound[];
+  matches: PoolStoredMatch[];
+  scoresByMatchId: Map<string, PoolStoredScore>;
 }
 
 async function fetchPoolData(tournamentId: string, categoryId: string): Promise<PoolData> {
-  const categoryDoc = await getDoc(doc(db, 'tournaments', tournamentId, 'categories', categoryId));
-  if (!categoryDoc.exists()) {
-    throw new Error('Category not found');
-  }
+  const tournamentStore = useTournamentStore();
+  const registrationStore = useRegistrationStore();
+  const bracketStore = useBracketStore();
 
-  const category = {
-    ...(categoryDoc.data() as Omit<Category, 'id'>),
-    id: categoryDoc.id,
-  } as Category;
+  if (!tournamentStore.categories.some((c) => c.id === categoryId)) await tournamentStore.fetchTournament(tournamentId);
+  const category = tournamentStore.categories.find((c) => c.id === categoryId);
+  if (!category) throw new Error('Category not found');
 
-  const [registrationSnap, playerSnap, stageSnap, participantSnap, matchSnap, roundSnap, groupSnap, scoreSnap] =
-    await Promise.all([
-      getDocs(
-        query(
-          collection(db, 'tournaments', tournamentId, 'registrations'),
-          where('categoryId', '==', categoryId),
-          where('status', 'in', ['approved', 'checked_in'])
-        )
-      ),
-      getDocs(collection(db, 'tournaments', tournamentId, 'players')),
-      getDocs(collection(db, 'tournaments', tournamentId, 'categories', categoryId, 'stage')),
-      getDocs(collection(db, 'tournaments', tournamentId, 'categories', categoryId, 'participant')),
-      getDocs(collection(db, 'tournaments', tournamentId, 'categories', categoryId, 'match')),
-      getDocs(collection(db, 'tournaments', tournamentId, 'categories', categoryId, 'round')),
-      getDocs(collection(db, 'tournaments', tournamentId, 'categories', categoryId, 'group')),
-      getDocs(collection(db, 'tournaments', tournamentId, 'categories', categoryId, 'match_scores')),
-    ]);
-
-  const stages = stageSnap.docs.map((docSnap) => ({
-    ...(docSnap.data() as Omit<StoredStage, 'id'>),
-    id: docSnap.id,
-  })) as StoredStage[];
-
-  const poolStage = category.poolStageId !== null && category.poolStageId !== undefined
-    ? stages.find((stage) => Number(stage.id) === Number(category.poolStageId))
-    : stages.find((stage) => stage.type === 'round_robin');
-
-  if (!poolStage) {
-    throw new Error('Pool stage not found. Generate pool stage first.');
-  }
-
-  const poolStageId = Number(poolStage.id);
-  const matches = asArray(matchSnap.docs.map((docSnap) => ({
-    ...(docSnap.data() as Omit<StoredMatch, 'id'>),
-    id: docSnap.id,
-  }) as StoredMatch)).filter((match) => Number(match.stage_id) === poolStageId);
-
-  const rounds = asArray(roundSnap.docs.map((docSnap) => ({
-    ...(docSnap.data() as Omit<StoredRound, 'id'>),
-    id: docSnap.id,
-  }) as StoredRound)).filter((round) => Number((round as { stage_id?: number | string }).stage_id ?? poolStageId) === poolStageId);
-
-  const groups = asArray(groupSnap.docs.map((docSnap) => ({
-    ...(docSnap.data() as Omit<StoredGroup, 'id'>),
-    id: docSnap.id,
-  }) as StoredGroup)).filter((group) => Number((group as { stage_id?: number | string }).stage_id ?? poolStageId) === poolStageId);
+  const [bracket] = await Promise.all([
+    bracketStore.fetchBracket(tournamentId, categoryId),
+    registrationStore.fetchRegistrations(tournamentId),
+    registrationStore.fetchPlayers(tournamentId),
+  ]);
+  const shapes = bracket ? toPoolStoredShapes(bracket, category.poolStageId) : null;
+  if (!shapes) throw new Error('Pool stage not found. Generate pool stage first.');
 
   return {
     category,
-    registrations: registrationSnap.docs.map((docSnap) => ({
-      ...(docSnap.data() as Omit<Registration, 'id'>),
-      id: docSnap.id,
-    })) as Registration[],
-    players: playerSnap.docs.map((docSnap) => ({
-      ...(docSnap.data() as Omit<Player, 'id'>),
-      id: docSnap.id,
-    })) as Player[],
-    participants: participantSnap.docs.map((docSnap) => ({
-      ...(docSnap.data() as Omit<StoredParticipant, 'id'>),
-      id: Number((docSnap.data() as { id?: number | string }).id ?? docSnap.id),
-    })) as StoredParticipant[],
-    groups,
-    rounds,
-    matches,
-    scoresByMatchId: new Map<string, StoredScore>(
-      scoreSnap.docs.map((docSnap) => [
-        docSnap.id,
-        { ...(docSnap.data() as Omit<StoredScore, 'id'>), id: docSnap.id },
-      ])
+    registrations: registrationStore.registrations.filter(
+      (r) => r.categoryId === categoryId && (r.status === 'approved' || r.status === 'checked_in'),
     ),
+    players: registrationStore.players,
+    participantById: shapes.participantById,
+    groups: shapes.groups,
+    rounds: shapes.rounds,
+    matches: shapes.matches,
+    scoresByMatchId: shapes.scoresByMatchId,
   };
 }
 
@@ -167,16 +92,14 @@ export function usePoolLeveling() {
 
       logger.debug('[usePoolLeveling] Pool data fetched:', {
         registrations: poolData.registrations.length,
-        participants: poolData.participants.length,
+        participants: poolData.participantById.size,
         matches: poolData.matches.length,
         groups: poolData.groups.length,
         scores: poolData.scoresByMatchId.size,
         poolStageId: poolData.category.poolStageId,
       });
 
-      const participantById = new Map<number, string>(
-        poolData.participants.map((participant) => [participant.id, participant.name])
-      );
+      const { participantById } = poolData;
       const { pools, participantPoolByRegistrationId, poolLabelById } = buildPoolSummaries(
         poolData.matches,
         poolData.rounds,

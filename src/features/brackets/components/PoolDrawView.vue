@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import type { Match } from '@/types';
-import { collection, getDocs, db } from '@/services/firebase';
 import { useMatchStore } from '@/stores/matches';
+import { useBracketStore } from '@/stores/brackets';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
@@ -34,11 +34,12 @@ const registrationStore = useRegistrationStore();
 const { getParticipantName } = useParticipantResolver();
 const { getRankBadgeColor } = useMatchDisplay();
 
-async function fetchGroups() {
-  const snap = await getDocs(
-    collection(db, 'tournaments', props.tournamentId, 'categories', props.categoryId, 'group'),
-  );
-  groups.value = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as StoredGroup[];
+const bracketStore = useBracketStore();
+
+/** The pool groups come with the category's bracket (GET .../bracket). */
+async function fetchGroups(): Promise<void> {
+  const bracket = await bracketStore.fetchBracket(props.tournamentId, props.categoryId);
+  groups.value = (bracket?.groups ?? []).map((g) => ({ id: String(g.id), number: g.number, stage_id: g.stageId }));
 }
 
 const groupLabelById = computed(() => {

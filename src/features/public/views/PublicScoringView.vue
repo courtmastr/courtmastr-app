@@ -4,6 +4,8 @@ import { useRoute } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
+import { useScoringStore } from '@/stores/scoring';
+import { useNotificationStore } from '@/stores/notifications';
 import { usePwaInstallPrompt } from '@/composables/usePwaInstallPrompt';
 import { useMatchScopeLabels } from '@/composables/useMatchScopeLabels';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
@@ -17,6 +19,8 @@ import { logger } from '@/utils/logger';
 
 const route = useRoute();
 const tournamentStore = useTournamentStore();
+const scoringStore = useScoringStore();
+const notificationStore = useNotificationStore();
 const matchStore = useMatchStore();
 const registrationStore = useRegistrationStore();
 const { getParticipantName } = useParticipantResolver();
@@ -158,18 +162,16 @@ async function addPoint(participant: 'participant1' | 'participant2') {
     if (selectedMatch.value.status === 'ready' && !hasAutoStartedMatch.value) {
       hasAutoStartedMatch.value = true; // Set flag BEFORE starting to prevent duplicates
       isStartingMatch.value = true;
-      await matchStore.startMatch(
+      await scoringStore.startMatch(
         tournamentId.value,
         selectedMatch.value.id,
         selectedMatch.value.categoryId,
         selectedMatch.value.levelId
       );
       isStartingMatch.value = false;
-      // Wait for Firestore to sync the status change
-      await new Promise(resolve => setTimeout(resolve, 300));
     }
 
-    await matchStore.updateScore(
+    await scoringStore.updateScore(
       tournamentId.value,
       selectedMatch.value.id,
       participant,
@@ -177,8 +179,11 @@ async function addPoint(participant: 'participant1' | 'participant2') {
       selectedMatch.value.levelId
     );
   } catch (error) {
+    // Every refused tap is shown (UI-01); queued taps are kept and replayed by the outbox.
     logger.error('Failed to update score:', error);
+    notificationStore.showToast('error', error instanceof Error ? `Point not recorded: ${error.message}` : 'Point not recorded');
   } finally {
+    isStartingMatch.value = false;
     isUpdatingScore.value = false;
   }
 }
@@ -188,7 +193,7 @@ async function removePoint(participant: 'participant1' | 'participant2') {
 
   isUpdatingScore.value = true;
   try {
-    await matchStore.decrementScore(
+    await scoringStore.decrementScore(
       tournamentId.value,
       selectedMatch.value.id,
       participant,
@@ -196,8 +201,11 @@ async function removePoint(participant: 'participant1' | 'participant2') {
       selectedMatch.value.levelId
     );
   } catch (error) {
+    // Every refused tap is shown (UI-01); queued taps are kept and replayed by the outbox.
     logger.error('Failed to update score:', error);
+    notificationStore.showToast('error', error instanceof Error ? `Point not recorded: ${error.message}` : 'Point not recorded');
   } finally {
+    isStartingMatch.value = false;
     isUpdatingScore.value = false;
   }
 }

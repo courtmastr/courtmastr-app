@@ -511,6 +511,17 @@ export interface Match {
   courtName?: string;
   score?: string;
   calledAt?: Date;
+  /** Display names resolved server-side (staff Match projection). */
+  participant1Name?: string;
+  participant2Name?: string;
+  /** brackets-manager numeric match id within its scope (informational, for bracket rendering). */
+  bracketMatchId?: string;
+  queuePosition?: number | null;
+  queuedAt?: Date;
+  /** Optimistic-concurrency version (the ETag); sent back as If-Match on commands. */
+  version?: number;
+  /** Sequence number of the last applied scoring event; the next point uses lastSeq + 1. */
+  lastSeq?: number;
   createdAt: Date;
   updatedAt: Date;
 }
