@@ -15,12 +15,13 @@
     "seed": "node dev/run.mjs dev/seed.ts"
   },
   "dependencies": {
-    "@courtmastr/domain": "*",
-    "@courtmastr/api-schema": "*",
-    "@courtmastr/api-types": "*",
     "@aws-lambda-powertools/logger": "^2.37.0",
     "@aws-sdk/client-dynamodb": "^3.1178.0",
+    "@aws-sdk/client-ssm": "^3.1178.0",
     "@aws-sdk/lib-dynamodb": "^3.1178.0",
+    "@courtmastr/api-schema": "*",
+    "@courtmastr/api-types": "*",
+    "@courtmastr/domain": "*",
     "aws-jwt-verify": "^5.2.1"
   },
   "devDependencies": {
