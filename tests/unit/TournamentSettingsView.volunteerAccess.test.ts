@@ -15,9 +15,8 @@ const mockDeps = vi.hoisted(() => ({
   back: vi.fn(),
   advanceState: vi.fn(),
   transitionTo: vi.fn(),
-  callableFactory: vi.fn(),
   setVolunteerPin: vi.fn(),
-  revealVolunteerPin: vi.fn(),
+  fetchVolunteerAccess: vi.fn(),
   assertCanEditScoring: vi.fn(),
 }));
 
@@ -83,6 +82,10 @@ vi.mock('@/stores/tournaments', () => ({
     deleteTournament: mockDeps.deleteTournament,
     addOrganizer: mockDeps.addOrganizer,
     removeOrganizer: mockDeps.removeOrganizer,
+    members: [{ userId: 'user-1', displayName: 'Owner', role: 'organizer', isOwner: true }],
+    fetchVolunteerAccess: mockDeps.fetchVolunteerAccess,
+    setVolunteerPin: mockDeps.setVolunteerPin,
+    saveTournamentBranding: vi.fn(),
   }),
 }));
 
@@ -97,6 +100,8 @@ vi.mock('@/stores/auth', () => ({
     currentUser: { id: 'user-1' },
     userRole: 'admin',
     isAdmin: true,
+    isSuperAdmin: false,
+    canManageTournament: () => true,
   }),
 }));
 
@@ -132,13 +137,9 @@ vi.mock('@courtmastr/domain', async (importOriginal) => ({
   }),
 }));
 
-vi.mock('@/services/firebase', () => ({
-  functions: { __mock: true },
-  httpsCallable: mockDeps.callableFactory,
-}));
 
 interface TournamentSettingsVm {
-  volunteerAccessForms: Record<string, { pin: string }>;
+  volunteerAccessForms: Record<string, { pin: string; pinRevision?: number; revealedPin?: string; showRevealedPin?: boolean }>;
   saveVolunteerPin: (role: 'checkin' | 'scorekeeper') => Promise<void>;
 }
 
@@ -193,25 +194,9 @@ describe('TournamentSettingsView volunteer access', () => {
     mockDeps.transitionTo.mockReset();
     mockDeps.assertCanEditScoring.mockReset();
     mockDeps.setVolunteerPin.mockReset().mockResolvedValue({
-      data: {
-        role: 'checkin',
-        enabled: true,
-        pinRevision: 2,
-        maskedPin: '**29',
-      },
+      access: { enabled: true, pinRevision: 2 },
     });
-    mockDeps.revealVolunteerPin.mockReset();
-    mockDeps.callableFactory.mockReset().mockImplementation((_functions: unknown, name: string) => {
-      if (name === 'setVolunteerPin') {
-        return mockDeps.setVolunteerPin;
-      }
-
-      if (name === 'revealVolunteerPin') {
-        return mockDeps.revealVolunteerPin;
-      }
-
-      return vi.fn();
-    });
+    mockDeps.fetchVolunteerAccess.mockReset().mockResolvedValue({});
   });
 
   it('parses startDate as local midnight and endDate as local end-of-day on save', async () => {
@@ -302,7 +287,25 @@ describe('TournamentSettingsView volunteer access', () => {
     );
   });
 
-  it('saves a check-in PIN through the callable and refreshes the tournament', async () => {
+  it('saves a check-in PIN through the volunteer-access API', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const vm = wrapper.vm as unknown as TournamentSettingsVm;
+
+    expect(mockDeps.fetchVolunteerAccess).toHaveBeenCalledWith('t1');
+
+    vm.volunteerAccessForms.checkin.pin = '482913';
+    await vm.saveVolunteerPin('checkin');
+
+    expect(mockDeps.setVolunteerPin).toHaveBeenCalledWith('t1', 'checkin', {
+      enabled: true,
+      pin: '482913',
+    });
+    expect(vm.volunteerAccessForms.checkin.pinRevision).toBe(2);
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Check-in PIN saved');
+  });
+
+  it('rejects PINs shorter than six digits before calling the API', async () => {
     const wrapper = mountView();
     await flushPromises();
     const vm = wrapper.vm as unknown as TournamentSettingsVm;
@@ -310,13 +313,20 @@ describe('TournamentSettingsView volunteer access', () => {
     vm.volunteerAccessForms.checkin.pin = '4829';
     await vm.saveVolunteerPin('checkin');
 
-    expect(mockDeps.setVolunteerPin).toHaveBeenCalledWith({
-      tournamentId: 't1',
-      role: 'checkin',
-      pin: '4829',
-      enabled: true,
-    });
-    expect(mockDeps.fetchTournament).toHaveBeenCalledWith('t1');
-    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Check-in PIN saved');
+    expect(mockDeps.setVolunteerPin).not.toHaveBeenCalled();
+    expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'PIN must be 6 to 8 digits');
+  });
+
+  it('generates a PIN on the server and shows it once', async () => {
+    mockDeps.setVolunteerPin.mockResolvedValueOnce({ access: { enabled: true, pinRevision: 3 }, pin: '731905' });
+    const wrapper = mountView();
+    await flushPromises();
+    const vm = wrapper.vm as unknown as TournamentSettingsVm & { generateVolunteerPin: (role: 'checkin') => Promise<void> };
+
+    await vm.generateVolunteerPin('checkin');
+
+    expect(mockDeps.setVolunteerPin).toHaveBeenCalledWith('t1', 'checkin', { enabled: true, generate: true });
+    expect(vm.volunteerAccessForms.checkin.revealedPin).toBe('731905');
+    expect(vm.volunteerAccessForms.checkin.showRevealedPin).toBe(true);
   });
 });

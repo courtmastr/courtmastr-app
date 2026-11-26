@@ -94,7 +94,7 @@ onMounted(async () => {
       return;
     }
     org.value = result;
-    await orgStore.fetchOrgTournaments(result.id);
+    await orgStore.fetchPublicOrgTournaments(result.slug);
     tournaments.value = orgStore.orgTournaments;
   } catch {
     notFound.value = true;

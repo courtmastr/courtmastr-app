@@ -18,8 +18,8 @@ const recentOrgs = computed(() =>
 const statTiles = computed(() => [
   { label: 'Total Orgs', value: stats.value?.totalOrgs ?? '—', icon: 'mdi-domain' },
   { label: 'Active Tournaments', value: stats.value?.activeTournaments ?? '—', icon: 'mdi-trophy' },
-  { label: 'Total Players', value: stats.value?.totalPlayers ?? '—', icon: 'mdi-account-group' },
-  { label: 'New Orgs (30d)', value: stats.value?.newOrgsLast30Days ?? '—', icon: 'mdi-domain-plus' },
+  { label: 'Total Users', value: stats.value?.totalUsers ?? '—', icon: 'mdi-account-group' },
+  { label: 'New Tournaments (30d)', value: stats.value?.newTournamentsLast30Days ?? '—', icon: 'mdi-trophy-variant' },
 ])
 
 onMounted(async () => {

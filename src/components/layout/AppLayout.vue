@@ -173,8 +173,8 @@ function getRoleBadgeColor(role: string): string {
   }
 }
 
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { api, call, isApiError, newIdempotencyKey } from '@/services/api';
+import { uploadFile } from '@/services/uploads';
 import { logger } from '@/utils/logger';
 
 const showBugDialog = ref(false);
@@ -230,18 +230,11 @@ function triggerFileInput() {
   fileInput.value?.click();
 }
 
+/** Screenshots go through the upload flow (purpose bug_screenshot) and attach to the report by id. */
 async function uploadScreenshot(): Promise<string | null> {
   if (!screenshotFile.value) return null;
-
-  const storage = getStorage();
-  const timestamp = Date.now();
-  const filename = `bug-reports/${authStore.currentUser?.id || 'anonymous'}/${timestamp}_${screenshotFile.value.name}`;
-  const fileRef = storageRef(storage, filename);
-
-  await uploadBytes(fileRef, screenshotFile.value);
-  const downloadUrl = await getDownloadURL(fileRef);
-
-  return downloadUrl;
+  const { uploadId } = await uploadFile(screenshotFile.value, { purpose: 'bug_screenshot' });
+  return uploadId;
 }
 
 async function submitBugReport() {
@@ -250,16 +243,19 @@ async function submitBugReport() {
   bugSubmitting.value = true;
 
   try {
-    const screenshotUrl = await uploadScreenshot();
-    const functions = getFunctions();
-    const submitBug = httpsCallable(functions, 'submitBugReport');
-
-    await submitBug({
-      description: bugDescription.value.trim(),
-      pageUrl: window.location.href,
-      browserInfo: navigator.userAgent,
-      screenshotUrl,
-    });
+    const screenshotUploadId = await uploadScreenshot();
+    await call(
+      api.POST('/bug-reports', {
+        params: { header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: {
+          description: bugDescription.value.trim(),
+          pageUrl: window.location.href,
+          browserInfo: navigator.userAgent.slice(0, 500),
+          screenshotUploadId: screenshotUploadId ?? undefined,
+        },
+      }),
+      { toast: false },
+    );
 
     notificationStore.showToast('success', 'Bug report submitted! Thank you for your feedback.');
     showBugDialog.value = false;
@@ -269,7 +265,7 @@ async function submitBugReport() {
     logger.error('Error submitting bug report:', error);
     notificationStore.showToast(
       'error',
-      error instanceof Error ? error.message : 'Failed to submit bug report. Please try again.'
+      isApiError(error) ? error.userMessage : error instanceof Error ? error.message : 'Failed to submit bug report. Please try again.'
     );
   } finally {
     bugSubmitting.value = false;

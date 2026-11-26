@@ -1,26 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Category, Court } from '@/types';
+import { apiOk } from '@tests/setup/mockApi';
 
-const mockDeps = vi.hoisted(() => {
-  const query = vi.fn();
-  const collection = vi.fn();
-  const where = vi.fn();
-  const getDocs = vi.fn();
-  const updateDoc = vi.fn();
-  const doc = vi.fn();
-  const serverTimestamp = vi.fn();
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-  return {
-    query,
-    collection,
-    where,
-    getDocs,
-    updateDoc,
-    doc,
-    serverTimestamp,
-  };
-});
+vi.mock('@/services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/services/api')>()), api }));
 
 vi.mock('@/composables/useMatchScheduler', () => ({
   useMatchScheduler: () => ({}),
@@ -51,33 +36,6 @@ vi.mock('@/stores/audit', () => ({
   }),
 }));
 
-vi.mock('@/services/firebase', () => ({
-  db: { __name: 'mock-db' },
-  functions: {},
-  collection: mockDeps.collection,
-  doc: mockDeps.doc,
-  getDoc: vi.fn(),
-  getDocs: mockDeps.getDocs,
-  addDoc: vi.fn(),
-  setDoc: vi.fn(),
-  updateDoc: mockDeps.updateDoc,
-  deleteDoc: vi.fn(),
-  writeBatch: vi.fn(),
-  query: mockDeps.query,
-  where: mockDeps.where,
-  orderBy: vi.fn(),
-  limit: vi.fn(),
-  onSnapshot: vi.fn(),
-  serverTimestamp: mockDeps.serverTimestamp,
-  increment: vi.fn(),
-  arrayUnion: vi.fn(),
-  arrayRemove: vi.fn(),
-  Timestamp: {
-    fromDate: vi.fn(),
-  },
-  httpsCallable: vi.fn(),
-}));
-
 const getCategory = (): Category => ({
   id: 'cat1',
   tournamentId: 't1',
@@ -102,23 +60,23 @@ const getCourt = (id: string, status: Court['status'], name: string, number: num
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
 });
 
+const apiCourt = (id: string, status: Court['status']): Record<string, unknown> => ({
+  id,
+  tournamentId: 't1',
+  name: id === 'court-1' ? 'Court 1' : 'Court 2',
+  number: id === 'court-1' ? 1 : 2,
+  status,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+});
+
 describe('court management integration (store)', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockDeps.collection.mockReset().mockImplementation((_db, path: string) => `collection:${path}`);
-    mockDeps.where.mockReset().mockReturnValue('where-court');
-    mockDeps.query.mockReset().mockReturnValue('matches-query');
-    mockDeps.getDocs.mockReset().mockResolvedValue({
-      docs: [{ id: 'match-1', ref: 'match-ref-1' }],
-    });
-    mockDeps.updateDoc.mockReset().mockResolvedValue(undefined);
-    mockDeps.doc.mockReset().mockImplementation(
-      (_db, path: string, id: string) => `doc:${path}/${id}`
-    );
-    mockDeps.serverTimestamp.mockReset().mockReturnValue('SERVER_TS');
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  it('reassigns to an available court and can restore maintenance court', async () => {
+  it('puts a court into maintenance through the API and restores it', async () => {
     const { useTournamentStore } = await import('@/stores/tournaments');
     const store = useTournamentStore();
     store.categories = [getCategory()];
@@ -127,46 +85,22 @@ describe('court management integration (store)', () => {
       getCourt('court-2', 'available', 'Court 2', 2),
     ];
 
+    api.PUT.mockResolvedValueOnce(apiOk(apiCourt('court-1', 'maintenance')));
     const result = await store.setCourtMaintenance('t1', 'court-1', 'wet floor');
 
-    expect(result.reassignedMatches).toEqual([
-      {
-        matchId: 'match-1',
-        oldCourtId: 'court-1',
-        newCourtId: 'court-2',
-        newCourtName: 'Court 2',
-      },
-    ]);
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'match-ref-1',
-      expect.objectContaining({ courtId: 'court-2', updatedAt: 'SERVER_TS' })
-    );
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'doc:tournaments/t1/courts/court-2',
-      expect.objectContaining({
-        status: 'in_use',
-        currentMatchId: 'match-1',
-        updatedAt: 'SERVER_TS',
-      })
-    );
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'doc:tournaments/t1/courts/court-1',
-      expect.objectContaining({
-        status: 'maintenance',
-        maintenanceReason: 'wet floor',
-        currentMatchId: null,
-        updatedAt: 'SERVER_TS',
-      })
-    );
+    // The server requeues any match on the court; the client no longer reassigns matches itself.
+    expect(result.reassignedMatches).toEqual([]);
+    expect(api.PUT).toHaveBeenCalledWith('/tournaments/{tournamentId}/courts/{courtId}/maintenance', {
+      params: { path: { tournamentId: 't1', courtId: 'court-1' } },
+      body: { reason: 'wet floor' },
+    });
+    expect(store.courts.find((c) => c.id === 'court-1')?.status).toBe('maintenance');
 
+    api.DELETE.mockResolvedValueOnce(apiOk(apiCourt('court-1', 'available')));
     await store.restoreCourtFromMaintenance('t1', 'court-1');
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'doc:tournaments/t1/courts/court-1',
-      expect.objectContaining({
-        status: 'available',
-        maintenanceReason: null,
-        updatedAt: 'SERVER_TS',
-      })
-    );
+    expect(api.DELETE).toHaveBeenCalledWith('/tournaments/{tournamentId}/courts/{courtId}/maintenance', {
+      params: { path: { tournamentId: 't1', courtId: 'court-1' } },
+    });
+    expect(store.courts.find((c) => c.id === 'court-1')?.status).toBe('available');
   });
 });

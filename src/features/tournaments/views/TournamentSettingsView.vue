@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
-import { functions, httpsCallable } from '@/services/firebase';
+import { isApiError } from '@/services/api';
 import type {
   Category,
   RankingPresetId,
@@ -24,11 +24,6 @@ import {
   isScoringLocked,
 } from '@/guards/tournamentState';
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
-import {
-  deleteBrandingAsset,
-  uploadSponsorLogo,
-  uploadTournamentLogo,
-} from '@/services/tournamentBrandingStorage';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
 import TournamentBrandingCard from '@/features/tournaments/components/TournamentBrandingCard.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -718,8 +713,14 @@ const brandingDirty = computed(() => (
 
 onMounted(async () => {
   await tournamentStore.fetchTournament(tournamentId.value);
-  hydrateFormState();
   if (canManageOrganizers.value) {
+    await tournamentStore.fetchVolunteerAccess(tournamentId.value).catch((error: unknown) => {
+      logger.warn('Could not load volunteer access', error);
+    });
+  }
+  hydrateFormState();
+  // Only platform admins can list the user directory; others add co-organizers by email.
+  if (authStore.isSuperAdmin) {
     await userStore.fetchUsers();
   }
 });
@@ -901,98 +902,28 @@ async function saveBrandingSection(): Promise<void> {
       return;
     }
 
-    const nextSponsorsBase = normalizeSponsorsForSave(brandingDraft.value.sponsors);
-    const sponsorLogoFiles = cloneSponsorLogoFiles(brandingDraft.value.sponsorLogoFiles);
-    const originalSponsorsById = new Map(
-      brandingSponsors.value.map((sponsor) => [sponsor.id, sponsor] as const)
-    );
-    const logoPathsToDelete = new Set<string>();
-
-    let nextTournamentLogo = brandingDraft.value.removeTournamentLogo
-      ? null
-      : cloneTournamentLogo(brandingDraft.value.tournamentLogo);
-
-    if (brandingDraft.value.tournamentLogoFile) {
-      const uploadedTournamentLogo = await uploadTournamentLogo(
-        tournamentId.value,
-        brandingDraft.value.tournamentLogoFile
-      );
-      nextTournamentLogo = {
-        url: uploadedTournamentLogo.downloadUrl,
-        storagePath: uploadedTournamentLogo.storagePath,
-        uploadedAt: new Date(),
-      };
-      if (brandingTournamentLogo.value?.storagePath) {
-        logoPathsToDelete.add(brandingTournamentLogo.value.storagePath);
-      }
-    } else if (brandingDraft.value.removeTournamentLogo && brandingTournamentLogo.value?.storagePath) {
-      logoPathsToDelete.add(brandingTournamentLogo.value.storagePath);
-    }
-
-    const nextSponsors = await Promise.all(
-      nextSponsorsBase.map(async (sponsor) => {
-        const selectedLogoFile = sponsorLogoFiles[sponsor.id];
-
-        if (!selectedLogoFile) {
-          return sponsor;
-        }
-
-        const uploadedSponsorLogo = await uploadSponsorLogo(
-          tournamentId.value,
-          sponsor.id,
-          selectedLogoFile
-        );
-        const originalSponsor = originalSponsorsById.get(sponsor.id);
-
-        if (originalSponsor?.logoPath) {
-          logoPathsToDelete.add(originalSponsor.logoPath);
-        }
-
-        return {
-          ...sponsor,
-          logoUrl: uploadedSponsorLogo.downloadUrl,
-          logoPath: uploadedSponsorLogo.storagePath,
-        };
-      })
-    );
-
-    brandingSponsors.value.forEach((sponsor) => {
-      if (!nextSponsors.some((item) => item.id === sponsor.id) && sponsor.logoPath) {
-        logoPathsToDelete.add(sponsor.logoPath);
-      }
+    const saved = await tournamentStore.saveTournamentBranding(tournamentId.value, {
+      logoFile: brandingDraft.value.tournamentLogoFile,
+      removeLogo: brandingDraft.value.removeTournamentLogo,
+      sponsors: normalizeSponsorsForSave(brandingDraft.value.sponsors),
+      sponsorLogoFiles: cloneSponsorLogoFiles(brandingDraft.value.sponsorLogoFiles),
     });
 
-    await tournamentStore.updateTournament(tournamentId.value, {
-      tournamentLogo: nextTournamentLogo,
-      sponsors: nextSponsors,
-    });
-
-    brandingSponsors.value = nextSponsors.map(cloneTournamentSponsor);
-    brandingTournamentLogo.value = cloneTournamentLogo(nextTournamentLogo);
+    brandingSponsors.value = (saved.sponsors ?? [])
+      .filter((sponsor): sponsor is TournamentSponsor => typeof sponsor !== 'string')
+      .map(cloneTournamentSponsor);
+    brandingTournamentLogo.value = cloneTournamentLogo(saved.tournamentLogo ?? null);
     brandingDraft.value = buildBrandingDraft(
       brandingTournamentLogo.value,
       brandingSponsors.value
     );
 
-    const deleteTargets = [...logoPathsToDelete].filter((path) => {
-      if (!path) return false;
-      if (nextTournamentLogo?.storagePath === path) return false;
-      return !nextSponsors.some((sponsor) => sponsor.logoPath === path);
-    });
-
-    const deleteResults = await Promise.allSettled(
-      deleteTargets.map((storagePath) => deleteBrandingAsset(storagePath))
-    );
-    deleteResults.forEach((result, index) => {
-      if (result.status === 'rejected') {
-        logger.error('Error deleting old branding asset:', deleteTargets[index], result.reason);
-      }
-    });
-
     notificationStore.showToast('success', 'Branding saved');
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to save branding';
-    notificationStore.showToast('error', message);
+    if (!isApiError(error)) {
+      const message = error instanceof Error ? error.message : 'Failed to save branding';
+      notificationStore.showToast('error', message);
+    }
   } finally {
     sectionSaving.branding = false;
   }
@@ -1008,51 +939,61 @@ function handleBrandingUpdate(payload: TournamentBrandingDraft): void {
   };
 }
 
-// Co-organizer management
+// Co-organizer management (tournament members with the organizer role)
 const canManageOrganizers = computed(() => {
   if (!tournament.value) return false;
-  if (authStore.userRole === 'admin') return true;
-  const uid = authStore.currentUser?.id;
-  if (!uid) return false;
-  const ids = tournament.value.organizerIds ?? [];
-  return ids.includes(uid) || tournament.value.createdBy === uid;
+  return authStore.canManageTournament(tournamentId.value, tournament.value.orgId);
 });
 
-const organizerUsers = computed(() => {
-  const ids = tournament.value?.organizerIds ?? [];
-  return userStore.users.filter((u) => ids.includes(u.id));
-});
+interface OrganizerRow {
+  id: string;
+  displayName: string;
+  email: string;
+  isOwner: boolean;
+}
+
+const organizerUsers = computed((): OrganizerRow[] => tournamentStore.members
+  .filter((member) => member.role === 'organizer')
+  .map((member) => {
+    const user = userStore.users.find((u) => u.id === member.userId);
+    return {
+      id: member.userId,
+      displayName: member.displayName || user?.displayName || member.userId,
+      email: user?.email ?? '',
+      isOwner: member.isOwner,
+    };
+  }));
 
 const addableOrganizers = computed(() => {
-  const ids = tournament.value?.organizerIds ?? [];
-  return userStore.users.filter(
-    (u) => (u.role === 'organizer' || u.role === 'admin') && !ids.includes(u.id)
-  );
+  const ids = new Set(organizerUsers.value.map((organizer) => organizer.id));
+  return userStore.users.filter((u) => !ids.has(u.id));
 });
 
-const selectedOrganizerToAdd = ref<string | null>(null);
+/** A user id picked from the directory, or an email typed in. */
+const selectedOrganizerToAdd = ref<string | User | null>(null);
 const organizerLoading = ref(false);
 const organizerAutocompleteItemProps = (user: User): { subtitle: string } => ({
   subtitle: user.email ?? '',
 });
 
 async function addOrganizerToTournament(): Promise<void> {
-  if (!selectedOrganizerToAdd.value) return;
+  const selection = selectedOrganizerToAdd.value;
+  const member = typeof selection === 'string' ? selection.trim() : selection?.id;
+  if (!member) return;
   organizerLoading.value = true;
   try {
-    await tournamentStore.addOrganizer(tournamentId.value, selectedOrganizerToAdd.value);
+    await tournamentStore.addOrganizer(tournamentId.value, member);
     selectedOrganizerToAdd.value = null;
     notificationStore.showToast('success', 'Organizer added');
-  } catch {
-    notificationStore.showToast('error', 'Failed to add organizer');
+  } catch (error) {
+    if (!isApiError(error)) notificationStore.showToast('error', 'Failed to add organizer');
   } finally {
     organizerLoading.value = false;
   }
 }
 
 async function removeOrganizerFromTournament(userId: string): Promise<void> {
-  const ids = tournament.value?.organizerIds ?? [];
-  if (ids.length <= 1) {
+  if (organizerUsers.value.length <= 1) {
     notificationStore.showToast('error', 'Cannot remove the last organizer');
     return;
   }
@@ -1060,8 +1001,8 @@ async function removeOrganizerFromTournament(userId: string): Promise<void> {
   try {
     await tournamentStore.removeOrganizer(tournamentId.value, userId);
     notificationStore.showToast('success', 'Organizer removed');
-  } catch {
-    notificationStore.showToast('error', 'Failed to remove organizer');
+  } catch (error) {
+    if (!isApiError(error)) notificationStore.showToast('error', 'Failed to remove organizer');
   } finally {
     organizerLoading.value = false;
   }
@@ -1079,8 +1020,6 @@ const getVolunteerDisplayPin = (role: VolunteerRole): string => {
   return form.pinRevision > 0 ? 'Configured' : 'Not set';
 };
 
-const hasVolunteerPinConfigured = (role: VolunteerRole): boolean =>
-  volunteerAccessForms.value[role].pinRevision > 0;
 
 const getVolunteerAccessUrl = (role: VolunteerRole): string => {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -1101,6 +1040,8 @@ async function copyVolunteerAccessValue(value: string, successMessage: string): 
   }
 }
 
+const VOLUNTEER_PIN_PATTERN = /^\d{6,8}$/;
+
 async function saveVolunteerPin(role: VolunteerRole): Promise<void> {
   const form = volunteerAccessForms.value[role];
   const nextPin = form.pin.trim();
@@ -1109,70 +1050,56 @@ async function saveVolunteerPin(role: VolunteerRole): Promise<void> {
     notificationStore.showToast('error', `Enter a PIN before enabling ${volunteerRoleLabels[role]} access`);
     return;
   }
+  if (nextPin && !VOLUNTEER_PIN_PATTERN.test(nextPin)) {
+    notificationStore.showToast('error', 'PIN must be 6 to 8 digits');
+    return;
+  }
 
   form.saving = true;
   try {
-    const setVolunteerPinFn = httpsCallable(functions, 'setVolunteerPin');
-    const response = await setVolunteerPinFn({
-      tournamentId: tournamentId.value,
-      role,
-      pin: nextPin || undefined,
+    const { access } = await tournamentStore.setVolunteerPin(tournamentId.value, role, {
       enabled: form.enabled,
+      pin: nextPin || undefined,
     });
-    const data = (response as {
-      data?: {
-        enabled?: boolean;
-        pinRevision?: number;
-        maskedPin?: string;
-      };
-    }).data;
-
-    form.enabled = data?.enabled ?? form.enabled;
-    form.pinRevision = Number(data?.pinRevision ?? form.pinRevision);
-    form.maskedPin = data?.maskedPin ?? form.maskedPin;
+    form.enabled = access.enabled;
+    form.pinRevision = access.pinRevision;
     form.pin = '';
-    form.revealedPin = '';
-    form.showRevealedPin = false;
-
-    await tournamentStore.fetchTournament(tournamentId.value);
+    form.revealedPin = nextPin;
+    form.showRevealedPin = Boolean(nextPin);
     notificationStore.showToast('success', `${volunteerRoleLabels[role]} PIN saved`);
   } catch (error) {
-    notificationStore.showToast(
-      'error',
-      error instanceof Error ? error.message : `Failed to save ${volunteerRoleLabels[role]} PIN`,
-    );
+    if (!isApiError(error)) {
+      notificationStore.showToast(
+        'error',
+        error instanceof Error ? error.message : `Failed to save ${volunteerRoleLabels[role]} PIN`,
+      );
+    }
   } finally {
     form.saving = false;
   }
 }
 
-async function revealVolunteerPin(role: VolunteerRole): Promise<void> {
+/** PINs are stored as salted hashes and cannot be revealed: the server generates a new one and returns it once. */
+async function generateVolunteerPin(role: VolunteerRole): Promise<void> {
   const form = volunteerAccessForms.value[role];
   form.revealing = true;
   try {
-    const revealVolunteerPinFn = httpsCallable(functions, 'revealVolunteerPin');
-    const response = await revealVolunteerPinFn({
-      tournamentId: tournamentId.value,
-      role,
+    const { access, pin } = await tournamentStore.setVolunteerPin(tournamentId.value, role, {
+      enabled: true,
+      generate: true,
     });
-    const data = (response as {
-      data?: {
-        pin?: string;
-        enabled?: boolean;
-        pinRevision?: number;
-      };
-    }).data;
-
-    form.revealedPin = data?.pin ?? '';
-    form.showRevealedPin = Boolean(data?.pin);
-    form.enabled = data?.enabled ?? form.enabled;
-    form.pinRevision = Number(data?.pinRevision ?? form.pinRevision);
-    notificationStore.showToast('success', `${volunteerRoleLabels[role]} PIN revealed`);
+    form.enabled = access.enabled;
+    form.pinRevision = access.pinRevision;
+    form.revealedPin = pin ?? '';
+    form.showRevealedPin = Boolean(pin);
+    notificationStore.showToast('success', `New ${volunteerRoleLabels[role]} PIN generated. It is shown only once.`);
   } catch (error) {
-    notificationStore.showToast(
-      'error',
-      error instanceof Error ? error.message : `Failed to reveal ${volunteerRoleLabels[role]} PIN`,
-    );
+    if (!isApiError(error)) {
+      notificationStore.showToast(
+        'error',
+        error instanceof Error ? error.message : `Failed to generate ${volunteerRoleLabels[role]} PIN`,
+      );
+    }
   } finally {
     form.revealing = false;
   }
@@ -1994,8 +1921,6 @@ async function confirmDelete() {
                       readonly
                       variant="outlined"
                       density="compact"
-                      :append-inner-icon="hasVolunteerPinConfigured(role) ? 'mdi-eye' : undefined"
-                      @click:append-inner="revealVolunteerPin(role)"
                     />
 
                     <div class="text-caption text-medium-emphasis mb-3">
@@ -2008,7 +1933,7 @@ async function confirmDelete() {
                       type="password"
                       variant="outlined"
                       density="compact"
-                      hint="Use a 4 to 8 digit PIN"
+                      hint="Use a 6 to 8 digit PIN"
                       persistent-hint
                     />
 
@@ -2037,11 +1962,10 @@ async function confirmDelete() {
                       </v-btn>
                       <v-btn
                         variant="tonal"
-                        :disabled="!hasVolunteerPinConfigured(role)"
                         :loading="volunteerAccessForms[role].revealing"
-                        @click="revealVolunteerPin(role)"
+                        @click="generateVolunteerPin(role)"
                       >
-                        Reveal PIN
+                        Generate PIN
                       </v-btn>
                       <v-btn
                         color="primary"
@@ -2092,8 +2016,8 @@ async function confirmDelete() {
                     variant="text"
                     size="small"
                     color="error"
-                    :disabled="organizerLoading || (tournament?.organizerIds?.length ?? 0) <= 1"
-                    :title="(tournament?.organizerIds?.length ?? 0) <= 1 ? 'Cannot remove the last organizer' : 'Remove organizer'"
+                    :disabled="organizerLoading || organizerUsers.length <= 1"
+                    :title="organizerUsers.length <= 1 ? 'Cannot remove the last organizer' : 'Remove organizer'"
                     :aria-label="`Remove organizer ${user.displayName}`"
                     @click="removeOrganizerFromTournament(user.id)"
                   />
@@ -2109,13 +2033,13 @@ async function confirmDelete() {
 
             <!-- Add organizer -->
             <div class="d-flex align-center gap-2">
-              <v-autocomplete
+              <v-combobox
                 v-model="selectedOrganizerToAdd"
                 :items="addableOrganizers"
                 item-title="displayName"
                 item-value="id"
                 label="Add organizer"
-                placeholder="Search by name..."
+                placeholder="Search by name or enter an email..."
                 variant="outlined"
                 density="compact"
                 clearable

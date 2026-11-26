@@ -186,20 +186,11 @@ function handleQueueSelect(ref: { matchId: string; categoryId: string; levelId?:
 onMounted(async () => {
   await tournamentStore.fetchTournament(tournamentId.value);
 
-  // Organizers may only access tournaments they are assigned to.
-  // Admins always have full access — only enforce for pure 'organizer' role (never 'admin').
-  if (authStore.currentUser?.role === 'organizer') {
-    const t = tournamentStore.currentTournament;
-    const uid = authStore.currentUser.id;
-    const activeOrgId = authStore.currentUser.activeOrgId;
-    const ids = t?.organizerIds ?? [];
-    
-    // Organizers can access tournaments they created, are explicitly assigned to,
-    // or that belong to their currently active organization.
-    if (t && !ids.includes(uid) && t.createdBy !== uid && t.orgId !== activeOrgId) {
-      router.replace('/tournaments');
-      return;
-    }
+  // The API enforces access; this keeps organizers without a role on this tournament out of the dashboard.
+  const t = tournamentStore.currentTournament;
+  if (t && authStore.currentUser?.role === 'organizer' && !authStore.canManageTournament(tournamentId.value, t.orgId)) {
+    router.replace('/tournaments');
+    return;
   }
 
   try {
