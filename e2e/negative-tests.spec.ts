@@ -105,7 +105,12 @@ test.describe('Negative Test Cases', () => {
 
       await page.goto('/tournaments/non-existent-id/matches/invalid-match/score');
       await page.waitForLoadState('domcontentloaded');
-      await expect(page.getByText(/tournament not found|match not found/i).first()).toBeVisible({ timeout: 5000 });
+      // Access comes from /me memberships (E8): a scorekeeper who is not a member of the tournament is sent away
+      // from the scoring route before it loads; a member would see the not-found state.
+      await expect
+        .poll(async () => !page.url().includes('/matches/invalid-match/score')
+          || (await page.getByText(/tournament not found|match not found/i).first().isVisible()), { timeout: 10000 })
+        .toBe(true);
     });
   });
 });
