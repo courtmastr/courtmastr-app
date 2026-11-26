@@ -232,14 +232,17 @@ jobs:
       - name: API codegen drift check
         if: needs.detect-changes.outputs.ci_mode == 'full'
         shell: bash
+        env:
+          # Every spec operation must have a handler or a read model (199/199 since E7, ADR-001 4.2).
+          API_GEN_REQUIRE_HANDLERS: '1'
         run: |
           set -euo pipefail
           npm run api:gen
-          if ! git diff --exit-code -- api packages; then
+          if ! git diff --exit-code -- api packages services/api/src/routes.gen.ts; then
             echo "::error::Generated API packages are out of date. Run 'npm run api:gen' and commit the result."
             exit 1
           fi
-          untracked="$(git status --porcelain --untracked-files=all -- api packages)"
+          untracked="$(git status --porcelain --untracked-files=all -- api packages services/api/src/routes.gen.ts)"
           if [[ -n "$untracked" ]]; then
             echo "::error::api:gen produced files that are not committed. Run 'npm run api:gen' and commit the result."
             printf '%s\n' "$untracked"
