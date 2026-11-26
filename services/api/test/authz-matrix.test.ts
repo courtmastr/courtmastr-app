@@ -311,6 +311,23 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   // ---- E5: operations (created by a fresh user; the platform route is self-scoped, the handler answers 404)
   getOperation: async (f, h) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/operations/${await foreignOperation(h, f.tournamentId)}` }),
   getPlatformOperation: async (_f, h) => ({ method: 'GET', path: `/v1/operations/${await foreignOperation(h)}` }),
+  // ---- E5: organizations (all on the fixture org O; slugs are fresh per case)
+  listOrganizations: async () => ({ method: 'GET', path: '/v1/orgs' }),
+  createOrganization: async () => ({ method: 'POST', path: '/v1/orgs', body: { name: 'Matrix Org', slug: `matrix-org-${uuid().slice(0, 8).toLowerCase()}` } }),
+  checkOrgSlug: async () => ({ method: 'GET', path: '/v1/orgs/slug-availability?slug=matrix-free' }),
+  getOrganization: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}` }),
+  updateOrganization: async (f) => ({ method: 'PATCH', path: `/v1/orgs/${f.orgId}`, body: { about: 'matrix' } }),
+  changeOrgSlug: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/slug`, body: { slug: `matrix-slug-${uuid().slice(0, 8).toLowerCase()}` } }),
+  updateOrgBranding: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/branding`, body: { logoUploadId: null } }),
+  addOrgSponsor: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/sponsors`, body: { name: 'Matrix', logoUploadId: 'no-such-upload' } }),
+  updateOrgSponsor: async (f) => ({ method: 'PATCH', path: `/v1/orgs/${f.orgId}/sponsors/no-sponsor`, body: { name: 'Matrix' } }),
+  removeOrgSponsor: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/sponsors/no-sponsor` }),
+  reorderOrgSponsors: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/sponsors/order`, body: { sponsorIds: [] } }),
+  suspendOrganization: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/suspension`, body: { reason: 'matrix' } }),
+  unsuspendOrganization: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/suspension` }),
+  listOrgTournaments: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/tournaments` }),
+  listOrgPlayers: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/players` }),
+  getOrgDashboard: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/dashboard` }),
   issueVolunteerSession: async (f) => ({
     method: 'POST',
     path: '/v1/public/volunteer-sessions',
