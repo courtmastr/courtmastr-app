@@ -9,6 +9,8 @@
     { "path": "./packages/api-schema" },
     { "path": "./packages/api-client" },
     { "path": "./packages/domain" },
-    { "path": "./packages/domain/tsconfig.test.json" }
+    { "path": "./packages/domain/tsconfig.test.json" },
+    { "path": "./packages/ddb-local-fake" },
+    { "path": "./services/api" }
   ]
 }

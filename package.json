@@ -4,7 +4,8 @@
   "version": "2.18.1",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "services/*"
   ],
   "scripts": {
     "dev": "vite",
@@ -28,6 +29,8 @@
     "type-check": "vue-tsc --noEmit",
     "api:lint": "spectral lint api/openapi.yaml --ruleset api/.spectral.yaml --fail-severity error",
     "api:gen": "node scripts/api/generate.mjs",
+    "api:dev": "npm run dev -w @courtmastr/services-api",
+    "api:seed": "npm run seed -w @courtmastr/services-api",
     "emulators": "npm run build --prefix functions && firebase emulators:start --project demo-courtmaster",
     "emulators:log": "node scripts/run-and-log.mjs --shell \"npm run build --prefix functions && firebase emulators:start --project demo-courtmaster\"",
     "emulators:capture": "node scripts/log-capture.mjs",
