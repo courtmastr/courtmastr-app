@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import type { ReporterDescription } from '@playwright/test';
+import type { PlaywrightTestConfig, ReporterDescription } from '@playwright/test';
 
 const isProduction = process.env.TEST_ENV === 'production';
 const baseURL = isProduction
@@ -23,7 +23,7 @@ const AUTH_STORAGE = 'e2e/.auth/admin.json';
  * static public read models) plus Vite with VITE_BACKEND=local, seeded through the API by scripts/seed/api-e2e.ts.
  * The SPA has no Firebase SDK, so no Firebase emulator is started. See docs/migration/E8_BACKEND_SPLIT.md.
  */
-const apiStackServers = [
+const apiStackServers: NonNullable<PlaywrightTestConfig['webServer']> = [
   {
     command: 'npm run api:dev',
     url: 'http://127.0.0.1:3010/v1/public/health',
