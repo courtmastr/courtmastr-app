@@ -60,7 +60,8 @@ const statsLoaded = ref(false);
 // Statistics
 const stats = computed(() => {
   const totalMatches = matches.value.length;
-  const completedMatches = matches.value.filter((m) => m.status === 'completed').length;
+  // Walkovers (level-bracket byes included) are finished matches, as on the reports page.
+  const completedMatches = matches.value.filter((m) => m.status === 'completed' || m.status === 'walkover').length;
   const inProgressMatches = matches.value.filter((m) => m.status === 'in_progress').length;
   const totalRegistrations = registrations.value.length;
   const approvedRegistrations = registrations.value.filter((r) =>
