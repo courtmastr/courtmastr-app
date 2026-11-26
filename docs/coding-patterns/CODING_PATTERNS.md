@@ -5885,6 +5885,286 @@ fi
 
 ---
 
+## Category: AWS API (services/api, DynamoDB)
+
+### CP-111: Round-Robin Corrections Must Not Walk `nextMatches`
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | COR-01 regression (fixed in 36bac57): brackets-manager's `find.nextMatches` returns the next round of a round-robin group, so a winner change on a pool match "cascaded" into every other pool match of the participant |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+// Any stage: the walk follows round-robin "next rounds" as if they were bracket links.
+next = (await manager.find.nextMatches(Number(id))).map((m) => String(m.id));
+```
+
+**Correct Pattern (✅):**
+```ts
+const stage = record ? session.store.records('stage').find((s) => String(s.id) === String(record.stage_id)) : undefined;
+if (!stage || (stage.type !== 'single_elimination' && stage.type !== 'double_elimination')) return [];
+// ... only then walk manager.find.nextMatches(...)
+// A round-robin correction rewrites the result on the match record itself (it is archived, nothing depends on it).
+```
+
+**Rule:** Only elimination stages have downstream bracket links. A correction or reset of a round-robin match touches that match only; never derive "downstream" from `nextMatches` without an elimination-stage guard.
+
+**Detection:**
+```bash
+rg -n "nextMatches\(" services/api/src --type ts | while IFS=: read -r file line _; do
+  sed -n "$((line > 20 ? line - 20 : 1)),${line}p" "$file" | rg -q "single_elimination|double_elimination" || echo "Violation: $file:$line walks nextMatches without an elimination-stage guard (COR-01)"
+done
+```
+
+---
+
+### CP-112: Non-Atomic (Bulk) Flushes Must Verify the Finalize Conditions Before Writing
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | f783937: a bulk bracket flush batch-wrote every record, then the finalize transaction checked the caller's conditions (category version, court holder, idempotency record). A failing condition left a half-written scope behind a held lease (BRACKET_BUSY for 120 s, then BRACKET_EXISTS) |
+| **Severity** | Critical |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+await this.takeLease(options);                 // lease only
+await this.table.batchWrite(items);            // written ...
+const tx = transaction(this.table);
+options.decorate?.(tx);                        // ... before these conditions are ever checked
+await tx.commit();
+```
+
+**Correct Pattern (✅):**
+```ts
+const finalize = transaction(this.table);      // 1. build the finalize first
+this.addMetaFinalize(finalize, options, options.opId);
+options.decorate?.(finalize);
+// 2. lease + ConditionChecks of the finalize's own conditions, in ONE transaction
+await this.takeLease(options, finalize.conditionChecks().slice(1));
+await this.table.batchWrite(items);            // 3. only now write
+await finalize.commit();                       // 4. finalize (lease owner condition)
+```
+
+**Rule:** Every `BatchWriteItem` path that ends in a finalize transaction must first take its lease in one transaction with `ConditionCheck`s of that finalize's conditions (`Transaction.conditionChecks()`), so a foreseeable finalize failure aborts before anything is written.
+
+**Detection:**
+```bash
+rg -n "batchWrite\(" services/api/src --type ts -g '!**/data/table.ts' | while IFS=: read -r file line _; do
+  sed -n "$((line > 12 ? line - 12 : 1)),${line}p" "$file" | rg -q "takeLease\([^)]*conditionChecks|lease\.commit\(\)" || echo "Violation: $file:$line batch-writes without first taking a lease that checks the finalize conditions"
+done
+```
+
+---
+
+### CP-113: Direct MatchState Writers Must Respect the Bulk-Lease Fence
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up: a bulk bracket flush (regeneration, deletion, large correction) batch-wrote MatchStates unconditionally, while `scorePoint`, `startMatch`, court assignment, non-deciding `completeGame`, score replacement, release, auto-assign and scheduling write MatchState directly without looking at the scope lease. A point scored between the bulk load and the flush was silently overwritten |
+| **Severity** | Critical |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+// Bulk side: unconditional overwrite of a MatchState loaded earlier.
+await this.table.batchWrite(writes.map((w) => ({ put: w.item })));
+// Direct side: only its own version check, blind to the bulk lease.
+tx.put(toMatchStateItem(written), { condition: '#ver = :expectedVer', /* ... */ });
+```
+
+**Correct Pattern (✅):**
+```ts
+// Bulk side (BracketSession.commit): after the lease, fence every existing MatchState it rewrites or deletes.
+//   SET bulkLease = {opId, leaseUntil} IF ver = :loadedVer   -> a failure means a direct write moved the match:
+//   remove the fences, release the lease, throw TransactionConflictError (withScopeRetry reloads).
+const lock = await this.takeLease(options, finalize.conditionChecks().slice(1));
+await this.fenceMatchStates(writes, lock);
+await this.table.batchWrite(/* a Put clears the fence */);
+
+// Direct side: AND the fence to the condition, load with `now`, commit through commitMatchWrites.
+const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId, now);        // fenced -> 409 BRACKET_BUSY
+tx.put(toMatchStateItem(written), andNotBulkLeased({ condition: '#ver = :expectedVer', /* ... */ }, now));
+await commitMatchWrites(ctx, tx, [ms]);                                             // lost to a fence -> BRACKET_BUSY
+```
+
+**Rule:** Outside `BracketSession`, every write of a MatchState item ANDs `andNotBulkLeased(now)` to its condition, and a command reads with `loadMatchState(..., now)` and commits with `commitMatchWrites`. The fence lives on the MatchState itself, so `scorePoint` stays one `UpdateItem` (DDB 4.2, 5.3).
+
+**Detection:**
+```bash
+rg -n "toMatchStateItem\(|Key: \{ \.\.\.bracketKeys\.matchState|^\s+bracketKeys\.matchState\(tournamentId, ms\.scope, ms\.bracketMatchId\),$" services/api/src/matches --type ts -g '!bracket-session.ts' -g '!match-state.ts' | while IFS=: read -r file line _; do
+  sed -n "$((line > 25 ? line - 25 : 1)),$((line + 5))p" "$file" | rg -q "andNotBulkLeased\(|notBulkLeased\(" || echo "Violation: $file:$line writes a MatchState without the bulk-lease fence"
+done
+rg -n "loadMatchState\(ctx\.deps\.table, [^)]*\)" services/api/src/matches --type ts | rg -v ", now\)|ctx\.now\.toISOString\(\)\)" | sed 's/^/Check (commands must pass now): /'
+```
+
+---
+
+### CP-114: Batch-Written Level Generation Must Lease the Category and Pre-Check Its Finalize
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up: `generateLevels` batch-wrote levels, assignments and the config before its finalize transaction checked the category version and the idempotency record (partial commit on failure), and its unconditional level Puts could erase a `stageId` set by a level bracket generated concurrently |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+await ctx.deps.table.batchWrite(items);            // levels overwritten unconditionally
+const tx = transaction(ctx.deps.table);
+ctx.deps.repos.categories.updateInTransaction(tx, category, changes, now, onFail); // checked only now
+decorate(tx);
+await tx.commit();
+```
+
+**Correct Pattern (✅):**
+```ts
+const finalize = transaction(ctx.deps.table);      // category fields IF levelsLock.opId = :op, REMOVE levelsLock
+/* ... audit, decorate(finalize) ... */
+const lease = transaction(ctx.deps.table);
+lease.update(categoryKey, 'SET #levelsLock = :lock', { condition: `#ver = :expected AND ${levelsLeaseFree.condition}`, /* ... */ });
+for (const level of existing) lease.conditionCheck(repo.levelKey(level), { condition: 'attribute_not_exists(stageId) OR stageId = :noStage', /* ... */ });
+for (const check of finalize.conditionChecks().slice(1)) lease.raw(check.item, check.onConditionFailed);
+await lease.commit();
+await ctx.deps.table.batchWrite(items);
+await finalize.commit();
+// Level-bracket generation/deletion add levelsNotBusy(tx, ...) (409 LEVELS_BUSY); updateInTransaction ANDs levelsLeaseFree.
+```
+
+**Rule:** CP-112 applies to every batch path, not only brackets. Writers of the items a batch overwrites (here: a level's `stageId`) must refuse while the batch's lease is live.
+
+**Detection:**
+```bash
+rg -n "levels\.levelKey\(level\), 'SET" services/api/src --type ts | while IFS=: read -r file line _; do
+  sed -n "$((line - 3)),${line}p" "$file" | rg -q "levelsNotBusy\(" || echo "Violation: $file:$line writes a level without checking the levels lease"
+done
+rg -q "levelsLeaseFree" services/api/src/data/repositories/workspace.ts || echo "Violation: category bracket writes ignore the levels lease"
+```
+
+---
+
+### CP-115: Transaction Sizing Must Fall Back to Bulk Mode, Not Throw
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up: `BracketSession.commit` sized its transactional path with a fixed 12-item reserve for caller items. A score correction with `cascade` adds one court release per reset match, so `decorate` could push past 100 items and the command failed with a plain `Error` (500) |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+if (writes.length + 1 + reserve <= TRANSACTION_LIMIT) {
+  /* ... */
+  options.decorate?.(tx);   // Transaction.push: throw new Error('A transaction holds at most 100 items')
+  await tx.commit();
+}
+```
+
+**Correct Pattern (✅):**
+```ts
+let fits = true;
+try {
+  options.decorate?.(tx);
+} catch (err) {
+  if (!(err instanceof TransactionTooLargeError)) throw err;
+  fits = false;              // fall through to the leased bulk path
+}
+if (fits) { await tx.commit(); return; }
+```
+
+**Rule:** A reserve is an estimate. When caller items do not fit, take the bulk path; the 100-item limit is a typed `TransactionTooLargeError`, never a plain `Error`.
+
+**Detection:**
+```bash
+rg -n "throw new Error\('A transaction holds" services/api/src --type ts && echo "Violation: the transaction size limit must raise TransactionTooLargeError"
+rg -q "instanceof TransactionTooLargeError" services/api/src/matches/bracket-session.ts || echo "Violation: BracketSession.commit does not fall back to bulk mode"
+```
+
+---
+
+### CP-116: Array Query Parameters Must Be Split Before Ajv Validation
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up (9c90351 only split in the handlers): `status` filters (`style: form, explode: false`) arrive as one comma-joined string; the generated Ajv query validator never wraps or splits scalars, so every `?status=` filter answered 400 before the handler ran |
+| **Severity** | Medium |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+const query = { ...request.query };          // { status: 'ready,in_progress' }
+run('query', validators.query, query);       // type: array -> 400
+```
+
+**Correct Pattern (✅):**
+```ts
+// scripts/api/generate.mjs emits `export const queryArrays = ["status"]` per operation.
+for (const name of validators.queryArrays) {
+  const value = query[name];
+  if (typeof value === 'string') query[name] = value === '' ? [] : value.split(',');
+}
+run('query', validators.query, query);       // each item validated and coerced
+```
+
+**Rule:** Query arrays are split once, in `validateRequest`, from the generated `queryArrays` list (regenerate with `npm run api:gen`). Handlers read arrays, never re-parse strings.
+
+**Detection:**
+```bash
+rg -q "validators\.queryArrays" services/api/src/middleware/validate.ts || echo "Violation: validateRequest does not split array query parameters"
+node -e "
+const y=require('yaml'),fs=require('fs');const d=y.parse(fs.readFileSync('api/openapi.yaml','utf8'));
+const deref=(n)=>{while(n&&n.\$ref){n=n.\$ref.slice(2).split('/').reduce((a,k)=>a[k],d);}return n;};
+for(const item of Object.values(d.paths))for(const m of ['get','put','post','patch','delete']){const op=item[m];if(!op)continue;
+for(const p of [...(item.parameters||[]),...(op.parameters||[])].map(deref)){if(p.in!=='query'||deref(p.schema||{}).type!=='array')continue;
+const js=fs.readFileSync('packages/api-schema/src/validators/'+op.operationId+'.gen.js','utf8');
+if(!new RegExp('queryArrays = \\\\[[^\\\\]]*\"'+p.name+'\"').test(js))console.log('Violation: '+op.operationId+' query '+p.name+' is not split (run npm run api:gen)');}}"
+```
+
+---
+
+### CP-117: A Missing Required If-Match Is 428 Problem+JSON, and the Spec Must Say So
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up: the spec documents 428 for a missing `If-Match` on match mutations, but the header is `required: true`, so the generated header validator answered 400 `VALIDATION_FAILED` before `parseIfMatch` ran; `scorePoint` listed 428 although its `If-Match` is optional |
+| **Severity** | Medium |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+run('headers', validators.headers, { ...request.headers });   // required If-Match missing -> 400
+```
+
+**Correct Pattern (✅):**
+```ts
+if (OPERATIONS[operationId].ifMatch === 'required' && request.headers['if-match'] === undefined) throw errors.preconditionRequired(); // 428 PRECONDITION_REQUIRED
+run('headers', validators.headers, { ...request.headers });
+```
+
+**Rule:** Status codes the spec promises must be what the pipeline answers: an operation lists a 428 response exactly when its `If-Match` is required, and the validator maps the missing header to 428 before generic header validation.
+
+**Detection:**
+```bash
+node -e "
+const y=require('yaml'),fs=require('fs');const d=y.parse(fs.readFileSync('api/openapi.yaml','utf8'));
+const deref=(n)=>{while(n&&n.\$ref){n=n.\$ref.slice(2).split('/').reduce((a,k)=>a[k],d);}return n;};
+for(const item of Object.values(d.paths))for(const m of ['get','put','post','patch','delete']){const op=item[m];if(!op)continue;
+const h=[...(item.parameters||[]),...(op.parameters||[])].map(deref).find((p)=>p.in==='header'&&p.name==='If-Match');
+if(Boolean(h&&h.required)!==Boolean((op.responses||{})['428']))console.log('Violation: '+op.operationId+' If-Match '+(h&&h.required?'required':'optional')+' but 428 '+((op.responses||{})['428']?'listed':'missing'));}"
+rg -q "ifMatch === 'required'" services/api/src/middleware/validate.ts || echo "Violation: validateRequest answers 400 for a missing required If-Match"
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:
