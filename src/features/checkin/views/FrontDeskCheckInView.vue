@@ -29,10 +29,14 @@ const { getParticipantName } = useParticipantResolver();
 
 const getPlayerName = (playerId: string): string => {
   const player = registrationStore.players.find((p) => p.id === playerId);
-  return player ? `${player.firstName} ${player.lastName}` : 'Unknown';
+  if (player) return `${player.firstName} ${player.lastName}`;
+  // Volunteer desk rows are keyed by registration and carry the kiosk display name.
+  return registrationStore.registrations.find((r) => r.playerId === playerId)?.teamName ?? 'Unknown';
 };
 
 const tournamentId = computed(() => route.params.tournamentId as string);
+/** A check-in volunteer session (no staff sign-in): the desk searches the server instead of listing everyone. */
+const isVolunteerDesk = computed(() => !authStore.isAuthenticated);
 const tournament = computed(() => tournamentStore.currentTournament);
 const categories = computed(() => tournamentStore.categories);
 const { tournamentLogoUrl } = useTournamentBranding(tournament);
@@ -82,7 +86,22 @@ const workflow = useFrontDeskCheckInWorkflow({
   assignBibNumber: async (registrationId: string, bibNumber: number) => {
     await registrationStore.assignBibNumber(tournamentId.value, registrationId, bibNumber);
   },
+  canAssignBib: () => !isVolunteerDesk.value,
 });
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+const handleQueryChange = (query: string): void => {
+  if (!isVolunteerDesk.value) return;
+  if (searchTimer) clearTimeout(searchTimer);
+  if (query.length < 2) return;
+  searchTimer = setTimeout(() => {
+    registrationStore
+      .searchCheckInCandidates(tournamentId.value, query, categories.value)
+      .catch((error: unknown) => {
+        console.error('Error searching check-in candidates:', error);
+      });
+  }, 250);
+};
 
 const urgentItems = workflow.urgentItems;
 const recentItems = workflow.recentItems;
@@ -240,6 +259,7 @@ onUnmounted(() => {
   registrationStore.unsubscribeAll();
   matchStore.unsubscribeAll();
   if (overlayTimer) clearTimeout(overlayTimer);
+  if (searchTimer) clearTimeout(searchTimer);
 });
 </script>
 
@@ -449,6 +469,7 @@ onUnmounted(() => {
             :loading="scanLoading"
             :pending-ids="pendingQuickCheckInIds"
             @scan-submit="handleScanSubmit"
+            @query-change="handleQueryChange"
             @quick-check-in="handleQuickCheckIn"
             @undo-item="handleUndoItem"
             @undo-latest-shortcut="handleUndoLatestShortcut"

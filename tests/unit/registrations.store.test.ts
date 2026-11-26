@@ -167,6 +167,44 @@ describe('registration store', () => {
     expect(store.registrations).toEqual([]);
   });
 
+  it('searches the kiosk projection in volunteer mode and keeps the row shape across a check-in', async () => {
+    runtime.authenticated = false;
+    runtime.volunteerSession = {
+      tournamentId: 't1',
+      role: 'checkin',
+      sessionToken: 'volunteer-token',
+      pinRevision: 1,
+      expiresAtMs: Date.now() + 60_000,
+    };
+    api.GET.mockResolvedValueOnce(apiOk({
+      items: [{
+        registrationId: 'reg-1',
+        categoryName: "Men's Singles",
+        displayName: 'Robert A.',
+        participants: [{ participantKey: 'player', displayName: 'Robert A.', present: false }],
+        checkedIn: false,
+      }],
+    }));
+    api.PUT.mockResolvedValueOnce(apiOk(apiRegistration({ status: 'checked_in', isCheckedIn: true, playerId: 'tp-9' })));
+    const store = await loadStore();
+
+    await store.searchCheckInCandidates('t1', 'Rob', [{ id: 'cat-1', name: "Men's Singles" }]);
+
+    expect(api.GET.mock.calls[0][0]).toBe('/tournaments/{tournamentId}/kiosk/check-in-candidates');
+    expect((api.GET.mock.calls[0][1] as { headers: unknown }).headers).toEqual({ Authorization: 'Bearer volunteer-token' });
+    expect(store.registrations[0]).toMatchObject({
+      id: 'reg-1',
+      categoryId: 'cat-1',
+      playerId: 'reg-1',
+      teamName: 'Robert A.',
+      status: 'approved',
+    });
+
+    await store.checkInRegistration('t1', 'reg-1');
+
+    expect(store.registrations[0]).toMatchObject({ id: 'reg-1', playerId: 'reg-1', teamName: 'Robert A.', status: 'checked_in' });
+  });
+
   it('assigns a bib number with PATCH', async () => {
     api.PATCH.mockResolvedValueOnce(apiOk(apiRegistration({ bibNumber: 42 })));
     const store = await loadStore();

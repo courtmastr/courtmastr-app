@@ -217,6 +217,8 @@ export interface UseFrontDeskCheckInWorkflowOptions {
   checkInRegistration: (registrationId: string, participantId?: string) => Promise<void>;
   undoCheckInRegistration: (registrationId: string) => Promise<void>;
   assignBibNumber: (registrationId: string, bibNumber: number) => Promise<void>;
+  /** False on a volunteer desk, which may not edit registrations: check-in then keeps the existing bib. */
+  canAssignBib?: () => boolean;
 }
 
 export interface TypedQueryCandidate {
@@ -543,6 +545,7 @@ const assignBibIfNeeded = async (
     bibStartFrom: number,
   ): Promise<number | null> => {
     if (existingBibNumber && existingBibNumber > 0) return existingBibNumber;
+    if (options.canAssignBib && !options.canAssignBib()) return existingBibNumber ?? null;
 
     const usedBibs = eligibleRegistrations.value
       .map((item) => item.bibNumber)

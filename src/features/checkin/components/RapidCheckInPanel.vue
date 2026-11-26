@@ -37,6 +37,8 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   scanSubmit: [raw: string];
+  /** The typed search text, for desks that search the server instead of holding every registration. */
+  queryChange: [query: string];
   quickCheckIn: [registrationId: string];
   undoItem: [registrationId: string];
   undoLatestShortcut: [];
@@ -59,6 +61,10 @@ const searchSuggestions = computed<CheckInSearchRow[]>(() => {
     getSearchText: (row) => row.name,
     limit: 8,
   });
+});
+
+watch(scanValue, (value) => {
+  emit('queryChange', value.trim());
 });
 
 watch(searchSuggestions, (rows) => {

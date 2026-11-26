@@ -8,6 +8,7 @@ import type { Registration, RegistrationStatus, Player } from '@/types';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { logger } from '@/utils/logger';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 
 type PaymentStatus = 'unpaid' | 'paid' | 'partial' | 'refunded';
 
@@ -76,6 +77,69 @@ export const useRegistrationStore = defineStore('registrations', () => {
   };
 
   // Registrations ------------------------------------------------------------------------------------------------
+
+  /**
+   * After a volunteer check-in or undo, keeps the search-row registration (keyed and named from the kiosk projection)
+   * and takes only the check-in state from the server, because a volunteer cannot read the players behind it.
+   */
+  const rememberCheckIn = (updated: Registration, volunteer: boolean): void => {
+    const existing = registrations.value.find((r) => r.id === updated.id);
+    if (!volunteer || !existing) {
+      remember(updated);
+      return;
+    }
+    remember({
+      ...existing,
+      status: updated.status,
+      isCheckedIn: updated.isCheckedIn,
+      checkedInAt: updated.checkedInAt,
+      dailyCheckIns: updated.dailyCheckIns,
+    });
+  };
+
+  /**
+   * Volunteer desks cannot list registrations (SEC-08), so they search the kiosk projection instead. Each candidate
+   * becomes a registration row keyed by its registration id (no player ids) and named by its display name; one
+   * check-in covers the whole registration. Staff sessions keep the full list and do not call this.
+   */
+  async function searchCheckInCandidates(
+    tournamentId: string,
+    query: string,
+    categories: readonly { id: string; name: string }[],
+  ): Promise<void> {
+    const q = query.trim();
+    if (q.length < 2) return;
+    const headers = volunteerHeaders(tournamentId);
+    try {
+      const result = await call(
+        api.GET('/tournaments/{tournamentId}/kiosk/check-in-candidates', {
+          params: { path: { tournamentId }, query: { q: q.slice(0, 60) } },
+          headers,
+        }),
+        { toast: 'Failed to search participants' },
+      );
+      const todayKey = formatCheckInDateKey(new Date());
+      for (const candidate of result.items) {
+        remember({
+          id: candidate.registrationId,
+          tournamentId,
+          categoryId: categories.find((c) => c.name === candidate.categoryName)?.id ?? candidate.categoryName ?? '',
+          participantType: candidate.participants.length > 1 ? 'team' : 'player',
+          playerId: candidate.registrationId,
+          teamName: candidate.displayName,
+          status: 'approved',
+          isCheckedIn: candidate.checkedIn,
+          dailyCheckIns: candidate.checkedIn ? { [todayKey]: { checkedInAt: new Date(), source: 'volunteer' } } : undefined,
+          registeredBy: '',
+          registeredAt: new Date(),
+        });
+      }
+    } catch (err) {
+      logger.error('Error searching check-in candidates:', err);
+      throw err;
+    }
+  }
+
 
   async function fetchRegistrations(tournamentId: string, categoryId?: string): Promise<void> {
     loading.value = true;
@@ -235,7 +299,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
       }),
       { toast: false },
     );
-    remember(mapRegistration(updated));
+    rememberCheckIn(mapRegistration(updated), Boolean(headers));
   }
 
   async function undoCheckInRegistration(tournamentId: string, registrationId: string): Promise<void> {
@@ -247,7 +311,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
       }),
       { toast: false },
     );
-    remember(mapRegistration(updated));
+    rememberCheckIn(mapRegistration(updated), Boolean(headers));
   }
 
   async function markNoShowRegistration(tournamentId: string, registrationId: string): Promise<void> {
@@ -579,6 +643,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
     rejectRegistration,
     checkInRegistration,
     undoCheckInRegistration,
+    searchCheckInCandidates,
     withdrawRegistration,
     reinstateRegistration,
     setSeed,
