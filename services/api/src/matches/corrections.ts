@@ -19,6 +19,11 @@ type ScoreCorrection = Schema<'ScoreCorrection'>;
 
 /** Downstream bracket matches fed by `bracketMatchId` (winner and loser paths), in walk order. */
 const downstreamOf = async (session: BracketSession, bracketMatchId: string): Promise<string[]> => {
+  // Round-robin matches feed nothing: brackets-manager's nextMatches would return the next round of the group, which
+  // is exactly the "every match of the participant" reversal of COR-01. Only elimination stages have bracket links.
+  const record = session.store.records('match').find((m) => String(m.id) === bracketMatchId);
+  const stage = record ? session.store.records('stage').find((s) => String(s.id) === String(record.stage_id)) : undefined;
+  if (!stage || (stage.type !== 'single_elimination' && stage.type !== 'double_elimination')) return [];
   const manager = session.manager();
   const links = new Map<string, string[]>();
   const pending = [bracketMatchId];
@@ -58,6 +63,14 @@ const clearedState = (ms: MatchStateRecord, now: string, keepCourt: boolean): Ma
 const resetBracketMatch = async (session: BracketSession, bracketMatchId: string): Promise<void> => {
   const record = session.store.records('match').find((m) => String(m.id) === bracketMatchId);
   if (!record || (record.status as number) < 4) return;
+  const stage = session.store.records('stage').find((s) => String(s.id) === String(record.stage_id));
+  if (stage?.type === 'round_robin') {
+    // Archived round-robin matches cannot be reset through brackets-manager; nothing depends on them, so the result
+    // is cleared on the record (status 2 = ready).
+    const clear = (opponent: unknown): unknown => (opponent && typeof opponent === 'object' ? { id: (opponent as { id: unknown }).id } : opponent);
+    session.store.update('match', record.id, { ...record, status: 2, opponent1: clear(record.opponent1), opponent2: clear(record.opponent2) });
+    return;
+  }
   try {
     await session.manager().reset.matchResults(Number(bracketMatchId));
   } catch (err) {
@@ -92,7 +105,18 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
     const releases: MatchStateRecord[] = [];
     const won = gamesWon(result.games, p1, p2);
     const manager = session.manager();
-    if (winnerChanged) {
+    const record = session.store.records('match').find((m) => String(m.id) === ms.bracketMatchId);
+    const stageType = record ? session.store.records('stage').find((s) => String(s.id) === String(record.stage_id))?.type : undefined;
+    if (winnerChanged && record && stageType === 'round_robin') {
+      // A round-robin result feeds no other match, and brackets-manager archives earlier rounds (locked for
+      // update/reset), so the corrected result is written on the record itself. Standings are computed from it.
+      const side = (opponent: unknown, score: number, result: 'win' | 'loss'): Record<string, unknown> => ({ ...(opponent as Record<string, unknown>), score, result });
+      session.store.update('match', record.id, {
+        ...record,
+        opponent1: side(record.opponent1, won.score1, result.winnerId === p1 ? 'win' : 'loss'),
+        opponent2: side(record.opponent2, won.score2, result.winnerId === p1 ? 'loss' : 'win'),
+      });
+    } else if (winnerChanged) {
       const downstream = await downstreamOf(session, ms.bracketMatchId);
       const states = downstream.map((id) => session.matchState(id)).filter((d): d is MatchStateRecord => Boolean(d));
       const started = states.filter(hasStarted);
@@ -122,7 +146,6 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
         throw new ApiError(409, 'BRACKET_LOCKED', { detail: `The bracket refused the corrected result: ${(err as Error).message}` });
       }
     } else {
-      const record = session.store.records('match').find((m) => String(m.id) === ms.bracketMatchId);
       // Game counts on the bracket record only while it is not archived (status 5 = a later round already started).
       if (record && record.status === 4) {
         await manager.update.match({ id: Number(ms.bracketMatchId), opponent1: { score: won.score1 }, opponent2: { score: won.score2 } });
