@@ -69,8 +69,8 @@ function buildPoolStandings(matches: MatchSnapshot[]): PoolStanding[] {
     }
     const p1 = map.get(m.player1)!;
     const p2 = map.get(m.player2)!;
-    if (m.winnerId === m.player1 || p1Sets > p2Sets) { p1.w++; p2.l++; }
-    else if (m.winnerId === m.player2 || p2Sets > p1Sets) { p2.w++; p1.l++; }
+    if (m.winnerSide === 1 || p1Sets > p2Sets) { p1.w++; p2.l++; }
+    else if (m.winnerSide === 2 || p2Sets > p1Sets) { p2.w++; p1.l++; }
     p1.pd += p1Total - p2Total;
     p2.pd += p2Total - p1Total;
   }

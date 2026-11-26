@@ -228,12 +228,12 @@ const groupedByDate = computed(() => {
           >
             <span
               class="player"
-              :class="{ 'player--winner': match.winnerId === match.player1 }"
+              :class="{ 'player--winner': match.winnerSide === 1 }"
             >{{ match.player1 }}</span>
             <span class="vs">VS</span>
             <span
               class="player"
-              :class="{ 'player--winner': match.winnerId === match.player2 }"
+              :class="{ 'player--winner': match.winnerSide === 2 }"
             >{{ match.player2 }}</span>
           </div>
 

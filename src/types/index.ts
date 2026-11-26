@@ -182,7 +182,9 @@ export interface MatchSnapshot {
   player2: string;
   status: 'upcoming' | 'in_progress' | 'completed';
   score?: string;
-  winnerId?: string;
+  winnerId?: string; // Registration ID of the winner (never a display name)
+  /** The winning side, resolved on the client from winnerId through the public participant list. */
+  winnerSide?: 1 | 2;
   poolLabel?: string;
   round?: string;
   isTbd?: true;

@@ -3,7 +3,7 @@
 // comes from participant1Name/participant2Name; the pool label stands in for the scope.
 import type { PublicMatch } from '@/services/publicReadModels';
 import type { PublicCourt } from '@/stores/publicTournament';
-import type { Court, Match, MatchStatus } from '@/types';
+import type { Court, Match, MatchSnapshot, MatchStatus } from '@/types';
 
 const statusOf = (status: PublicMatch['status']): MatchStatus =>
   status === 'in_progress' ? 'in_progress' : status === 'completed' ? 'completed' : 'scheduled';
@@ -87,4 +87,20 @@ export const toDisplayCourt = (c: PublicCourt, tournamentId: string): Court => (
 export const gamesWonBy = (m: Pick<Match, 'scores'>, side: 1 | 2): number => {
   const won = gamesWon(m);
   return side === 1 ? won.p1 : won.p2;
+};
+
+/**
+ * A snapshot match with its winning side. `winnerId` is a registration id (AGENTS.md section 6) while the snapshot
+ * carries display names, so the side is found by resolving the id through the public participant list
+ * (participants.json maps registrationId to the same displayName the projector writes into player1/player2).
+ */
+export const withWinnerSide = (
+  match: MatchSnapshot,
+  nameOf: (registrationId: string | null | undefined) => string | null,
+): MatchSnapshot => {
+  const winner = nameOf(match.winnerId);
+  if (!winner) return match;
+  if (winner === match.player1) return { ...match, winnerSide: 1 };
+  if (winner === match.player2) return { ...match, winnerSide: 2 };
+  return match;
 };

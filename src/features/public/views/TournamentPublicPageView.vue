@@ -10,12 +10,15 @@ import PoolsTab from '@/features/public/components/snapshot/PoolsTab.vue';
 import StandingsTab from '@/features/public/components/snapshot/StandingsTab.vue';
 import BracketTab from '@/features/public/components/snapshot/BracketTab.vue';
 import AddToHomeScreen from '@/features/public/components/snapshot/AddToHomeScreen.vue';
-import type { TournamentSnapshot } from '@/types';
+import { withWinnerSide } from '@/features/public/utils/publicMatch';
+import type { MatchSnapshot, TournamentSnapshot } from '@/types';
 
 const route = useRoute();
 const router = useRouter();
-// The published snapshot read model (public/t/{slug}/snapshot.json), polled with If-None-Match.
-const { store: publicStore, initializing } = usePublicTournament(() => String(route.params.slug ?? ''), ['snapshot']);
+// The published snapshot read model (public/t/{slug}/snapshot.json), polled with If-None-Match. The participant list
+// resolves each match's winnerId (a registration id) to the side that won, since the snapshot carries names only.
+const { store: publicStore, initializing } = usePublicTournament(() => String(route.params.slug ?? ''), ['snapshot', 'participants']);
+const withWinner = (m: MatchSnapshot): MatchSnapshot => withWinnerSide(m, publicStore.participantName);
 
 const snapshot = computed<TournamentSnapshot | null>(() => {
   const value = publicStore.snapshot;
@@ -24,10 +27,10 @@ const snapshot = computed<TournamentSnapshot | null>(() => {
     meta: { ...value.meta, pushedBy: value.meta.pushedBy ?? '' },
     categories: value.categories.map((c) => ({
       ...c,
-      schedule: c.schedule ?? [],
-      pools: c.pools ?? [],
+      schedule: (c.schedule ?? []).map(withWinner),
+      pools: (c.pools ?? []).map((pool) => ({ ...pool, matches: pool.matches.map(withWinner) })),
       standings: c.standings ?? [],
-      bracket: c.bracket ?? undefined,
+      bracket: c.bracket ? { rounds: c.bracket.rounds.map((r) => ({ ...r, matches: r.matches.map(withWinner) })) } : undefined,
     })),
   } as TournamentSnapshot;
 });

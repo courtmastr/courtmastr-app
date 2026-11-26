@@ -6673,6 +6673,36 @@ rg -n "status === 'completed'\)\.length" src --glob '*.vue'
 
 ---
 
+### CP-134: Never Compare a Winner Registration ID With a Display Name
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3 verification: the public snapshot page (`/t/:slug`) highlighted winners with `match.winnerId === match.player1`. `winnerId` is a registration id and `player1` is a display name, so no winner was ever highlighted (0 of 42 completed matches) and pool W/L fell back to the score line |
+| **Severity** | Medium (wrong public results display) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<div :class="{ 'player--winner': match.winnerId === match.player1 }">
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Resolve the registration id through the public participant list (participants.json), then compare names.
+const withWinner = (m: MatchSnapshot): MatchSnapshot => withWinnerSide(m, publicStore.participantName);
+// template: :class="{ 'player--winner': match.winnerSide === 1 }"
+```
+
+**Rule:** `winnerId`, `participant1Id` and `participant2Id` are registration ids (AGENTS.md section 6). Compare them only with other registration ids; to match a display name, resolve the id first.
+
+**Detection:**
+```bash
+rg -n "winnerId === [a-zA-Z.]*(player[12]|Name)" src
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

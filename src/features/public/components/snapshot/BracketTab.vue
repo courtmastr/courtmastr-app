@@ -55,14 +55,14 @@ function matchColor(match: MatchSnapshot): string {
           <div class="bracket-match__body">
             <div
               class="bracket-match__player"
-              :class="{ 'bracket-match__player--winner': match.winnerId === match.player1 }"
+              :class="{ 'bracket-match__player--winner': match.winnerSide === 1 }"
             >
               {{ match.player1 }}
             </div>
             <div class="bracket-match__divider" />
             <div
               class="bracket-match__player"
-              :class="{ 'bracket-match__player--winner': match.winnerId === match.player2 }"
+              :class="{ 'bracket-match__player--winner': match.winnerSide === 2 }"
             >
               {{ match.player2 }}
             </div>
