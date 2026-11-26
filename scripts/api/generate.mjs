@@ -233,6 +233,148 @@ const generateValidators = async (doc, operations) => {
   return totalBytes;
 };
 
+/**
+ * An allOf whose member is a closed object (additionalProperties: false) while another member adds properties can
+ * never validate an object carrying those properties (CP-123). Fails the run so the schema is flattened instead.
+ */
+const checkClosedAllOf = (doc) => {
+  const problems = [];
+  const visit = (node, where) => {
+    if (Array.isArray(node)) return node.forEach((child, i) => visit(child, `${where}/${i}`));
+    if (!isObject(node)) return;
+    if (Array.isArray(node.allOf)) {
+      const members = node.allOf.map((m) => deref(doc, m));
+      const declared = (m) => Object.keys(isObject(m?.properties) ? m.properties : {});
+      members.forEach((member, i) => {
+        if (!isObject(member) || member.additionalProperties !== false) return;
+        const own = new Set(declared(member));
+        const extra = members.flatMap((other, j) => (j === i ? [] : declared(other))).filter((name) => !own.has(name));
+        if (extra.length > 0) problems.push(`${where}: allOf member ${i} is closed but other members add ${extra.join(', ')}`);
+      });
+    }
+    for (const [key, child] of Object.entries(node)) if (key !== '$ref') visit(child, `${where}/${key}`);
+  };
+  visit(doc.components?.schemas ?? {}, '#/components/schemas');
+  if (problems.length > 0) throw new Error(`Unsatisfiable allOf (flatten the schema, CP-123):\n  ${problems.join('\n  ')}`);
+};
+
+/** Operations served from projector-written S3 objects (x-courtmastr-cache origin s3-readmodel): no Lambda (ADR-001 4.1). */
+const readModelOperations = (operations) =>
+  operations
+    .filter(({ operation }) => operation['x-courtmastr-cache']?.origin === 's3-readmodel')
+    .map(({ routePath, method, operation }) => {
+      const cache = operation['x-courtmastr-cache'];
+      if (method !== 'get') throw new Error(`${operation.operationId}: s3-readmodel operations must be GET`);
+      if (typeof cache.objectKey !== 'string' || !cache.objectKey.startsWith('public/')) throw new Error(`${operation.operationId}: s3-readmodel needs an objectKey under public/`);
+      const query = (cache.varyBy ?? []).filter((v) => v.startsWith('query:')).map((v) => v.slice('query:'.length));
+      const schema = operation.responses?.['200']?.content?.['application/json']?.schema;
+      if (!schema) throw new Error(`${operation.operationId}: s3-readmodel operations need a 200 application/json schema`);
+      return {
+        operationId: operation.operationId,
+        path: routePath,
+        objectKey: cache.objectKey,
+        maxAgeSeconds: cache.maxAgeSeconds,
+        staleWhileRevalidateSeconds: cache.staleWhileRevalidateSeconds ?? 0,
+        query,
+        schema,
+      };
+    });
+
+/** Component schemas validated outside the HTTP request path: WebSocket messages and the published snapshot. */
+const COMPONENT_VALIDATORS = [
+  'WsSubscribe',
+  'WsUnsubscribe',
+  'WsPing',
+  'WsEnvelope',
+  'WsError',
+  'MatchUpdatedEvent',
+  'CourtUpdatedEvent',
+  'StandingsUpdatedEvent',
+  'ResyncEvent',
+  'TournamentSnapshot',
+  'PublicMatch',
+  'LiveTicket',
+];
+
+/**
+ * packages/api-schema/src/readmodels.gen.ts (route metadata) and readmodel-validators.gen.js: Ajv standalone
+ * validators for every read-model response and the COMPONENT_VALIDATORS. The projector validates every file it
+ * writes with them (SEC-09, SEC-11); the realtime service validates client messages and envelopes.
+ */
+const generateReadModels = async (doc, operations) => {
+  const models = readModelOperations(operations);
+  const components = { $id: COMPONENTS_ID, $defs: rewriteRefs(doc.components?.schemas ?? {}) };
+  const ajv = createAjv(false);
+  ajv.addSchema(components);
+  const mapping = {};
+  for (const model of models) {
+    const schemaId = `${SCHEMA_BASE}/readmodels/${model.operationId}`;
+    ajv.addSchema({ ...rewriteRefs(model.schema), $id: schemaId });
+    mapping[model.operationId] = schemaId;
+  }
+  for (const name of COMPONENT_VALIDATORS) {
+    if (!doc.components?.schemas?.[name]) throw new Error(`COMPONENT_VALIDATORS: unknown schema ${name}`);
+    mapping[name] = `${COMPONENTS_ID}#/$defs/${name}`;
+  }
+  const imports = new Map();
+  const code = standaloneCode(ajv, mapping).replace(/require\("([^"]+)"\)/g, (_match, specifier) => {
+    const target = path.extname(specifier) ? specifier : `${specifier}.js`;
+    if (!imports.has(target)) imports.set(target, `__dep${imports.size}`);
+    return imports.get(target);
+  });
+  const importLines = [...imports.entries()].map(([specifier, name]) => `import * as ${name}ns from '${specifier}';`);
+  if (imports.size > 0) {
+    importLines.push('const __req = (ns) => { const m = ns.default ?? ns; return typeof m === \'function\' ? { default: m } : m; };');
+    for (const name of imports.values()) importLines.push(`const ${name} = __req(${name}ns);`);
+  }
+  const js = [
+    BANNER.trimEnd(),
+    '// Response validators of the S3 read-model operations and the component schemas in COMPONENT_VALIDATORS (closed, not coerced).',
+    ...importLines,
+    'const __cjs = (factory) => { const module = { exports: {} }; factory(module, module.exports); return module.exports; };',
+    `const __all = __cjs((module, exports) => {${code}});`,
+    `export const readModelValidators = { ${models.map((m) => `${m.operationId}: __all.${m.operationId}`).join(', ')} };`,
+    `export const componentValidators = { ${COMPONENT_VALIDATORS.map((n) => `${n}: __all.${n}`).join(', ')} };`,
+    '',
+  ].join('\n');
+  const dts = [
+    BANNER.trimEnd(),
+    "import type { RequestValidator } from './types';",
+    "import type { ReadModelOperationId } from './readmodels.gen';",
+    'export declare const readModelValidators: Record<ReadModelOperationId, RequestValidator>;',
+    `export type ComponentValidatorName = ${COMPONENT_VALIDATORS.map((n) => `'${n}'`).join(' | ')};`,
+    'export declare const componentValidators: Record<ComponentValidatorName, RequestValidator>;',
+    '',
+  ].join('\n');
+  const rows = models.map(({ schema: _schema, ...meta }) => `  ${meta.operationId}: ${JSON.stringify(meta)},`);
+  const ts = [
+    BANNER.trimEnd(),
+    '// Read-model routes (x-courtmastr-cache origin s3-readmodel): CloudFront serves the projector-written object at',
+    '// objectKey ({param} from the path, `[-{q}]` only when query q is present); no Lambda and no table read (ADR-001 4.1).',
+    '',
+    'export interface ReadModelRoute {',
+    '  readonly operationId: string;',
+    '  readonly path: string;',
+    '  readonly objectKey: string;',
+    '  readonly maxAgeSeconds: number;',
+    '  readonly staleWhileRevalidateSeconds: number;',
+    '  /** Query parameters that select the object (varyBy query:<name>). Every other query parameter is ignored. */',
+    '  readonly query: readonly string[];',
+    '}',
+    '',
+    'export const READ_MODEL_ROUTES = {',
+    ...rows,
+    '} as const satisfies Record<string, ReadModelRoute>;',
+    '',
+    'export type ReadModelOperationId = keyof typeof READ_MODEL_ROUTES;',
+    '',
+  ].join('\n');
+  await writeFile(path.join(SCHEMA_SRC, 'readmodels.gen.ts'), ts);
+  await writeFile(path.join(SCHEMA_SRC, 'readmodel-validators.gen.js'), js);
+  await writeFile(path.join(SCHEMA_SRC, 'readmodel-validators.gen.d.ts'), dts);
+  return models.map((m) => m.operationId);
+};
+
 const generateAuthzTable = async (doc, operations, ruleset) => {
   const authzRule = ruleset.rules?.['courtmastr-authz']?.then?.functionOptions;
   const terms = authzRule?.terms;
@@ -326,17 +468,20 @@ const main = async () => {
   const ruleset = parseYaml(await readFile(RULESET_PATH, 'utf8'));
   const operations = listOperations(doc);
   checkOperationIds(operations);
+  checkClosedAllOf(doc);
 
   await generateTypes();
   await generateAuthzTable(doc, operations, ruleset);
   const bytes = await generateValidators(doc, operations);
   const files = (await readdir(VALIDATORS_DIR)).length;
+  const readModels = await generateReadModels(doc, operations);
   const ids = operations.map((op) => ({ operationId: op.operation.operationId, tag: op.operation.tags?.[0] ?? null }));
-  const { handlers, missing } = await collectHandlers(HANDLERS_DIR, ids, { requireAll: REQUIRE_HANDLERS });
-  await writeFile(ROUTES_OUT, renderRoutes(BANNER, handlers, ids.length, missing.length));
-  const routes = { implemented: handlers.length, missing: missing.length };
-  console.log(`api:gen: ${operations.length} operations -> api-types, authz.gen.ts, ${files} validator files (${Math.round(bytes / 1024)} KiB JS).`);
-  console.log(`api:gen: routes.gen.ts -> ${routes.implemented} handlers, ${routes.missing} operations without a handler${REQUIRE_HANDLERS ? '' : ' (allowed; --require-handlers fails on them)'}.`);
+  const { handlers, missing } = await collectHandlers(HANDLERS_DIR, ids, { requireAll: REQUIRE_HANDLERS, readModels });
+  await writeFile(ROUTES_OUT, renderRoutes(BANNER, handlers, ids.length, missing.length, readModels));
+  console.log(`api:gen: ${operations.length} operations -> api-types, authz.gen.ts, ${files} validator files (${Math.round(bytes / 1024)} KiB JS), ${readModels.length} read models.`);
+  console.log(
+    `api:gen: routes.gen.ts -> ${handlers.length} handlers + ${readModels.length} S3 read models, ${missing.length} operations without either${REQUIRE_HANDLERS ? '' : ' (allowed; --require-handlers fails on them)'}.`,
+  );
 };
 
 main().catch((err) => {

@@ -3,12 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Ajv 2020-12 standalone request validators (one module per operation) and the authz table, generated from api/openapi.yaml. Do not edit *.gen.* by hand; run npm run api:gen.",
+  "description": "Ajv 2020-12 standalone request validators (one module per operation) and the authz table, read-model routes and response validators, generated from api/openapi.yaml. Do not edit *.gen.* by hand; run npm run api:gen.",
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
     "./authz": "./src/authz.gen.ts",
-    "./validators/*": "./src/validators/*.gen.js"
+    "./validators/*": "./src/validators/*.gen.js",
+    "./readmodel-validators": "./src/readmodel-validators.gen.js"
   },
   "files": [
     "src"

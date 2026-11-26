@@ -7,13 +7,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { OPERATIONS } from '@courtmastr/api-schema';
 // @ts-expect-error: plain ESM build script without type declarations
 import { collectHandlers, tagFolder } from '../../../scripts/api/routes.mjs';
-import { IMPLEMENTED_OPERATIONS, MISSING_HANDLER_COUNT, OPERATION_COUNT, routes } from '../src/routes.gen';
+import { IMPLEMENTED_OPERATIONS, MISSING_HANDLER_COUNT, OPERATION_COUNT, READ_MODEL_OPERATIONS, routes } from '../src/routes.gen';
+import { READ_MODEL_ROUTES } from '@courtmastr/api-schema';
 
 interface Collected {
   handlers: { id: string; importPath: string }[];
   missing: string[];
 }
-const collect = collectHandlers as (dir: string, ops: { operationId: string; tag: string | null }[], options?: { requireAll?: boolean }) => Promise<Collected>;
+const collect = collectHandlers as (dir: string, ops: { operationId: string; tag: string | null }[], options?: { requireAll?: boolean; readModels?: string[] }) => Promise<Collected>;
 
 const OPS = [
   { operationId: 'getMe', tag: 'Me' },
@@ -63,9 +64,20 @@ describe('routes.gen.ts generator', () => {
     await expect(collect(root, OPS, { requireAll: true })).rejects.toThrow(/1 operations have no handler/);
   });
 
+  it('counts S3 read models as covered and refuses a Lambda handler for one', async () => {
+    const ops = [...OPS, { operationId: 'getPublicTournament', tag: 'Public' }];
+    const root = await handlersDir({ 'me/getMe.ts': "defineHandler('getMe', h)", 'tournament-staff/listTournamentMembers.ts': "defineHandler('listTournamentMembers', h)" });
+    const result = await collect(root, ops, { requireAll: true, readModels: ['getPublicTournament'] });
+    expect(result.missing).toEqual([]);
+    await rm(dir as string, { recursive: true, force: true });
+    const withHandler = await handlersDir({ 'public/getPublicTournament.ts': "defineHandler('getPublicTournament', h)" });
+    await expect(collect(withHandler, ops, { readModels: ['getPublicTournament'] })).rejects.toThrow(/is an S3 read model/);
+  });
+
   it('the committed registry matches the spec', () => {
     expect(OPERATION_COUNT).toBe(Object.keys(OPERATIONS).length);
-    expect(MISSING_HANDLER_COUNT).toBe(OPERATION_COUNT - IMPLEMENTED_OPERATIONS.length);
+    expect([...READ_MODEL_OPERATIONS].sort()).toEqual(Object.keys(READ_MODEL_ROUTES).sort());
+    expect(MISSING_HANDLER_COUNT).toBe(OPERATION_COUNT - IMPLEMENTED_OPERATIONS.length - READ_MODEL_OPERATIONS.length);
     expect(Object.keys(routes).sort()).toEqual([...IMPLEMENTED_OPERATIONS].sort());
   });
 });
