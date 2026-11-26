@@ -82,7 +82,7 @@ jobs:
 
           if [[ ( "$is_release_metadata_pr" == "true" || "$is_release_metadata_push" == "true" ) && "$metadata_files_only" == "true" ]]; then
             ci_mode="metadata"
-          elif printf '%s\n' "$changed_files" | grep -qE '^(src/|functions/|public/|tests/|api/|packages/|scripts/api/|index\.html$|vite\.config\.|vitest\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.)'; then
+          elif printf '%s\n' "$changed_files" | grep -qE '^(src/|functions/|public/|tests/|api/|packages/|services/|e2e/|scripts/api/|scripts/seed/|index\.html$|vite\.config\.|vitest\.config\.|playwright\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.|\.github/workflows/ci-cd\.yml$)'; then
             ci_mode="full"
           fi
 
@@ -105,10 +105,130 @@ jobs:
             echo "should_deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # ADR-001 4.7/4.8, TO-02/TO-05/TO-06: handler and SPA-store integration suites on DynamoDB Local.
+  api-integration:
+    name: API integration (DynamoDB Local)
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      dynamodb-local:
+        image: amazon/dynamodb-local:2.5.4
+        ports:
+          - 8000:8000
+    env:
+      DDB_ENDPOINT: http://localhost:8000
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Wait for DynamoDB Local
+        shell: bash
+        run: |
+          for _ in $(seq 1 30); do
+            # DynamoDB Local answers 400 to a bare GET once it is up.
+            if curl -s -o /dev/null -w '%{http_code}' "$DDB_ENDPOINT" | grep -q '^400$'; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::DynamoDB Local did not start" && exit 1
+
+      - name: Integration suites on DynamoDB Local
+        run: npm run test:integration:ddb
+
+  # SEC-01/02/06/07 regression guard (TO-04 replacement): every operation x persona, on DynamoDB Local.
+  authz-matrix:
+    name: Authz matrix
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      dynamodb-local:
+        image: amazon/dynamodb-local:2.5.4
+        ports:
+          - 8000:8000
+    env:
+      DDB_ENDPOINT: http://localhost:8000
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Wait for DynamoDB Local
+        shell: bash
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -s -o /dev/null -w '%{http_code}' "$DDB_ENDPOINT" | grep -q '^400$'; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::DynamoDB Local did not start" && exit 1
+
+      - name: Authz matrix
+        run: npm run test:authz
+
+  # Playwright feature projects on the local API stack (npm run api:dev + Vite, started by playwright.config.ts).
+  e2e-local:
+    name: E2E on the local API stack
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright feature projects
+        run: npx playwright test --project='feature-*'
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            e2e-report/
+            test-results/
+          retention-days: 14
+
   ci:
     name: Lint, Test, Build
-    needs: [detect-changes]
-    if: needs.detect-changes.outputs.should_ci == 'true'
+    # The gate: the deploy job needs this one, so it also waits on the integration, authz and e2e jobs.
+    needs: [detect-changes, api-integration, authz-matrix, e2e-local]
+    if: >-
+      always() &&
+      needs.detect-changes.outputs.should_ci == 'true' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -279,9 +399,9 @@ jobs:
             "$oasdiff" breaking "${RUNNER_TEMP}/base-openapi.yaml" api/openapi.yaml --fail-on ERR
           fi
 
-      - name: Unit tests (CI mode)
+      - name: Unit tests with coverage thresholds (TO-14)
         if: needs.detect-changes.outputs.ci_mode == 'full'
-        run: npm run test -- --run
+        run: npm run test:coverage
 
       - name: Build
         if: needs.detect-changes.outputs.ci_mode == 'full'
