@@ -201,8 +201,14 @@ onMounted(async () => {
   const levelId = route.query.level as string | undefined;
 
   try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-    tournamentStore.subscribeTournament(tournamentId.value);
+    // A PIN volunteer has no staff token: the tournament comes from the volunteer session (same as VolunteerLayout).
+    const session = volunteerAccessStore.currentSession;
+    if (!authStore.isAuthenticated && session && session.tournamentId === tournamentId.value) {
+      await tournamentStore.loadVolunteerTournament(tournamentId.value, session);
+    } else {
+      await tournamentStore.fetchTournament(tournamentId.value);
+      tournamentStore.subscribeTournament(tournamentId.value);
+    }
     await matchStore.fetchMatch(tournamentId.value, matchId.value, categoryId, levelId);
     matchStore.subscribeMatch(tournamentId.value, matchId.value, categoryId, levelId);
     registrationStore.subscribeRegistrations(tournamentId.value);

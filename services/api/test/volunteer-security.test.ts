@@ -310,3 +310,17 @@ describe('SEC-08: a kiosk token works only on kiosk and its own session routes',
     expect((await h.call('DELETE', '/v1/volunteer-sessions/current', { token: refreshed.body.sessionToken })).status).toBe(204);
   });
 });
+
+describe('the session description', () => {
+  it("carries the tournament's default scoring, so a PIN scorer knows when a game is won", async () => {
+    const tournamentId = await newTournament({ scorekeeper: '318274' });
+    const token = await h.volunteer(tournamentId, 'scorekeeper', '318274');
+    const tournament = await h.call<{ settings: { gamesPerMatch: number; pointsToWin: number; mustWinBy: number; maxPoints?: number | null } }>(
+      'GET', `/v1/tournaments/${tournamentId}`, { token: owner.token },
+    );
+    const { gamesPerMatch, pointsToWin, mustWinBy, maxPoints } = tournament.body.settings;
+    const described = await h.call<{ scoring?: unknown; tournamentId: string }>('GET', '/v1/volunteer-sessions/current', { token });
+    expect(described.status).toBe(200);
+    expect(described.body.scoring).toEqual({ gamesPerMatch, pointsToWin, mustWinBy, maxPoints: maxPoints ?? null });
+  });
+});

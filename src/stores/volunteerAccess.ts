@@ -4,7 +4,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { api, call, volunteerAuth } from '@/services/api';
-import type { VolunteerRole, VolunteerSession } from '@/types';
+import type { ScoringConfig, VolunteerRole, VolunteerSession } from '@/types';
 import { logger } from '@/utils/logger';
 
 const STORAGE_KEY = 'courtmastr.volunteer.session';
@@ -24,7 +24,23 @@ export interface ActiveVolunteerSession extends VolunteerSession {
   mode: VolunteerSessionMode;
   tournamentName?: string;
   slug?: string;
+  /** The tournament's default scoring, from the session description (a volunteer cannot read the tournament). */
+  scoring?: ScoringConfig;
 }
+
+const normalizeScoring = (value: unknown): ScoringConfig | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as Partial<ScoringConfig>;
+  if (!Number.isInteger(candidate.gamesPerMatch) || !Number.isInteger(candidate.pointsToWin) || !Number.isInteger(candidate.mustWinBy)) {
+    return undefined;
+  }
+  return {
+    gamesPerMatch: Number(candidate.gamesPerMatch),
+    pointsToWin: Number(candidate.pointsToWin),
+    mustWinBy: Number(candidate.mustWinBy),
+    maxPoints: Number.isInteger(candidate.maxPoints) ? Number(candidate.maxPoints) : null,
+  };
+};
 
 const getStorage = (): Storage | null => {
   if (typeof window === 'undefined') return null;
@@ -59,6 +75,7 @@ const normalizeSession = (value: unknown): ActiveVolunteerSession | null => {
     mode: candidate.mode === 'kiosk' ? 'kiosk' : 'staff',
     tournamentName: typeof candidate.tournamentName === 'string' ? candidate.tournamentName : undefined,
     slug: typeof candidate.slug === 'string' ? candidate.slug : undefined,
+    scoring: normalizeScoring(candidate.scoring),
   };
 };
 
@@ -164,6 +181,7 @@ export const useVolunteerAccessStore = defineStore('volunteerAccess', () => {
       ...nextSession,
       tournamentName: info?.tournamentName,
       slug: info?.slug,
+      scoring: info?.scoring,
     };
     setSession(described);
     return described;

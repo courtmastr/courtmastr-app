@@ -44,6 +44,23 @@ describe('volunteer access store', () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it("keeps the tournament's scoring from the session description, so the scorer knows when a game is won", async () => {
+    api.POST.mockResolvedValueOnce(apiOk({
+      tournamentId: 't1', role: 'scorekeeper', sessionToken: 'signed-token', mode: 'staff', pinRevision: 1, expiresAtMs: Date.now() + 60_000,
+    }, 201));
+    api.GET.mockResolvedValueOnce(apiOk({
+      tournamentId: 't1', role: 'scorekeeper', expiresAtMs: Date.now() + 60_000,
+      scoring: { gamesPerMatch: 1, pointsToWin: 11, mustWinBy: 1, maxPoints: null },
+    }));
+    const { useVolunteerAccessStore } = await import('@/stores/volunteerAccess');
+    const store = useVolunteerAccessStore();
+
+    const session = await store.requestSession({ tournamentId: 't1', role: 'scorekeeper', pin: '482913' });
+
+    expect(session.scoring).toEqual({ gamesPerMatch: 1, pointsToWin: 11, mustWinBy: 1, maxPoints: null });
+    expect(store.currentSession?.scoring).toEqual({ gamesPerMatch: 1, pointsToWin: 11, mustWinBy: 1, maxPoints: null });
+  });
+
   it('does not keep a session when the PIN is rejected', async () => {
     api.POST.mockResolvedValueOnce(apiFail(401, { code: 'invalid_pin', detail: 'PIN is incorrect' }));
     const { useVolunteerAccessStore } = await import('@/stores/volunteerAccess');

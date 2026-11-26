@@ -14,6 +14,7 @@ import type {
   TournamentStatus,
   TournamentLifecycleState,
   TournamentSettings,
+  ScoringConfig,
   TournamentSponsor,
   TournamentVolunteerAccess,
   TournamentVolunteerAccessEntry,
@@ -236,10 +237,18 @@ export const useTournamentStore = defineStore('tournaments', () => {
    */
   async function loadVolunteerTournament(
     tournamentId: string,
-    session: { sessionToken: string; role: VolunteerRole; tournamentName?: string; slug?: string },
+    session: { sessionToken: string; role: VolunteerRole; tournamentName?: string; slug?: string; scoring?: ScoringConfig },
   ): Promise<void> {
     const headers = volunteerAuth(session.sessionToken);
     const now = new Date();
+    // The session's scoring decides when a game is won; without it the badminton defaults stand in.
+    const scoring = session.scoring ?? { gamesPerMatch: 3, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 };
+    if (currentTournament.value?.id === tournamentId && session.scoring) {
+      currentTournament.value = {
+        ...currentTournament.value,
+        settings: { ...currentTournament.value.settings, ...scoring },
+      };
+    }
     if (currentTournament.value?.id !== tournamentId) {
       currentTournament.value = {
         id: tournamentId,
@@ -255,10 +264,10 @@ export const useTournamentStore = defineStore('tournaments', () => {
           matchDurationMinutes: 0,
           allowSelfRegistration: false,
           requireApproval: false,
-          gamesPerMatch: 3,
-          pointsToWin: 21,
-          mustWinBy: 2,
-          maxPoints: 30,
+          gamesPerMatch: scoring.gamesPerMatch,
+          pointsToWin: scoring.pointsToWin,
+          mustWinBy: scoring.mustWinBy,
+          maxPoints: scoring.maxPoints,
         },
         createdBy: '',
         createdAt: now,

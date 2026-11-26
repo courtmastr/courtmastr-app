@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
-import { shallowMount } from '@vue/test-utils';
+import { flushPromises, shallowMount } from '@vue/test-utils';
 import ScoringInterfaceView from '@/features/scoring/views/ScoringInterfaceView.vue';
 import type { Match, VolunteerSession } from '@/types';
 
@@ -15,6 +15,7 @@ const mockDeps = vi.hoisted(() => ({
   routerPush: vi.fn(),
   routerBack: vi.fn(),
   fetchTournament: vi.fn(),
+  loadVolunteerTournament: vi.fn(),
   subscribeTournament: vi.fn(),
   unsubscribeTournament: vi.fn(),
   fetchMatch: vi.fn(),
@@ -129,6 +130,7 @@ vi.mock('@/stores/tournaments', () => ({
       return categoriesRef.value;
     },
     fetchTournament: mockDeps.fetchTournament,
+    loadVolunteerTournament: mockDeps.loadVolunteerTournament,
     subscribeTournament: mockDeps.subscribeTournament,
     unsubscribeAll: mockDeps.unsubscribeTournament,
   }),
@@ -240,6 +242,7 @@ describe('ScoringInterfaceView volunteer mode', () => {
     mockDeps.routerPush.mockReset();
     mockDeps.routerBack.mockReset();
     mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
+    mockDeps.loadVolunteerTournament.mockReset().mockResolvedValue(undefined);
     mockDeps.subscribeTournament.mockReset();
     mockDeps.unsubscribeTournament.mockReset();
     mockDeps.fetchMatch.mockReset().mockResolvedValue(undefined);
@@ -254,6 +257,18 @@ describe('ScoringInterfaceView volunteer mode', () => {
     mockDeps.logMatchStarted.mockReset().mockResolvedValue(undefined);
     mockDeps.showToast.mockReset();
     mockDeps.hasValidSession.mockReset().mockReturnValue(false);
+  });
+
+  it('loads the tournament through the volunteer session, not the staff API, when nobody is signed in', async () => {
+    routeState.meta = { volunteerRole: 'scorekeeper' };
+    routeState.query = {};
+    mountView();
+    await flushPromises();
+
+    expect(mockDeps.loadVolunteerTournament).toHaveBeenCalledWith('t1', volunteerSession);
+    expect(mockDeps.fetchTournament).not.toHaveBeenCalled();
+    expect(mockDeps.subscribeTournament).not.toHaveBeenCalled();
+    expect(mockDeps.fetchMatch).toHaveBeenCalled();
   });
 
   it('returns volunteer scorekeepers to the kiosk match list', () => {

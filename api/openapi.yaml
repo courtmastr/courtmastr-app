@@ -10370,6 +10370,11 @@ components:
           type: string
         slug:
           $ref: '#/components/schemas/Slug'
+        scoring:
+          description: The tournament's default scoring (a volunteer cannot read the tournament itself), so a PIN
+            scorer knows when a game is won. Category and level overrides come with the categories.
+          allOf:
+          - $ref: '#/components/schemas/ScoringConfig'
       additionalProperties: false
     CategoryType:
       type: string

@@ -3133,6 +3133,8 @@ export interface components {
             expiresAtMs: number;
             tournamentName?: string;
             slug?: components["schemas"]["Slug"];
+            /** @description The tournament's default scoring (a volunteer cannot read the tournament itself), so a PIN scorer knows when a game is won. Category and level overrides come with the categories. */
+            scoring?: components["schemas"]["ScoringConfig"];
         };
         /** @enum {string} */
         CategoryType: "singles" | "doubles" | "mixed_doubles";
