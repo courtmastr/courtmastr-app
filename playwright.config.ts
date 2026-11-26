@@ -123,6 +123,7 @@ export default defineConfig({
         /multi-game-match-scoring\.spec\.ts$/,
         /p0-match-control-scoring\.spec\.ts$/,
         /p0-score-correction\.spec\.ts$/,
+        /concurrent-five-scorers\.spec\.ts$/,
       ],
     },
     {
