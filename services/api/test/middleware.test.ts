@@ -18,7 +18,7 @@ import { canonicalJson, requestHash } from '../src/middleware/idempotency';
 import { MembershipCache } from '../src/middleware/membership-cache';
 import { rateLimitSubject } from '../src/middleware/rate-limit';
 import { toFieldErrors, validatePath, validateRequest } from '../src/middleware/validate';
-import { OPERATIONS } from '@courtmastr/api-schema';
+import { OPERATIONS, type OperationId } from '@courtmastr/api-schema';
 import { slugify } from '../src/views/tournaments';
 
 const request = (overrides: Partial<ApiRequest> = {}): ApiRequest => ({
@@ -148,6 +148,14 @@ describe('validation', () => {
     const registrations = request({ query: { status: 'approved,pending' }, pathParams: { tournamentId: 't1' } });
     await validateRequest('listRegistrations', registrations);
     expect(registrations.query.status).toEqual(['approved', 'pending']);
+  });
+
+  it('answers 428 PRECONDITION_REQUIRED (not 400) on every operation whose spec requires If-Match', async () => {
+    const required = (Object.keys(OPERATIONS) as OperationId[]).filter((id) => OPERATIONS[id].ifMatch === 'required');
+    expect(required.length).toBeGreaterThan(0);
+    for (const id of required) {
+      await expect(validateRequest(id, request({ pathParams: {} })), id).rejects.toMatchObject({ status: 428, code: 'PRECONDITION_REQUIRED' });
+    }
   });
 
   it('requires JSON for bodies and rejects bodies on operations without one', async () => {

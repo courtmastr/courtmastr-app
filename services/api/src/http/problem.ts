@@ -100,7 +100,7 @@ export const errors = {
   unprocessable: (code: string, detail: string): ApiError => new ApiError(422, code, { detail }),
   preconditionFailed: (detail = 'If-Match does not match the current version.', extensions?: Record<string, unknown>): ApiError =>
     new ApiError(412, 'VERSION_CONFLICT', { detail, extensions }),
-  preconditionRequired: (): ApiError => new ApiError(428, 'IF_MATCH_REQUIRED', { detail: 'This operation requires an If-Match header.' }),
+  preconditionRequired: (): ApiError => new ApiError(428, 'PRECONDITION_REQUIRED', { detail: 'This operation requires an If-Match header.' }),
   badRequest: (code: string, detail: string, fieldErrors?: ProblemFieldError[]): ApiError => new ApiError(400, code, { detail, errors: fieldErrors }),
   notImplemented: (operationId: string): ApiError => new ApiError(501, 'NOT_IMPLEMENTED', { detail: `${operationId} has no handler yet.` }),
 };

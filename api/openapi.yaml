@@ -5853,8 +5853,6 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-        '428':
-          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -9088,7 +9086,8 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     PreconditionRequired:
-      description: If-Match header is required for this operation.
+      description: If-Match header is required for this operation and was not sent (problem code PRECONDITION_REQUIRED). Checked before the
+        other headers and the body.
       content:
         application/problem+json:
           schema:

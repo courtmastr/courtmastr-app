@@ -1,7 +1,7 @@
 // Steps 2 and 3 (ADR-001 4.2 rule 4, 4.4): path IDs are pattern-checked first (authz builds keys from them),
 // then the generated Ajv standalone validators check query, headers and the JSON body. Bodies are closed schemas,
 // so unknown fields (for example `role`, SEC-01) are rejected with 400 problem+json.
-import { requestValidators, type OperationId, type OperationValidators, type RequestValidator } from '@courtmastr/api-schema';
+import { OPERATIONS, requestValidators, type OperationId, type OperationValidators, type RequestValidator } from '@courtmastr/api-schema';
 import { errors, type ProblemFieldError } from '../http/problem';
 import type { ApiRequest } from '../http/types';
 
@@ -82,6 +82,8 @@ export const validateRequest = async (operationId: OperationId, request: ApiRequ
   }
   request.query = query;
 
+  // A missing required If-Match is 428 Precondition Required (RFC 6585, as the spec documents), not a 400.
+  if (OPERATIONS[operationId].ifMatch === 'required' && request.headers['if-match'] === undefined) throw errors.preconditionRequired();
   run('headers', validators.headers, { ...request.headers });
 
   const raw = request.rawBody;

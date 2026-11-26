@@ -5019,7 +5019,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description If-Match header is required for this operation. */
+        /** @description If-Match header is required for this operation and was not sent (problem code PRECONDITION_REQUIRED). Checked before the other headers and the body. */
         PreconditionRequired: {
             headers: {
                 [name: string]: unknown;
@@ -9505,7 +9505,6 @@ export interface operations {
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["UnprocessableContent"];
-            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

@@ -133,9 +133,11 @@ describe('court assignment', () => {
   it('requires If-Match and rejects a stale version (412)', async () => {
     const { semi1 } = await semis();
     const c = await newCourt();
-    // The header is required by the contract, so request validation answers before the handler (400).
+    // The header is required by the contract: a missing one is 428 PRECONDITION_REQUIRED, as the spec documents.
     const missing = await h.call('PUT', matchPath(semi1.id, '/court-assignment'), { token: owner.token, body: { courtId: c }, headers: cmd() });
-    expect(missing.status).toBe(400);
+    expect(missing.status).toBe(428);
+    expect(missing.headers.get('content-type')).toMatch(/^application\/problem\+json/);
+    expect((missing.body as unknown as Problem).code).toBe('PRECONDITION_REQUIRED');
     const stale = await h.call('PUT', matchPath(semi1.id, '/court-assignment'), { token: owner.token, body: { courtId: c }, headers: cmd(semi1.version + 5) });
     expect(stale.status).toBe(412);
   });
