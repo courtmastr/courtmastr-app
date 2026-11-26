@@ -15,6 +15,7 @@ export type * from './http/types';
 export * from './ids';
 export * from './logging';
 export * from './identity/directory';
+export * from './identity/cognito-directory';
 export * from './secrets';
 export * from './volunteer/pin';
 export { TOKEN_PREFIX, TOKEN_TTL_MS, REFRESH_WINDOW_MS, signVolunteerToken, verifyVolunteerTokenSignature, looksLikeVolunteerToken, InvalidVolunteerToken } from './volunteer/token';

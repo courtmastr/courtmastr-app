@@ -7,7 +7,7 @@ import {
   systemClock,
   Table,
   ulidSource,
-  unavailableIdentityDirectory,
+  CognitoIdentityDirectory,
 } from '@courtmastr/services-api';
 import type { PostConfirmationEvent, PreSignUpEvent, UserMigrationEvent } from './events';
 import { RestFirebaseAuthVerifier } from './firebase-auth';
@@ -25,9 +25,12 @@ let preSignUp: ReturnType<typeof createPreSignUpHandler> | undefined;
 let postConfirmation: ReturnType<typeof createPostConfirmationHandler> | undefined;
 let migrateUser: ReturnType<typeof createMigrateUserHandler> | undefined;
 
-/** Pre Sign-up. Gap: without the Cognito directory client (not yet approved) it links nothing and lets sign-up proceed. */
+/** Pre Sign-up: links a federated sign-in to the existing native user with the same verified email. */
 export const preSignUpHandler = (event: PreSignUpEvent): Promise<PreSignUpEvent> => {
-  preSignUp ??= createPreSignUpHandler({ identity: unavailableIdentityDirectory, logger: createLogger() });
+  preSignUp ??= createPreSignUpHandler({
+    identity: new CognitoIdentityDirectory({ userPoolId: event.userPoolId, region: process.env.AWS_REGION }),
+    logger: createLogger(),
+  });
   return preSignUp(event);
 };
 

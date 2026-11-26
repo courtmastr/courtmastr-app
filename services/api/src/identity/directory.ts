@@ -1,10 +1,7 @@
 // The user directory behind sign-in (Cognito in AWS). Handlers and the Cognito triggers depend on this interface only.
 //
-// Gap: the Cognito implementation needs @aws-sdk/client-cognito-identity-provider (AdminAddUserToGroup,
-// AdminRemoveUserFromGroup, AdminListGroupsForUser, ListUsers with an email/sub filter, AdminDisableUser,
-// AdminEnableUser, AdminUserGlobalSignOut, AdminLinkProviderForUser). That package is not in the ADR-001 4.2 approved
-// dependency list, so until the owner approves it the Lambda entry point wires `unavailableIdentityDirectory`, and the
-// local runner and the tests use `InMemoryIdentityDirectory`.
+// AWS wires CognitoIdentityDirectory (./cognito-directory.ts). The local runner and the tests use
+// `InMemoryIdentityDirectory`. `unavailableIdentityDirectory` stays for runtimes with no user pool.
 import { PLATFORM_ADMIN_GROUP } from '../auth/principal';
 
 export interface DirectoryUser {
@@ -51,7 +48,7 @@ export interface IdentityDirectory {
 
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
-/** AWS deployments until the Cognito client is approved: every call fails with IdentityDirectoryUnavailable. */
+/** Runtimes with no user pool: every call fails with IdentityDirectoryUnavailable. */
 export const unavailableIdentityDirectory: IdentityDirectory = {
   findByEmail: () => Promise.reject(new IdentityDirectoryUnavailable('findByEmail')),
   getBySub: () => Promise.reject(new IdentityDirectoryUnavailable('getBySub')),
