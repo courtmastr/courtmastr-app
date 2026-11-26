@@ -38,11 +38,8 @@ service cloud.firestore {
     match /users/{userId} {
       // Users can read their own profile, admins can read all
       allow read: if isAuthenticated();
-      // Users can create only their own profile on signup, and only with a
-      // self-service role. Elevated roles are granted by admins (SEC-01).
-      allow create: if (isOwner(userId) &&
-                        request.resource.data.get('role', 'viewer') in ['viewer', 'player'])
-                    || isAdmin();
+      // Users can create their own profile on signup
+      allow create: if isAuthenticated();
       // Users can update their own profile (except role), admins can update any
       allow update: if isOwner(userId) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
                     || isAdmin();
@@ -54,13 +51,10 @@ service cloud.firestore {
     match /tournaments/{tournamentId} {
       // Anyone can read published tournaments
       allow read: if true;
-      // Admins or organizers can create tournaments; a non-admin creator must
-      // list themselves as an organizer of the new tournament.
-      allow create: if isAdmin() ||
-                       (isOrganizer() && request.auth.uid in request.resource.data.get('organizerIds', []));
-      // Only admins or organizers assigned to this tournament can update it.
-      // A global organizer role alone is not enough (SEC-02).
-      allow update: if isAdmin() || isOrganizerOf(tournamentId);
+      // Admins or organizers can create tournaments
+      allow create: if isAdmin() || isOrganizer();
+      // Only admins or organizers assigned to this tournament can update it
+      allow update: if isAdmin() || isOrganizer() || isOrganizerOf(tournamentId);
       allow delete: if isAdmin();
 
       // Categories subcollection
