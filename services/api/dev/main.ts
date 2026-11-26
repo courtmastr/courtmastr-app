@@ -14,9 +14,10 @@ const main = async (): Promise<void> => {
     issuerUrl: `http://localhost:${port}/__dev`,
     logger,
   });
-  const server = await listen(createRequestListener({ app: runtime.app, issuer: runtime.issuer, logger, deps: runtime.deps }), port, host);
+  const server = await listen(createRequestListener({ app: runtime.app, issuer: runtime.issuer, logger, deps: runtime.deps, identity: runtime.identity }), port, host);
   console.log(`CourtMastr API (local) on ${server.url}/v1  storage=${runtime.storage} table=${runtime.tableName}`);
   console.log(`Token issuer: POST ${server.url}/__dev/token {"sub":"<persona>","groups":["admin"]?}  JWKS: ${server.url}/__dev/jwks.json`);
+  console.log(`Volunteer sessions: POST ${server.url}/v1/public/volunteer-sessions {"tournamentId","role","pin","mode"?} (PINs set by api:seed)`);
   if (runtime.storage === 'in-process-fake') console.log('No DDB_ENDPOINT: using the in-process DynamoDB stand-in (data is lost on exit).');
   const shutdown = (): void => {
     void server.close().then(() => process.exit(0));

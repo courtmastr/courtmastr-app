@@ -11,7 +11,10 @@ import { connectDynamo, ensureTable, type DocumentSender } from '../src/data/tab
 import { createDeps } from '../src/deps';
 import type { ApiGatewayProxyEventV2 } from '../src/http/types';
 import type { AppLogger } from '../src/logging';
+import { InMemoryIdentityDirectory } from '../src/identity/directory';
 import { routes } from '../src/routes.gen';
+import { LOCAL_DEV_SECRETS, envSecretProvider, staticSecretProvider, type SecretProvider } from '../src/secrets';
+import type { ScryptCost } from '../src/volunteer/pin';
 import { createLocalTokenIssuer, type LocalTokenIssuer } from './auth-stub';
 
 export const DEFAULT_PORT = 3010;
@@ -154,6 +157,13 @@ export interface DevServerOptions {
   readonly logger?: AppLogger;
   /** Enables POST /__dev/orgs (org bootstrap for the seed until the org routes exist, E5). */
   readonly deps?: AppDeps;
+  /** The local user directory: /__dev/token registers personas in it and takes their groups from it. */
+  readonly identity?: InMemoryIdentityDirectory;
+  /**
+   * Tests only: take the source IP from X-Forwarded-For (first hop), so per-IP rate limits and PIN lockout buckets
+   * can be exercised from one machine. Never enable it on a listener other people can reach.
+   */
+  readonly trustForwardedFor?: boolean;
 }
 
 /**
@@ -191,13 +201,19 @@ export const createRequestListener =
           return problem(res, 400, 'MALFORMED_JSON', 'Bad Request');
         }
         if (typeof parsed.sub !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(parsed.sub)) return problem(res, 400, 'INVALID_SUB', 'Bad Request');
-        const groups = Array.isArray(parsed.groups) ? parsed.groups.filter((g): g is string => typeof g === 'string') : [];
-        const token = options.issuer.issue({
-          sub: parsed.sub,
-          groups,
-          email: typeof parsed.email === 'string' ? parsed.email : undefined,
-          uid: typeof parsed.uid === 'string' ? parsed.uid : undefined,
-        });
+        const requestedGroups = Array.isArray(parsed.groups) ? parsed.groups.filter((g): g is string => typeof g === 'string') : undefined;
+        const email = typeof parsed.email === 'string' ? parsed.email : undefined;
+        const uid = typeof parsed.uid === 'string' ? parsed.uid : undefined;
+        let groups = requestedGroups ?? [];
+        if (options.identity) {
+          // Like Cognito: the directory owns groups. A persona request that names groups (re)defines them; one that
+          // omits them gets the directory's current groups (e.g. after PUT /users/{id}/platform-role).
+          const known = await options.identity.getBySub(parsed.sub);
+          if (known && !known.enabled) return problem(res, 403, 'USER_DISABLED', 'Forbidden');
+          options.identity.upsert({ sub: parsed.sub, email: email ?? known?.email ?? `${parsed.sub}@example.test`, uid, groups: requestedGroups });
+          groups = options.identity.tokenGroups(parsed.sub);
+        }
+        const token = options.issuer.issue({ sub: parsed.sub, groups, email, uid });
         return sendJson(res, 200, { accessToken: token, tokenType: 'Bearer', expiresIn: 3600 });
       }
 
@@ -223,7 +239,10 @@ export const createRequestListener =
       } catch {
         return problem(res, 413, 'PAYLOAD_TOO_LARGE', 'Payload Too Large');
       }
-      const result = await options.app.handle(toEvent(req, url, match, body));
+      const event = toEvent(req, url, match, body);
+      const forwarded = options.trustForwardedFor ? req.headers['x-forwarded-for'] : undefined;
+      const sourceIp = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : undefined;
+      const result = await options.app.handle(sourceIp ? { ...event, requestContext: { ...event.requestContext, http: { ...event.requestContext.http, sourceIp } } } : event);
       res.writeHead(result.statusCode, result.headers ?? {});
       res.end(result.body === undefined ? undefined : result.isBase64Encoded ? Buffer.from(result.body, 'base64') : result.body);
     } catch (err) {
@@ -243,11 +262,16 @@ export interface LocalRuntimeOptions {
   readonly logger?: AppLogger;
   readonly rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>;
   readonly clock?: AppDeps['clock'];
+  /** scrypt cost for PIN hashes (tests use a cheap one). Default: the production cost. */
+  readonly scryptCost?: ScryptCost;
+  /** Volunteer secrets. Default: VOLUNTEER_PIN_PEPPER / VOLUNTEER_SESSION_SECRET from the environment, else local dev values. */
+  readonly secrets?: SecretProvider;
 }
 
 export interface LocalRuntime {
   readonly app: App;
   readonly deps: AppDeps;
+  readonly identity: InMemoryIdentityDirectory;
   readonly issuer: LocalTokenIssuer;
   readonly client: DocumentSender;
   readonly tableName: string;
@@ -270,6 +294,10 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
   }
   await ensureTable(client, tableName);
   const issuer = createLocalTokenIssuer(options.issuerUrl ?? `http://localhost:${DEFAULT_PORT}/__dev`);
+  const identity = new InMemoryIdentityDirectory();
+  const env = process.env;
+  const secrets =
+    options.secrets ?? (env.VOLUNTEER_PIN_PEPPER && env.VOLUNTEER_SESSION_SECRET ? envSecretProvider(env) : staticSecretProvider(LOCAL_DEV_SECRETS));
   const deps = createDeps({
     client,
     tableName,
@@ -277,8 +305,11 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
     logger: options.logger,
     rateLimitOverrides: options.rateLimitOverrides,
     clock: options.clock,
+    identity,
+    secrets,
+    scryptCost: options.scryptCost,
   });
-  return { app: createApp(deps, routes), deps, issuer, client, tableName, storage };
+  return { app: createApp(deps, routes), deps, identity, issuer, client, tableName, storage };
 };
 
 export interface RunningServer {
