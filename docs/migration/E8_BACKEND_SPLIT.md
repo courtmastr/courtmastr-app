@@ -72,3 +72,15 @@ Firestore-backed areas above and the spec helpers that write Firestore directly:
 - The local dev issuer has no password check, so the wrong-credential E2E tests are skipped outside production.
 - Bug reports from the local stack: the API accepts only `https` page URLs on `appOrigins`, and the local config
   lists `http://localhost:3002`, not the E2E origin `http://localhost:3000`.
+- Found in the part 1 verification (not fixed here):
+  - Player merge: `PlayerMergeView` lists the org roster from the API but still executes the merge through the
+    Firebase `executeMerge` callable. The API flow is create, approve and execute a merge request
+    (`/merge-requests/**`).
+  - The org dashboard counters (`src/stores/dashboard.ts`: pending registrations, players, recent activity) still
+    read Firestore, so they show 0 on the local stack.
+  - Scorekeepers get 403 from `GET /tournaments/{id}/players` (the spec allows organizers and check-in only), which
+    the tournament dashboard and match list call. Part 2 needs player names on the scoring read models instead.
+  - Signed-in players see no tournaments on `/tournaments` (staff-only list) and cannot open `/register` (see
+    self-registration above).
+  - The projector ignores `Org` changes (`projectionRequestOf` returns null for them), so `/public/orgs/{slug}`
+    keeps the old logo, banner, profile and sponsors until one of the org's tournaments changes.
