@@ -6255,6 +6255,67 @@ rg -n "[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]" services/a
 
 ---
 
+### CP-121: Optimistic Versions Must Stay Monotonic (Clear, Don't Delete)
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 `undoCheckIn` deleted the `CHECKIN#<day>#r` item, so the day version fell back to 0. A desk holding the ETag of an earlier check-in could then undo a newer check-in by another desk (ABA lost update, COR-07) |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+assertVersion(ctx.ifMatch, current?.ver ?? 0);
+tx.delete(keys.checkIn(t, day, r), { condition: '#ver = :ver', ... }); // the next write starts again at ver 1
+```
+
+**Correct Pattern (✅):**
+```ts
+const cleared = { ...current, presence: allFalse, allPresent: false, ver: current.ver + 1 };
+tx.update(keys.checkIn(t, day, r), 'SET #presence = :presence, allPresent = :all, #ver = :next', { condition: '#ver = :ver', ... });
+return json(200, view, { etag: etag(cleared.ver) });
+```
+
+**Rule:** An item whose `ver` backs If-Match/ETag is never deleted to "undo" it while clients may hold its ETag; clear it and bump `ver`, so a version value is never reused.
+
+**Detection:**
+```bash
+rg -n "\.delete\(keys\.[a-zA-Z]+\([^)]*\), \{ condition: '#ver = :ver'" services/api/src && echo "Review: deleting a versioned item resets its ETag"
+```
+
+---
+
+### CP-122: Every Schema-Valid Input Must Map to a Valid Key (No KeyPartError 500s)
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 `EMAIL#` claim keys rejected `#` and local parts over 64 characters, but `format: email` accepts both, so `POST /players` (and roster create, update, self-registration) with `a#b@example.test` answered 500 |
+| **Severity** | Medium |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+const EMAIL_KEY_PATTERN = /^[^\s#@]{1,64}@[^\s#@]{1,190}$/; // stricter than the schema: valid input -> KeyPartError -> 500
+emailClaim: (e) => ({ PK: `EMAIL#${email(e)}`, SK: 'CLAIM' }),
+```
+
+**Correct Pattern (✅):**
+```ts
+const email = (v: string) => check('email', EMAIL_KEY_PATTERN, v).replace(/%/g, '%25').replace(/#/g, '%23'); // injective encoding
+const normalized = claimableEmail(input.email); // 422 INVALID_EMAIL at the boundary when it cannot be a key
+```
+
+**Rule:** A key builder that is stricter than the request schema needs a boundary check that answers 4xx; text that may legally contain `#` is encoded injectively, never rejected with a 500.
+
+**Detection:**
+```bash
+rg -n "keys\.emailClaim\(" services/api/src | rg -v "workspace/global-players.ts" && echo "Violation: EMAIL# key built outside the claimableEmail boundary"
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:
