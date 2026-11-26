@@ -6584,6 +6584,95 @@ awk '/path: .\/tournaments\/:tournamentId/{p=$0} /meta:/{if(p){print p" | "$0; p
 
 ---
 
+### CP-131: A Volunteer Session Searches; It Never Lists Registrations
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3: the volunteer front desk (`/checkin-kiosk`, check-in PIN session) called `subscribeRegistrations`. A `volunteer:checkin` principal may not list registrations (SEC-08), so the store returned an empty list and the desk had nothing to check in. The bib auto-assignment also PATCHed registrations, which a volunteer may not do |
+| **Severity** | High (the volunteer desk could not check anyone in) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+registrationStore.subscribeRegistrations(tournamentId); // volunteer: always empty
+await options.assignBibNumber(registrationId, nextBib);  // volunteer: 403
+```
+
+**Correct Pattern (✅):**
+```typescript
+// RapidCheckInPanel emits queryChange; the volunteer desk searches the kiosk projection (2+ characters).
+if (!authStore.isAuthenticated) await registrationStore.searchCheckInCandidates(tournamentId, query, categories);
+useFrontDeskCheckInWorkflow({ ..., canAssignBib: () => authStore.isAuthenticated });
+```
+
+**Rule:** Screens that run under a volunteer session call only the routes whose `x-courtmastr-authz` lists `volunteer:<role>`. For check-in that is `GET /kiosk/check-in-candidates` and `PUT/DELETE /registrations/{id}/check-in`. Rows built from the kiosk projection keep their shape after a check-in (`rememberCheckIn`), because the server answer names players the volunteer cannot read.
+
+**Detection:**
+```bash
+python3 -c "import yaml;d=yaml.safe_load(open('api/openapi.yaml'));[print(m.upper(),p) for p,o in d['paths'].items() for m,x in o.items() if isinstance(x,dict) and 'volunteer:checkin' in str(x.get('x-courtmastr-authz'))]"
+```
+
+---
+
+### CP-132: A Read Model Built From Another Aggregate Must Map That Aggregate's Changes
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3: the public org files are written by a tournament rebuild, and `projectionRequestOf` returned null for `Org` changes. A new org name, about text, logo, banner or sponsor never reached `/public/orgs/{slug}` until one of the org's tournaments changed |
+| **Severity** | Medium (public page stale after a branding edit) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+if (!PROJECTED_TYPES.has(type) || type === 'Org') return null; // the org change is dropped
+```
+
+**Correct Pattern (✅):**
+```typescript
+const orgId = orgIdOf(change);                 // ORG#<id> / PROFILE
+const [first] = await tournaments.listByOrg(orgId);
+if (first) requests.push({ tournamentId: first.id, snapshot: false }); // that rebuild writes the org files
+```
+
+**Rule:** For every item type in `PROJECTED_TYPES`, some change path must end in a rebuild that writes the files built from it, on both the Lambda path (`handleBatch*`) and the local path (`notify` and `flush`).
+
+**Detection:**
+```bash
+rg -n "PROJECTED_TYPES|=== 'Org'" services/projector/src
+```
+
+---
+
+### CP-133: Count Walkovers as Finished Matches
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3: level-bracket byes are stored as `walkover` matches. The tournament dashboard counted only `completed`, so a finished 28-team tournament showed 85% complete, while the reports page (which counts `completed` and `walkover`) showed 79/79 |
+| **Severity** | Low (wrong progress figure) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+const completedMatches = matches.value.filter((m) => m.status === 'completed').length;
+```
+
+**Correct Pattern (✅):**
+```typescript
+const completedMatches = matches.value.filter((m) => m.status === 'completed' || m.status === 'walkover').length;
+```
+
+**Rule:** A progress or completion figure treats `completed` and `walkover` as finished, the same on every screen.
+
+**Detection:**
+```bash
+rg -n "status === 'completed'\)\.length" src --glob '*.vue'
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

@@ -1,8 +1,10 @@
-# E8 backend split: what the SPA reads from the API and what still reads Firestore
+# E8 backend split: what the SPA reads from the API and the public read models
 
-Status after E8 part 2. The SPA signs in through an `AuthProvider` and gets every role from `GET /me`. It reads
-and writes the areas below through `src/services/api.ts` (the typed `@courtmastr/api-client`) and follows live
-changes over the `RealtimeClient` (`/ws`). The areas in the last table still use the Firebase SDK until part 3.
+Status after E8 part 3. The SPA has no Firebase SDK: `src/` may not import `firebase`, `firebase/*` or `@aws-sdk/*`
+(ESLint `no-restricted-imports` in `.eslintrc.cjs`). It signs in through an `AuthProvider` and gets every role from
+`GET /me`. Staff areas read and write through `src/services/api.ts` (the typed `@courtmastr/api-client`) and follow
+live changes over the `RealtimeClient` (`/ws`). Public pages read the static read models the projector writes
+(`src/services/publicReadModels.ts`).
 
 ## On the API (part 1)
 
@@ -40,12 +42,33 @@ reconnect is a delta fetch (`updatedSince`).
 Every refused command is toasted (UI-01). A tap that is still being persisted ignores a second tap on the same
 button (UI-02).
 
-## Still on Firestore (part 3)
+## On the API and the read models (part 3)
 
-| Area | SPA code |
-| --- | --- |
-| Public views, public leaderboards, standings, player history | `src/features/public/**` |
-| Notifications, activities, alerts, announcements, audit log | `src/stores/notifications.ts`, `src/stores/activities.ts`, `src/stores/alerts.ts`, `src/stores/audit.ts` |
+| Area | SPA code | Source |
+| --- | --- | --- |
+| Public tournament page, schedule, bracket, standings, player lookup, hall of champions, landing template | `src/features/public/**`, `src/stores/publicTournament.ts`, `src/composables/usePublicTournament.ts` | `GET /public/tournaments/{slug}/**` read models (`fetchPublic*`) |
+| Broadcast overlays, OBS score bug and scoreboard | `src/features/overlay/**`, `src/features/obs/**` | `courts`, `live`, `schedule`, `announcements`, `match/{id}` read models |
+| Public org page | `src/stores/organizations.ts` (public part) | `GET /public/orgs/{orgSlug}`, `/public/orgs/{orgSlug}/tournaments` (read models the projector writes) |
+| Notifications, activities, alerts, audit log, org dashboard counters | `src/stores/notifications.ts`, `activities.ts`, `alerts.ts`, `audit.ts`, `dashboard.ts` | `/me/notifications/**`, `/tournaments/{id}/activities`, `/alerts/**`, `/audit-logs`, `/orgs/{id}/dashboard` |
+| Announcements, TBD schedule, player match history, push to public | `useAnnouncements.ts`, `useTbdSchedule.ts`, `usePlayerMatchHistory.ts`, `usePublishSnapshot.ts` | `/announcements/**`, `/tbd-schedule/**`, `/players/{id}/history`, `POST /public-snapshot` |
+| Player merge | `src/stores/mergeRequests.ts`, `PlayerMergeView.vue` | `/merge-requests/**` (create, approve, execute; execute is a 202 Operation) |
+| Volunteer front desk (check-in PIN session) | `FrontDeskCheckInView.vue`, `src/stores/registrations.ts` | `GET /kiosk/check-in-candidates` as the volunteer types (search-first: the session may not list registrations, SEC-08), then `PUT/DELETE /registrations/{id}/check-in` |
+
+How the public pages read:
+
+- `usePublicTournamentStore` keeps one reference-counted poller per resource. Each poll sends `If-None-Match`, so an
+  unchanged file is a 304 and nothing re-renders. Live boards poll faster than the schedule and the bracket.
+- Old links that carry a tournament id still work: `open(slugOrId)` resolves an id through the `public/tid/{id}`
+  alias the projector writes (`resolveSlugForTournamentId`), then reads by slug.
+- Public scoring is not anonymous any more: `PublicScoringView` sends viewers to the scorekeeper PIN (or the staff
+  scorer when signed in).
+- The projector rebuilds a tournament's files on any projected change and, since part 3, rebuilds the org files
+  when the `Org` profile changes (name, about, logo, banner, sponsors), through one of the org's tournaments.
+
+PWA (TO-01): the service worker precaches `index.html` and every JS, CSS, font and image chunk (5 MB limit), and
+serves `index.html` for navigations except `/v1/`, `/__dev/` and `/ws`. `/v1/me` and `/__dev/` are network only;
+the public live, courts and match models and the scorer's match are network first (3 s, then the cache); the rest of
+`/v1/public/` is stale-while-revalidate. A scorer who opens the app offline gets the shell and the last match.
 
 ## Running locally
 
@@ -63,32 +86,35 @@ The seed sets the check-in PIN to `753146` and the scorekeeper PIN to `864205`. 
 ## E2E
 
 `npx playwright test` starts the API stack (`api:dev` + Vite with `VITE_BACKEND=local`), and `e2e/auth.setup.ts`
-seeds it with `scripts/seed/api-e2e.ts`. Seeded specs build their scenarios through the API with
-`e2e/utils/api-scenarios.ts`, which waits out the per-credential 429s (60 score writes a minute), so they set a
-180 to 240 s timeout. `E2E_BACKEND=hybrid` also starts the Firebase emulators for the specs below that still seed
-Firestore.
+seeds it with `scripts/seed/api-e2e.ts`. No Firebase emulator is started and there is no hybrid mode any more.
+Seeded specs build their scenarios through the API: `e2e/utils/api-scenarios.ts` (waits out the per-credential
+429s, 60 score writes a minute) and `e2e/utils/lifecycle-scenarios.ts` (the completed 28-team pool-to-elimination
+lifecycle, org branding reset, levels Gold, Silver and Bronze, COMPLETED), so they set a 180 to 240 s timeout.
 
-Full run after part 2 (Chromium only installed): 112 passed, 20 failed, 2 skipped (part 1: 67 passed, 30 failed,
-22 skipped).
+Full run after part 3 (`--project='feature-*'` plus the Chromium compat projects; Firefox and WebKit are not
+installed here): 125 passed, 0 failed, 2 skipped (part 2: 112 passed, 20 failed, 2 skipped).
 
 | Spec | Result | Note |
 | --- | --- | --- |
-| `concurrent-five-scorers` (now in `feature-scoring`) | pass | five Pixel 5 scorers, undo, completion, checked through the API |
-| `p0-match-control-scoring`, `p0-score-correction`, `scorekeeper-flow` | pass | |
-| `pool-cut-advance` | pass (21) | spec drift: chip regexes now allow the chip's whitespace |
-| `p0-tournament-settings` | pass | spec drift: saves through "Save basic information" |
-| `leaderboard`, `leaderboard-pool-to-elimination` | pass | |
-| `p0-tournament-lifecycle-pool-to-elimination`, `p0-post-completion-outcomes`, `p0-org-branding-public-home` | fail | `e2e/utils/lifecycle-scenarios.ts` still seeds Firestore; branding also uploads SVGs, which `/uploads` rejects |
-| `p0-public-views` | fail | seeds Firestore (`workflow-scenarios`) and reads the public views (part 3) |
-| `volunteer-checkin` (6) | fail | part 1 kiosk gaps below; the PIN spec also matches two "Set or Reset PIN" fields |
-| `browser-compat-cache-recovery` (9) | fail | Firefox and WebKit are not installed here; the Chromium public-schedule case matches both the heading and "Tournament not found" (public views, part 3) |
+| `smoke`, `p0-auth-and-role-guards`, `p0-user-management` | pass (7) | |
+| `user-registration`, `p0-import-email-validation`, `p0-search-and-filter`, `p0-front-desk-checkin` | pass (17) | |
+| `p0-self-checkin-kiosk` | pass (2) | the kiosk always starts locked; the spec unlocks it with the front-desk PIN |
+| `volunteer-checkin` | pass (9) | the desk is search-first; the spec targets the role card, the PIN alert and searched rows |
+| `concurrent-five-scorers`, `same-match-concurrency`, `p0-match-control-scoring`, `p0-score-correction`, `scorekeeper-flow` | pass (9) | |
+| `p0-category-management`, `p0-court-management`, `p0-seeding-management`, `p0-tournament-settings` | pass (12) | |
+| `pool-cut-advance` | pass (21) | |
+| `p0-tournament-lifecycle-pool-to-elimination`, `p0-post-completion-outcomes`, `p0-org-branding-public-home` | pass (3) | seeded through the API; branding uploads PNGs; needs the projector `Org` fix |
+| `leaderboard`, `leaderboard-pool-to-elimination`, `p0-player-profile`, `p0-public-views` | pass (21) | |
+| `edge-cases`, `negative-tests` | pass (15), skip (2) | wrong-credential cases skip outside production (no password check on the dev issuer) |
+| `browser-compat-cache-recovery` (Chromium desktop, mobile, landscape) | pass (6) | |
 
 ## Known gaps
 
-- The volunteer front desk (staff check-in PIN, `/checkin-kiosk`) cannot list registrations or players: the
-  `volunteer:checkin` principal may not call `listRegistrations` (SEC-08), and `check-in-candidates` needs at
-  least 2 characters and returns at most 20 rows. The kiosk list stays empty until a volunteer-scoped list
-  exists or the desk becomes search-first. The `volunteer-checkin.spec.ts` kiosk-action tests fail for this reason.
+- The volunteer front desk (staff check-in PIN, `/checkin-kiosk`) is search-first since part 3: the
+  `volunteer:checkin` principal may not list registrations (SEC-08), so the desk asks `check-in-candidates` (at
+  least 2 characters, at most 20 rows, `First L.` names) as the volunteer types. One check-in covers the whole
+  registration (no per-player presence for doubles), bibs are not assigned (a volunteer may not PATCH
+  registrations), and the bulk tab and the counters only know the rows searched so far.
 - Self-registration: users without a staff role cannot read `GET /tournaments/{id}` and there is no public
   by-id projection, so the page cannot load the categories for players. A public tournament-by-id read (or the
   slug read model) is needed.
@@ -100,17 +126,17 @@ Full run after part 2 (Chromium only installed): 112 passed, 20 failed, 2 skippe
     (`DELETE /schedule`), so their planned times are lost.
   - `GET /matches/{id}` and the match list carry no participant names, and scorekeepers cannot read the players
     list, so singles names show as Unknown on the scorer screen. Teams show their team name.
-  - Public views, public leaderboards and notifications still read Firestore (part 3).
   - The root `package.json` still lists `brackets-manager`: the API workspaces use it on the server.
-- Found in the part 1 verification (not fixed here):
-  - Player merge: `PlayerMergeView` lists the org roster from the API but still executes the merge through the
-    Firebase `executeMerge` callable. The API flow is create, approve and execute a merge request
-    (`/merge-requests/**`).
-  - The org dashboard counters (`src/stores/dashboard.ts`: pending registrations, players, recent activity) still
-    read Firestore, so they show 0 on the local stack.
   - Scorekeepers get 403 from `GET /tournaments/{id}/players` (the spec allows organizers and check-in only), which
     the tournament dashboard and match list call. Still open after part 2 (see above).
   - Signed-in players see no tournaments on `/tournaments` (staff-only list) and cannot open `/register` (see
     self-registration above).
-  - The projector ignores `Org` changes (`projectionRequestOf` returns null for them), so `/public/orgs/{slug}`
-    keeps the old logo, banner, profile and sponsors until one of the org's tournaments changes.
+  - Fixed in part 3: the projector ignored `Org` changes, so `/public/orgs/{slug}` kept the old logo, banner,
+    profile and sponsors. An `Org` change now rebuilds one of the org's tournaments, which writes the org files.
+- Part 3:
+  - The root `package.json` still lists `firebase` and `firebase-tools`: the Firebase seeds under `scripts/seed/`,
+    the emulator integration fixtures under `tests/integration/setup/` and `functions/` still use them. The SPA
+    bundle has none (the ESLint ban covers `src/`).
+  - Level-bracket byes are stored as `walkover` matches, so the reports page and the dashboard count them as
+    finished matches (a 28-team lifecycle shows 79 matches: 42 pool, 25 played level matches, 12 byes).
+  - The public pages poll; they do not use `/ws`. A score reaches a viewer within one poll of the live board.

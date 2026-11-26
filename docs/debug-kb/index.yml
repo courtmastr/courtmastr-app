@@ -936,3 +936,10 @@
   fingerprint: "76118f78"
   command: "npm run test:log -- --run tests/unit/release-utils.test.ts"
   artifact_log: "docs/debug-kb/_artifacts/2026-04-01-06-36-49.vitest-run-tests-unit-release-utils-test-ts.log"
+- id: 5069e765
+  title: build:log stops at check:firebase-env in a checkout without .env.production
+  status: "🟡 workaround"
+  date: "2026-11-26"
+  fingerprint: "5069e765"
+  command: "npm run build:log"
+  artifact_log: "docs/debug-kb/_artifacts/2026-11-26-21-15-18.npm-run-check-firebase-env-vue-tsc-b-vite-build.log"
