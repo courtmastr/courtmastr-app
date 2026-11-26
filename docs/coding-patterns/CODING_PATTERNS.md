@@ -6316,6 +6316,42 @@ rg -n "keys\.emailClaim\(" services/api/src | rg -v "workspace/global-players.ts
 
 ---
 
+### CP-123: Never `allOf` a Closed Schema With Extra Properties
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 projector: `PublicMatch` was `allOf: [MatchSnapshot, {categoryId, games, version, ...}]` with `MatchSnapshot` closed (`additionalProperties: false`), so no public match carrying the extra fields could validate; `CategoryStanding` and `PoolStandingRow` had the same shape over the closed `PlayerStanding` |
+| **Severity** | High (every projected public file would fail its schema; a validator would either be skipped or reject all output) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```yaml
+PublicMatch:
+  allOf:
+  - $ref: '#/components/schemas/MatchSnapshot'   # additionalProperties: false
+  - type: object
+    properties: { categoryId: ..., games: ... }   # each allOf member is checked alone: categoryId is "additional" to MatchSnapshot
+```
+
+**Correct Pattern (✅):**
+```yaml
+PublicMatch:
+  type: object
+  required: [id, player1, player2, status]
+  properties: { id: ..., player1: ..., categoryId: ..., games: ... }   # one flat, closed object
+  additionalProperties: false
+```
+
+**Rule:** Extending a closed schema means copying its properties into a new flat closed schema. `npm run api:gen` (`checkClosedAllOf` in `scripts/api/generate.mjs`) fails on any `allOf` whose closed member is extended by another member.
+
+**Detection:**
+```bash
+npm run api:gen 2>&1 | grep -A5 "Unsatisfiable allOf" && echo "Violation: allOf extends a closed schema"
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

@@ -4058,7 +4058,19 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        PoolStandingRow: components["schemas"]["PlayerStanding"] & {
+        /** @description A PlayerStanding row plus its pool placement. Flat and closed rather than an allOf over the closed PlayerStanding (CP-123). */
+        PoolStandingRow: {
+            rank: number;
+            name: string;
+            /** @description Match points. */
+            mp: number;
+            wins: number;
+            losses: number;
+            setWins: number;
+            setLosses: number;
+            ptsFor: number;
+            ptsAgainst: number;
+            pointsDiff: number;
             registrationId: components["schemas"]["Id"];
             poolId?: components["schemas"]["Id"];
             poolLabel?: string;
@@ -4164,7 +4176,19 @@ export interface components {
             ptsAgainst: number;
             pointsDiff: number;
         };
-        CategoryStanding: components["schemas"]["PlayerStanding"] & {
+        /** @description A PlayerStanding row plus the registration it belongs to. Flat and closed rather than an allOf over the closed PlayerStanding (CP-123). */
+        CategoryStanding: {
+            rank: number;
+            name: string;
+            /** @description Match points. */
+            mp: number;
+            wins: number;
+            losses: number;
+            setWins: number;
+            setLosses: number;
+            ptsFor: number;
+            ptsAgainst: number;
+            pointsDiff: number;
             registrationId: components["schemas"]["Id"];
             poolLabel?: string;
         };
@@ -4298,7 +4322,22 @@ export interface components {
             /** @description Opaque cursor for the next page; null when there are no more items. */
             nextCursor: string | null;
         };
-        PublicMatch: components["schemas"]["MatchSnapshot"] & {
+        /** @description The public projection of a match (MatchSnapshot fields plus live ones). Flat and closed rather than an allOf over the closed MatchSnapshot, which no object with the extra fields could satisfy (CP-123). */
+        PublicMatch: {
+            id: components["schemas"]["Id"];
+            time?: string;
+            endTime?: string;
+            court?: string;
+            player1: string;
+            player2: string;
+            /** @enum {string} */
+            status: "upcoming" | "in_progress" | "completed";
+            score?: string;
+            winnerId?: components["schemas"]["Id"];
+            poolLabel?: string;
+            round?: string;
+            /** @constant */
+            isTbd?: true;
             categoryId?: components["schemas"]["Id"];
             categoryName?: string;
             courtId?: components["schemas"]["Id"] | null;

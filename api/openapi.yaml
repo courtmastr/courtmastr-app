@@ -13024,24 +13024,55 @@ components:
           format: date-time
       additionalProperties: false
     PoolStandingRow:
-      allOf:
-      - $ref: '#/components/schemas/PlayerStanding'
-      - type: object
-        required:
-        - registrationId
-        properties:
-          registrationId:
-            $ref: '#/components/schemas/Id'
-          poolId:
-            $ref: '#/components/schemas/Id'
-          poolLabel:
-            type: string
-          poolRank:
-            type: integer
-          globalRank:
-            type: integer
-          qualified:
-            type: boolean
+      type: object
+      description: A PlayerStanding row plus its pool placement. Flat and closed rather than an allOf over the closed PlayerStanding (CP-123).
+      required:
+      - rank
+      - name
+      - mp
+      - wins
+      - losses
+      - setWins
+      - setLosses
+      - ptsFor
+      - ptsAgainst
+      - pointsDiff
+      - registrationId
+      properties:
+        rank:
+          type: integer
+        name:
+          type: string
+        mp:
+          type: integer
+          description: Match points.
+        wins:
+          type: integer
+        losses:
+          type: integer
+        setWins:
+          type: integer
+        setLosses:
+          type: integer
+        ptsFor:
+          type: integer
+        ptsAgainst:
+          type: integer
+        pointsDiff:
+          type: integer
+        registrationId:
+          $ref: '#/components/schemas/Id'
+        poolId:
+          $ref: '#/components/schemas/Id'
+        poolLabel:
+          type: string
+        poolRank:
+          type: integer
+        globalRank:
+          type: integer
+        qualified:
+          type: boolean
+      additionalProperties: false
     PoolCutPreview:
       type: object
       required:
@@ -13337,16 +13368,48 @@ components:
           type: integer
       additionalProperties: false
     CategoryStanding:
-      allOf:
-      - $ref: '#/components/schemas/PlayerStanding'
-      - type: object
-        required:
-        - registrationId
-        properties:
-          registrationId:
-            $ref: '#/components/schemas/Id'
-          poolLabel:
-            type: string
+      type: object
+      description: A PlayerStanding row plus the registration it belongs to. Flat and closed rather than an allOf over the closed PlayerStanding
+        (CP-123).
+      required:
+      - rank
+      - name
+      - mp
+      - wins
+      - losses
+      - setWins
+      - setLosses
+      - ptsFor
+      - ptsAgainst
+      - pointsDiff
+      - registrationId
+      properties:
+        rank:
+          type: integer
+        name:
+          type: string
+        mp:
+          type: integer
+          description: Match points.
+        wins:
+          type: integer
+        losses:
+          type: integer
+        setWins:
+          type: integer
+        setLosses:
+          type: integer
+        ptsFor:
+          type: integer
+        ptsAgainst:
+          type: integer
+        pointsDiff:
+          type: integer
+        registrationId:
+          $ref: '#/components/schemas/Id'
+        poolLabel:
+          type: string
+      additionalProperties: false
     Standings:
       type: object
       description: Computed server-side and cached as a read model updated from the match stream (ARCH-14).
@@ -13696,27 +13759,62 @@ components:
           description: Opaque cursor for the next page; null when there are no more items.
       additionalProperties: false
     PublicMatch:
-      allOf:
-      - $ref: '#/components/schemas/MatchSnapshot'
-      - type: object
-        properties:
-          categoryId:
-            $ref: '#/components/schemas/Id'
-          categoryName:
-            type: string
-          courtId:
-            anyOf:
-            - $ref: '#/components/schemas/Id'
-            - type: 'null'
-          games:
-            type: array
-            items:
-              $ref: '#/components/schemas/GameScore'
-          updatedAt:
-            type: string
-            format: date-time
-          version:
-            type: integer
+      type: object
+      description: The public projection of a match (MatchSnapshot fields plus live ones). Flat and closed rather than an allOf over the
+        closed MatchSnapshot, which no object with the extra fields could satisfy (CP-123).
+      required:
+      - id
+      - player1
+      - player2
+      - status
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        time:
+          type: string
+        endTime:
+          type: string
+        court:
+          type: string
+        player1:
+          type: string
+        player2:
+          type: string
+        status:
+          type: string
+          enum:
+          - upcoming
+          - in_progress
+          - completed
+        score:
+          type: string
+        winnerId:
+          $ref: '#/components/schemas/Id'
+        poolLabel:
+          type: string
+        round:
+          type: string
+        isTbd:
+          type: boolean
+          const: true
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        categoryName:
+          type: string
+        courtId:
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        games:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameScore'
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+      additionalProperties: false
     PublicSchedule:
       type: object
       required:
