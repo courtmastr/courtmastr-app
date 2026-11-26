@@ -4,6 +4,7 @@
 import { CreateTableCommand, DeleteTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   BatchGetCommand,
+  BatchWriteCommand,
   DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
@@ -236,5 +237,35 @@ describe(`ddb-local-fake (${endpoint ? `DynamoDB Local at ${endpoint}` : 'in-pro
     );
     expect(await errorName(wrong)).toBe('ConditionalCheckFailedException');
     await send(new DeleteCommand({ TableName: TABLE, Key: { PK: 'D', SK: '1' } }));
+  });
+  it('batch-writes puts and deletes, and rejects duplicates and oversized batches', async () => {
+    await send(new PutCommand({ TableName: TABLE, Item: { PK: 'BW', SK: 'old' } }));
+    await send(
+      new BatchWriteCommand({
+        RequestItems: {
+          [TABLE]: [
+            { PutRequest: { Item: { PK: 'BW', SK: 'a', n: 1 } } },
+            { PutRequest: { Item: { PK: 'BW', SK: 'b', n: 2 } } },
+            { DeleteRequest: { Key: { PK: 'BW', SK: 'old' } } },
+          ],
+        },
+      }),
+    );
+    const out = await send<{ Items: Record<string, unknown>[] }>(
+      new QueryCommand({ TableName: TABLE, KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': 'BW' }, ConsistentRead: true }),
+    );
+    expect(out.Items.map((i) => i.SK)).toEqual(['a', 'b']);
+    const dup = send(
+      new BatchWriteCommand({
+        RequestItems: { [TABLE]: [{ PutRequest: { Item: { PK: 'BW', SK: 'a' } } }, { DeleteRequest: { Key: { PK: 'BW', SK: 'a' } } }] },
+      }),
+    );
+    expect(await errorName(dup)).toBe('ValidationException');
+    const tooMany = send(
+      new BatchWriteCommand({
+        RequestItems: { [TABLE]: Array.from({ length: 26 }, (_, i) => ({ PutRequest: { Item: { PK: 'BW', SK: `x${i}` } } })) },
+      }),
+    );
+    expect(await errorName(tooMany)).toBe('ValidationException');
   });
 });

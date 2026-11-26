@@ -3,7 +3,7 @@
 // Why: DynamoDB Local (Docker or the AWS tarball) is not always available (CI sandboxes, restricted networks).
 // This fake implements exactly the subset the CourtMastr API emits and mirrors DynamoDB's documented behavior for it:
 // conditional writes, update expressions, Query on the table and on GSIs (sparse, with projections), pagination,
-// TransactWriteItems (all-or-nothing, CancellationReasons, one operation per item) and BatchGetItem.
+// TransactWriteItems (all-or-nothing, CancellationReasons, one operation per item), BatchGetItem and BatchWriteItem.
 // It also rejects unused ExpressionAttributeNames/Values like the real service, so code that passes here
 // should pass against DynamoDB Local. Anything unsupported throws ValidationException.
 //
@@ -20,6 +20,7 @@ import {
 } from '@aws-sdk/client-dynamodb';
 import {
   BatchGetCommand,
+  BatchWriteCommand,
   DeleteCommand,
   GetCommand,
   PutCommand,
@@ -52,6 +53,7 @@ export type SupportedCommand =
   | ScanCommand
   | TransactWriteCommand
   | BatchGetCommand
+  | BatchWriteCommand
   | CreateTableCommand
   | DescribeTableCommand
   | DeleteTableCommand;
@@ -115,6 +117,7 @@ export class FakeDocumentClient {
     if (command instanceof ScanCommand) return this.scan(command);
     if (command instanceof TransactWriteCommand) return this.transactWrite(command.input);
     if (command instanceof BatchGetCommand) return this.batchGet(command);
+    if (command instanceof BatchWriteCommand) return this.batchWrite(command);
     if (command instanceof CreateTableCommand) return this.createTable(command.input);
     if (command instanceof DescribeTableCommand) return { Table: { ...this.table(command.input.TableName).definition, TableStatus: 'ACTIVE' } };
     if (command instanceof DeleteTableCommand) {
@@ -417,6 +420,37 @@ export class FakeDocumentClient {
     }
     if (count === 0 || count > 100) throw validationError('Too many items requested for the BatchGetItem call');
     return { Responses: responses, UnprocessedKeys: {} };
+  }
+
+  /** BatchWriteItem: unconditional Put/Delete requests, at most 25, no two on the same item. Always fully processed. */
+  private batchWrite(command: BatchWriteCommand): { UnprocessedItems: Record<string, never> } {
+    const requests = command.input.RequestItems ?? {};
+    const writes: (() => void)[] = [];
+    const seen = new Set<string>();
+    let count = 0;
+    for (const [tableName, entries] of Object.entries(requests)) {
+      const table = this.table(tableName);
+      for (const entry of entries ?? []) {
+        const put = entry.PutRequest;
+        const del = entry.DeleteRequest;
+        if ((put ? 1 : 0) + (del ? 1 : 0) !== 1) throw validationError('Each WriteRequest must contain exactly one of PutRequest or DeleteRequest');
+        count += 1;
+        const keyAttrs = put ? this.keyFromItem(table, put.Item as Item) : (del?.Key as Record<string, unknown>);
+        const key = this.storageKey(table, keyAttrs);
+        if (seen.has(`${table.name}|${key}`)) throw validationError('Provided list of item keys contains duplicates');
+        seen.add(`${table.name}|${key}`);
+        if (put) {
+          this.checkItem(table, put.Item as Item);
+          const item = clone(put.Item as Item);
+          writes.push(() => table.items.set(key, item));
+        } else {
+          writes.push(() => table.items.delete(key));
+        }
+      }
+    }
+    if (count === 0 || count > 25) throw validationError('Too many items requested for the BatchWriteItem call');
+    for (const write of writes) write();
+    return { UnprocessedItems: {} };
   }
 }
 
