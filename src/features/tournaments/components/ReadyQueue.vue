@@ -68,8 +68,14 @@ function isSelected(match: Match): boolean {
   return props.selectedMatchKey === getMatchKey(match);
 }
 
+// On the API a match waits in the queue as `scheduled` and becomes `ready` once it is on a court, so a queued
+// match is assignable in either status while it has no court.
+function isQueuedForCourt(match: Match): boolean {
+  return (match.status === 'ready' || match.status === 'scheduled') && !match.courtId;
+}
+
 function showAssignButton(match: Match): boolean {
-  if (match.status !== 'ready' || props.enableAssign === false) return false;
+  if (!isQueuedForCourt(match) || props.enableAssign === false) return false;
   if (!props.canAssignMatch) return true;
   return props.canAssignMatch(match);
 }
@@ -176,7 +182,7 @@ function getBlockedReason(match: Match): string {
                 Assign
               </v-btn>
               <span
-                v-else-if="match.status === 'ready' && getBlockedReason(match)"
+                v-else-if="isQueuedForCourt(match) && getBlockedReason(match)"
                 class="text-caption text-warning mt-1 ready-queue__blocked-reason"
               >
                 {{ getBlockedReason(match) }}

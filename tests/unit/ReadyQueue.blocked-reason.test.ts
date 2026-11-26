@@ -30,11 +30,10 @@ const makeMatch = (overrides: Partial<Match> = {}): Match => ({
   ...overrides,
 });
 
-describe('ReadyQueue blocked reason messaging', () => {
-  it('renders the full organizer-facing blocker summary when a ready match cannot be assigned', () => {
-    const wrapper = mount(ReadyQueue, {
+const mountQueue = (match: Match, canAssign: boolean) =>
+  mount(ReadyQueue, {
       props: {
-        matches: [makeMatch()],
+        matches: [match],
         categories: [
           {
             id: 'cat-1',
@@ -52,7 +51,8 @@ describe('ReadyQueue blocked reason messaging', () => {
         ],
         getParticipantName: (registrationId?: string) => registrationId ?? 'Unknown',
         getCategoryName: () => "Men's Doubles",
-        canAssignMatch: () => false,
+        enableAssign: true,
+        canAssignMatch: () => canAssign,
         getAssignBlockedReason: () => 'Waiting for check-in • Publish schedule first',
       },
       global: {
@@ -70,8 +70,19 @@ describe('ReadyQueue blocked reason messaging', () => {
       },
     });
 
+describe('ReadyQueue blocked reason messaging', () => {
+  it('renders the full organizer-facing blocker summary when a ready match cannot be assigned', () => {
+    const wrapper = mountQueue(makeMatch(), false);
+
     expect(wrapper.text()).toContain('Waiting for check-in');
     expect(wrapper.text()).toContain('Publish schedule first');
     expect(wrapper.text()).not.toContain('Assign');
+  });
+
+  // On the API a queued match is `scheduled` until it is on a court (court assignment makes it `ready`).
+  it('treats a scheduled match without a court as queued: blocker shown, or Assign when eligible', () => {
+    expect(mountQueue(makeMatch({ status: 'scheduled' }), false).text()).toContain('Publish schedule first');
+    expect(mountQueue(makeMatch({ status: 'scheduled' }), true).text()).toContain('Assign');
+    expect(mountQueue(makeMatch({ status: 'ready', courtId: 'court-1' }), true).text()).not.toContain('Assign');
   });
 });
