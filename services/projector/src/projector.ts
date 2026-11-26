@@ -1,0 +1,173 @@
+// The projector (DDB section 8): turns table changes into public read-model rebuilds. Changes are mapped to their
+// tournament, coalesced per tournament and debounced (one rebuild per tournament per window, however many records
+// arrive), and a change that arrives during a rebuild schedules exactly one more. Each rebuild reads the current
+// state, builds every file with the allow-list serializers, validates them and writes only valid, changed files.
+import { createHash } from 'node:crypto';
+import type { AppLogger, Table } from '@courtmastr/services-api';
+import { buildReadModels, validateReadModels, type ValidationFailure } from './build';
+import { loadTournamentSource } from './source';
+import type { PublicObjectStore } from './store';
+
+/** A table change, in the shape both the local change feed and DynamoDB Streams records map to. */
+export interface TableChange {
+  readonly keys: Record<string, unknown>;
+  readonly newImage?: Record<string, unknown>;
+  readonly oldImage?: Record<string, unknown>;
+}
+
+/** Item types that feed public read models (the Lambda event filter uses the same list). */
+export const PROJECTED_TYPES: ReadonlySet<string> = new Set(['Tournament', 'Category', 'Level', 'Court', 'MatchState', 'TbdEntry', 'Announcement', 'Registration', 'TournamentPlayer', 'Org']);
+
+export interface ProjectionRequest {
+  readonly tournamentId: string;
+  /** Rebuild snapshot.json (the organizer pushed to public: publicSnapshot.version went up). */
+  readonly snapshot: boolean;
+}
+
+const TOURNAMENT_PK = /^TOURN#([A-Za-z0-9_-]{1,64})(?:#BRKT)?$/;
+
+const snapshotVersion = (image: Record<string, unknown> | undefined): number => {
+  const snapshot = image?.publicSnapshot as { version?: unknown } | null | undefined;
+  return typeof snapshot?.version === 'number' ? snapshot.version : 0;
+};
+
+/** Which tournament a change belongs to and whether it was a push-to-public; null when it feeds no read model. */
+export const projectionRequestOf = (change: TableChange): ProjectionRequest | null => {
+  const type = String((change.newImage ?? change.oldImage)?.type ?? '');
+  if (!PROJECTED_TYPES.has(type) || type === 'Org') return null;
+  const match = TOURNAMENT_PK.exec(String(change.keys.PK ?? ''));
+  if (!match) return null;
+  const snapshot = type === 'Tournament' && snapshotVersion(change.newImage) > snapshotVersion(change.oldImage);
+  return { tournamentId: match[1], snapshot };
+};
+
+/** Coalesces changes to one request per tournament (snapshot if any change asked for it). */
+export const coalesceRequests = (changes: readonly TableChange[]): ProjectionRequest[] => {
+  const byTournament = new Map<string, ProjectionRequest>();
+  for (const change of changes) {
+    const request = projectionRequestOf(change);
+    if (!request) continue;
+    const previous = byTournament.get(request.tournamentId);
+    byTournament.set(request.tournamentId, { tournamentId: request.tournamentId, snapshot: (previous?.snapshot ?? false) || request.snapshot });
+  }
+  return [...byTournament.values()];
+};
+
+export interface RebuildResult {
+  readonly tournamentId: string;
+  readonly written: string[];
+  readonly unchanged: number;
+  readonly failures: ValidationFailure[];
+}
+
+export interface ProjectorOptions {
+  readonly table: Table;
+  readonly store: PublicObjectStore;
+  readonly logger?: AppLogger;
+  readonly clock?: { now(): Date };
+  /** Debounce window per tournament for notify() (ms). The Lambda path rebuilds per batch instead. */
+  readonly debounceMs?: number;
+}
+
+interface Pending {
+  snapshot: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  running: Promise<void> | null;
+  again: boolean;
+}
+
+export class Projector {
+  private readonly pending = new Map<string, Pending>();
+  /** Content hash of the last body written per key (skips rewriting identical files). */
+  private readonly lastWritten = new Map<string, string>();
+  readonly results: RebuildResult[] = [];
+
+  constructor(private readonly options: ProjectorOptions) {}
+
+  private now(): Date {
+    return this.options.clock?.now() ?? new Date();
+  }
+
+  /** Rebuilds one tournament now. */
+  async rebuild(request: ProjectionRequest): Promise<RebuildResult> {
+    const source = await loadTournamentSource(this.options.table, request.tournamentId);
+    if (!source) return { tournamentId: request.tournamentId, written: [], unchanged: 0, failures: [] };
+    const files = buildReadModels(source, { snapshot: request.snapshot, now: this.now() });
+    const failures = validateReadModels(files);
+    const invalid = new Set(failures.map((f) => f.key));
+    for (const failure of failures) this.options.logger?.error('read model failed validation; not written', { key: failure.key, operationId: failure.operationId, errors: failure.errors });
+    const written: string[] = [];
+    let unchanged = 0;
+    for (const f of files) {
+      if (invalid.has(f.key)) continue;
+      const body = JSON.stringify(f.body);
+      const hash = createHash('sha256').update(f.cacheControl).update(body).digest('base64url');
+      if (this.lastWritten.get(f.key) === hash) {
+        unchanged += 1;
+        continue;
+      }
+      await this.options.store.put({ key: f.key, body, cacheControl: f.cacheControl, contentType: 'application/json' });
+      this.lastWritten.set(f.key, hash);
+      written.push(f.key);
+    }
+    const result = { tournamentId: request.tournamentId, written, unchanged, failures };
+    this.results.push(result);
+    return result;
+  }
+
+  /** Lambda path: one rebuild per tournament in the batch (the stream batching window does the coalescing). */
+  async handleBatch(changes: readonly TableChange[]): Promise<RebuildResult[]> {
+    const out: RebuildResult[] = [];
+    for (const request of coalesceRequests(changes)) out.push(await this.rebuild(request));
+    return out;
+  }
+
+  /** Local path: debounced, coalesced per tournament. */
+  notify(changes: readonly TableChange[]): void {
+    for (const request of coalesceRequests(changes)) this.schedule(request);
+  }
+
+  private schedule(request: ProjectionRequest): void {
+    const entry = this.pending.get(request.tournamentId) ?? { snapshot: false, timer: null, running: null, again: false };
+    entry.snapshot = entry.snapshot || request.snapshot;
+    this.pending.set(request.tournamentId, entry);
+    if (entry.running) {
+      entry.again = true;
+      return;
+    }
+    if (entry.timer) return;
+    entry.timer = setTimeout(() => this.run(request.tournamentId), this.options.debounceMs ?? 250);
+  }
+
+  private run(tournamentId: string): void {
+    const entry = this.pending.get(tournamentId);
+    if (!entry) return;
+    entry.timer = null;
+    const snapshot = entry.snapshot;
+    entry.snapshot = false;
+    entry.running = this.rebuild({ tournamentId, snapshot })
+      .then(() => undefined)
+      .catch((err: unknown) => this.options.logger?.error('projector rebuild failed', { tournamentId, error: (err as Error).message }))
+      .finally(() => {
+        entry.running = null;
+        if (entry.again) {
+          entry.again = false;
+          this.schedule({ tournamentId, snapshot: entry.snapshot });
+        } else if (!entry.timer) this.pending.delete(tournamentId);
+      });
+  }
+
+  /** Runs every pending rebuild now and waits for them (tests, shutdown). */
+  async flush(): Promise<void> {
+    for (let round = 0; round < 10 && this.pending.size > 0; round += 1) {
+      const entries = [...this.pending.entries()];
+      for (const [tournamentId, entry] of entries) {
+        if (entry.timer) {
+          clearTimeout(entry.timer);
+          this.run(tournamentId);
+        }
+      }
+      await Promise.all(entries.map(([, e]) => e.running ?? Promise.resolve()));
+    }
+  }
+}

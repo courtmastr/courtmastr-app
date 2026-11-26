@@ -1,0 +1,23 @@
+{
+  "name": "@courtmastr/services-projector",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CourtMastr public read-model projector (ADR-001 E7, DYNAMODB_DESIGN section 8): a DynamoDB Streams consumer that rebuilds the PII-free public JSON files with allow-list serializers, validates every file against the spec and writes them under public/* (S3 in AWS, a local directory in dev). The only writer of public/* (SEC-11).",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "@courtmastr/api-schema": "*",
+    "@courtmastr/api-types": "*",
+    "@courtmastr/domain": "*",
+    "@courtmastr/services-api": "*"
+  },
+  "devDependencies": {
+    "@courtmastr/ddb-local-fake": "*"
+  }
+}
