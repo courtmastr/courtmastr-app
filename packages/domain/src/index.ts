@@ -10,12 +10,15 @@ export * from './logger';
 export * from './scoring/types';
 export * from './scoring/validation';
 export * from './scoring/matchResult';
+export * from './scoring/commands';
 
 // Match operations
 export * from './matches/assignmentGate';
 
 // Brackets: seeding arrays, brackets-manager status and winner mapping
 export * from './brackets/seeding';
+export * from './brackets/registrationOrder';
+export * from './brackets/downstream';
 
 // Standings and leaderboard
 export * from './standings/types';
