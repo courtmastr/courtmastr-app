@@ -32,6 +32,18 @@ module.exports = {
   },
   overrides: [
     {
+      // E8 part 3: the SPA talks to the CourtMastr API only (src/services/api.ts, publicReadModels.ts).
+      files: ['src/**/*.{ts,vue}'],
+      rules: {
+        'no-restricted-imports': ['error', {
+          patterns: [
+            { group: ['firebase', 'firebase/*'], message: 'The SPA has no Firebase SDK. Use @/services/api.' },
+            { group: ['@aws-sdk/*'], message: 'No AWS SDK in the SPA. Use @/services/api or the auth provider.' },
+          ],
+        }],
+      },
+    },
+    {
       files: ['**/*.cjs'],
       rules: {
         '@typescript-eslint/no-var-requires': 'off',

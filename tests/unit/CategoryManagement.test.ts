@@ -10,18 +10,6 @@ vi.mock('@/services/api', async (importOriginal) => ({
 }));
 import type { Category } from '@/types';
 
-const mockDeps = vi.hoisted(() => {
-  const updateDoc = vi.fn();
-  const doc = vi.fn();
-  const serverTimestamp = vi.fn();
-
-  return {
-    updateDoc,
-    doc,
-    serverTimestamp,
-  };
-});
-
 vi.mock('@/composables/useMatchScheduler', () => ({
   useMatchScheduler: () => ({}),
 }));
@@ -49,33 +37,6 @@ vi.mock('@/stores/audit', () => ({
     logCourtDeleted: vi.fn(),
     logMatchUpdated: vi.fn(),
   }),
-}));
-
-vi.mock('@/services/firebase', () => ({
-  db: { __name: 'mock-db' },
-  functions: {},
-  collection: vi.fn(),
-  doc: mockDeps.doc,
-  getDoc: vi.fn(),
-  getDocs: vi.fn(),
-  addDoc: vi.fn(),
-  setDoc: vi.fn(),
-  updateDoc: mockDeps.updateDoc,
-  deleteDoc: vi.fn(),
-  writeBatch: vi.fn(),
-  query: vi.fn(),
-  where: vi.fn(),
-  orderBy: vi.fn(),
-  limit: vi.fn(),
-  onSnapshot: vi.fn(),
-  serverTimestamp: mockDeps.serverTimestamp,
-  increment: vi.fn(),
-  arrayUnion: vi.fn(),
-  arrayRemove: vi.fn(),
-  Timestamp: {
-    fromDate: vi.fn(),
-  },
-  httpsCallable: vi.fn(),
 }));
 
 const getCategory = (): Category => ({

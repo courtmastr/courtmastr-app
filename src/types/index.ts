@@ -146,7 +146,7 @@ export interface TbdScheduleEntry {
   createdBy: string;
 }
 
-// Public snapshot types — written to Firebase Storage on admin push
+// Public snapshot types — written by the API projector on admin push (public/t/{slug}/snapshot.json)
 export interface TournamentSnapshot {
   meta: {
     tournamentId: string;

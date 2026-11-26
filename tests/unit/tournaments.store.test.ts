@@ -34,26 +34,6 @@ vi.mock('@/stores/organizations', () => ({
   }),
 }));
 
-vi.mock('@/services/firebase', () => ({
-  db: { __name: 'mock-db' },
-  functions: {},
-  collection: vi.fn(),
-  doc: vi.fn(),
-  getDoc: vi.fn(),
-  getDocs: vi.fn(),
-  setDoc: vi.fn(),
-  updateDoc: vi.fn(),
-  writeBatch: vi.fn(),
-  query: vi.fn(),
-  where: vi.fn(),
-  orderBy: vi.fn(),
-  limit: vi.fn(),
-  serverTimestamp: vi.fn(),
-  increment: vi.fn(),
-  Timestamp: { fromDate: vi.fn() },
-  httpsCallable: vi.fn(),
-}));
-
 const getBasePayload = (): Omit<Tournament, 'id' | 'createdAt' | 'updatedAt'> => ({
   name: 'Spring Open',
   sport: 'badminton',

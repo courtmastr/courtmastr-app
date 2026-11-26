@@ -1,13 +1,7 @@
 // Main Entry Point
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import { initializeFirebase } from './services/firebase';
 import { setupServiceWorkerRegistration } from './services/serviceWorkerRegistration';
-
-// CRITICAL: Initialize Firebase before importing stores to ensure db is defined
-initializeFirebase();
-
-// Import the rest after Firebase is initialized
 import App from './App.vue';
 import router from './router';
 import vuetify from './plugins/vuetify';

@@ -30,11 +30,11 @@ export const useStoreName = defineStore('storeId', () => {
 - Actions: regular functions — async operations
 - ALWAYS return all state/getters/actions at end
 
-**Firebase Integration:**
-- Import from `@/services/firebase`
-- Use Firestore methods: `collection`, `doc`, `getDocs`, `onSnapshot`
-- Convert Timestamps to Dates with helper function
-- Unsubscribe from listeners in cleanup functions
+**API Integration:**
+- Call the API through `@/services/api` (`api`, `call`, `collectPages`, `toDate`)
+- Follow live changes through the `RealtimeClient` (`/ws`) or a polled refetch; stop them in cleanup functions
+- Public (anonymous) views read the static read models through `usePublicTournamentStore`
+- Firebase and `@aws-sdk/*` imports are banned in `src/` (ESLint `no-restricted-imports`)
 
 **Error Handling:**
 - Set `loading` and `error` refs
@@ -45,23 +45,23 @@ export const useStoreName = defineStore('storeId', () => {
 
 | Store | Purpose | Key Exports |
 |-------|---------|-------------|
-| `auth.ts` | Firebase auth state | `useAuthStore`, `isAdmin`, `currentUser` |
+| `auth.ts` | Auth state (`AuthProvider`, `GET /me`) | `useAuthStore`, `isAdmin`, `currentUser` |
 | `tournaments.ts` | Tournament CRUD | `useTournamentStore`, bracket/scheduling |
 | `matches.ts` | Match operations | `useMatchStore`, scoring, court assignment |
 | `registrations.ts` | Player registration | `useRegistrationStore`, approval workflow |
-| `bracketMatchAdapter.ts` | Bracket→Firestore bridge | `useBracketMatchAdapter` |
 | `activities.ts` | Activity feed | `useActivityStore` |
-| `notifications.ts` | Toast/snackbar | `useNotificationStore` |
+| `notifications.ts` | Toast/snackbar, `/me/notifications` | `useNotificationStore` |
+| `publicTournament.ts` | Public read models (ETag polling) | `usePublicTournamentStore` |
 
 ## Anti-Patterns
 
 ❌ Never use Options API style stores
 ❌ Never forget to return state from store
-❌ Never leave Firestore listeners unsubscribed
+❌ Never leave realtime subscriptions or poll timers running
 ❌ Never suppress errors silently
 
 ## See Also
 
 - Root `AGENTS.md` for project-wide rules
-- `src/services/firebase.ts` for Firebase exports
+- `src/services/api.ts` for the typed API client
 - `docs/migration/DATA_MODEL_MIGRATION_RULES.md` for data rules

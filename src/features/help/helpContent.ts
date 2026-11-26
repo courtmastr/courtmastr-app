@@ -1084,7 +1084,7 @@ export const helpTopics: HelpTopic[] = [
     beforeYouStart: [
       'Use a modern browser.',
       'Sign in before tournament-day staff workflows.',
-      'Keep a stable connection for live scoring and Firebase-backed updates.',
+      'Keep a stable connection for live scoring and live updates.',
     ],
     steps: [
       {
