@@ -74,6 +74,12 @@ vi.mock('@/stores/matches', () => ({
   }),
 }));
 
+vi.mock('@/stores/scoring', async () => ({ useScoringStore: (await import('@/stores/matches')).useMatchStore }));
+
+vi.mock('@/stores/notifications', () => ({
+  useNotificationStore: () => ({ showToast: vi.fn() }),
+}));
+
 vi.mock('@/stores/registrations', () => ({
   useRegistrationStore: () => ({
     registrations: runtime.registrations,

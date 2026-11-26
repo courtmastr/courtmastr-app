@@ -10,6 +10,9 @@ const mockDeps = vi.hoisted(() => ({
   logMatchCompleted: vi.fn(),
 }));
 
+// E8: commands moved out of the old store into per-resource stores; they share the mock above.
+vi.mock('@/stores/scoring', async () => ({ useScoringStore: (await import('@/stores/matches')).useMatchStore }));
+
 vi.mock('@/stores/matches', () => ({
   useMatchStore: () => ({
     submitManualScores: mockDeps.submitManualScores,

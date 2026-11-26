@@ -28,14 +28,57 @@ const mockDeps = vi.hoisted(() => ({
   sortWithBWFTiebreaker: vi.fn(),
 }));
 
-vi.mock('@/services/firebase', () => ({
-  db: { __name: 'mock-db' },
-  doc: mockDeps.doc,
-  getDoc: mockDeps.getDoc,
-  getDocs: mockDeps.getDocs,
-  collection: mockDeps.collection,
-  query: mockDeps.query,
-  where: mockDeps.where,
+// The composable reads the category from the tournament store, registrations and players from the registration
+// store and the pool stage from the API bracket (toPoolStoredShapes); the dataset below feeds those reads.
+const poolState = vi.hoisted(() => ({ dataset: null as unknown }));
+
+vi.mock('@/stores/tournaments', () => ({
+  useTournamentStore: () => {
+    const dataset = poolState.dataset as PreviewDataset | null;
+    return {
+      categories: dataset ? [{ ...dataset.category, id: 'cat-1' }] : [],
+      fetchTournament: vi.fn(async () => undefined),
+    };
+  },
+}));
+
+vi.mock('@/stores/registrations', () => ({
+  useRegistrationStore: () => {
+    const dataset = poolState.dataset as PreviewDataset | null;
+    return {
+      registrations: (dataset?.registrations ?? []).map((entry) => ({ ...entry.data, id: entry.id })),
+      players: (dataset?.players ?? []).map((entry) => ({ ...entry.data, id: entry.id })),
+      fetchRegistrations: vi.fn(async () => undefined),
+      fetchPlayers: vi.fn(async () => undefined),
+    };
+  },
+}));
+
+vi.mock('@/stores/brackets', () => ({
+  useBracketStore: () => ({ fetchBracket: vi.fn(async () => ({ matches: [] })) }),
+}));
+
+vi.mock('@/features/brackets/utils/bracketData', () => ({
+  toPoolStoredShapes: (_bracket: unknown, poolStageId?: number | string | null) => {
+    const dataset = poolState.dataset as PreviewDataset | null;
+    if (!dataset) return null;
+    const stage =
+      poolStageId !== null && poolStageId !== undefined
+        ? dataset.stages.find((entry) => Number(entry.id) === Number(poolStageId))
+        : dataset.stages.find((entry) => entry.data.type === 'round_robin');
+    if (!stage) return null;
+    const stageId = Number(stage.id);
+    const inStage = (entry: DatasetDoc): boolean => Number(entry.data.stage_id ?? stageId) === stageId;
+    return {
+      matches: dataset.matches.filter(inStage).map((entry) => ({ ...entry.data, id: entry.id })),
+      rounds: dataset.rounds.filter(inStage).map((entry) => ({ ...entry.data, id: entry.id })),
+      groups: dataset.groups.filter(inStage).map((entry) => ({ ...entry.data, id: entry.id })),
+      participantById: new Map(
+        dataset.participants.map((entry) => [Number(entry.data.id ?? entry.id), String(entry.data.name)]),
+      ),
+      scoresByMatchId: new Map(dataset.scores.map((entry) => [entry.id, { ...entry.data, id: entry.id }])),
+    };
+  },
 }));
 
 vi.mock('@/composables/useLeaderboard', () => ({
@@ -45,54 +88,8 @@ vi.mock('@/composables/useLeaderboard', () => ({
 
 import { usePoolLeveling } from '@/composables/usePoolLeveling';
 
-const makeQuerySnapshot = (docs: DatasetDoc[]) => ({
-  empty: docs.length === 0,
-  docs: docs.map((entry) => ({
-    id: entry.id,
-    data: () => entry.data,
-  })),
-});
-
-const resolvePath = (ref: unknown): string => {
-  if (typeof ref === 'object' && ref !== null && 'path' in ref) {
-    const path = (ref as { path?: unknown }).path;
-    if (typeof path === 'string') {
-      return path;
-    }
-  }
-  return '';
-};
-
 const configureDataset = (dataset: PreviewDataset): void => {
-  mockDeps.getDoc.mockImplementation(async (ref: unknown) => {
-    const path = resolvePath(ref);
-    if (path === 'tournaments/t-1/categories/cat-1') {
-      return {
-        exists: () => true,
-        id: 'cat-1',
-        data: () => dataset.category,
-      };
-    }
-
-    return {
-      exists: () => false,
-      id: '',
-      data: () => ({}),
-    };
-  });
-
-  mockDeps.getDocs.mockImplementation(async (ref: unknown) => {
-    const path = resolvePath(ref);
-    if (path === 'tournaments/t-1/registrations') return makeQuerySnapshot(dataset.registrations);
-    if (path === 'tournaments/t-1/players') return makeQuerySnapshot(dataset.players);
-    if (path === 'tournaments/t-1/categories/cat-1/stage') return makeQuerySnapshot(dataset.stages);
-    if (path === 'tournaments/t-1/categories/cat-1/participant') return makeQuerySnapshot(dataset.participants);
-    if (path === 'tournaments/t-1/categories/cat-1/match') return makeQuerySnapshot(dataset.matches);
-    if (path === 'tournaments/t-1/categories/cat-1/round') return makeQuerySnapshot(dataset.rounds);
-    if (path === 'tournaments/t-1/categories/cat-1/group') return makeQuerySnapshot(dataset.groups);
-    if (path === 'tournaments/t-1/categories/cat-1/match_scores') return makeQuerySnapshot(dataset.scores);
-    return makeQuerySnapshot([]);
-  });
+  poolState.dataset = dataset;
 };
 
 const makeRegistration = (id: string, playerId: string): DatasetDoc => ({

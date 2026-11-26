@@ -1,0 +1,168 @@
+// Scoring store (E8): rally points go through the ScoreOutbox to POST /points (per-match seq, Idempotency-Key per
+// tap); commands carry If-Match and retry once after a 412; every refusal is toasted (UI-01); a tap that is still
+// being persisted ignores a second tap on the same button (UI-02).
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+
+interface Call {
+  path: string;
+  init: { params: { path: Record<string, string>; header?: Record<string, string> }; body?: Record<string, unknown> };
+}
+
+const api = vi.hoisted(() => ({
+  calls: [] as Call[],
+  handlers: new Map<string, (call: Call) => { status: number; body: unknown }>(),
+  showToast: vi.fn(),
+}));
+
+const respond = async (method: string, path: string, init: Call['init']): Promise<unknown> => {
+  const entry = { path: `${method} ${path}`, init };
+  api.calls.push(entry);
+  const handler = api.handlers.get(entry.path);
+  const { status, body } = handler ? handler(entry) : { status: 404, body: { status: 404, code: 'NOT_FOUND', title: 'Not found' } };
+  const ok = status >= 200 && status < 300;
+  return { data: ok ? body : undefined, error: ok ? undefined : body, response: { ok, status } };
+};
+
+vi.mock('@/services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api')>()),
+  api: {
+    GET: (path: string, init: Call['init']) => respond('GET', path, init),
+    POST: (path: string, init: Call['init']) => respond('POST', path, init),
+    PUT: (path: string, init: Call['init']) => respond('PUT', path, init),
+  },
+}));
+
+vi.mock('@/services/realtime', () => ({
+  getRealtimeClient: () => ({ noteVersion: vi.fn(), subscribe: vi.fn(() => () => undefined) }),
+  tournamentChannel: (id: string) => `tournament/${id}`,
+  matchChannel: (t: string, m: string) => `match/${t}/${m}`,
+}));
+
+vi.mock('@/stores/notifications', () => ({
+  useNotificationStore: () => ({ showToast: api.showToast }),
+}));
+
+vi.mock('@/stores/volunteerAccess', () => ({
+  useVolunteerAccessStore: () => ({ tokenFor: () => null, isVolunteerDevice: false, currentSession: null }),
+}));
+
+const apiMatch = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: 'm1',
+  tournamentId: 't1',
+  categoryId: 'c1',
+  round: 1,
+  matchNumber: 1,
+  participant1Id: 'r1',
+  participant2Id: 'r2',
+  status: 'in_progress',
+  scores: [{ gameNumber: 1, score1: 3, score2: 2, isComplete: false }],
+  version: 4,
+  lastSeq: 5,
+  createdAt: '2026-11-01T09:00:00.000Z',
+  updatedAt: '2026-11-01T09:10:00.000Z',
+  ...overrides,
+});
+
+const problem = (status: number, code: string, extra: Record<string, unknown> = {}): { status: number; body: unknown } => ({
+  status,
+  body: { status, code, title: code, detail: `${code} detail`, ...extra },
+});
+
+const setup = async () => {
+  const { useMatchStore } = await import('@/stores/matches');
+  const { useScoringStore } = await import('@/stores/scoring');
+  const matchStore = useMatchStore();
+  // The scorer screen holds the match as the current match (fetchMatch / subscribeMatch do this).
+  matchStore.currentMatch = matchStore.applyServerMatch(apiMatch() as never);
+  return { matchStore, scoringStore: useScoringStore() };
+};
+
+describe('scoring store', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    api.calls = [];
+    api.handlers.clear();
+    api.showToast.mockReset();
+  });
+
+  it('sends a tap as POST /points with seq = lastSeq + 1 and its own Idempotency-Key', async () => {
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', (call) => ({
+      status: 200,
+      body: { match: apiMatch({ lastSeq: call.init.body?.seq, version: 5, scores: [{ gameNumber: 1, score1: 4, score2: 2, isComplete: false }] }) },
+    }));
+    const { matchStore, scoringStore } = await setup();
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+    await vi.waitFor(() => expect(scoringStore.pendingCount('m1')).toBe(0));
+
+    const points = api.calls.filter((c) => c.path.endsWith('/points'));
+    expect(points).toHaveLength(1);
+    expect(points[0].init.body).toEqual({ seq: 6, side: 'participant1', delta: 1, gameNumber: 1 });
+    expect(points[0].init.params.header?.['Idempotency-Key']).toEqual(expect.any(String));
+    expect(matchStore.findMatch('m1')?.scores[0].score1).toBe(4);
+  });
+
+  it('ignores a second tap on the same button while the first is being persisted (UI-02)', async () => {
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', () => ({ status: 200, body: { match: apiMatch({ lastSeq: 6, version: 5 }) } }));
+    const { scoringStore } = await setup();
+
+    await Promise.all([scoringStore.updateScore('t1', 'm1', 'participant2'), scoringStore.updateScore('t1', 'm1', 'participant2')]);
+    await vi.waitFor(() => expect(scoringStore.pendingCount('m1')).toBe(0));
+
+    expect(api.calls.filter((c) => c.path.endsWith('/points'))).toHaveLength(1);
+  });
+
+  it('rebases on a 409 SEQ_CONFLICT: shows the server score and warns', async () => {
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', () =>
+      problem(409, 'SEQ_CONFLICT', { lastSeq: 9, match: apiMatch({ lastSeq: 9, version: 8, scores: [{ gameNumber: 1, score1: 7, score2: 6, isComplete: false }] }) }),
+    );
+    api.handlers.set('GET /tournaments/{tournamentId}/matches/{matchId}', () => ({
+      status: 200,
+      body: apiMatch({ lastSeq: 9, version: 8, scores: [{ gameNumber: 1, score1: 7, score2: 6, isComplete: false }] }),
+    }));
+    const { matchStore, scoringStore } = await setup();
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+    await vi.waitFor(() => expect(api.showToast).toHaveBeenCalledWith('warning', expect.stringContaining('another device')));
+
+    await vi.waitFor(() => expect(matchStore.findMatch('m1')?.scores[0].score1).toBe(7));
+    expect(scoringStore.pendingCount('m1')).toBe(0);
+  });
+
+  it('toasts a point the server refuses (UI-01)', async () => {
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', () => problem(409, 'MATCH_FINAL'));
+    api.handlers.set('GET /tournaments/{tournamentId}/matches/{matchId}', () => ({ status: 200, body: apiMatch({ status: 'completed' }) }));
+    const { scoringStore } = await setup();
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+
+    await vi.waitFor(() => expect(api.showToast).toHaveBeenCalledWith('error', expect.stringContaining('already final')));
+  });
+
+  it('completes the game with If-Match and retries once with the fresh version after a 412', async () => {
+    let attempts = 0;
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/games/complete', () => {
+      attempts += 1;
+      return attempts === 1 ? problem(412, 'PRECONDITION_FAILED') : { status: 200, body: { match: apiMatch({ version: 7 }) } };
+    });
+    api.handlers.set('GET /tournaments/{tournamentId}/matches/{matchId}', () => ({ status: 200, body: apiMatch({ version: 6 }) }));
+    const { scoringStore } = await setup();
+
+    await scoringStore.completeCurrentGame('t1', 'm1');
+
+    const completes = api.calls.filter((c) => c.path.endsWith('/games/complete'));
+    expect(completes.map((c) => c.init.params.header?.['If-Match'])).toEqual(['"4"', '"6"']);
+    expect(completes[0].init.params.header?.['Idempotency-Key']).not.toBe(completes[1].init.params.header?.['Idempotency-Key']);
+    expect(completes[1].init.body).toEqual({ gameNumber: 1 });
+  });
+
+  it('does not take a point after the current game is decided', async () => {
+    const { matchStore, scoringStore } = await setup();
+    matchStore.applyServerMatch(apiMatch({ version: 9, scores: [{ gameNumber: 1, score1: 21, score2: 10, isComplete: false }] }) as never);
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+
+    expect(api.calls.filter((c) => c.path.endsWith('/points'))).toHaveLength(0);
+  });
+});

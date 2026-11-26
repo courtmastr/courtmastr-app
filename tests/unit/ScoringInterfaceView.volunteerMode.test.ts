@@ -82,6 +82,9 @@ const inProgressMatch: Match = {
   updatedAt: new Date(),
 };
 
+// E8: commands moved out of the old store into per-resource stores; they share the mock above.
+vi.mock('@/stores/scoring', async () => ({ useScoringStore: (await import('@/stores/matches')).useMatchStore }));
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { tournamentId: 't1', matchId: 'm1' },
@@ -108,6 +111,9 @@ vi.mock('@/stores/matches', () => ({
     completeCurrentGame: mockDeps.completeCurrentGame,
     recordWalkover: vi.fn(),
     submitManualScores: vi.fn(),
+    isTapInFlight: () => false,
+    pendingCount: () => 0,
+    resumeOutbox: vi.fn(),
   }),
 }));
 

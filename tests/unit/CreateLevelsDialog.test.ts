@@ -41,6 +41,9 @@ const mockDeps = vi.hoisted(() => ({
   generateCategoryLevels: vi.fn(),
 }));
 
+// E8: commands moved out of the old store into per-resource stores; they share the mock above.
+vi.mock('@/stores/brackets', async () => ({ useBracketStore: (await import('@/stores/tournaments')).useTournamentStore }));
+
 vi.mock('@courtmastr/domain', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@courtmastr/domain')>()),
   getDefaultLevelNames: (levelCount: number) =>

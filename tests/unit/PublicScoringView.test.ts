@@ -27,6 +27,9 @@ const mockDeps = vi.hoisted(() => ({
   dismissInstallPrompt: vi.fn(),
 }));
 
+// E8: commands moved out of the old store into per-resource stores; they share the mock above.
+vi.mock('@/stores/scoring', async () => ({ useScoringStore: (await import('@/stores/matches')).useMatchStore }));
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { tournamentId: 't1' },
@@ -56,6 +59,10 @@ vi.mock('@/stores/matches', () => ({
     updateScore: mockDeps.updateScore,
     decrementScore: mockDeps.decrementScore,
   }),
+}));
+
+vi.mock('@/stores/notifications', () => ({
+  useNotificationStore: () => ({ showToast: vi.fn() }),
 }));
 
 vi.mock('@/stores/registrations', () => ({

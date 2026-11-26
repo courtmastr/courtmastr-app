@@ -6,6 +6,11 @@ import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatc
 const assignCourt = vi.fn();
 const showToast = vi.fn();
 
+// E8: commands moved out of the old store into per-resource stores; they share the mock above.
+vi.mock('@/stores/scoring', async () => ({ useScoringStore: (await import('@/stores/matches')).useMatchStore }));
+vi.mock('@/stores/courtQueue', async () => ({ useCourtQueueStore: (await import('@/stores/matches')).useMatchStore }));
+vi.mock('@/stores/schedule', async () => ({ useMatchScheduleStore: (await import('@/stores/matches')).useMatchStore }));
+
 vi.mock('@/stores/matches', () => ({
   useMatchStore: () => ({
     assignCourt,
