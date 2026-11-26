@@ -18,6 +18,9 @@ if (process.env.CI) {
 
 const AUTH_STORAGE = 'e2e/.auth/admin.json';
 
+/** Base URL of a deployed environment for the read-only smoke (e2e/deployed); unset means the local stack. */
+const smokeBaseUrl = process.env.SMOKE_BASE_URL;
+
 /**
  * Every run starts the local API stack (E8): `npm run api:dev` (in-process DynamoDB fake, dev token issuer, /ws,
  * static public read models) plus Vite with VITE_BACKEND=local, seeded through the API by scripts/seed/api-e2e.ts.
@@ -156,6 +159,24 @@ export default defineConfig({
       testMatch: [/negative-tests\.spec\.ts$/, /edge-cases\.spec\.ts$/],
     },
     {
+      // GA tester personas (E9): one end-to-end journey per persona on the local API stack.
+      name: 'personas',
+      use: {
+        ...devices['Desktop Chrome'],
+      },
+      dependencies: ['setup'],
+      testMatch: [/personas\/.+\.journey\.spec\.ts$/],
+    },
+    {
+      // Read-only smoke of a deployed environment (TO-11 prep). Skipped unless SMOKE_BASE_URL is set; no setup.
+      name: 'deployed-smoke',
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(smokeBaseUrl ? { baseURL: smokeBaseUrl } : {}),
+      },
+      testMatch: [/deployed\/.+\.readonly\.spec\.ts$/],
+    },
+    {
       name: 'compat-desktop-chrome',
       use: {
         ...devices['Desktop Chrome'],
@@ -214,5 +235,6 @@ export default defineConfig({
       testMatch: [/browser-compat-cache-recovery\.spec\.ts$/],
     },
   ],
-  webServer: isProduction ? undefined : apiStackServers,
+  // A deployed-environment smoke run needs no local stack.
+  webServer: isProduction || smokeBaseUrl ? undefined : apiStackServers,
 });

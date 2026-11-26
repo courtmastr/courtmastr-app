@@ -1,0 +1,66 @@
+// Persona journey: player. Signs in with a fresh account, registers for a tournament's singles category, and once
+// the organizer has drawn and published the schedule, finds their own next match on the player schedule page.
+import { test, expect } from '@playwright/test';
+import { createTournament, generateBracket, tokenFor } from '../utils/api-scenarios';
+import { api, devUser, signIn, uniqueWord } from './support';
+
+test.describe.configure({ mode: 'serial', timeout: 120_000 });
+
+test('player: self-register, then see own schedule', async ({ page }) => {
+  const family = uniqueWord();
+  const opponent = { first: 'Quincy', last: family };
+  const t = await createTournament({
+    label: `Player Journey ${family}`,
+    type: 'singles',
+    checkIn: false,
+    selfRegistration: true,
+    teams: [{ first: [opponent.first], last: [opponent.last] }],
+  });
+  const categories = await api<{ items: { id: string; name: string }[] }>('GET', `/v1/tournaments/${t.tournamentId}/categories?limit=100`, await tokenFor('admin'));
+  const categoryName = categories.items.find((c) => c.id === t.categoryId)?.name ?? '';
+  const player = await devUser(`player.${family.toLowerCase()}@e2e.local`, `Riley ${family}`);
+
+  // Register.
+  await signIn(page, player.email);
+  await page.goto(`/tournaments/${t.tournamentId}/register`);
+  await expect(page.getByText('Register for Tournament')).toBeVisible();
+  await page.getByLabel('First Name').fill('Riley');
+  await page.getByLabel('Last Name').fill(family);
+  await page.getByLabel('Email', { exact: true }).fill(player.email);
+  // Leaving the email field starts a player-candidate lookup that re-renders the form, which can swallow the first
+  // click on the category; click until the box is checked.
+  const categoryBox = page.getByLabel(categoryName);
+  await expect(async () => {
+    if (!(await categoryBox.isChecked())) await categoryBox.click();
+    await expect(categoryBox).toBeChecked({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Submit Registration' }).click();
+  await expect(page.getByText('Registration Submitted!')).toBeVisible();
+
+  const registrations = await api<{ items: { id: string; status: string; playerId: string }[] }>(
+    'GET', `/v1/tournaments/${t.tournamentId}/registrations?limit=100`, await tokenFor('admin'),
+  );
+  const mine = registrations.items.filter((r) => !t.registrationIds.includes(r.id));
+  expect(mine).toHaveLength(1);
+  expect(mine[0].status).toBe('approved');
+
+  // The organizer draws the bracket and publishes the schedule (over the API: the organizer journey covers the UI).
+  const [match] = await generateBracket(t);
+  expect([match.participant1Id, match.participant2Id]).toContain(mine[0].id);
+  const draft = await t.client.send<{ scheduleVersion: number }>('POST', '/schedule', {
+    categoryIds: [t.categoryId],
+    courtIds: t.courtIds,
+    startTime: new Date(Date.now() + 30 * 60_000).toISOString(),
+    respectLockedTimes: true,
+  }, {}, [200, 201, 202]);
+  await t.client.send('POST', '/schedule/publish', { categoryIds: [t.categoryId], scheduleVersion: draft.scheduleVersion }, {}, [200]);
+
+  // The player finds their own schedule.
+  await page.goto(`/tournaments/${t.tournamentId}/player`);
+  await page.getByRole('textbox', { name: 'Search your name' }).fill('Riley');
+  // A single match is picked straight away.
+  await expect(page.getByText(`Riley ${family}`)).toBeVisible();
+  await expect(page.getByText('Your Schedule')).toBeVisible();
+  await expect(page.getByText('Next Match')).toBeVisible();
+  await expect(page.getByText(`vs. ${opponent.first}`).first()).toBeVisible();
+});

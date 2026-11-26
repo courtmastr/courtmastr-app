@@ -98,10 +98,8 @@ export class TournamentCreatePage {
     await expect(this.createButton).toBeVisible();
 
     await this.createButton.click();
-    await this.page.waitForURL(
-      (url) => /^\/tournaments\/[^/]+$/.test(url.pathname),
-      { timeout: 10000 }
-    );
+    // The wizard leaves /tournaments/create once the tournament exists (an org organizer lands on the dashboard).
+    await this.page.waitForURL((url) => url.pathname !== '/tournaments/create', { timeout: 10000 });
   }
 
   async createFullTournament(

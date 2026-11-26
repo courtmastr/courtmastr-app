@@ -177,6 +177,8 @@ export interface CreateTournamentOptions {
   readonly orgId?: string;
   /** Player email prefix, so a scenario can find its players again (default: names, a stamp and the index). */
   readonly emailPrefix?: string;
+  /** Lets signed-in players register themselves (default: off). */
+  readonly selfRegistration?: boolean;
 }
 
 /**
@@ -207,7 +209,7 @@ export const createTournament = async (options: CreateTournamentOptions): Promis
         settings: {
           minRestTimeMinutes: 0,
           matchDurationMinutes: 20,
-          allowSelfRegistration: false,
+          allowSelfRegistration: options.selfRegistration ?? false,
           requireApproval: false,
           gamesPerMatch: options.gamesPerMatch ?? 1,
           ...(options.autoAssign ? { autoAssignEnabled: true, autoAssignDueWindowMinutes: 10 } : {}),

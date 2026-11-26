@@ -57,12 +57,24 @@ describe('playwright.config.ts', () => {
 
   it('runs every non-compat spec in a feature-* project (the e2e-local CI gate)', () => {
     const feature = projects.filter((project) => project.name?.startsWith('feature-'));
-    const compatOnly = projects.filter((project) => project.name?.startsWith('compat-'));
+    // Compat specs, the persona journeys (their own e2e-local step) and the deployed-environment smoke run elsewhere.
+    const compatOnly = projects.filter((project) =>
+      project.name?.startsWith('compat-') || project.name === 'personas' || project.name === 'deployed-smoke');
     const missing = testFiles
       .filter((file) => file.endsWith('.spec.ts'))
       .filter((file) => !compatOnly.some((project) => patternsOf(project.testMatch).some((p) => p instanceof RegExp && p.test(file))))
       .filter((file) => !feature.some((project) => patternsOf(project.testMatch).some((p) => p instanceof RegExp && p.test(file))))
       .map((file) => path.relative(ROOT, file));
     expect(missing).toEqual([]);
+  });
+
+  it('runs every persona journey in the personas project and nowhere else', () => {
+    const matches = (name: string, file: string): boolean =>
+      projects.filter((project) => project.name === name || (name === '*' && project.name !== 'personas'))
+        .some((project) => patternsOf(project.testMatch).some((p) => p instanceof RegExp && p.test(file)));
+    const journeys = testFiles.filter((file) => file.includes(`${path.sep}personas${path.sep}`));
+    expect(journeys.length).toBeGreaterThanOrEqual(7);
+    expect(journeys.filter((file) => !matches('personas', file)).map((file) => path.relative(ROOT, file))).toEqual([]);
+    expect(journeys.filter((file) => matches('*', file)).map((file) => path.relative(ROOT, file))).toEqual([]);
   });
 });

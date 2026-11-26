@@ -210,6 +210,10 @@ jobs:
       - name: Playwright feature projects
         run: npx playwright test --project='feature-*'
 
+      # One end-to-end journey per GA tester persona (e2e/personas), on a fresh local stack and seed.
+      - name: Playwright persona journeys
+        run: npx playwright test --project=personas
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
