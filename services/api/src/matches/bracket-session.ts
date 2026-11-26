@@ -217,12 +217,15 @@ export class BracketSession {
       await tx.commit();
       return;
     }
-    await this.takeLease(options);
+    // The finalize transaction is built first so the lease transaction can verify the caller's conditions (category
+    // version, court holder, idempotency record ...): a foreseeable finalize failure then aborts before anything is
+    // batch-written, instead of leaving a half-written scope behind a held lease.
+    const finalize = transaction(this.table);
+    this.addMetaFinalize(finalize, options, options.opId);
+    options.decorate?.(finalize);
+    await this.takeLease(options, finalize.conditionChecks().slice(1));
     await this.table.batchWrite(writes.map((w) => (w.kind === 'put' ? { put: w.item } : { delete: w.key })));
-    const tx = transaction(this.table);
-    this.addMetaFinalize(tx, options, options.opId);
-    options.decorate?.(tx);
-    await tx.commit();
+    await finalize.commit();
   }
 
   private metaItem(options: CommitOptions, ver: number, extra: Item): Item {
@@ -273,26 +276,28 @@ export class BracketSession {
     tx.update(key, expression, { condition, names, values }, leaseOwner === null ? undefined : () => errors.conflict('BRACKET_BUSY', 'Another operation took over the bracket lease.'));
   }
 
-  private async takeLease(options: CommitOptions): Promise<void> {
+  /** Takes the scope lease together with `checks` (the finalize conditions) in one transaction. */
+  private async takeLease(options: CommitOptions, checks: ReturnType<Transaction['conditionChecks']>): Promise<void> {
     const leaseUntil = new Date(Date.parse(options.now) + LEASE_SECONDS * 1000).toISOString();
     const lock = { opId: options.opId, leaseUntil };
     const busy = (): ApiError => errors.conflict('BRACKET_BUSY', 'The bracket is being generated or deleted; retry shortly.');
-    try {
-      if (!this.meta) {
-        await this.table.put({ Item: this.metaItem(options, 0, { state: 'generating', lock }), ConditionExpression: 'attribute_not_exists(PK)' });
-        return;
-      }
-      await this.table.update({
-        Key: { ...bracketKeys.meta(this.tournamentId, this.scope) },
-        UpdateExpression: 'SET #lock = :lock, #state = :generating',
-        ConditionExpression: '#ver = :expectedVer AND (attribute_not_exists(#lock) OR #lock.#lu < :now)',
-        ExpressionAttributeNames: { '#lock': 'lock', '#state': 'state', '#ver': 'ver', '#lu': 'leaseUntil' },
-        ExpressionAttributeValues: { ':lock': lock, ':generating': 'generating', ':expectedVer': this.version, ':now': options.now },
-      });
-    } catch (err) {
-      if ((err as { name?: string }).name === 'ConditionalCheckFailedException') throw busy();
-      throw err;
+    const tx = transaction(this.table);
+    if (!this.meta) {
+      tx.put(this.metaItem(options, 0, { state: 'generating', lock }), { condition: 'attribute_not_exists(PK)' }, busy);
+    } else {
+      tx.update(
+        bracketKeys.meta(this.tournamentId, this.scope),
+        'SET #lock = :lock, #state = :generating',
+        {
+          condition: '#ver = :expectedVer AND (attribute_not_exists(#lock) OR #lock.#lu < :now)',
+          names: { '#lock': 'lock', '#state': 'state', '#ver': 'ver', '#lu': 'leaseUntil' },
+          values: { ':lock': lock, ':generating': 'generating', ':expectedVer': this.version, ':now': options.now },
+        },
+        busy,
+      );
     }
+    for (const check of checks) tx.raw(check.item, check.onConditionFailed);
+    await tx.commit();
   }
 
 }

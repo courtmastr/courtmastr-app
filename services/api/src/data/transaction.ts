@@ -73,6 +73,34 @@ export class Transaction {
     return this.push(item, onConditionFailed);
   }
 
+  /**
+   * The conditions of this transaction's items as ConditionChecks (with only the names and values the condition
+   * uses), so a non-atomic flush can verify them up front before it writes anything (bracket bulk mode).
+   */
+  conditionChecks(): { item: TransactItem; onConditionFailed?: OnFail }[] {
+    const out: { item: TransactItem; onConditionFailed?: OnFail }[] = [];
+    this.items.forEach((entry, index) => {
+      const op = entry.Put ?? entry.Update ?? entry.Delete ?? entry.ConditionCheck;
+      if (!op?.ConditionExpression) return;
+      const source = entry.Put ? entry.Put.Item : (entry.Update ?? entry.Delete ?? entry.ConditionCheck)?.Key;
+      const key: TableKey = { PK: source?.PK as string, SK: source?.SK as string };
+      const used = new Set(op.ConditionExpression.match(/[#:][A-Za-z0-9_]+/g) ?? []);
+      const pick = <V>(source: Record<string, V> | undefined): Record<string, V> => Object.fromEntries(Object.entries(source ?? {}).filter(([name]) => used.has(name)));
+      out.push({
+        item: {
+          ConditionCheck: {
+            TableName: this.table.name,
+            Key: { ...key },
+            ...expressionFields({ condition: op.ConditionExpression, names: pick(op.ExpressionAttributeNames), values: pick(op.ExpressionAttributeValues) }),
+            ConditionExpression: op.ConditionExpression,
+          },
+        },
+        onConditionFailed: this.onFail[index],
+      });
+    });
+    return out;
+  }
+
   private push(item: TransactItem, onFail?: OnFail): this {
     if (this.items.length >= 100) throw new Error('A transaction holds at most 100 items');
     this.items.push(item);
