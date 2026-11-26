@@ -251,7 +251,8 @@ onMounted(async () => {
   }
   registrationStore.subscribeRegistrations(tournamentId.value);
   registrationStore.subscribePlayers(tournamentId.value);
-  matchStore.subscribeAllMatches(tournamentId.value);
+  // A check-in volunteer may not list matches (SEC-08): the "Now Playing" list stays empty instead of a 403 toast.
+  if (!isVolunteerDesk.value) matchStore.subscribeAllMatches(tournamentId.value);
 });
 
 onUnmounted(() => {

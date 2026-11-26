@@ -128,7 +128,7 @@ test.describe('Volunteer Check-In — Kiosk Actions', () => {
     const firstCheckInBtn = enabledCheckInButtons(page).first();
     await expect(firstCheckInBtn).toBeVisible({ timeout: 15000 });
     await firstCheckInBtn.click();
-    await expect(page.getByText('Recent Check-ins')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="recent-undo-btn"]').first()).toBeVisible({ timeout: 10000 });
 
     // Searching again shows the row with a "Checked In" chip
     await search(page);
@@ -146,7 +146,7 @@ test.describe('Volunteer Check-In — Kiosk Actions', () => {
     await firstCheckInBtn.click();
 
     // Wait for the "Recent Check-ins" section with an undo button
-    await expect(page.getByText('Recent Check-ins')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="recent-undo-btn"]').first()).toBeVisible({ timeout: 10000 });
     const undoBtn = page.locator('[data-testid="recent-undo-btn"]').first();
     await expect(undoBtn).toBeVisible({ timeout: 10000 });
 
@@ -165,7 +165,7 @@ test.describe('Volunteer Check-In — Kiosk Actions', () => {
     const countBefore = await checkInBtns.count();
 
     await checkInBtns.first().click();
-    await expect(page.getByText('Recent Check-ins')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="recent-undo-btn"]').first()).toBeVisible({ timeout: 10000 });
 
     // The checked-in row loses its enabled button
     await search(page);
@@ -184,7 +184,7 @@ test.describe('Volunteer Check-In — Kiosk Actions', () => {
 
     // Check in
     await checkInBtns.first().click();
-    await expect(page.getByText('Recent Check-ins')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="recent-undo-btn"]').first()).toBeVisible({ timeout: 10000 });
 
     // Undo
     const undoBtn = page.locator('[data-testid="recent-undo-btn"]').first();
