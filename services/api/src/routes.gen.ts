@@ -4,19 +4,36 @@
 import type { RouteLoaders } from './context';
 
 export const routes = {
+  addOrgMember: () => import('./handlers/organizations/addOrgMember').then((m) => m.default),
   addTournamentMember: () => import('./handlers/tournament-staff/addTournamentMember').then((m) => m.default),
   createMyProfile: () => import('./handlers/me/createMyProfile').then((m) => m.default),
   createTournament: () => import('./handlers/tournaments/createTournament').then((m) => m.default),
+  endVolunteerSession: () => import('./handlers/volunteer-access/endVolunteerSession').then((m) => m.default),
+  getCurrentVolunteerSession: () => import('./handlers/volunteer-access/getCurrentVolunteerSession').then((m) => m.default),
   getMe: () => import('./handlers/me/getMe').then((m) => m.default),
+  getPlatformOverview: () => import('./handlers/platform-admin/getPlatformOverview').then((m) => m.default),
   getTournament: () => import('./handlers/tournaments/getTournament').then((m) => m.default),
+  getUser: () => import('./handlers/users/getUser').then((m) => m.default),
+  getVolunteerAccess: () => import('./handlers/volunteer-access/getVolunteerAccess').then((m) => m.default),
+  issueVolunteerSession: () => import('./handlers/public/issueVolunteerSession').then((m) => m.default),
+  listOrgMembers: () => import('./handlers/organizations/listOrgMembers').then((m) => m.default),
   listTournamentMembers: () => import('./handlers/tournament-staff/listTournamentMembers').then((m) => m.default),
   listTournaments: () => import('./handlers/tournaments/listTournaments').then((m) => m.default),
+  listUsers: () => import('./handlers/users/listUsers').then((m) => m.default),
+  refreshVolunteerSession: () => import('./handlers/volunteer-access/refreshVolunteerSession').then((m) => m.default),
+  removeOrgMember: () => import('./handlers/organizations/removeOrgMember').then((m) => m.default),
   removeTournamentMember: () => import('./handlers/tournament-staff/removeTournamentMember').then((m) => m.default),
+  revokeVolunteerSessions: () => import('./handlers/volunteer-access/revokeVolunteerSessions').then((m) => m.default),
+  setUserPlatformRole: () => import('./handlers/users/setUserPlatformRole').then((m) => m.default),
+  setVolunteerPin: () => import('./handlers/volunteer-access/setVolunteerPin').then((m) => m.default),
   updateMyProfile: () => import('./handlers/me/updateMyProfile').then((m) => m.default),
+  updateOrgMember: () => import('./handlers/organizations/updateOrgMember').then((m) => m.default),
   updateTournament: () => import('./handlers/tournaments/updateTournament').then((m) => m.default),
+  updateTournamentMember: () => import('./handlers/tournament-staff/updateTournamentMember').then((m) => m.default),
+  updateUser: () => import('./handlers/users/updateUser').then((m) => m.default),
 } as const satisfies RouteLoaders;
 
-export const IMPLEMENTED_OPERATIONS = ["addTournamentMember","createMyProfile","createTournament","getMe","getTournament","listTournamentMembers","listTournaments","removeTournamentMember","updateMyProfile","updateTournament"] as const;
+export const IMPLEMENTED_OPERATIONS = ["addOrgMember","addTournamentMember","createMyProfile","createTournament","endVolunteerSession","getCurrentVolunteerSession","getMe","getPlatformOverview","getTournament","getUser","getVolunteerAccess","issueVolunteerSession","listOrgMembers","listTournamentMembers","listTournaments","listUsers","refreshVolunteerSession","removeOrgMember","removeTournamentMember","revokeVolunteerSessions","setUserPlatformRole","setVolunteerPin","updateMyProfile","updateOrgMember","updateTournament","updateTournamentMember","updateUser"] as const;
 export const OPERATION_COUNT = 199;
 /** Operations without a handler (they answer 501 after authn/authz). api:gen --require-handlers fails while this is > 0. */
-export const MISSING_HANDLER_COUNT = 189;
+export const MISSING_HANDLER_COUNT = 172;

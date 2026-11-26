@@ -13,6 +13,9 @@ export default defineHandler('createMyProfile', async (ctx) => {
   const { users } = ctx.deps.repos;
 
   if (principal.userId && (await users.exists(principal.userId))) {
+    // Migrated users arrive with custom:uid and no link yet: link the sign-in lazily (409 if linked elsewhere).
+    await users.ensureLink(principal.sub, principal.userId, nowIso(ctx));
+    ctx.deps.membershipCache.invalidate(cacheKeys.userIdForSub(principal.sub));
     return json(200, await loadMe(ctx, principal, principal.userId));
   }
   if (!principal.email) throw errors.unprocessable('EMAIL_CLAIM_MISSING', 'The access token carries no verified email.');
