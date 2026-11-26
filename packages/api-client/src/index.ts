@@ -33,3 +33,6 @@ export const createApiClient = (baseUrl: string, getToken: TokenProvider, option
   client.use(authMiddleware(getToken, clientVersion));
   return client;
 };
+
+export * from './realtime';
+export * from './outbox';
