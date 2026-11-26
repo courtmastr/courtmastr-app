@@ -9,7 +9,8 @@ import { transaction } from '../data/transaction';
 import { json, withIdempotency } from '../handler-support';
 import { errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
-import { fromMatchStateItem, type MatchStateRecord } from './match-state';
+import { commitMatchWrites } from './courts';
+import { andNotBulkLeased, fromMatchStateItem, type MatchStateRecord } from './match-state';
 import { commandAudit, loadCategory, loadTournament } from './support';
 
 type ScheduleRequest = Schema<'ScheduleGenerationRequest'>;
@@ -103,10 +104,13 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
       tx.update(
         bracketKeys.matchState(tournamentId, ms.scope, ms.bracketMatchId),
         'SET plannedStartAt = :start, plannedEndAt = :end, scheduleVersion = :sv, scheduleStatus = :draft, updatedAt = :now ADD ver :one',
-        {
-          condition: 'ver = :ver',
-          values: { ':start': planned.plannedStartAt.toISOString(), ':end': planned.plannedEndAt.toISOString(), ':sv': scheduleVersion, ':draft': 'draft', ':now': now, ':one': 1, ':ver': ms.ver },
-        },
+        andNotBulkLeased(
+          {
+            condition: 'ver = :ver',
+            values: { ':start': planned.plannedStartAt.toISOString(), ':end': planned.plannedEndAt.toISOString(), ':sv': scheduleVersion, ':draft': 'draft', ':now': now, ':one': 1, ':ver': ms.ver },
+          },
+          now,
+        ),
         () => errors.conflict('MATCH_CHANGED', 'A match changed while the schedule was generated; retry.'),
       );
     }
@@ -122,7 +126,7 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
       );
       withIdempotency(ctx, response)(tx);
     }
-    await tx.commit();
+    await commitMatchWrites(ctx, tx, chunk.map((u) => u.ms));
   }
   return response;
 };

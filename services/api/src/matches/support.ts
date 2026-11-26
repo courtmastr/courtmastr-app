@@ -8,7 +8,7 @@ import type { CategoryRecord, TournamentRecord } from '../data/repositories';
 import type { Item, Table } from '../data/table';
 import { errors } from '../http/problem';
 import { bracketKeys } from '../data/bracket/scope';
-import { fromMatchStateItem, type MatchStateRecord } from './match-state';
+import { activeBulkLease, bracketBusy, fromMatchStateItem, type MatchStateRecord } from './match-state';
 
 export interface Actor {
   /** User id, or `vol:<sessionId>` for a volunteer scorekeeper (the same command path, ARCH-03). */
@@ -84,14 +84,18 @@ export const forgetMatchRef = (tournamentId: string, matchId: string): void => {
   refCache.delete(`${tournamentId}|${matchId}`);
 };
 
-/** The MatchState behind an API match id (strong read). A deleted match is a 404 even if the ref is cached. */
-export const loadMatchState = async (table: Table, tournamentId: string, matchId: string): Promise<MatchStateRecord> => {
+/**
+ * The MatchState behind an API match id (strong read). A deleted match is a 404 even if the ref is cached. Commands
+ * pass `now`: a match fenced by a live bulk bracket lease is then refused with 409 BRACKET_BUSY (DDB 4.2).
+ */
+export const loadMatchState = async (table: Table, tournamentId: string, matchId: string, now?: string): Promise<MatchStateRecord> => {
   const ref = await resolveMatchRef(table, tournamentId, matchId);
   const item = await table.get(bracketKeys.matchState(tournamentId, ref.scope, ref.bracketMatchId), { consistent: true });
   if (!item || item.apiMatchId !== matchId) {
     forgetMatchRef(tournamentId, matchId);
     throw errors.notFound('MATCH_NOT_FOUND', 'Match not found.');
   }
+  if (now !== undefined && activeBulkLease(item, now)) throw bracketBusy();
   return fromMatchStateItem(item);
 };
 

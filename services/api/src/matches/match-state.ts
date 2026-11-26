@@ -5,6 +5,8 @@ import { formatScoreLine, type GameScore, type ScoringConfig } from '@courtmastr
 import { gsiKeys, keys } from '../data/keys';
 import { bracketKeys } from '../data/bracket/scope';
 import type { Item } from '../data/table';
+import type { ConditionParts } from '../data/transaction';
+import { errors, type ApiError } from '../http/problem';
 
 export type MatchStatus = 'scheduled' | 'ready' | 'in_progress' | 'completed' | 'walkover' | 'cancelled';
 export type BracketSide = 'winners' | 'losers' | 'finals';
@@ -108,6 +110,43 @@ export const toMatchStateItem = (ms: MatchStateRecord): Item => {
   for (const field of MATCH_STATE_FIELDS) if (ms[field] !== undefined) item[field] = structuredClone(ms[field]);
   if (isQueued(ms) && ms.queuedAt) Object.assign(item, gsiKeys.matchQueue(ms.tournamentId, ms.queueOrder, ms.queuedAt, ms.scope, ms.bracketMatchId));
   return item;
+};
+
+/**
+ * Bulk-session fence (DDB 4.2 bulk mode, step 2): a leased bracket flush stamps every existing MatchState it is about
+ * to rewrite or delete with `bulkLease = {opId, leaseUntil}` (conditioned on the version it loaded), before its
+ * unconditional BatchWriteItem. The batch Put replaces the item, which clears the stamp. A stamp whose lease has
+ * expired is inert. It is never part of MatchStateRecord, so no read-modify-write copies it.
+ */
+export const BULK_LEASE_ATTRIBUTE = 'bulkLease';
+
+export interface BulkLease {
+  readonly opId: string;
+  readonly leaseUntil: string;
+}
+
+export const activeBulkLease = (item: Item, now: string): BulkLease | null => {
+  const lease = item[BULK_LEASE_ATTRIBUTE] as BulkLease | undefined;
+  return lease && lease.leaseUntil >= now ? lease : null;
+};
+
+export const bracketBusy = (): ApiError => errors.conflict('BRACKET_BUSY', 'The bracket is being generated or rewritten; retry shortly.');
+
+/** The condition every direct MatchState writer ANDs to its own: the match is not fenced by a live bulk lease. */
+export const notBulkLeased = (now: string): Required<ConditionParts> => ({
+  condition: '(attribute_not_exists(#bulkLease) OR #bulkLease.#bulkUntil < :bulkNow)',
+  names: { '#bulkLease': BULK_LEASE_ATTRIBUTE, '#bulkUntil': 'leaseUntil' },
+  values: { ':bulkNow': now },
+});
+
+/** `parts AND notBulkLeased(now)`. */
+export const andNotBulkLeased = (parts: ConditionParts, now: string): Required<ConditionParts> => {
+  const fence = notBulkLeased(now);
+  return {
+    condition: parts.condition ? `(${parts.condition}) AND ${fence.condition}` : fence.condition,
+    names: { ...(parts.names ?? {}), ...fence.names },
+    values: { ...(parts.values ?? {}), ...fence.values },
+  };
 };
 
 export const isQueued = (ms: Pick<MatchStateRecord, 'status' | 'courtId' | 'participant1Id' | 'participant2Id'>): boolean =>

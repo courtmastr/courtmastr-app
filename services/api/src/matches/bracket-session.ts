@@ -5,18 +5,23 @@
 //                       conditioned on the `ver` that was loaded (new items on attribute_not_exists) and the scope
 //                       header on `ver = :loaded AND state = ready`, which serializes all bracket mutations of a scope.
 //   bulk mode           (generation, regeneration, deletion, large corrections): lease on META
-//                       (state=generating, lock {opId, leaseUntil}), BatchWriteItem chunks of 25 with deterministic
-//                       keys, then one finalize transaction (state=ready, ver+1, REMOVE lock IF lock.opId = :op) that
-//                       also carries the caller's items (category, audit, idempotency).
+//                       (state=generating, lock {opId, leaseUntil}) taken with ConditionChecks of the finalize
+//                       conditions; then every existing MatchState the flush rewrites or deletes is fenced
+//                       (SET bulkLease IF ver = :loaded): a fence that fails means a direct writer (point, start,
+//                       court) moved the match after the load, so the flush releases the lease and retries instead of
+//                       clobbering it, and a fenced match refuses direct writers with 409 BRACKET_BUSY. Then
+//                       BatchWriteItem chunks of 25 with deterministic keys (a Put clears the fence), then one
+//                       finalize transaction (state=ready, ver+1, REMOVE lock IF lock.opId = :op) that also carries
+//                       the caller's items (category, audit, idempotency).
 import { BracketsManager } from 'brackets-manager';
 import { ApiError, errors } from '../http/problem';
 import { canonicalJson } from '../middleware/idempotency';
 import { keys, type TableKey } from '../data/keys';
-import type { Item, Table } from '../data/table';
+import { isConditionalCheckFailed, type Item, type Table } from '../data/table';
 import { TransactionConflictError, transaction, type Transaction } from '../data/transaction';
 import { BRACKET_TABLES, bracketKeys, isBracketTable, parseScope, type BracketTable } from '../data/bracket/scope';
 import { persistedRecord, UnitOfWorkStore, type BracketRecord, type BracketTables, type NextIds } from '../data/bracket/uow-storage';
-import { fromMatchStateItem, toMatchStateItem, type MatchStateRecord } from './match-state';
+import { BULK_LEASE_ATTRIBUTE, fromMatchStateItem, toMatchStateItem, type BulkLease, type MatchStateRecord } from './match-state';
 
 export type ScopeState = 'ready' | 'generating' | 'deleting';
 
@@ -223,7 +228,8 @@ export class BracketSession {
     const finalize = transaction(this.table);
     this.addMetaFinalize(finalize, options, options.opId);
     options.decorate?.(finalize);
-    await this.takeLease(options, finalize.conditionChecks().slice(1));
+    const lock = await this.takeLease(options, finalize.conditionChecks().slice(1));
+    await this.fenceMatchStates(writes, lock);
     await this.table.batchWrite(writes.map((w) => (w.kind === 'put' ? { put: w.item } : { delete: w.key })));
     await finalize.commit();
   }
@@ -277,7 +283,7 @@ export class BracketSession {
   }
 
   /** Takes the scope lease together with `checks` (the finalize conditions) in one transaction. */
-  private async takeLease(options: CommitOptions, checks: ReturnType<Transaction['conditionChecks']>): Promise<void> {
+  private async takeLease(options: CommitOptions, checks: ReturnType<Transaction['conditionChecks']>): Promise<BulkLease> {
     const leaseUntil = new Date(Date.parse(options.now) + LEASE_SECONDS * 1000).toISOString();
     const lock = { opId: options.opId, leaseUntil };
     const busy = (): ApiError => errors.conflict('BRACKET_BUSY', 'The bracket is being generated or deleted; retry shortly.');
@@ -298,13 +304,78 @@ export class BracketSession {
     }
     for (const check of checks) tx.raw(check.item, check.onConditionFailed);
     await tx.commit();
+    return lock;
   }
 
+  /**
+   * Fences every existing MatchState the bulk flush overwrites or deletes (conditioned on the loaded `ver`). Direct
+   * writers condition on the fence, so none can land between here and the batch write. A fence that fails means a
+   * direct writer moved the match after the load: the fences and the lease are released and the unit of work is
+   * retried on fresh state (TransactionConflictError, withScopeRetry) instead of clobbering that write.
+   */
+  private async fenceMatchStates(writes: readonly PlannedWrite[], lock: BulkLease): Promise<void> {
+    const targets = writes.flatMap((w) => {
+      const key = w.kind === 'put' ? { PK: w.item.PK as string, SK: w.item.SK as string } : w.key;
+      return w.expectedVer !== null && this.isMatchStateKey(key) ? [{ key, expectedVer: w.expectedVer }] : [];
+    });
+    if (targets.length === 0) return;
+    const results = await Promise.allSettled(
+      targets.map(({ key, expectedVer }) =>
+        this.table.update({
+          Key: { ...key },
+          UpdateExpression: 'SET #fence = :fence',
+          ConditionExpression: '#ver = :expectedVer',
+          ExpressionAttributeNames: { '#fence': BULK_LEASE_ATTRIBUTE, '#ver': 'ver' },
+          ExpressionAttributeValues: { ':fence': lock, ':expectedVer': expectedVer },
+        }),
+      ),
+    );
+    const failures = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
+    if (failures.length === 0) return;
+    const fenced = targets.filter((_, index) => results[index].status === 'fulfilled').map((t) => t.key);
+    await Promise.allSettled(
+      fenced.map((key) =>
+        this.table.update({
+          Key: { ...key },
+          UpdateExpression: 'REMOVE #fence',
+          ConditionExpression: '#fence.#op = :op',
+          ExpressionAttributeNames: { '#fence': BULK_LEASE_ATTRIBUTE, '#op': 'opId' },
+          ExpressionAttributeValues: { ':op': lock.opId },
+        }),
+      ),
+    );
+    await this.releaseLease(lock);
+    const unexpected = failures.find((err) => !isConditionalCheckFailed(err));
+    if (unexpected) throw unexpected;
+    throw new TransactionConflictError(-1, ['MatchStateChanged']);
+  }
+
+  private isMatchStateKey(key: TableKey): boolean {
+    return key.SK.startsWith(`${bracketKeys.scopePrefix(this.scope)}MS#`);
+  }
+
+  /** Gives the lease back unchanged (an aborted bulk flush wrote nothing): the scope is as it was loaded. */
+  private async releaseLease(lock: BulkLease): Promise<void> {
+    const key = { ...bracketKeys.meta(this.tournamentId, this.scope) };
+    const names = { '#lock': 'lock', '#op': 'opId', '#state': 'state' };
+    if (!this.meta) {
+      await this.table.delete({ Key: key, ConditionExpression: '#lock.#op = :op', ExpressionAttributeNames: { '#lock': 'lock', '#op': 'opId' }, ExpressionAttributeValues: { ':op': lock.opId } });
+      return;
+    }
+    const previous = this.meta.lock;
+    await this.table.update({
+      Key: key,
+      UpdateExpression: previous ? 'SET #state = :state, #lock = :previous' : 'SET #state = :state REMOVE #lock',
+      ConditionExpression: '#lock.#op = :op',
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: { ':state': this.meta.state, ':op': lock.opId, ...(previous ? { ':previous': previous } : {}) },
+    });
+  }
 }
 
-/** A changed `ver` alone never makes an item dirty. */
+/** A changed `ver` (or a leftover bulk fence) alone never makes an item dirty. */
 const stripVolatile = (item: Item): Item => {
-  const { ver: _ver, ...rest } = item;
+  const { ver: _ver, [BULK_LEASE_ATTRIBUTE]: _fence, ...rest } = item;
   return rest;
 };
 

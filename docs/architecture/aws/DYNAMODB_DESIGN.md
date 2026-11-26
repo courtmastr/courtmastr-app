@@ -202,12 +202,15 @@ A per-request query adapter would cost one Query per `select(filter)` call and b
    The META condition **serializes all bracket mutations within one scope**. Two completions in the same category cannot interleave, because the second gets `TransactionCanceledException` / `ConditionalCheckFailed`, reloads, and retries up to 3 times with jitter. Completions in different categories never conflict.
 4. **Two flush modes:**
    - **Transactional mode** (≤ 100 items, the normal case): the bracket writes are added to the command's TransactWriteItems alongside MatchState, Court, Audit and Idempotency items (section 5.1).
-   - **Bulk mode** (generation, regeneration, delete, large corrections):
-     1. Take a lease on META (`SET lock = :op, state = 'generating' IF attribute_not_exists(lock) OR lock.leaseUntil < :now`).
-     2. Write in `BatchWriteItem` chunks of 25. Keys are deterministic, so a retry of the same opId overwrites rather than duplicates.
-     3. Finalize META (`state='ready', ver+1, REMOVE lock IF lock.opId = :op`).
+   - **Bulk mode** (generation, regeneration, delete, large corrections, and any flush whose caller items do not fit the transactional reserve):
+     1. Build the finalize transaction first, then take a lease on META (`SET lock = :op, state = 'generating' IF ver = :loadedMetaVer AND (attribute_not_exists(lock) OR lock.leaseUntil < :now)`) in **one** transaction with `ConditionCheck`s of the finalize's own conditions (category version, court holder, idempotency record). A foreseeable finalize failure then aborts before anything is written.
+     2. **Fence the MatchStates.** Every existing MatchState the flush overwrites or deletes gets `SET bulkLease = {opId, leaseUntil} IF ver = :loadedVer` (the stamp does not change `ver`). MatchStates are also written by direct commands outside the scope lock (points, start, court assignment, non-deciding game completion, score replacement, release, auto-assign, scheduling), so a failed fence means one of them moved the match after the load: the flush removes its fences, gives the lease back unchanged and retries the unit of work on fresh state (`TransactionConflictError`, `withScopeRetry`) instead of clobbering that write.
+     3. Write in `BatchWriteItem` chunks of 25. Keys are deterministic, so a retry of the same opId overwrites rather than duplicates. A batch `Put` replaces the MatchState and so clears its fence.
+     4. Finalize META (`state='ready', ver+1, REMOVE lock IF lock.opId = :op`) together with the caller's items.
 
-     Readers and commands refuse a scope whose `state != 'ready'` with 409 `BRACKET_BUSY`. This is the "accept non-atomic stages" path from the audit's migration risks, made safe by the lease. A tournament-sized generation (~3,000 items) finishes in seconds inside one Lambda, so Step Functions is not needed. Express Step Functions (pay-per-use) remain an option if a single run ever exceeds ~10 minutes.
+     Readers and commands refuse a scope whose `state != 'ready'` with 409 `BRACKET_BUSY`. Every direct MatchState writer ANDs `(attribute_not_exists(bulkLease) OR bulkLease.leaseUntil < :now)` to its own condition and refuses a fenced match with 409 `BRACKET_BUSY` (checked on the read, and on a failed condition by re-reading the item). The fence lives on the MatchState item itself, so the point hot path (5.3) stays one `UpdateItem`. A fence whose lease expired (a crashed flush) is inert.
+
+     `generateLevels` follows the same pattern for its level, assignment and config items: a `levelsLock` lease on the category is taken in one transaction with the finalize's conditions and "no level has a bracket" checks; level-bracket generation and deletion and category bracket writes refuse while it is live (409 `LEVELS_BUSY` / `CATEGORY_CHANGED`); the finalize removes it `IF levelsLock.opId = :op`. This is the "accept non-atomic stages" path from the audit's migration risks, made safe by the lease. A tournament-sized generation (~3,000 items) finishes in seconds inside one Lambda, so Step Functions is not needed. Express Step Functions (pay-per-use) remain an option if a single run ever exceeds ~10 minutes.
 5. **Generation runs only on the server.** Client-side `useBracketGenerator`, `brackets-storage.ts` and `useAdvanceWinner` are retired, because DynamoDB is not client-writable (ARCH-02, ARCH-04). Generation calls `manager.create.stage(...)` against the UoW storage with an empty or partially loaded scope, then runs a bulk flush.
 
 The in-memory store is plain TypeScript, about 200 lines. It needs **no new dependency**, though `brackets-memory-db` is already a devDependency and can serve as a reference.
@@ -283,8 +286,11 @@ CONDITION  attribute_exists(PK)
        AND #status IN (:ready, :in_progress)        -- a completed match is final (COR-02)
        AND lastSeq = :seqMinus1                      -- strict per-match order (COR-02)
        AND scores[game].score{side} + :delta >= 0    -- enforced by a pre-read value check
+       AND (attribute_not_exists(bulkLease) OR bulkLease.leaseUntil < :now)   -- not fenced by a bulk flush (4.2)
 RETURN ALL_NEW
 ```
+
+- **Bulk bracket flush in progress:** a match fenced by a live bulk lease (section 4.2, bulk mode step 2) answers 409 `BRACKET_BUSY`, including a replay of an already applied event; the outbox retries with backoff. A point that lands before the fence makes the flush retry on fresh state, so it is never overwritten.
 
 - The score is an atomic increment on the server, so nothing rewrites the whole array from stale client state (COR-05).
 - **Duplicate replay** (`seq <= lastSeq` and `eventId` is in `recentEvents`): return 200 with the current state. No write happens and no separate idempotency item is needed. That saves a write per point.

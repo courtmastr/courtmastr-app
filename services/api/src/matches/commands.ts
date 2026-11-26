@@ -24,8 +24,8 @@ import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
-import { autoAssignAfterRelease, claimCourt, putMatchState } from './courts';
-import { firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, type MatchStateRecord } from './match-state';
+import { autoAssignAfterRelease, claimCourt, commitMatchWrites, putMatchState } from './courts';
+import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, type MatchStateRecord } from './match-state';
 import { actorOf, activityItem, commandAudit, loadMatchState, resolveMatchRef, scoringConfigFor } from './support';
 
 type MatchScoreResult = Schema<'MatchScoreResult'>;
@@ -77,7 +77,8 @@ export const scorePoint = async (ctx: RequestContext, target: MatchTarget, event
   const { tournamentId, matchId } = target;
   const cache: { scoring?: ScoringContext } = {};
   for (let attempt = 0; ; attempt += 1) {
-    const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId);
+    // A match fenced by a live bulk bracket lease answers 409 BRACKET_BUSY (also on the re-read after a lost race).
+    const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId, now);
     cache.scoring ??= await scoringContext(ctx, tournamentId, ms.categoryId);
     const scoring = cache.scoring;
     const config = scoringConfigFor(scoring.tournament, scoring.category, ms.stageId);
@@ -101,24 +102,33 @@ export const scorePoint = async (ctx: RequestContext, target: MatchTarget, event
     const index = ms.scores.indexOf(game);
     const field = request.side === 'participant1' ? 'score1' : 'score2';
     try {
+      const condition = andNotBulkLeased(
+        {
+          condition: 'attribute_exists(PK) AND #ver = :expectedVer AND lastSeq = :previousSeq AND #status IN (:ready, :inProgress)',
+          names: { '#side': field, '#status': 'status', '#ver': 'ver' },
+          values: {
+            ':delta': request.delta,
+            ':seq': request.seq,
+            ':events': [...ms.recentEvents, eventId].slice(-RECENT_EVENTS),
+            ':inProgress': 'in_progress',
+            ':ready': 'ready',
+            ':now': now,
+            ':by': actorOf(ctx).actorId,
+            ':one': 1,
+            ':expectedVer': ms.ver,
+            ':previousSeq': ms.lastSeq,
+          },
+        },
+        now,
+      );
       const updated = await ctx.deps.table.update({
         Key: { ...bracketKeys.matchState(tournamentId, ms.scope, ms.bracketMatchId) },
-        // Atomic increment of one side of one game (COR-05); a point never closes a game.
+        // Atomic increment of one side of one game (COR-05); a point never closes a game. Still one UpdateItem: the
+        // bulk-lease fence is an attribute of this same item (DDB 4.2, 5.3).
         UpdateExpression: `SET scores[${index}].#side = scores[${index}].#side + :delta, lastSeq = :seq, recentEvents = :events, #status = :inProgress, startedAt = if_not_exists(startedAt, :now), scoringBy = :by, updatedAt = :now, #ver = #ver + :one`,
-        ConditionExpression: 'attribute_exists(PK) AND #ver = :expectedVer AND lastSeq = :previousSeq AND #status IN (:ready, :inProgress)',
-        ExpressionAttributeNames: { '#side': field, '#status': 'status', '#ver': 'ver' },
-        ExpressionAttributeValues: {
-          ':delta': request.delta,
-          ':seq': request.seq,
-          ':events': [...ms.recentEvents, eventId].slice(-RECENT_EVENTS),
-          ':inProgress': 'in_progress',
-          ':ready': 'ready',
-          ':now': now,
-          ':by': actorOf(ctx).actorId,
-          ':one': 1,
-          ':expectedVer': ms.ver,
-          ':previousSeq': ms.lastSeq,
-        },
+        ConditionExpression: condition.condition,
+        ExpressionAttributeNames: condition.names,
+        ExpressionAttributeValues: condition.values,
         ReturnValues: 'ALL_NEW',
       });
       const next = fromMatchStateItem(updated ?? {});
@@ -254,7 +264,7 @@ const finalized = (inputs: readonly GameScoreInput[], ms: MatchStateRecord, conf
 // ------------------------------------------------------------------ POST /games/complete
 
 export const completeGame = async (ctx: RequestContext, target: MatchTarget, request: Schema<'GameCompleteRequest'>): Promise<ApiResponse> => {
-  const ms = await loadMatchState(ctx.deps.table, target.tournamentId, target.matchId);
+  const ms = await loadMatchState(ctx.deps.table, target.tournamentId, target.matchId, ctx.now.toISOString());
   versionCheck(ctx, ms);
   assertPlayable(ms);
   if (!(PLAYABLE as readonly string[]).includes(ms.status)) throw errors.conflict('MATCH_NOT_STARTED', 'The match has not started.');
@@ -287,7 +297,7 @@ export const completeGame = async (ctx: RequestContext, target: MatchTarget, req
   const response = scoreResponse(written, config, { gameCompleted: true, gameCompletable: false, matchCompleted: false });
   tx.put(commandAudit(ctx, target.tournamentId, { action: 'match.game_completed', entityType: 'match', entityId: target.matchId, description: `Game ${game.gameNumber} completed (${game.score1}-${game.score2}).` }));
   withIdempotency(ctx, response)(tx);
-  await tx.commit();
+  await commitMatchWrites(ctx, tx, [ms]);
   return response;
 };
 
@@ -332,7 +342,7 @@ export const recordWalkover = async (ctx: RequestContext, target: MatchTarget, r
 // ------------------------------------------------------------------ PUT /scores
 
 export const replaceMatchScores = async (ctx: RequestContext, target: MatchTarget, request: Schema<'ScoresReplaceRequest'>): Promise<ApiResponse> => {
-  const ms = await loadMatchState(ctx.deps.table, target.tournamentId, target.matchId);
+  const ms = await loadMatchState(ctx.deps.table, target.tournamentId, target.matchId, ctx.now.toISOString());
   versionCheck(ctx, ms);
   assertPlayable(ms);
   const scoring = await scoringContext(ctx, target.tournamentId, ms.categoryId);
@@ -358,7 +368,7 @@ export const replaceMatchScores = async (ctx: RequestContext, target: MatchTarge
   const response = scoreResponse(written, config, { gameCompleted: false, matchCompleted: false });
   tx.put(commandAudit(ctx, target.tournamentId, { action: 'match.scores_replaced', entityType: 'match', entityId: target.matchId, description: 'Scores replaced.', metadata: { scores: games } }));
   withIdempotency(ctx, response)(tx);
-  await tx.commit();
+  await commitMatchWrites(ctx, tx, [ms]);
   return response;
 };
 
@@ -366,7 +376,7 @@ export const replaceMatchScores = async (ctx: RequestContext, target: MatchTarge
 
 export const startMatch = async (ctx: RequestContext, target: MatchTarget, request: Schema<'StartMatchRequest'>): Promise<ApiResponse> => {
   const now = ctx.now.toISOString();
-  const ms = await loadMatchState(ctx.deps.table, target.tournamentId, target.matchId);
+  const ms = await loadMatchState(ctx.deps.table, target.tournamentId, target.matchId, now);
   versionCheck(ctx, ms);
   assertPlayable(ms);
   if (ms.status === 'in_progress') throw errors.conflict('MATCH_ALREADY_STARTED', 'The match is already in progress.');
@@ -389,6 +399,6 @@ export const startMatch = async (ctx: RequestContext, target: MatchTarget, reque
   const response = matchResponse(written);
   tx.put(commandAudit(ctx, target.tournamentId, { action: 'match.started', entityType: 'match', entityId: target.matchId, description: `Match ${ms.round}.${ms.matchNumber} started.` }));
   withIdempotency(ctx, response)(tx);
-  await tx.commit();
+  await commitMatchWrites(ctx, tx, [ms]);
   return response;
 };

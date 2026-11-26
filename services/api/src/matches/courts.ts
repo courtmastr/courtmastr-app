@@ -10,7 +10,7 @@ import { json, withIdempotency } from '../handler-support';
 import { ApiError, errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
-import { fromMatchStateItem, isFinal, matchToApi, refreshQueue, toMatchStateItem, type MatchStateRecord } from './match-state';
+import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, refreshQueue, toMatchStateItem, type MatchStateRecord } from './match-state';
 import { commandAudit, isOrganizerLevel, loadMatchState } from './support';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
@@ -31,13 +31,36 @@ export const courtToApi = (court: CourtRecord): Schema<'Court'> =>
     updatedAt: court.updatedAt,
   });
 
-/** Puts the next MatchState conditioned on the version that was read (all non-point commands). */
+/**
+ * Puts the next MatchState conditioned on the version that was read and on no live bulk-lease fence (all non-point
+ * direct writers; commit with commitMatchWrites so a fenced match maps to BRACKET_BUSY).
+ */
 export const putMatchState = (tx: Transaction, previous: MatchStateRecord, next: MatchStateRecord, ctx: RequestContext): MatchStateRecord => {
   const written = { ...next, ver: previous.ver + 1 };
-  tx.put(toMatchStateItem(written), { condition: '#ver = :expectedVer', names: { '#ver': 'ver' }, values: { ':expectedVer': previous.ver } }, () =>
+  tx.put(toMatchStateItem(written), andNotBulkLeased({ condition: '#ver = :expectedVer', names: { '#ver': 'ver' }, values: { ':expectedVer': previous.ver } }, ctx.now.toISOString()), () =>
     ctx.ifMatch !== null ? errors.preconditionFailed('The match changed since it was read.') : errors.conflict('MATCH_CHANGED', 'The match changed concurrently; reload and retry.'),
   );
   return written;
+};
+
+/**
+ * Commits a direct MatchState write. When it fails because a bulk bracket flush fenced one of `states` after it was
+ * read, the failure is reported as 409 BRACKET_BUSY instead of a version conflict (DDB 4.2 bulk mode).
+ */
+export const commitMatchWrites = async (ctx: RequestContext, tx: Transaction, states: readonly MatchStateRecord[]): Promise<void> => {
+  try {
+    await tx.commit();
+  } catch (err) {
+    if (states.length > 0 && (err instanceof ApiError || err instanceof TransactionConflictError)) {
+      const now = ctx.now.toISOString();
+      const items = await ctx.deps.table.batchGet(
+        states.map((ms) => bracketKeys.matchState(ms.tournamentId, ms.scope, ms.bracketMatchId)),
+        { consistent: true },
+      );
+      if (items.some((item) => activeBulkLease(item, now))) throw bracketBusy();
+    }
+    throw err;
+  }
 };
 
 
@@ -102,7 +125,7 @@ const blockerError = (blockers: readonly AssignmentBlocker[]): ApiError =>
 /** PUT /matches/{m}/court-assignment. Moving a match releases its previous court in the same transaction. */
 export const assignMatchCourt = async (ctx: RequestContext, tournamentId: string, matchId: string, request: Schema<'CourtAssignmentRequest'>): Promise<ApiResponse> => {
   const now = ctx.now.toISOString();
-  const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId);
+  const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId, now);
   assertVersion(ctx.ifMatch, ms.ver, { current: ms.ver });
   if (isFinal(ms.status)) throw errors.conflict('MATCH_FINAL', 'A final match cannot be assigned to a court.');
   if (ms.status === 'in_progress') throw errors.conflict('MATCH_IN_PROGRESS', 'An in-progress match cannot be moved; release its court first.');
@@ -134,14 +157,14 @@ export const assignMatchCourt = async (ctx: RequestContext, tournamentId: string
     }),
   );
   withIdempotency(ctx, response)(tx);
-  await tx.commit();
+  await commitMatchWrites(ctx, tx, [ms]);
   return response;
 };
 
 /** DELETE /matches/{m}/court-assignment: back to the queue. */
 export const unassignMatchCourt = async (ctx: RequestContext, tournamentId: string, matchId: string): Promise<ApiResponse> => {
   const now = ctx.now.toISOString();
-  const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId);
+  const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId, now);
   assertVersion(ctx.ifMatch, ms.ver, { current: ms.ver });
   if (!ms.courtId) throw errors.conflict('NO_COURT_ASSIGNED', 'The match has no court.');
   if (ms.status !== 'ready' && ms.status !== 'scheduled') throw errors.conflict('MATCH_IN_PROGRESS', 'Only a match that has not started can be unassigned.');
@@ -152,7 +175,7 @@ export const unassignMatchCourt = async (ctx: RequestContext, tournamentId: stri
   const response = json(200, matchToApi(written), { etag: etag(written.ver) });
   tx.put(commandAudit(ctx, tournamentId, { action: 'match.court_unassigned', entityType: 'match', entityId: matchId, description: `Match ${ms.round}.${ms.matchNumber} unassigned.`, metadata: { courtId: ms.courtId } }));
   withIdempotency(ctx, response)(tx);
-  await tx.commit();
+  await commitMatchWrites(ctx, tx, [ms]);
   return response;
 };
 
@@ -163,11 +186,14 @@ export const releaseCourt = async (ctx: RequestContext, tournamentId: string, co
   if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
   const tx = transaction(ctx.deps.table);
   const current = court.currentMatch;
+  const written: MatchStateRecord[] = [];
   if (current) {
     releaseCourtItem(tx, tournamentId, courtId, current.matchId, now);
     const item = await ctx.deps.table.get(bracketKeys.matchState(tournamentId, current.scope, current.bracketMatchId), { consistent: true });
     if (item && item.courtId === courtId) {
+      if (activeBulkLease(item, now)) throw bracketBusy();
       const ms = fromMatchStateItem(item);
+      written.push(ms);
       const { courtId: _c, ...rest } = ms;
       putMatchState(tx, ms, refreshQueue({ ...rest, status: ms.status === 'ready' ? 'scheduled' : ms.status, updatedAt: now }, now), ctx);
     }
@@ -185,7 +211,7 @@ export const releaseCourt = async (ctx: RequestContext, tournamentId: string, co
   if (changed) {
     tx.put(commandAudit(ctx, tournamentId, { action: 'court.released', entityType: 'court', entityId: courtId, description: `${court.name} released.`, metadata: { matchId: current?.matchId ?? null } }));
     withIdempotency(ctx, response)(tx);
-    await tx.commit();
+    await commitMatchWrites(ctx, tx, written);
   }
   const tournament = await ctx.deps.repos.tournaments.get(tournamentId);
   if (tournament) await autoAssignAfterRelease(ctx, tournament, courtId);
@@ -220,16 +246,16 @@ export const autoAssignCourt = async (ctx: RequestContext, tournamentId: string,
   for (const item of page.items) {
     const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
     if (!court || court.status !== 'available' || court.currentMatch) return null;
+    if (activeBulkLease(item, now)) continue;
     const ms = fromMatchStateItem(item);
     if ([ms.participant1Id, ms.participant2Id].some((p) => p && busy.has(p))) continue;
     const tx = transaction(ctx.deps.table);
     claimCourt(tx, tournamentId, courtId, ms, now);
     const { queuedAt: _q, ...rest } = ms;
-    tx.put(toMatchStateItem({ ...rest, courtId, status: 'ready', ver: ms.ver + 1, updatedAt: now }), {
-      condition: '#ver = :v AND #status = :scheduled AND attribute_not_exists(courtId)',
-      names: { '#ver': 'ver', '#status': 'status' },
-      values: { ':v': ms.ver, ':scheduled': 'scheduled' },
-    });
+    tx.put(
+      toMatchStateItem({ ...rest, courtId, status: 'ready', ver: ms.ver + 1, updatedAt: now }),
+      andNotBulkLeased({ condition: '#ver = :v AND #status = :scheduled AND attribute_not_exists(courtId)', names: { '#ver': 'ver', '#status': 'status' }, values: { ':v': ms.ver, ':scheduled': 'scheduled' } }, now),
+    );
     tx.put(commandAudit(ctx, tournamentId, { action: 'match.court_auto_assigned', entityType: 'match', entityId: ms.apiMatchId, description: `Auto-assigned match ${ms.round}.${ms.matchNumber} to ${court.name}.`, metadata: { courtId } }));
     try {
       await tx.commit();
