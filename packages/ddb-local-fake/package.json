@@ -1,0 +1,18 @@
+{
+  "name": "@courtmastr/ddb-local-fake",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "In-process stand-in for DynamoDB Local behind the AWS SDK v3 DocumentClient send() interface. Implements only the subset the API uses; tests and the local runner use real DynamoDB Local when DDB_ENDPOINT is set.",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1178.0",
+    "@aws-sdk/lib-dynamodb": "^3.1178.0"
+  }
+}
