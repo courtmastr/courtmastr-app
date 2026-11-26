@@ -8,6 +8,7 @@ export const routes = {
   addTournamentMember: () => import('./handlers/tournament-staff/addTournamentMember').then((m) => m.default),
   addTournamentSponsor: () => import('./handlers/tournaments/addTournamentSponsor').then((m) => m.default),
   assignMatchCourt: () => import('./handlers/match-commands/assignMatchCourt').then((m) => m.default),
+  clearCourtMaintenance: () => import('./handlers/courts/clearCourtMaintenance').then((m) => m.default),
   completeGame: () => import('./handlers/match-commands/completeGame').then((m) => m.default),
   completeMatch: () => import('./handlers/match-commands/completeMatch').then((m) => m.default),
   completeUpload: () => import('./handlers/uploads/completeUpload').then((m) => m.default),
@@ -20,6 +21,8 @@ export const routes = {
   createTournamentPlayer: () => import('./handlers/players/createTournamentPlayer').then((m) => m.default),
   createUpload: () => import('./handlers/uploads/createUpload').then((m) => m.default),
   deleteBracket: () => import('./handlers/brackets/deleteBracket').then((m) => m.default),
+  deleteCategory: () => import('./handlers/categories/deleteCategory').then((m) => m.default),
+  deleteCourt: () => import('./handlers/courts/deleteCourt').then((m) => m.default),
   deleteEliminationStage: () => import('./handlers/brackets/deleteEliminationStage').then((m) => m.default),
   deleteLevelBracket: () => import('./handlers/brackets/deleteLevelBracket').then((m) => m.default),
   deleteTournament: () => import('./handlers/tournaments/deleteTournament').then((m) => m.default),
@@ -34,6 +37,7 @@ export const routes = {
   getCourt: () => import('./handlers/courts/getCourt').then((m) => m.default),
   getCurrentVolunteerSession: () => import('./handlers/volunteer-access/getCurrentVolunteerSession').then((m) => m.default),
   getLevelBracket: () => import('./handlers/brackets/getLevelBracket').then((m) => m.default),
+  getLevelConfig: () => import('./handlers/levels/getLevelConfig').then((m) => m.default),
   getMatch: () => import('./handlers/matches/getMatch').then((m) => m.default),
   getMe: () => import('./handlers/me/getMe').then((m) => m.default),
   getPlatformOverview: () => import('./handlers/platform-admin/getPlatformOverview').then((m) => m.default),
@@ -44,7 +48,9 @@ export const routes = {
   issueVolunteerSession: () => import('./handlers/public/issueVolunteerSession').then((m) => m.default),
   listCategories: () => import('./handlers/categories/listCategories').then((m) => m.default),
   listCategoryMatches: () => import('./handlers/matches/listCategoryMatches').then((m) => m.default),
+  listCourtMatches: () => import('./handlers/matches/listCourtMatches').then((m) => m.default),
   listCourts: () => import('./handlers/courts/listCourts').then((m) => m.default),
+  listLevelAssignments: () => import('./handlers/levels/listLevelAssignments').then((m) => m.default),
   listLevels: () => import('./handlers/levels/listLevels').then((m) => m.default),
   listMatchCorrections: () => import('./handlers/matches/listMatchCorrections').then((m) => m.default),
   listMatches: () => import('./handlers/matches/listMatches').then((m) => m.default),
@@ -53,6 +59,7 @@ export const routes = {
   listTournamentMembers: () => import('./handlers/tournament-staff/listTournamentMembers').then((m) => m.default),
   listTournaments: () => import('./handlers/tournaments/listTournaments').then((m) => m.default),
   listUsers: () => import('./handlers/users/listUsers').then((m) => m.default),
+  overrideLevelAssignment: () => import('./handlers/levels/overrideLevelAssignment').then((m) => m.default),
   previewPoolCut: () => import('./handlers/brackets/previewPoolCut').then((m) => m.default),
   recordWalkover: () => import('./handlers/match-commands/recordWalkover').then((m) => m.default),
   refreshVolunteerSession: () => import('./handlers/volunteer-access/refreshVolunteerSession').then((m) => m.default),
@@ -66,11 +73,16 @@ export const routes = {
   resetMatch: () => import('./handlers/match-commands/resetMatch').then((m) => m.default),
   revokeVolunteerSessions: () => import('./handlers/volunteer-access/revokeVolunteerSessions').then((m) => m.default),
   scorePoint: () => import('./handlers/match-commands/scorePoint').then((m) => m.default),
+  setCategoryCheckInWindow: () => import('./handlers/categories/setCategoryCheckInWindow').then((m) => m.default),
+  setCategorySeeds: () => import('./handlers/registrations/setCategorySeeds').then((m) => m.default),
+  setCourtMaintenance: () => import('./handlers/courts/setCourtMaintenance').then((m) => m.default),
   setUserPlatformRole: () => import('./handlers/users/setUserPlatformRole').then((m) => m.default),
   setVolunteerPin: () => import('./handlers/volunteer-access/setVolunteerPin').then((m) => m.default),
   startMatch: () => import('./handlers/match-commands/startMatch').then((m) => m.default),
   transitionTournamentState: () => import('./handlers/tournaments/transitionTournamentState').then((m) => m.default),
   unassignMatchCourt: () => import('./handlers/match-commands/unassignMatchCourt').then((m) => m.default),
+  updateCategory: () => import('./handlers/categories/updateCategory').then((m) => m.default),
+  updateCourt: () => import('./handlers/courts/updateCourt').then((m) => m.default),
   updateMyProfile: () => import('./handlers/me/updateMyProfile').then((m) => m.default),
   updateOrgMember: () => import('./handlers/organizations/updateOrgMember').then((m) => m.default),
   updateTournament: () => import('./handlers/tournaments/updateTournament').then((m) => m.default),
@@ -81,7 +93,7 @@ export const routes = {
   updateUser: () => import('./handlers/users/updateUser').then((m) => m.default),
 } as const satisfies RouteLoaders;
 
-export const IMPLEMENTED_OPERATIONS = ["addOrgMember","addTournamentMember","addTournamentSponsor","assignMatchCourt","completeGame","completeMatch","completeUpload","correctMatchScore","createCategory","createCourt","createMyProfile","createRegistration","createTournament","createTournamentPlayer","createUpload","deleteBracket","deleteEliminationStage","deleteLevelBracket","deleteTournament","endVolunteerSession","generateBracket","generateEliminationFromPool","generateLevelBracket","generateLevels","generateSchedule","getBracket","getCategory","getCourt","getCurrentVolunteerSession","getLevelBracket","getMatch","getMe","getPlatformOverview","getTournament","getUpload","getUser","getVolunteerAccess","issueVolunteerSession","listCategories","listCategoryMatches","listCourts","listLevels","listMatchCorrections","listMatches","listOrgMembers","listRegistrations","listTournamentMembers","listTournaments","listUsers","previewPoolCut","recordWalkover","refreshVolunteerSession","regeneratePools","releaseCourt","removeOrgMember","removeTournamentMember","removeTournamentSponsor","reorderTournamentSponsors","replaceMatchScores","resetMatch","revokeVolunteerSessions","scorePoint","setUserPlatformRole","setVolunteerPin","startMatch","transitionTournamentState","unassignMatchCourt","updateMyProfile","updateOrgMember","updateTournament","updateTournamentBranding","updateTournamentMember","updateTournamentSettings","updateTournamentSponsor","updateUser"] as const;
+export const IMPLEMENTED_OPERATIONS = ["addOrgMember","addTournamentMember","addTournamentSponsor","assignMatchCourt","clearCourtMaintenance","completeGame","completeMatch","completeUpload","correctMatchScore","createCategory","createCourt","createMyProfile","createRegistration","createTournament","createTournamentPlayer","createUpload","deleteBracket","deleteCategory","deleteCourt","deleteEliminationStage","deleteLevelBracket","deleteTournament","endVolunteerSession","generateBracket","generateEliminationFromPool","generateLevelBracket","generateLevels","generateSchedule","getBracket","getCategory","getCourt","getCurrentVolunteerSession","getLevelBracket","getLevelConfig","getMatch","getMe","getPlatformOverview","getTournament","getUpload","getUser","getVolunteerAccess","issueVolunteerSession","listCategories","listCategoryMatches","listCourtMatches","listCourts","listLevelAssignments","listLevels","listMatchCorrections","listMatches","listOrgMembers","listRegistrations","listTournamentMembers","listTournaments","listUsers","overrideLevelAssignment","previewPoolCut","recordWalkover","refreshVolunteerSession","regeneratePools","releaseCourt","removeOrgMember","removeTournamentMember","removeTournamentSponsor","reorderTournamentSponsors","replaceMatchScores","resetMatch","revokeVolunteerSessions","scorePoint","setCategoryCheckInWindow","setCategorySeeds","setCourtMaintenance","setUserPlatformRole","setVolunteerPin","startMatch","transitionTournamentState","unassignMatchCourt","updateCategory","updateCourt","updateMyProfile","updateOrgMember","updateTournament","updateTournamentBranding","updateTournamentMember","updateTournamentSettings","updateTournamentSponsor","updateUser"] as const;
 export const OPERATION_COUNT = 199;
 /** Operations without a handler (they answer 501 after authn/authz). api:gen --require-handlers fails while this is > 0. */
-export const MISSING_HANDLER_COUNT = 124;
+export const MISSING_HANDLER_COUNT = 112;

@@ -31,7 +31,7 @@ export const levelToApi = (level: LevelRecord): Schema<'LevelDefinition'> =>
     updatedAt: level.updatedAt,
   });
 
-const assignmentToApi = (a: LevelAssignmentRecord): Schema<'LevelAssignment'> =>
+export const assignmentToApi = (a: LevelAssignmentRecord): Schema<'LevelAssignment'> =>
   defined({
     id: a.id,
     registrationId: a.registrationId,

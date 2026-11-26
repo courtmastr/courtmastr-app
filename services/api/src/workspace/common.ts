@@ -7,7 +7,10 @@ import type { TableKey } from '../data/keys';
 import { buildUpdate } from '../data/repositories/users';
 import { auditItem, orgAuditItem, platformAuditItem, type TournamentRecord } from '../data/repositories/tournaments';
 import type { Item } from '../data/table';
-import type { Transaction } from '../data/transaction';
+import { transaction, type Transaction } from '../data/transaction';
+import { withIdempotency } from '../handler-support';
+import type { ApiResponse } from '../http/types';
+import { assertVersion } from '../middleware/conditional';
 import { ApiError, errors } from '../http/problem';
 import { actorOf, type AuditDetails } from '../matches/support';
 
@@ -179,3 +182,41 @@ export const reorder = <T extends { id: string }>(items: readonly T[], ids: read
   }
   return ids.map((id) => byId.get(id)!);
 };
+
+/**
+ * Versioned read-modify-write of one item (If-Match checked against `ver`, retried without it). `build` returns the
+ * change set and the response; `decorate` adds the command's other items (audit, activity) to the transaction.
+ */
+export const mutateItem = async <R extends { ver: number }>(
+  ctx: RequestContext,
+  input: {
+    key: TableKey;
+    load: () => Promise<R | null>;
+    notFound: () => Error;
+    build: (current: R) => {
+      changes: Record<string, unknown>;
+      derived?: Record<string, unknown>;
+      extraCondition?: string;
+      extraNames?: Record<string, string>;
+      extraValues?: Record<string, unknown>;
+      onConflict?: () => Error;
+      decorate?: (tx: Transaction, next: R) => void;
+      respond: (next: R) => ApiResponse;
+    };
+  },
+): Promise<{ next: R; response: ApiResponse }> =>
+  withVersionRetry(ctx, async () => {
+    const current = await input.load();
+    if (!current) throw input.notFound();
+    assertVersion(ctx.ifMatch, current.ver);
+    const plan = input.build(current);
+    const now = ctx.now.toISOString();
+    const next = applyChanges({ ...current, ...(plan.derived ?? {}) }, plan.changes, now, current.ver + 1);
+    const response = plan.respond(next);
+    const tx = transaction(ctx.deps.table);
+    versionedUpdate(tx, input.key, current.ver, plan.changes, now, plan);
+    plan.decorate?.(tx, next);
+    withIdempotency(ctx, response)(tx);
+    await tx.commit();
+    return { next, response };
+  });

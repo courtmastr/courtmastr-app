@@ -9,7 +9,7 @@ import { OPERATIONS, type AuthzTerm, type OperationAuthz, type OperationId } fro
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IMPLEMENTED_OPERATIONS } from '../src/routes.gen';
 import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
-import { createCourt, generate, workspace } from './support/workspace';
+import { createCategory, createCourt, generate, workspace } from './support/workspace';
 
 type UserPersona =
   | 'stranger'
@@ -73,6 +73,13 @@ interface PreparedRequest {
 }
 
 const fresh = (h: Harness): Promise<TestUser> => h.user(`target-${Math.random().toString(36).slice(2, 10)}`);
+
+let courtCounter = 100;
+/** A fresh court on T (destructive court cases must not touch the shared fixture court). */
+const matrixCourt = async (f: Fixture, h: Harness): Promise<string> => {
+  courtCounter += 1;
+  return createCourt(h, f.users.tournamentOwner, f.tournamentId, courtCounter);
+};
 
 /** An upload created by a fresh user (so `self` never holds for the calling persona). */
 const foreignUpload = async (h: Harness): Promise<string> => {
@@ -205,6 +212,23 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   updateTournamentSponsor: async (f) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/sponsors/no-sponsor`, body: { name: 'Matrix' } }),
   removeTournamentSponsor: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/sponsors/no-sponsor` }),
   reorderTournamentSponsors: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/sponsors/order`, body: { sponsorIds: [] } }),
+  // ---- E5: categories, courts, levels, seeds (destructive cases get their own category or court)
+  updateCategory: async (f) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}`, body: { name: 'Matrix renamed' } }),
+  deleteCategory: async (f, h) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/categories/${await createCategory(h, f.users.tournamentOwner, f.tournamentId)}` }),
+  setCategoryCheckInWindow: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/check-in-window`, body: { open: true } }),
+  setCategorySeeds: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/seeds`, body: { seeds: [{ registrationId: f.registrationIds[0], seed: 1 }] } }),
+  getLevelConfig: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/level-config` }),
+  listLevelAssignments: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/level-assignments` }),
+  overrideLevelAssignment: async (f) => ({
+    method: 'PUT',
+    path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/level-assignments/${f.registrationIds[0]}`,
+    body: { levelId: 'no-level' },
+  }),
+  updateCourt: async (f, h) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}`, body: { name: 'Matrix renamed' } }),
+  deleteCourt: async (f, h) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}` }),
+  setCourtMaintenance: async (f, h) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}/maintenance`, body: { reason: 'matrix' } }),
+  clearCourtMaintenance: async (f, h) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}/maintenance` }),
+  listCourtMatches: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/matches` }),
   // ---- E5: uploads (self = the creator; fixtures are created by a fresh user, never the calling persona)
   createUpload: async () => ({ method: 'POST', path: '/v1/uploads', body: { purpose: 'bug_screenshot', contentType: 'image/png', contentLength: 64 } }),
   completeUpload: async (_f, h) => ({ method: 'POST', path: `/v1/uploads/${await foreignUpload(h)}/complete` }),

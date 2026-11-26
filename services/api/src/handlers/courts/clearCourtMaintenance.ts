@@ -1,0 +1,29 @@
+// DELETE /tournaments/{tournamentId}/courts/{courtId}/maintenance: returns the court to rotation (audited).
+import { defineHandler } from '../../context';
+import { keys } from '../../data/keys';
+import type { CourtRecord } from '../../data/repositories';
+import { json } from '../../handler-support';
+import { errors } from '../../http/problem';
+import { courtToApi } from '../../matches/courts';
+import { etag } from '../../middleware/conditional';
+import { mutateItem, tournamentAudit } from '../../workspace/common';
+
+export default defineHandler('clearCourtMaintenance', async (ctx) => {
+  const { tournamentId, courtId } = ctx.request.pathParams;
+  const current = await ctx.deps.repos.courts.get(tournamentId, courtId);
+  if (current && current.status !== 'maintenance') return json(200, courtToApi(current), { etag: etag(current.ver) });
+  const { response } = await mutateItem<CourtRecord>(ctx, {
+    key: keys.court(tournamentId, courtId),
+    load: () => ctx.deps.repos.courts.get(tournamentId, courtId),
+    notFound: () => errors.notFound('COURT_NOT_FOUND', 'Court not found.'),
+    build: (court) => {
+      if (court.status !== 'maintenance') throw errors.conflict('COURT_NOT_IN_MAINTENANCE', 'The court left maintenance concurrently.');
+      return {
+        changes: { status: 'available', maintenanceReason: null },
+        decorate: (tx) => tx.put(tournamentAudit(ctx, tournamentId, { action: 'court_maintenance_clear', entityType: 'court', entityId: courtId, description: `${court.name} back in rotation` })),
+        respond: (next) => json(200, courtToApi(next), { etag: etag(next.ver) }),
+      };
+    },
+  });
+  return response;
+});
