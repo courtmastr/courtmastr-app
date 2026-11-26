@@ -213,6 +213,25 @@ describe('check-in (COR-07, O17)', () => {
     expect(current.body).toMatchObject({ isCheckedIn: true, participantPresence: { [a]: true, [b]: true } });
   });
 
+  it('keeps the day version monotonic across undo, so a stale undo cannot wipe a newer check-in (ABA)', async () => {
+    const categoryId = await createCategory(h, owner, tournamentId);
+    const playerId = await createPlayer(h, owner, tournamentId, 'Aba');
+    const reg = await h.call<{ id: string }>('POST', `${base()}/registrations`, { token: owner.token, body: { categoryId, participantType: 'player', playerId, status: 'approved' } });
+    const path = `${base()}/registrations/${reg.body.id}/check-in`;
+    const first = expectStatus(await h.call<Reg>('PUT', path, { token: checkin.token, body: {}, headers: { ...cmd(), 'if-match': '"0"' } }), 200);
+    const staleEtag = first.headers.get('etag') ?? '';
+    const undone = expectStatus(await h.call<Reg>('DELETE', path, { token: owner.token, headers: { ...cmd(), 'if-match': staleEtag } }), 200);
+    expect(undone.body.isCheckedIn).toBe(false);
+    expect(undone.headers.get('etag')).not.toBe('"0"');
+    expectStatus(await h.call('PUT', path, { token: checkin.token, body: {}, headers: { ...cmd(), 'if-match': '"0"' } }), 412);
+    const again = expectStatus(await h.call<Reg>('PUT', path, { token: checkin.token, body: {}, headers: { ...cmd(), 'if-match': undone.headers.get('etag') ?? '' } }), 200);
+    expect(again.body.isCheckedIn).toBe(true);
+    // A desk still holding the first check-in's ETag must not undo the newer one.
+    expectStatus(await h.call('DELETE', path, { token: owner.token, headers: { ...cmd(), 'if-match': staleEtag } }), 412);
+    const current = await h.call<Reg>('GET', `${base()}/registrations/${reg.body.id}`, { token: owner.token });
+    expect(current.body.isCheckedIn).toBe(true);
+  });
+
   it('refuses check-in of a registration that is not approved', async () => {
     const categoryId = await createCategory(h, owner, tournamentId);
     const regId = await pendingRegistration(categoryId);
