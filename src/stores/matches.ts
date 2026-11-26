@@ -147,7 +147,7 @@ export const useMatchStore = defineStore('matches', () => {
     const items = await collectPages<ApiMatch>((cursor) =>
       call(
         api.GET('/tournaments/{tournamentId}/matches', {
-          params: { path: { tournamentId }, query: { ...query, cursor, limit: 200 } },
+          params: { path: { tournamentId }, query: { ...query, cursor, limit: 100 } },
           headers,
         }),
         { toast: 'Failed to load matches' },
