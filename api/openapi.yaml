@@ -12269,6 +12269,7 @@ components:
           enum:
           - draft
           - published
+          - null
         lockedTime:
           type: boolean
         plannedCourtId:
@@ -12325,6 +12326,7 @@ components:
           enum:
           - participant1
           - participant2
+          - null
         isLosersBracket:
           type: boolean
         loserNextMatchId:
@@ -12338,6 +12340,7 @@ components:
           enum:
           - participant1
           - participant2
+          - null
         corrected:
           type: boolean
         correctionCount:

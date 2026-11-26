@@ -6352,6 +6352,38 @@ npm run api:gen 2>&1 | grep -A5 "Unsatisfiable allOf" && echo "Violation: allOf 
 
 ---
 
+### CP-125: A Nullable Enum Must List `null`
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 broadcaster: `matchUpdated` events validated against `MatchUpdatedEvent` failed for every unscheduled match because `Match.scheduleStatus` was `type: [string, 'null']` with `enum: [draft, published]`; JSON Schema checks `enum` independently, so `null` was rejected. `nextMatchSlot` and `loserNextMatchSlot` had the same shape |
+| **Severity** | Medium (any runtime validation of a Match with null in those fields fails; generated clients see a contract the server cannot meet) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```yaml
+scheduleStatus:
+  type: [string, 'null']
+  enum: [draft, published]   # null fails the enum keyword
+```
+
+**Correct Pattern (✅):**
+```yaml
+scheduleStatus:
+  type: [string, 'null']
+  enum: [draft, published, null]
+```
+
+**Rule:** When `type` includes `'null'`, `enum` must include `null`. `npm run api:gen` (`checkNullableEnums` in `scripts/api/generate.mjs`) fails on any nullable enum without it.
+
+**Detection:**
+```bash
+npm run api:gen 2>&1 | grep -A5 "Nullable enum without null" && echo "Violation: nullable enum without null"
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

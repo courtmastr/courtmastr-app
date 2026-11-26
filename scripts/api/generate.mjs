@@ -258,6 +258,23 @@ const checkClosedAllOf = (doc) => {
   if (problems.length > 0) throw new Error(`Unsatisfiable allOf (flatten the schema, CP-123):\n  ${problems.join('\n  ')}`);
 };
 
+/**
+ * A nullable enum must list null: JSON Schema checks `type` and `enum` separately, so `type: [string, 'null']` with
+ * `enum: [a, b]` rejects null (CP-125). Found by the realtime events, which validate Match bodies at runtime.
+ */
+const checkNullableEnums = (doc) => {
+  const problems = [];
+  const visit = (node, where) => {
+    if (Array.isArray(node)) return node.forEach((child, i) => visit(child, `${where}/${i}`));
+    if (!isObject(node)) return;
+    if (Array.isArray(node.type) && node.type.includes('null') && Array.isArray(node.enum) && !node.enum.includes(null)) problems.push(where);
+    for (const [key, child] of Object.entries(node)) if (key !== '$ref') visit(child, `${where}/${key}`);
+  };
+  visit(doc.components ?? {}, '#/components');
+  visit(doc.paths ?? {}, '#/paths');
+  if (problems.length > 0) throw new Error(`Nullable enum without null (add \`- null\` to the enum, CP-125):\n  ${problems.join('\n  ')}`);
+};
+
 /** Operations served from projector-written S3 objects (x-courtmastr-cache origin s3-readmodel): no Lambda (ADR-001 4.1). */
 const readModelOperations = (operations) =>
   operations
@@ -469,6 +486,7 @@ const main = async () => {
   const operations = listOperations(doc);
   checkOperationIds(operations);
   checkClosedAllOf(doc);
+  checkNullableEnums(doc);
 
   await generateTypes();
   await generateAuthzTable(doc, operations, ruleset);
