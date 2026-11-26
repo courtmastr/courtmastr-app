@@ -2,10 +2,12 @@
 // DDB_ENDPOINT is set (a fresh table per suite) or the in-process fake otherwise. Requests go over real HTTP.
 import { randomUUID } from 'node:crypto';
 import { DeleteTableCommand } from '@aws-sdk/client-dynamodb';
+import { ScanCommand } from '@aws-sdk/lib-dynamodb';
 import type { OperationId, RateLimit } from '@courtmastr/api-schema';
 import { createLocalRuntime, createRequestListener, listen, type LocalRuntime, type RunningServer } from '../../dev/server';
 import type { Clock } from '../../src/ids';
 import { MemoryLogger } from '../../src/logging';
+import { TEST_SCRYPT_COST } from '../../src/volunteer/pin';
 
 export class TestClock implements Clock {
   private offsetMs = 0;
@@ -48,6 +50,16 @@ export interface Harness {
   org(admin: TestUser, extraMembers?: { user: TestUser; role: 'admin' | 'organizer' }[]): Promise<string>;
   tournament(owner: TestUser, orgId: string, overrides?: Record<string, unknown>): Promise<Record<string, unknown> & { id: string }>;
   addMember(actor: TestUser, tournamentId: string, user: TestUser, role: 'organizer' | 'scorekeeper' | 'checkin'): Promise<ApiResult>;
+  /** A fresh access token for an existing persona, with the groups the directory holds now. */
+  refreshToken(user: TestUser): Promise<string>;
+  /** Sets a volunteer PIN through setVolunteerPin (200 expected). */
+  setPin(actor: TestUser, tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string): Promise<void>;
+  /** PIN exchange through POST /public/volunteer-sessions; returns the raw result. */
+  exchangePin(input: { tournamentId: string; role: 'scorekeeper' | 'checkin'; pin: string; mode?: 'staff' | 'kiosk'; ip?: string }): Promise<ApiResult>;
+  /** A volunteer session token (201 expected). */
+  volunteer(tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string, options?: { mode?: 'staff' | 'kiosk'; ip?: string }): Promise<string>;
+  /** Every item in the table (in-process fake or DynamoDB Local). */
+  scanTable(): Promise<Record<string, unknown>[]>;
   close(): Promise<void>;
 }
 
@@ -57,7 +69,7 @@ export interface TestUser {
   readonly token: string;
 }
 
-export const startHarness = async (options: { rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>> } = {}): Promise<Harness> => {
+export const startHarness = async (options: { rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>} = {}): Promise<Harness> => {
   const prefix = `t${randomUUID().slice(0, 8)}`;
   const clock = new TestClock();
   const logger = new MemoryLogger();
@@ -69,8 +81,12 @@ export const startHarness = async (options: { rateLimitOverrides?: Partial<Recor
     logger,
     clock,
     rateLimitOverrides: options.rateLimitOverrides,
+    scryptCost: TEST_SCRYPT_COST,
   });
-  const server = await listen(createRequestListener({ app: runtime.app, issuer: runtime.issuer, deps: runtime.deps }), 0);
+  const server = await listen(
+    createRequestListener({ app: runtime.app, issuer: runtime.issuer, deps: runtime.deps, identity: runtime.identity, trustForwardedFor: true }),
+    0,
+  );
 
   const call = async <T>(method: string, path: string, opts: CallOptions = {}): Promise<ApiResult<T>> => {
     const headers: Record<string, string> = { ...(opts.headers ?? {}) };
@@ -133,12 +149,49 @@ export const startHarness = async (options: { rateLimitOverrides?: Partial<Recor
   const addMember = (actor: TestUser, tournamentId: string, member: TestUser, role: 'organizer' | 'scorekeeper' | 'checkin'): Promise<ApiResult> =>
     call('POST', `/v1/tournaments/${tournamentId}/members`, { token: actor.token, body: { userId: member.id, role } });
 
+  const refreshToken = async (member: TestUser): Promise<string> => {
+    const res = await call<{ accessToken: string }>('POST', '/__dev/token', { body: { sub: member.sub } });
+    if (res.status !== 200) throw new Error(`token: ${res.status}`);
+    return res.body.accessToken;
+  };
+
+  const setPin = async (actor: TestUser, tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string): Promise<void> => {
+    const res = await call('PUT', `/v1/tournaments/${tournamentId}/volunteer-access/${role}`, { token: actor.token, body: { enabled: true, pin } });
+    if (res.status !== 200) throw new Error(`setPin: ${res.status} ${JSON.stringify(res.body)}`);
+  };
+
+  const exchangePin = (input: { tournamentId: string; role: 'scorekeeper' | 'checkin'; pin: string; mode?: 'staff' | 'kiosk'; ip?: string }): Promise<ApiResult> =>
+    call('POST', '/v1/public/volunteer-sessions', {
+      body: { tournamentId: input.tournamentId, role: input.role, pin: input.pin, ...(input.mode ? { mode: input.mode } : {}) },
+      headers: { 'x-forwarded-for': input.ip ?? '198.51.100.10' },
+    });
+
+  const volunteer = async (tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string, opts: { mode?: 'staff' | 'kiosk'; ip?: string } = {}): Promise<string> => {
+    const res = await exchangePin({ tournamentId, role, pin, ...opts });
+    if (res.status !== 201) throw new Error(`volunteer session: ${res.status} ${JSON.stringify(res.body)}`);
+    return (res.body as { sessionToken: string }).sessionToken;
+  };
+
+  const scanTable = async (): Promise<Record<string, unknown>[]> => {
+    const items: Record<string, unknown>[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const out = (await runtime.client.send(new ScanCommand({ TableName: runtime.tableName, ...(start ? { ExclusiveStartKey: start } : {}) }))) as {
+        Items?: Record<string, unknown>[];
+        LastEvaluatedKey?: Record<string, unknown>;
+      };
+      items.push(...(out.Items ?? []));
+      start = out.LastEvaluatedKey;
+    } while (start);
+    return items;
+  };
+
   const close = async (): Promise<void> => {
     await server.close();
     if (endpoint) await runtime.client.send(new DeleteTableCommand({ TableName: runtime.tableName }));
   };
 
-  return { runtime, server, clock, logger, prefix, call, token, user, org, tournament, addMember, close };
+  return { runtime, server, clock, logger, prefix, call, token, user, org, tournament, addMember, refreshToken, setPin, exchangePin, volunteer, scanTable, close };
 };
 
 export const uuid = (): string => randomUUID();
