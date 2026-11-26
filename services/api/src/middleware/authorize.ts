@@ -8,6 +8,7 @@ import { ID_PATTERN } from '../data/keys';
 import type { OrgMembership, TournamentMembership } from '../data/repositories';
 import { errors } from '../http/problem';
 import type { ApiRequest } from '../http/types';
+import { keys } from '../data/keys';
 import { cacheKeys } from './membership-cache';
 
 export interface ResourceRef {
@@ -18,6 +19,17 @@ export interface ResourceRef {
 const TEMPLATE = /^([a-zA-Z-]+):\{([A-Za-z.]+)\}$/;
 const KIOSK_ROUTE = /^[A-Z]+ \/tournaments\/\{tournamentId\}\/kiosk\//;
 const SESSION_SCOPED_ROUTE = /^[A-Z]+ \/volunteer-sessions\//;
+/**
+ * Collection routes whose `self` grant means "the caller's own records": the handler scopes the result to the caller
+ * (listMergeRequests shows only the caller's requests; createMergeRequest needs a link to the source or target
+ * player; getPlatformOperation checks the creator).
+ */
+const SELF_SCOPED_ROUTES = new Set(['GET /merge-requests', 'POST /merge-requests', 'GET /operations/{operationId}']);
+/** Registration routes where `self` is the registrant (and, for reads, the partner). */
+const REGISTRATION_SELF_ROUTES: Record<string, 'registrant' | 'registrantOrPartner'> = {
+  'GET /tournaments/{tournamentId}/registrations/{registrationId}': 'registrantOrPartner',
+  'POST /tournaments/{tournamentId}/registrations/{registrationId}/withdraw': 'registrant',
+};
 
 /** Resolves `tournament:{tournamentId}` or `org:{body.orgId}` against validated path params and body. */
 export const resolveResource = (template: string | null, request: ApiRequest): ResourceRef | null => {
@@ -51,6 +63,8 @@ export class AuthzContext {
   private tournamentMembershipPromise?: Promise<TournamentMembership | null>;
   private readonly orgMembershipPromises = new Map<string, Promise<OrgMembership | null>>();
   private tournamentOrgPromise?: Promise<string | null>;
+  private ownOrgsPromise?: Promise<OrgMembership[]>;
+  private selfPromise?: Promise<boolean>;
 
   /**
    * @param resourceTemplate the operation's `resource` template. `null` (declared without one) lets the
@@ -117,6 +131,14 @@ export class AuthzContext {
     return promise;
   }
 
+  /** Every org membership of the caller (AP17b), for org terms on routes without an org or tournament resource. */
+  ownOrgMemberships(): Promise<OrgMembership[]> {
+    const userId = this.user?.userId;
+    if (!userId) return Promise.resolve([]);
+    this.ownOrgsPromise ??= this.deps.repos.memberships.orgsOfUser(userId);
+    return this.ownOrgsPromise;
+  }
+
   /** platform:admin or org:admin of the resource's org. */
   async isOrgAdminOrPlatformAdmin(): Promise<boolean> {
     if (this.isPlatformAdmin) return true;
@@ -130,16 +152,71 @@ export class AuthzContext {
     return membership?.role === 'organizer' && membership.isOwner;
   }
 
-  /** `self`: a /me route, or the path/resource user id is the caller. */
-  private isSelf(): boolean {
+  /**
+   * `self`: a /me route, the path/resource user id is the caller, or the resource belongs to the caller: the player
+   * linked to the caller (USER#u / PLAYER#p), the caller's merge request or upload, or a registration whose
+   * registrant (or, for reads, partner) is the caller. Every fact comes from a server-owned item.
+   */
+  private isSelf(): Promise<boolean> {
+    this.selfPromise ??= this.resolveSelf();
+    return this.selfPromise;
+  }
+
+  private async resolveSelf(): Promise<boolean> {
     const userId = this.user?.userId;
     if (!this.user) return false;
     const pathUser = this.request.pathParams.userId;
     if (pathUser !== undefined) return Boolean(userId) && pathUser === userId;
-    if (this.resource?.kind === 'user') return Boolean(userId) && this.resource.id === userId;
-    if (this.resource) return false;
+    const resource = this.resource;
+    if (resource?.kind === 'user') return Boolean(userId) && resource.id === userId;
+    if (resource && !userId) return false;
+    if (resource && userId) {
+      const table = this.deps.table;
+      switch (resource.kind) {
+        case 'player':
+          return Boolean(await table.get(keys.userPlayerLink(userId, resource.id), { consistent: true }));
+        case 'mergeRequest':
+          return (await table.get(keys.mergeRequest(resource.id), { consistent: true }))?.requestedBy === userId;
+        case 'upload':
+          return (await table.get(keys.upload(resource.id), { consistent: true }))?.ownerId === userId;
+        case 'tournament': {
+          const rule = REGISTRATION_SELF_ROUTES[this.request.routeKey];
+          const registrationId = this.request.pathParams.registrationId;
+          if (!rule || !registrationId || !ID_PATTERN.test(registrationId)) return false;
+          return this.isRegistrationSelf(resource.id, registrationId, userId, rule);
+        }
+        default:
+          return false;
+      }
+    }
     const template = this.request.routeKey.split(' ')[1] ?? '';
-    return template === '/me' || template.startsWith('/me/');
+    if (template === '/me' || template.startsWith('/me/')) return true;
+    return Boolean(userId) && SELF_SCOPED_ROUTES.has(this.request.routeKey);
+  }
+
+  private async isRegistrationSelf(tournamentId: string, registrationId: string, userId: string, rule: 'registrant' | 'registrantOrPartner'): Promise<boolean> {
+    const registration = await this.deps.repos.registrations.get(tournamentId, registrationId);
+    if (!registration) return false;
+    if (registration.registeredBy === userId && registration.selfRegistered === true) return true;
+    const playerIds = rule === 'registrant' ? [registration.playerId] : [registration.playerId, registration.partnerPlayerId];
+    for (const playerId of playerIds) {
+      if (!playerId) continue;
+      if ((await this.deps.repos.players.get(tournamentId, playerId))?.userId === userId) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Org terms mean "that role in any org" only when the operation declares no org or tournament resource. Decided
+   * from the declared template, never from the resolved resource, so an unresolvable org/tournament reference
+   * cannot widen the grant (default deny). The pre-routing context (no template) never widens.
+   */
+  private get orgTermsMeanAnyOrg(): boolean {
+    const template = this.resourceTemplate;
+    if (template === undefined) return false;
+    if (template === null) return true;
+    const kind = TEMPLATE.exec(template)?.[1];
+    return kind !== undefined && kind !== 'org' && kind !== 'tournament';
   }
 
   async satisfies(term: AuthzTerm): Promise<boolean> {
@@ -156,8 +233,12 @@ export class AuthzContext {
       case 'org:admin':
       case 'org:organizer': {
         // Exact role match: an org admin is not implicitly an org organizer unless the operation lists org:admin.
+        const role = term === 'org:admin' ? 'admin' : 'organizer';
+        // Without an org or tournament resource (global players, merge requests, slug checks) the term means
+        // "that role in any org" (spec notes: "Membership in any org").
+        if (this.orgTermsMeanAnyOrg) return (await this.ownOrgMemberships()).some((m) => m.role === role);
         const membership = await this.orgMembership();
-        return membership?.role === (term === 'org:admin' ? 'admin' : 'organizer');
+        return membership?.role === role;
       }
       case 'tournament:organizer':
       case 'tournament:scorekeeper':

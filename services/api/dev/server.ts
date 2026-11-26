@@ -9,6 +9,8 @@ import { createApp, type App } from '../src/app';
 import type { AppDeps } from '../src/context';
 import { connectDynamo, ensureTable, type DocumentSender } from '../src/data/table';
 import { createDeps } from '../src/deps';
+import { systemClock } from '../src/ids';
+import { MemoryObjectStore, RecordingBugReportForwarder, RecordingSnapshotPublisher } from '../src/integrations';
 import type { ApiGatewayProxyEventV2 } from '../src/http/types';
 import type { AppLogger } from '../src/logging';
 import { InMemoryIdentityDirectory } from '../src/identity/directory';
@@ -164,6 +166,8 @@ export interface DevServerOptions {
    * can be exercised from one machine. Never enable it on a listener other people can reach.
    */
   readonly trustForwardedFor?: boolean;
+  /** The in-memory uploads bucket: serves PUT /__dev/objects/<key>?exp=&sig= (presigned uploads) when given. */
+  readonly objects?: MemoryObjectStore;
 }
 
 /**
@@ -215,6 +219,29 @@ export const createRequestListener =
         }
         const token = options.issuer.issue({ sub: parsed.sub, groups, email, uid });
         return sendJson(res, 200, { accessToken: token, tokenType: 'Bearer', expiresIn: 3600 });
+      }
+
+      if (url.pathname.startsWith('/__dev/objects/') && method === 'PUT' && options.objects) {
+        const key = url.pathname.slice('/__dev/objects/'.length).split('/').map(decodeURIComponent).join('/');
+        let bytes: Buffer;
+        try {
+          bytes = await readBody(req);
+        } catch {
+          return problem(res, 413, 'PAYLOAD_TOO_LARGE', 'Payload Too Large');
+        }
+        const outcome = options.objects.acceptPut({
+          key,
+          exp: Number(url.searchParams.get('exp') ?? 0),
+          sig: url.searchParams.get('sig') ?? '',
+          contentType: String(req.headers['content-type'] ?? ''),
+          contentLength: Number(req.headers['content-length'] ?? -1),
+          bytes: new Uint8Array(bytes),
+        });
+        if (outcome === 'ok') {
+          res.writeHead(200);
+          return void res.end();
+        }
+        return problem(res, 403, outcome === 'expired' ? 'REQUEST_EXPIRED' : 'SIGNATURE_DOES_NOT_MATCH', 'Forbidden');
       }
 
       if (url.pathname === '/__dev/orgs' && method === 'POST' && options.deps) {
@@ -276,6 +303,11 @@ export interface LocalRuntime {
   readonly client: DocumentSender;
   readonly tableName: string;
   readonly storage: 'dynamodb-local' | 'in-process-fake';
+  readonly objects: MemoryObjectStore;
+  readonly snapshots: RecordingSnapshotPublisher;
+  readonly bugReports: RecordingBugReportForwarder;
+  /** The base URL presigned upload URLs point at (the listener's URL once it is known). */
+  setBaseUrl(url: string): void;
 }
 
 /** Wires the app against DynamoDB Local or the fake, with the local issuer, and bootstraps the table. */
@@ -298,7 +330,15 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
   const env = process.env;
   const secrets =
     options.secrets ?? (env.VOLUNTEER_PIN_PEPPER && env.VOLUNTEER_SESSION_SECRET ? envSecretProvider(env) : staticSecretProvider(LOCAL_DEV_SECRETS));
+  let baseUrl = `http://localhost:${DEFAULT_PORT}`;
+  const clock = options.clock ?? systemClock;
+  const objects = new MemoryObjectStore(() => baseUrl, clock);
+  const snapshots = new RecordingSnapshotPublisher();
+  const bugReports = new RecordingBugReportForwarder();
   const deps = createDeps({
+    objects,
+    snapshots,
+    bugReportForwarder: bugReports,
     client,
     tableName,
     accessTokens: issuer.verifier(),
@@ -309,7 +349,10 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
     secrets,
     scryptCost: options.scryptCost,
   });
-  return { app: createApp(deps, routes), deps, identity, issuer, client, tableName, storage };
+  const setBaseUrl = (url: string): void => {
+    baseUrl = url;
+  };
+  return { app: createApp(deps, routes), deps, identity, issuer, client, tableName, storage, objects, snapshots, bugReports, setBaseUrl };
 };
 
 export interface RunningServer {

@@ -5,7 +5,7 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import type { Clock } from './ids';
 import { systemClock } from './ids';
 
-export type SecretName = 'volunteerPinPepper' | 'volunteerSessionKey';
+export type SecretName = 'volunteerPinPepper' | 'volunteerSessionKey' | 'githubBugReportToken';
 
 export interface SecretProvider {
   /** Resolves the secret value; rejects when it is missing (a missing secret must never degrade to an empty key). */
@@ -20,13 +20,14 @@ const assertStrong = (name: SecretName, value: string | undefined): string => {
 };
 
 /** Fixed values (tests, local runner). */
-export const staticSecretProvider = (values: Record<SecretName, string>): SecretProvider => ({
+export const staticSecretProvider = (values: Partial<Record<SecretName, string>>): SecretProvider => ({
   get: async (name) => assertStrong(name, values[name]),
 });
 
 export const SECRET_ENV: Record<SecretName, string> = {
   volunteerPinPepper: 'VOLUNTEER_PIN_PEPPER',
   volunteerSessionKey: 'VOLUNTEER_SESSION_SECRET',
+  githubBugReportToken: 'GITHUB_BUG_REPORT_TOKEN',
 };
 
 /** Plain environment variables (VOLUNTEER_PIN_PEPPER, VOLUNTEER_SESSION_SECRET). */
@@ -41,7 +42,7 @@ export interface ParameterSender {
 
 export interface SsmSecretOptions {
   /** SSM parameter name per secret, e.g. /courtmastr/prod/volunteer-pin-pepper (SecureString). */
-  readonly parameterNames: Record<SecretName, string>;
+  readonly parameterNames: Partial<Record<SecretName, string>>;
   readonly client?: ParameterSender;
   readonly region?: string;
   /** How long a fetched value is reused in the warm container. Default 5 minutes. */
@@ -60,8 +61,10 @@ export const ssmSecretProvider = (options: SsmSecretOptions): SecretProvider => 
       const now = clock.now().getTime();
       const hit = cache.get(name);
       if (hit && hit.expiresAt > now) return hit.value;
+      const parameterName = options.parameterNames[name];
+      if (!parameterName) return Promise.reject(new Error(`Secret ${name} is not configured`));
       const value = client
-        .send(new GetParameterCommand({ Name: options.parameterNames[name], WithDecryption: true }))
+        .send(new GetParameterCommand({ Name: parameterName, WithDecryption: true }))
         .then((out) => assertStrong(name, out.Parameter?.Value));
       // A failed fetch is not cached, so the next request retries.
       value.catch(() => cache.delete(name));
@@ -76,7 +79,11 @@ export const secretProviderFromEnv = (env: NodeJS.ProcessEnv = process.env): Sec
   const pepperParam = env.VOLUNTEER_PIN_PEPPER_PARAM;
   const sessionParam = env.VOLUNTEER_SESSION_SECRET_PARAM;
   if (pepperParam && sessionParam) {
-    return ssmSecretProvider({ parameterNames: { volunteerPinPepper: pepperParam, volunteerSessionKey: sessionParam }, region: env.AWS_REGION });
+    const githubParam = env.GITHUB_BUG_REPORT_TOKEN_PARAM;
+    return ssmSecretProvider({
+      parameterNames: { volunteerPinPepper: pepperParam, volunteerSessionKey: sessionParam, ...(githubParam ? { githubBugReportToken: githubParam } : {}) },
+      region: env.AWS_REGION,
+    });
   }
   return envSecretProvider(env);
 };
@@ -85,4 +92,5 @@ export const secretProviderFromEnv = (env: NodeJS.ProcessEnv = process.env): Sec
 export const LOCAL_DEV_SECRETS: Record<SecretName, string> = {
   volunteerPinPepper: 'local-dev-volunteer-pin-pepper-not-a-secret-0001',
   volunteerSessionKey: 'local-dev-volunteer-session-key-not-a-secret-0001',
+  githubBugReportToken: 'local-dev-github-token-never-sent-anywhere-0001',
 };

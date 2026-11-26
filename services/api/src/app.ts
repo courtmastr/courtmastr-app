@@ -10,6 +10,7 @@ import { KeyPartError } from './data/keys';
 import { TransactionConflictError } from './data/transaction';
 import { toApiRequest, toProxyResult } from './http/adapter';
 import { IdentityDirectoryUnavailable } from './identity/directory';
+import { IntegrationUnavailable } from './integrations';
 import { ApiError, errors, internalErrorResponse, isApiError, problemResponse } from './http/problem';
 import type { ApiGatewayProxyEventV2, ApiGatewayProxyResultV2, ApiResponse } from './http/types';
 import { authenticate } from './middleware/authenticate';
@@ -131,6 +132,10 @@ export const mapError = (err: unknown, requestId: string, logger: RequestContext
   if (err instanceof IdentityDirectoryUnavailable) {
     logger.error('identity directory unavailable', { error: err.message });
     return problemResponse(new ApiError(503, 'IDENTITY_DIRECTORY_UNAVAILABLE', { detail: 'User directory operations are not available in this deployment yet.' }), requestId);
+  }
+  if (err instanceof IntegrationUnavailable) {
+    logger.error('integration unavailable', { code: err.code });
+    return problemResponse(new ApiError(503, err.code, { detail: 'This operation is not available in this deployment yet.' }), requestId);
   }
   if (err instanceof KeyPartError) logger.error('invalid key part reached the data layer', { error: err.message });
   else logger.error('unhandled error', { error: err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : String(err) });

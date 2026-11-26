@@ -34,6 +34,27 @@ const time = (value: string): string => check('timestamp', SORTABLE_TIME_PATTERN
 const SCOPE_PATTERN = /^S#(?:[A-Za-z0-9_-]{1,64})#(?:[A-Za-z0-9_-]{1,64})$/;
 export const scopeToken = (value: string): string => check('scope', SCOPE_PATTERN, value);
 
+/** Normalized emails inside EMAIL# claim keys: no whitespace and no '#', so a claim can never alias another prefix. */
+const EMAIL_KEY_PATTERN = /^[^\s#@]{1,64}@[^\s#@]{1,190}$/;
+const email = (value: string): string => check('email', EMAIL_KEY_PATTERN, value);
+/** Check-in day keys (YYYY-MM-DD in the tournament timezone, O17). */
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+export const dateKey = (value: string): string => check('date key', DATE_KEY_PATTERN, value);
+/** GSI3 directory bucket: the first letter of the lower-cased last name, or '#' for anything else (AP16). */
+export const directoryLetter = (lastName: string): string => {
+  const first = lastName.normalize('NFKD').trim().charAt(0).toLowerCase();
+  return /^[a-z]$/.test(first) ? first : '#';
+};
+/** Sort-key text for the directory: lower-case, accents stripped, '#' removed (it separates the key parts). */
+export const directoryText = (value: string): string =>
+  value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[#\s]+/g, ' ')
+    .trim()
+    .slice(0, 80);
+
 export type VolunteerRoleKey = 'scorekeeper' | 'checkin';
 const volunteerRole = (value: string): VolunteerRoleKey => {
   if (value !== 'scorekeeper' && value !== 'checkin') throw new KeyPartError('volunteer role', value);
@@ -93,6 +114,17 @@ export const keys = {
   registration: (t: string, r: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `REG#${id(r)}` }),
   registrationPrefix: 'REG#',
   regLink: (t: string, r: string, p: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `REGLINK#${id(r)}#${id(p)}` }),
+  regLinkPrefix: (r: string): string => `REGLINK#${id(r)}#`,
+  /** One check-in item per registration per tournament-local day (COR-07, COR-15). */
+  checkIn: (t: string, day: string, r: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `CHECKIN#${dateKey(day)}#${id(r)}` }),
+  checkInDayPrefix: (day: string): string => `CHECKIN#${dateKey(day)}#`,
+  checkInPrefix: 'CHECKIN#',
+  announcement: (t: string, a: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `ANN#${id(a)}` }),
+  announcementPrefix: 'ANN#',
+  playerContactPrefix: 'PII#PLAYER#',
+  activityPrefix: 'ACT#',
+  auditPrefix: 'AUDIT#',
+  alertPrefix: 'ALERT#',
 
   // ---- brackets (TOURN#t#BRKT partition, DDB section 4.1)
   bracketPartition: (t: string): string => `TOURN#${id(t)}#BRKT`,
@@ -106,6 +138,27 @@ export const keys = {
   }),
   correctionPrefix: (scope: string, matchId: string): string => `CORR#${scopeToken(scope)}#${id(matchId)}#`,
 
+  // ---- global players (GPLAYER#p partition, DDB section 1)
+  globalPlayer: (p: string): TableKey => ({ PK: `GPLAYER#${id(p)}`, SK: 'PROFILE' }),
+  /** Email and phone: owner or platform admin only (SEC-09). Never projected to GSI3. */
+  globalPlayerContact: (p: string): TableKey => ({ PK: `GPLAYER#${id(p)}`, SK: 'PII#CONTACT' }),
+  globalPlayerStats: (p: string): TableKey => ({ PK: `GPLAYER#${id(p)}`, SK: 'STATS' }),
+  /** Per-tournament stats contribution, written once with attribute_not_exists (COR-12). */
+  playerTournamentStats: (p: string, t: string): TableKey => ({ PK: `GPLAYER#${id(p)}`, SK: `TSTAT#${id(t)}` }),
+  globalPlayerPartition: (p: string): string => `GPLAYER#${id(p)}`,
+  playerTournamentStatsPrefix: 'TSTAT#',
+  /** Server-only email uniqueness claim (SEC-10). */
+  emailClaim: (normalizedEmail: string): TableKey => ({ PK: `EMAIL#${email(normalizedEmail)}`, SK: 'CLAIM' }),
+  /** USER#u / PLAYER#p: the reverse of GlobalPlayer.userId (claimPlayerIdentity). */
+  userPlayerLink: (u: string, p: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `PLAYER#${id(p)}` }),
+  notification: (u: string, at: string, n: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `NOTIF#${time(at)}#${id(n)}` }),
+  notificationPrefix: 'NOTIF#',
+  mergeRequest: (m: string): TableKey => ({ PK: `MERGEREQ#${id(m)}`, SK: 'META' }),
+  review: (r: string): TableKey => ({ PK: `REVIEW#${id(r)}`, SK: 'META' }),
+  bugReport: (b: string): TableKey => ({ PK: `BUG#${id(b)}`, SK: 'META' }),
+  upload: (u: string): TableKey => ({ PK: `UPLOAD#${id(u)}`, SK: 'META' }),
+  operation: (o: string): TableKey => ({ PK: `OP#${id(o)}`, SK: 'META' }),
+
   // ---- organizations (ORG#o partition)
   org: (o: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: 'PROFILE' }),
   orgMember: (o: string, u: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `MEMBER#${id(u)}` }),
@@ -113,6 +166,7 @@ export const keys = {
   orgPartition: (o: string): string => `ORG#${id(o)}`,
   /** Org-level audit entries (org membership changes); same shape as the tournament AuditEntry. */
   orgAuditEntry: (o: string, at: string, entryId: string): TableKey => ({ PK: `ORG#${id(o)}#LOG`, SK: `AUDIT#${time(at)}#${id(entryId)}` }),
+  orgLogPartition: (o: string): string => `ORG#${id(o)}#LOG`,
 
   // ---- platform
   /** Platform-level audit entries (platform role and user administration). Low write volume. */
@@ -172,6 +226,23 @@ export const gsiKeys = {
     GSI2SK: `${String(Math.max(0, Math.min(999_999, Math.trunc(queuePos)))).padStart(6, '0')}#${time(queuedAt)}#${scopeToken(scope)}#${id(bracketMatchId)}`,
   }),
   queuePartition: (t: string): string => `QUEUE#${id(t)}`,
+  /** AP16: the public-safe player directory (INCLUDE projection: names and identity flags only, SEC-09). */
+  playerDirectory: (lastName: string, firstName: string, p: string): { GSI3PK: string; GSI3SK: string } => ({
+    GSI3PK: `PDIR#${directoryLetter(lastName)}`,
+    GSI3SK: `${directoryText(lastName)}#${directoryText(firstName)}#${id(p)}`,
+  }),
+  /** AP19: merge requests by status (sparse per status). */
+  mergeRequestByStatus: (status: string, createdAt: string, m: string): { GSI2PK: string; GSI2SK: string } => ({
+    GSI2PK: `MERGEREQ#${id(status)}`,
+    GSI2SK: `${time(createdAt)}#${id(m)}`,
+  }),
+  /** AP18: reviews by status. */
+  reviewByStatus: (status: string, createdAt: string, r: string): { GSI2PK: string; GSI2SK: string } => ({
+    GSI2PK: `REVIEW#${id(status)}`,
+    GSI2SK: `${time(createdAt)}#${id(r)}`,
+  }),
+  /** Admin bug report list. */
+  bugReportList: (createdAt: string, b: string): { GSI2PK: string; GSI2SK: string } => ({ GSI2PK: 'BUGS', GSI2SK: `${time(createdAt)}#${id(b)}` }),
 } as const;
 
 /** Extracts the trailing ID from an SK such as `MEMBER#u` or `TOURN#<date>#t`. */

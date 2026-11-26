@@ -84,9 +84,10 @@ export const startHarness = async (options: { rateLimitOverrides?: Partial<Recor
     scryptCost: TEST_SCRYPT_COST,
   });
   const server = await listen(
-    createRequestListener({ app: runtime.app, issuer: runtime.issuer, deps: runtime.deps, identity: runtime.identity, trustForwardedFor: true }),
+    createRequestListener({ app: runtime.app, issuer: runtime.issuer, deps: runtime.deps, identity: runtime.identity, objects: runtime.objects, trustForwardedFor: true }),
     0,
   );
+  runtime.setBaseUrl(server.url);
 
   const call = async <T>(method: string, path: string, opts: CallOptions = {}): Promise<ApiResult<T>> => {
     const headers: Record<string, string> = { ...(opts.headers ?? {}) };

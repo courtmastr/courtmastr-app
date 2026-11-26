@@ -8,10 +8,12 @@ import { ApiError, errors } from '../../http/problem';
 import { assertVersion, etag } from '../../middleware/conditional';
 import { tournamentToApi } from '../../serializers';
 import { datesInOrder } from '../../views/tournaments';
+import { assertTimeZone } from '../../workspace/common';
 
 export default defineHandler('updateTournament', async (ctx) => {
   const tournamentId = ctx.request.pathParams.tournamentId;
   const input = body<Schema<'TournamentUpdate'>>(ctx);
+  assertTimeZone(input.timezone);
   const changes: TournamentChanges = {};
   for (const field of TOURNAMENT_UPDATE_FIELDS) if (field in input) changes[field] = (input as Record<string, unknown>)[field];
 

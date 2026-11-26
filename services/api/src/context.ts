@@ -4,6 +4,7 @@ import type { AccessTokenVerifier, VolunteerTokenVerifier } from './auth/verifie
 import type { Principal } from './auth/principal';
 import type { Repositories } from './data/repositories';
 import type { IdentityDirectory } from './identity/directory';
+import type { BugReportForwarder, ObjectStore, SnapshotPublisher, WorkspaceConfig } from './integrations';
 import type { Table } from './data/table';
 import type { ApiRequest, ApiResponse } from './http/types';
 import type { Clock, IdSource } from './ids';
@@ -37,6 +38,13 @@ export interface AppDeps {
   readonly rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>;
   /** Salt for hashing source IPs in rate-limit subjects. */
   readonly ipHashSalt: string;
+  /** The private uploads bucket (presigned PUT, validation on complete). */
+  readonly objects: ObjectStore;
+  /** GitHub forwarding of bug reports; null keeps reports `received` for a later forwarder (SEC-14). */
+  readonly bugReportForwarder: BugReportForwarder | null;
+  /** The projector trigger for public read models (E7). The API never writes public files (SEC-11). */
+  readonly snapshots: SnapshotPublisher;
+  readonly config: WorkspaceConfig;
 }
 
 export interface RequestContext {

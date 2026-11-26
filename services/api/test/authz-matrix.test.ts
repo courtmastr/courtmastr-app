@@ -74,6 +74,14 @@ interface PreparedRequest {
 
 const fresh = (h: Harness): Promise<TestUser> => h.user(`target-${Math.random().toString(36).slice(2, 10)}`);
 
+/** An upload created by a fresh user (so `self` never holds for the calling persona). */
+const foreignUpload = async (h: Harness): Promise<string> => {
+  const owner = await fresh(h);
+  const res = await h.call<{ uploadId: string }>('POST', '/v1/uploads', { token: owner.token, body: { purpose: 'bug_screenshot', contentType: 'image/png', contentLength: 64 } });
+  if (res.status !== 201) throw new Error(`fixture upload: ${res.status}`);
+  return res.body.uploadId;
+};
+
 /** One valid request per implemented operation. `self` targets are never the calling persona. */
 const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<PreparedRequest>>> = {
   getMe: async () => ({ method: 'GET', path: '/v1/me' }),
@@ -188,6 +196,19 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     path: `/v1/tournaments/${f.tournamentId}/schedule`,
     body: { categoryIds: [f.categoryId], courtIds: [f.courtId], startTime: '2026-12-05T09:00:00Z' },
   }),
+  // ---- E5: tournament META commands (all on T; allowed callers may meet 404/409/412/422)
+  deleteTournament: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}` }),
+  updateTournamentSettings: async (f) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/settings`, body: { bufferMinutes: 3 } }),
+  transitionTournamentState: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/state-transitions`, body: { to: 'COMPLETED' } }),
+  updateTournamentBranding: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/branding`, body: { logoUploadId: null } }),
+  addTournamentSponsor: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/sponsors`, body: { name: 'Matrix', logoUploadId: 'no-such-upload' } }),
+  updateTournamentSponsor: async (f) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/sponsors/no-sponsor`, body: { name: 'Matrix' } }),
+  removeTournamentSponsor: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/sponsors/no-sponsor` }),
+  reorderTournamentSponsors: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/sponsors/order`, body: { sponsorIds: [] } }),
+  // ---- E5: uploads (self = the creator; fixtures are created by a fresh user, never the calling persona)
+  createUpload: async () => ({ method: 'POST', path: '/v1/uploads', body: { purpose: 'bug_screenshot', contentType: 'image/png', contentLength: 64 } }),
+  completeUpload: async (_f, h) => ({ method: 'POST', path: `/v1/uploads/${await foreignUpload(h)}/complete` }),
+  getUpload: async (_f, h) => ({ method: 'GET', path: `/v1/uploads/${await foreignUpload(h)}` }),
   issueVolunteerSession: async (f) => ({
     method: 'POST',
     path: '/v1/public/volunteer-sessions',

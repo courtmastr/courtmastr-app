@@ -240,6 +240,8 @@ export interface RegistrationRecord {
   readonly paymentStatus?: string;
   readonly paymentNote?: string;
   readonly registeredBy: string;
+  /** Registered by the player themselves (selfRegister): registeredBy is then the registrant's user id. */
+  readonly selfRegistered?: boolean;
   readonly registeredAt: string;
   readonly createdAt: string;
   readonly approvedAt?: string;

@@ -24,17 +24,35 @@ export interface TournamentRecord {
   readonly endDate: string;
   readonly registrationDeadline?: string;
   readonly location?: string;
+  /** IANA timezone of the venue (O17); check-in day keys use it. */
+  readonly timezone?: string;
   readonly maxParticipants?: number;
   readonly settings: Record<string, unknown>;
+  /** Org-less legacy tournaments (O20) have no orgId; new tournaments always do. */
   readonly orgId: string;
   readonly createdBy: string;
   readonly slug: string;
   readonly archived: boolean;
+  readonly archivedAt?: string;
+  readonly tournamentLogo?: { url: string; storagePath?: string; uploadedAt?: string } | null;
+  readonly sponsors?: TournamentSponsorRecord[];
+  readonly publicSnapshot?: { pushedAt: string; pushedBy: string; storageUrl?: string; version?: number } | null;
+  /** Stats aggregation claim (COR-12): absent/none, processing, done. Server-internal. */
+  readonly statsState?: 'none' | 'processing' | 'done';
   readonly organizerCount: number;
   readonly ownerCount: number;
   readonly ver: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+export interface TournamentSponsorRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly logoUrl: string;
+  readonly logoPath?: string;
+  readonly website?: string;
+  readonly displayOrder: number;
 }
 
 export type NewTournament = Omit<TournamentRecord, 'archived' | 'organizerCount' | 'ownerCount' | 'ver' | 'updatedAt'>;
@@ -49,6 +67,7 @@ export const TOURNAMENT_UPDATE_FIELDS = [
   'endDate',
   'registrationDeadline',
   'location',
+  'timezone',
   'maxParticipants',
   'slug',
 ] as const;
@@ -116,12 +135,18 @@ const toTournament = (item: Item): TournamentRecord => ({
   endDate: item.endDate as string,
   registrationDeadline: item.registrationDeadline as string | undefined,
   location: item.location as string | undefined,
+  timezone: item.timezone as string | undefined,
   maxParticipants: item.maxParticipants as number | undefined,
   settings: (item.settings as Record<string, unknown> | undefined) ?? {},
   orgId: item.orgId as string,
   createdBy: item.createdBy as string,
   slug: item.slug as string,
   archived: item.archived === true,
+  archivedAt: item.archivedAt as string | undefined,
+  tournamentLogo: item.tournamentLogo as TournamentRecord['tournamentLogo'],
+  sponsors: item.sponsors as TournamentSponsorRecord[] | undefined,
+  publicSnapshot: item.publicSnapshot as TournamentRecord['publicSnapshot'],
+  statsState: item.statsState as TournamentRecord['statsState'],
   organizerCount: (item.organizerCount as number | undefined) ?? 0,
   ownerCount: (item.ownerCount as number | undefined) ?? 0,
   ver: item.ver as number,
@@ -129,10 +154,12 @@ const toTournament = (item: Item): TournamentRecord => ({
   updatedAt: item.updatedAt as string,
 });
 
-const indexKeys = (t: { id: string; orgId: string; status: string; startDate: string }): Item => ({
-  ...gsiKeys.tournamentByOrg(t.orgId, t.startDate, t.id),
+export const tournamentIndexKeys = (t: { id: string; orgId?: string; status: string; startDate: string }): Item => ({
+  // Org-less legacy tournaments (O20) carry no ORG# index keys.
+  ...(t.orgId ? gsiKeys.tournamentByOrg(t.orgId, t.startDate, t.id) : {}),
   ...gsiKeys.tournamentByStatus(t.status, t.startDate, t.id),
 });
+const indexKeys = tournamentIndexKeys;
 
 type Decorate = (tx: Transaction) => void;
 

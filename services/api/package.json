@@ -17,8 +17,10 @@
   "dependencies": {
     "@aws-lambda-powertools/logger": "^2.37.0",
     "@aws-sdk/client-dynamodb": "^3.1178.0",
+    "@aws-sdk/client-s3": "^3.1178.0",
     "@aws-sdk/client-ssm": "^3.1178.0",
     "@aws-sdk/lib-dynamodb": "^3.1178.0",
+    "@aws-sdk/s3-request-presigner": "^3.1178.0",
     "@courtmastr/api-schema": "*",
     "@courtmastr/api-types": "*",
     "@courtmastr/domain": "*",

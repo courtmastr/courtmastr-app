@@ -3,6 +3,7 @@
 import type { Schema } from '@courtmastr/api-types';
 import type { UserPrincipal } from './auth/principal';
 import type { OrgMembership, TournamentMembership, TournamentRecord, UserProfile, VolunteerSecretRecord } from './data/repositories';
+import type { TournamentSponsorRecord } from './data/repositories/tournaments';
 
 type User = Schema<'User'>;
 type Tournament = Schema<'Tournament'>;
@@ -46,15 +47,23 @@ export const tournamentToApi = (t: TournamentRecord): Tournament =>
     endDate: t.endDate,
     registrationDeadline: t.registrationDeadline,
     location: t.location,
+    timezone: t.timezone,
     maxParticipants: t.maxParticipants,
     settings: t.settings as Tournament['settings'],
     orgId: t.orgId,
     createdBy: t.createdBy,
+    tournamentLogo: t.tournamentLogo === undefined ? undefined : t.tournamentLogo ? defined({ url: t.tournamentLogo.url, uploadedAt: t.tournamentLogo.uploadedAt }) : null,
+    sponsors: t.sponsors ? [...t.sponsors].sort((a, b) => a.displayOrder - b.displayOrder).map(sponsorToApi) : undefined,
     slug: t.slug,
+    publicSnapshot: t.publicSnapshot === undefined ? undefined : t.publicSnapshot ? defined({ pushedAt: t.publicSnapshot.pushedAt, pushedBy: t.publicSnapshot.pushedBy, storageUrl: t.publicSnapshot.storageUrl }) : null,
     version: t.ver,
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
   });
+
+/** Sponsor allow-list (tournament and org sponsors share the shape). `logoPath` is the bucket key: staff views only. */
+export const sponsorToApi = (s: TournamentSponsorRecord): Schema<'TournamentSponsor'> =>
+  defined({ id: s.id, name: s.name, logoUrl: s.logoUrl, logoPath: s.logoPath, website: s.website, displayOrder: s.displayOrder });
 
 export const memberToApi = (m: TournamentMembership, displayName?: string): TournamentMember =>
   defined<TournamentMember>({

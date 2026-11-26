@@ -236,11 +236,14 @@ describe('authorization', () => {
     expect(await new AuthzContext(kiosk, tournament, deps, kioskRoute).satisfies('volunteer:kiosk')).toBe(true);
   });
 
-  it('`self` means /me routes or a path userId equal to the caller', async () => {
+  it('`self` means /me routes, self-scoped lists or a path userId equal to the caller', async () => {
     const deps = await makeDeps();
     const user = { kind: 'user' as const, sub: 's', userId: 'u1', groups: [], isPlatformAdmin: false };
     expect(await new AuthzContext(user, null, deps, request({ routeKey: 'PATCH /me' })).satisfies('self')).toBe(true);
-    expect(await new AuthzContext(user, null, deps, request({ routeKey: 'GET /merge-requests' })).satisfies('self')).toBe(false);
+    // Self-scoped lists (E5): any profile holder passes, and the handler returns only the caller's own items.
+    expect(await new AuthzContext(user, null, deps, request({ routeKey: 'GET /merge-requests' })).satisfies('self')).toBe(true);
+    expect(await new AuthzContext(user, null, deps, request({ routeKey: 'GET /reviews' })).satisfies('self')).toBe(false);
+    expect(await new AuthzContext({ ...user, userId: null }, null, deps, request({ routeKey: 'GET /merge-requests' })).satisfies('self')).toBe(false);
     const leave = request({ routeKey: 'DELETE /tournaments/{tournamentId}/members/{userId}', pathParams: { tournamentId: 't1', userId: 'u1' } });
     expect(await new AuthzContext(user, { kind: 'tournament', id: 't1' }, deps, leave).satisfies('self')).toBe(true);
     const evict = request({ routeKey: leave.routeKey, pathParams: { tournamentId: 't1', userId: 'u2' } });

@@ -5,6 +5,7 @@ import { createRepositories } from './data/repositories';
 import { Table, type DocumentSender } from './data/table';
 import { unavailableIdentityDirectory, type IdentityDirectory } from './identity/directory';
 import { systemClock, ulidSource, type Clock, type IdSource } from './ids';
+import { IntegrationUnavailable, LOCAL_WORKSPACE_CONFIG, type BugReportForwarder, type ObjectStore, type SnapshotPublisher, type WorkspaceConfig } from './integrations';
 import { createLogger, type AppLogger } from './logging';
 import { MembershipCache } from './middleware/membership-cache';
 import type { SecretProvider } from './secrets';
@@ -27,7 +28,25 @@ export interface DepsOptions {
   /** PIN pepper and session signing key. Without it every PIN and volunteer token operation fails closed. */
   readonly secrets?: SecretProvider;
   readonly scryptCost?: ScryptCost;
+  /** The uploads bucket. Without it every upload operation answers 503 UPLOADS_UNAVAILABLE. */
+  readonly objects?: ObjectStore;
+  readonly bugReportForwarder?: BugReportForwarder | null;
+  /** The projector trigger. Without it publishPublicSnapshot answers 503 PUBLISHING_UNAVAILABLE. */
+  readonly snapshots?: SnapshotPublisher;
+  readonly config?: WorkspaceConfig;
 }
+
+const unavailable = (code: IntegrationUnavailable['code']) => (): Promise<never> => Promise.reject(new IntegrationUnavailable(code));
+
+const unconfiguredObjects: ObjectStore = {
+  presignPut: unavailable('UPLOADS_UNAVAILABLE'),
+  head: unavailable('UPLOADS_UNAVAILABLE'),
+  read: unavailable('UPLOADS_UNAVAILABLE'),
+  delete: unavailable('UPLOADS_UNAVAILABLE'),
+  presignGet: unavailable('UPLOADS_UNAVAILABLE'),
+};
+
+const unconfiguredSnapshots: SnapshotPublisher = { requestPublish: unavailable('PUBLISHING_UNAVAILABLE') };
 
 const unconfiguredSecrets: SecretProvider = {
   get: (name) => Promise.reject(new Error(`Secret ${name} is not configured`)),
@@ -58,5 +77,9 @@ export const createDeps = (options: DepsOptions): AppDeps => {
     secrets,
     pins,
     volunteerSessions,
+    objects: options.objects ?? unconfiguredObjects,
+    bugReportForwarder: options.bugReportForwarder ?? null,
+    snapshots: options.snapshots ?? unconfiguredSnapshots,
+    config: options.config ?? LOCAL_WORKSPACE_CONFIG,
   };
 };

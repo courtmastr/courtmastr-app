@@ -14,7 +14,8 @@ const main = async (): Promise<void> => {
     issuerUrl: `http://localhost:${port}/__dev`,
     logger,
   });
-  const server = await listen(createRequestListener({ app: runtime.app, issuer: runtime.issuer, logger, deps: runtime.deps, identity: runtime.identity }), port, host);
+  const server = await listen(createRequestListener({ app: runtime.app, issuer: runtime.issuer, logger, deps: runtime.deps, identity: runtime.identity, objects: runtime.objects }), port, host);
+  runtime.setBaseUrl(server.url);
   console.log(`CourtMastr API (local) on ${server.url}/v1  storage=${runtime.storage} table=${runtime.tableName}`);
   console.log(`Token issuer: POST ${server.url}/__dev/token {"sub":"<persona>","groups":["admin"]?}  JWKS: ${server.url}/__dev/jwks.json`);
   console.log(`Volunteer sessions: POST ${server.url}/v1/public/volunteer-sessions {"tournamentId","role","pin","mode"?} (PINs set by api:seed)`);

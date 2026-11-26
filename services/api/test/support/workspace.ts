@@ -120,3 +120,26 @@ export const completeWith = async (
   const games = [1, 2].map((gameNumber) => (winner === 'participant1' ? { gameNumber, score1: points, score2: 0 } : { gameNumber, score1: 0, score2: points }));
   return h.call('POST', `/v1/tournaments/${tournamentId}/matches/${match.id}/complete`, { token: actor.token, body: { scores: games }, headers: cmd(current.version) });
 };
+
+/** The 8-byte PNG signature plus padding: passes completeUpload's magic-byte check. */
+export const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array<number>(24).fill(0)]);
+
+/** createUpload, the presigned PUT (signed headers sent as given) and completeUpload; returns the upload id. */
+export const uploadFile = async (
+  h: Harness,
+  actor: TestUser,
+  request: Record<string, unknown>,
+  bytes: Uint8Array = PNG_BYTES,
+  options: { complete?: boolean } = {},
+): Promise<{ uploadId: string; complete: ApiResult<Record<string, unknown>> | null }> => {
+  const ticket = await h.call<{ uploadId: string; url: string; headers: Record<string, string> }>('POST', '/v1/uploads', {
+    token: actor.token,
+    body: { contentType: 'image/png', contentLength: bytes.length, ...request },
+  });
+  expectStatus(ticket, 201);
+  const put = await fetch(ticket.body.url, { method: 'PUT', headers: ticket.body.headers, body: bytes });
+  expect(put.status).toBe(200);
+  if (options.complete === false) return { uploadId: ticket.body.uploadId, complete: null };
+  const complete = await h.call('POST', `/v1/uploads/${ticket.body.uploadId}/complete`, { token: actor.token });
+  return { uploadId: ticket.body.uploadId, complete };
+};

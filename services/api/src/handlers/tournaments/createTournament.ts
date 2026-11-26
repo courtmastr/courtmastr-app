@@ -9,11 +9,13 @@ import { etag } from '../../middleware/conditional';
 import { cacheKeys } from '../../middleware/membership-cache';
 import { tournamentToApi } from '../../serializers';
 import { DEFAULT_TOURNAMENT_SETTINGS, datesInOrder, slugSuffix, slugify } from '../../views/tournaments';
+import { assertTimeZone } from '../../workspace/common';
 
 export default defineHandler('createTournament', async (ctx) => {
   const userId = callerUserId(ctx);
   const input = body<Schema<'TournamentCreate'>>(ctx);
   if (!datesInOrder(input.startDate, input.endDate)) throw errors.unprocessable('INVALID_DATE_RANGE', 'endDate must not be before startDate.');
+  assertTimeZone(input.timezone);
 
   const id = ctx.deps.ids.next();
   const now = nowIso(ctx);
@@ -32,6 +34,7 @@ export default defineHandler('createTournament', async (ctx) => {
       endDate: input.endDate,
       registrationDeadline: input.registrationDeadline,
       location: input.location,
+      timezone: input.timezone,
       maxParticipants: input.maxParticipants,
       settings: { ...DEFAULT_TOURNAMENT_SETTINGS, ...(input.settings ?? {}) },
       orgId: input.orgId,
