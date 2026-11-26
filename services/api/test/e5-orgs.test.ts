@@ -116,6 +116,12 @@ describe('profile, branding and sponsors', () => {
     const branded = await h.call<Org>('PUT', `/v1/orgs/${org.id}/branding`, { token: orgAdmin.token, body: { logoUploadId: logo.uploadId, bannerUploadId: banner.uploadId } });
     expect(expectStatus(branded, 200).body.logoUrl).toMatch(/^https?:\/\/.+branding\/orgs\//);
     expect(branded.body.bannerUrl).toMatch(/branding\/orgs\//);
+    // The dev runner serves public assets from its in-memory bucket, at the listener's origin (like CloudFront).
+    const asset = await fetch(String(branded.body.logoUrl));
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toBe('image/png');
+    expect((await asset.arrayBuffer()).byteLength).toBe(32);
+    expect((await fetch(`${h.server.url}/__dev/objects/branding/orgs/${org.id}/missing.png`)).status).toBe(403);
     const cleared = await h.call<Org>('PUT', `/v1/orgs/${org.id}/branding`, { token: orgAdmin.token, body: { bannerUploadId: null } });
     expect(expectStatus(cleared, 200).body).toMatchObject({ bannerUrl: null, logoUrl: branded.body.logoUrl });
 

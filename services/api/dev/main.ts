@@ -23,7 +23,9 @@ const main = async (): Promise<void> => {
     host,
     realtime?.ws,
   );
-  runtime.setBaseUrl(server.url);
+  // API_PUBLIC_URL: the origin browsers reach the API through (the Vite dev server proxies /v1, /__dev and /ws),
+  // so presigned upload URLs and asset URLs are same-origin for the SPA. Defaults to the listener.
+  runtime.setBaseUrl((process.env.API_PUBLIC_URL ?? server.url).replace(/\/$/, ''));
   console.log(`CourtMastr API (local) on ${server.url}/v1  storage=${runtime.storage} table=${runtime.tableName}`);
   console.log(`Token issuer: POST ${server.url}/__dev/token {"sub":"<persona>","groups":["admin"]?}  JWKS: ${server.url}/__dev/jwks.json`);
   console.log(`Volunteer sessions: POST ${server.url}/v1/public/volunteer-sessions {"tournamentId","role","pin","mode"?} (PINs set by api:seed)`);

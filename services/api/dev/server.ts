@@ -289,6 +289,18 @@ export const createRequestListener =
         return problem(res, 403, outcome === 'expired' ? 'REQUEST_EXPIRED' : 'SIGNATURE_DOES_NOT_MATCH', 'Forbidden');
       }
 
+      // Public branding assets (CloudFront in AWS) and presigned GETs, read from the in-memory bucket.
+      const objectPrefix = url.pathname.startsWith('/__dev/assets/') ? '/__dev/assets/' : url.pathname.startsWith('/__dev/objects/') ? '/__dev/objects/' : null;
+      if (objectPrefix && (method === 'GET' || method === 'HEAD') && options.objects) {
+        const key = url.pathname.slice(objectPrefix.length).split('/').map(decodeURIComponent).join('/');
+        if (objectPrefix === '/__dev/objects/' && url.searchParams.get('read') !== '1') return problem(res, 403, 'ACCESS_DENIED', 'Forbidden');
+        const head = await options.objects.head(key);
+        const bytes = head ? await options.objects.read(key, head.contentLength) : null;
+        if (!head || !bytes) return problem(res, 404, 'NOT_FOUND', 'Not Found');
+        res.writeHead(200, { 'content-type': head.contentType ?? 'application/octet-stream', 'content-length': String(bytes.length), 'cache-control': 'no-cache' });
+        return void res.end(method === 'HEAD' ? undefined : Buffer.from(bytes));
+      }
+
       if (url.pathname === '/__dev/orgs' && method === 'POST' && options.deps) {
         let parsed: unknown;
         try {
@@ -481,6 +493,10 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
   const config: WorkspaceConfig = {
     ...LOCAL_WORKSPACE_CONFIG,
     publicWsEnabled,
+    // Asset URLs follow the listener too, so a browser behind the Vite proxy can load uploaded branding.
+    get assetBaseUrl() {
+      return `${baseUrl}/__dev/assets`;
+    },
     get wsUrl() {
       return `${baseUrl.replace(/^http/, 'ws')}/ws`;
     },
