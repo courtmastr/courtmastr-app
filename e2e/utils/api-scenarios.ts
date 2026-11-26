@@ -557,3 +557,66 @@ export const seedConcurrentScorersScenario = async (): Promise<ConcurrentScorers
   }
   return { tournamentId: t.tournamentId, matches: seeded };
 };
+
+export interface LevelPublishScenario {
+  readonly tournamentId: string;
+  readonly categoryId: string;
+  readonly categoryName: string;
+  readonly levelId: string;
+  readonly levelMatchId: string;
+  readonly participantOneTeamName: string;
+  readonly participantTwoTeamName: string;
+}
+
+/**
+ * Four doubles teams in one finished pool, one level ("Level A") with its bracket, and the level's matches on a
+ * draft schedule: the Categories page then offers "Publish Level Schedule".
+ */
+export const seedLevelPublishScenario = async (): Promise<LevelPublishScenario> => {
+  const t = await createTournament({
+    label: 'Level Publish',
+    format: 'pool_to_elimination',
+    courts: 2,
+    teams: [
+      { first: ['PublishOne', 'PublishTwo'], last: ['Pair', 'Pair'] },
+      { first: ['PublishThree', 'PublishFour'], last: ['Pair', 'Pair'] },
+      { first: ['PublishFive', 'PublishSix'], last: ['Pair', 'Pair'] },
+      { first: ['PublishSeven', 'PublishEight'], last: ['Pair', 'Pair'] },
+    ],
+  });
+  const pools = await generateBracket(t, { poolGroupCount: 1 });
+  const order = (id: string | null | undefined): number => t.registrationIds.indexOf(id ?? '');
+  for (const match of pools) {
+    const p1Wins = order(match.participant1Id) < order(match.participant2Id);
+    await finishMatch(t, match.id, [p1Wins ? [21, 15] : [15, 21]]);
+  }
+  await t.client.send('POST', `/categories/${t.categoryId}/levels`, { mode: 'global_bands', levelCount: 1, levelNames: ['Level A'] }, {}, [200]);
+  const [level] = await t.client.get<Array<{ id: string }>>(`/categories/${t.categoryId}/levels`);
+  if (!level) throw new Error('level generation produced no level');
+  await t.client.send('POST', `/categories/${t.categoryId}/levels/${level.id}/bracket`, {}, {}, [200, 201]);
+  await t.client.send('POST', '/schedule', {
+    categoryIds: [t.categoryId],
+    courtIds: t.courtIds,
+    levelIds: [level.id],
+    startTime: new Date(Date.now() + 15 * 60_000).toISOString(),
+    respectLockedTimes: true,
+  }, {}, [200, 201, 202]);
+  const page = await t.client.get<{ items: ApiMatch[] }>(`/matches?limit=100&categoryId=${t.categoryId}&levelId=${level.id}`);
+  const levelMatch = page.items.find((m) => m.participant1Id && m.participant2Id);
+  if (!levelMatch) throw new Error('level bracket has no match with both teams');
+  const nameOf = (id: string | null | undefined): string => t.teamNames[order(id)];
+  const category = await t.client.get<{ name: string }>(`/categories/${t.categoryId}`);
+  return {
+    tournamentId: t.tournamentId,
+    categoryId: t.categoryId,
+    categoryName: category.name,
+    levelId: level.id,
+    levelMatchId: levelMatch.id,
+    participantOneTeamName: nameOf(levelMatch.participant1Id),
+    participantTwoTeamName: nameOf(levelMatch.participant2Id),
+  };
+};
+
+/** The match's schedule state as the API holds it (draft or published). */
+export const readScheduleStatus = async (tournamentId: string, matchId: string): Promise<string | null | undefined> =>
+  ((await readMatch(tournamentId, matchId)) as ApiMatch & { scheduleStatus?: string | null }).scheduleStatus;
