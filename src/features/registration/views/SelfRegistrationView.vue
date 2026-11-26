@@ -9,9 +9,12 @@ import { PLAYER_IDENTITY_V2 } from '@/config/featureFlags';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { usePlayerCandidatePicker } from '@/composables/usePlayerCandidatePicker';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
+import { fetchPublicTournament, resolveSlugForTournamentId } from '@/services/publicReadModels';
+import { mapPublicTournament } from '@/services/apiMappers';
 import BrandIconBadge from '@/components/common/BrandIconBadge.vue';
 import PlayerCandidateSuggestions from '@/components/players/PlayerCandidateSuggestions.vue';
 import { logger } from '@/utils/logger';
+import type { Category, Tournament } from '@/types';
 
 const route = useRoute();
 const tournamentStore = useTournamentStore();
@@ -19,9 +22,20 @@ const registrationStore = useRegistrationStore();
 const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
 
+/** What the form needs of a category: the staff view or the public read model. */
+type RegistrableCategory = Pick<Category, 'id' | 'name' | 'type'>;
+
 const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
-const categories = computed(() => tournamentStore.categories);
+// A player has no staff role, so the tournament usually comes from the public read model (no settings there).
+const publicTournament = ref<Tournament | null>(null);
+const publicCategories = ref<RegistrableCategory[]>([]);
+const staffTournament = computed(() =>
+  tournamentStore.currentTournament?.id === tournamentId.value ? tournamentStore.currentTournament : null
+);
+const tournament = computed(() => staffTournament.value ?? publicTournament.value);
+const categories = computed<RegistrableCategory[]>(() =>
+  staffTournament.value ? tournamentStore.categories : publicCategories.value
+);
 
 usePublicPageMetadata({
   title: 'Tournament Registration',
@@ -32,6 +46,8 @@ usePublicPageMetadata({
 
 const { loading, execute } = useAsyncOperation<void>();
 const submitted = ref(false);
+/** Whether the server put any of the new registrations on the approval queue. */
+const pendingApproval = ref(false);
 
 // Form
 const firstName = ref('');
@@ -62,7 +78,9 @@ const {
 
 const isRegistrationOpen = computed(() => {
   if (!tournament.value) return false;
-  return tournament.value.status === 'registration' && tournament.value.settings.allowSelfRegistration;
+  if (tournament.value.status !== 'registration') return false;
+  // The public read model has no settings: the server enforces allowSelfRegistration on submit.
+  return staffTournament.value ? staffTournament.value.settings.allowSelfRegistration : true;
 });
 
 const doublesCategories = computed(() => {
@@ -74,12 +92,27 @@ const doublesCategories = computed(() => {
 
 const needsPartner = computed(() => doublesCategories.value.length > 0);
 
+const loadPublicTournament = async (): Promise<void> => {
+  const slug = await resolveSlugForTournamentId(tournamentId.value);
+  if (!slug) return;
+  const result = await fetchPublicTournament(slug);
+  if (result.kind !== 'fresh') return;
+  publicTournament.value = mapPublicTournament(result.data);
+  publicCategories.value = result.data.categories.map((c) => ({ id: c.id, name: c.name, type: c.type ?? 'singles' }));
+};
+
 onMounted(async () => {
   try {
     await tournamentStore.fetchTournament(tournamentId.value);
   } catch (err) {
     // Players without a staff role cannot read the staff tournament view (see docs/migration/E8_BACKEND_SPLIT.md).
-    logger.warn('Tournament details unavailable for self-registration', err);
+    logger.warn('Tournament details unavailable for self-registration, using the public view', err);
+    try {
+      await loadPublicTournament();
+    } catch (publicErr) {
+      logger.error('Error loading the public tournament for self-registration:', publicErr);
+      notificationStore.showToast('error', 'Could not load this tournament');
+    }
   }
 });
 
@@ -150,10 +183,11 @@ async function submitRegistration() {
       for (const categoryId of selectedCategories.value) {
         const category = categories.value.find((c) => c.id === categoryId);
         const isDoubles = category?.type === 'doubles' || category?.type === 'mixed_doubles';
-        await registrationStore.selfRegister(tournamentId.value, {
+        const registration = await registrationStore.selfRegister(tournamentId.value, {
           categoryId,
           partner: isDoubles ? partner : undefined,
         });
+        if (registration.status === 'pending') pendingApproval.value = true;
       }
 
       submitted.value = true;
@@ -269,7 +303,7 @@ function formatDate(date: Date): string {
             Registration Submitted!
           </h2>
           <p class="text-body-1 text-grey mt-2">
-            {{ tournament?.settings.requireApproval
+            {{ pendingApproval
               ? 'Your registration is pending approval. You will be notified once approved.'
               : 'Your registration has been confirmed.' }}
           </p>
