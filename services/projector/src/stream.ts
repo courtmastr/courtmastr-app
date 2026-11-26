@@ -7,6 +7,7 @@ export interface DynamoStreamEvent {
   readonly Records: readonly {
     readonly eventName?: string;
     readonly dynamodb?: {
+      readonly SequenceNumber?: string;
       readonly Keys?: Record<string, unknown>;
       readonly NewImage?: Record<string, unknown>;
       readonly OldImage?: Record<string, unknown>;
@@ -50,7 +51,29 @@ type AttributeMap = Record<string, AttributeValue>;
 
 export const changesOf = (event: DynamoStreamEvent): TableChange[] =>
   event.Records.filter((r) => r.dynamodb?.Keys).map((r) => ({
+    ...(r.dynamodb?.SequenceNumber ? { sequenceNumber: r.dynamodb.SequenceNumber } : {}),
     keys: unmarshall(r.dynamodb?.Keys as AttributeMap),
     ...(r.dynamodb?.NewImage ? { newImage: unmarshall(r.dynamodb.NewImage as AttributeMap) } : {}),
     ...(r.dynamodb?.OldImage ? { oldImage: unmarshall(r.dynamodb.OldImage as AttributeMap) } : {}),
   }));
+
+/** The partial batch response of a stream handler (event source mapping FunctionResponseTypes: ReportBatchItemFailures). */
+export interface StreamBatchResponse {
+  readonly batchItemFailures: { readonly itemIdentifier: string }[];
+}
+
+/**
+ * The batch item failures for `failed` changes (CP-128). Lambda resumes a stream shard from the lowest reported
+ * sequence number, so one entry (the lowest) is enough: everything after it is redelivered, which both consumers
+ * tolerate (rebuilds and broadcasts are idempotent; clients drop versions they already hold). After the mapping's
+ * MaximumRetryAttempts the batch goes to its on-failure destination (the SQS DLQ, ADR-001 4.5). A failed change
+ * without a sequence number cannot be named, so the whole batch is failed by throwing.
+ */
+export const batchItemFailures = (failed: readonly TableChange[]): StreamBatchResponse => {
+  if (failed.length === 0) return { batchItemFailures: [] };
+  const sequences = failed.map((c) => c.sequenceNumber);
+  if (sequences.some((s) => s === undefined)) throw new Error(`${failed.length} stream change(s) failed and cannot be reported individually`);
+  // Stream sequence numbers are decimal strings of growing length; compare as BigInt.
+  const lowest = (sequences as string[]).reduce((a, b) => (BigInt(b) < BigInt(a) ? b : a));
+  return { batchItemFailures: [{ itemIdentifier: lowest }] };
+};

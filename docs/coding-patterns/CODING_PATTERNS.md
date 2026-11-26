@@ -6421,6 +6421,110 @@ npm run api:gen 2>&1 | grep -A5 "Nullable enum without null" && echo "Violation:
 
 ---
 
+### CP-126: Push Channels Must Re-Check Credential Expiry at Delivery
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 broadcaster: token expiry (`TOKEN_EXPIRED`, close 4401) was only checked when the client sent a message. A subscriber that stayed silent kept receiving staff `Match`/`Standings` events after its Cognito token (1 h) or volunteer session expired, until the 2 h API Gateway cap |
+| **Severity** | High (an expired or ended credential keeps reading tournament data) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// TOPIC item: { connectionId, kind, expiresAt }  -- no credential expiry
+for (const sub of await store.subscribers(channel, nowSeconds)) posts.push({ connectionId: sub.connectionId, data });
+```
+
+**Correct Pattern (✅):**
+```typescript
+// TOPIC item carries credentialExpiresAtMs (copied at subscribe)
+if (sub.credentialExpiresAtMs !== null && sub.credentialExpiresAtMs <= now.getTime()) {
+  expired.add(sub.connectionId); // gets TOKEN_EXPIRED + close 4401 + removal, never the event
+  continue;
+}
+```
+
+**Rule:** Authorization decided at subscribe time must carry its expiry with the subscription, and every fan-out checks it before delivering.
+
+**Detection:**
+```bash
+rg -n "credentialExpiresAtMs" services/realtime/src/broadcaster.ts services/realtime/src/connections.ts || echo "Violation: broadcaster does not check credential expiry"
+```
+
+---
+
+### CP-127: Gone-Connection Cleanup Must Not Depend on the Parent Item
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 `ConnectionStore.remove` returned early when the `WSCONN#` item was missing, and otherwise deleted only the topics that item listed. A `TOPIC#…/CONN#…` item orphaned by a subscribe racing `$disconnect` was never deleted: every broadcast posted to it, got 410 and "removed" nothing, until TTL (up to 2 h 10 m) |
+| **Severity** | Medium (wasted PostToConnection calls on every event; grows with churn) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+async remove(connectionId: string): Promise<void> {
+  const connection = await this.get(connectionId);
+  if (!connection) return; // orphaned TOPIC items survive
+  for (const channel of connection.topics) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
+}
+```
+
+**Correct Pattern (✅):**
+```typescript
+async remove(connectionId: string, seenOn: readonly string[] = []): Promise<void> {
+  const connection = await this.get(connectionId);
+  for (const channel of new Set([...(connection?.topics ?? []), ...seenOn])) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
+  if (!connection) return;
+  // ...
+}
+// broadcaster: store.remove(connectionId, channelsItWasFoundOn)
+```
+
+**Rule:** When a child item (subscription) is found to point at something gone, delete that child directly; do not route the cleanup only through the parent's list.
+
+**Detection:**
+```bash
+rg -n "store\.remove\(connectionId\)" services/realtime/src/broadcaster.ts && echo "Violation: gone cleanup does not pass the channels it saw"
+```
+
+---
+
+### CP-128: Stream Consumers Isolate Poison Records and Report Batch Item Failures
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 broadcaster and projector Lambda handlers returned `void` and let any error escape. One unreadable item (or one tournament whose rebuild failed) failed the whole batch, so every other tournament on the shard stopped getting live updates and read-model rebuilds until retries ran out; there was no `batchItemFailures` response for ADR-001 4.5's `ReportBatchItemFailures` + bisect + SQS DLQ path |
+| **Severity** | High (one bad record stalls realtime for every tournament on the shard) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+export const handler = async (event: DynamoStreamEvent): Promise<void> => {
+  await projector.handleBatch(changesOf(event)); // first throw fails every record
+};
+```
+
+**Correct Pattern (✅):**
+```typescript
+export const handler = async (event: DynamoStreamEvent): Promise<StreamBatchResponse> => {
+  const { failed } = await projector.handleBatchIsolated(changesOf(event)); // per-tournament try/catch
+  return batchItemFailures(failed); // lowest failed SequenceNumber; Lambda retries from it, then the DLQ
+};
+```
+
+**Rule:** A stream consumer catches per unit of work (item, tournament), finishes the rest, and returns the lowest failed sequence number. The event source mapping must enable `ReportBatchItemFailures` (otherwise the response is ignored), bisect-on-error, a retry cap and an on-failure destination.
+
+**Detection:**
+```bash
+rg -n "DynamoStreamEvent\): Promise<void>" services --glob '!**/node_modules/**' && echo "Violation: stream handler without batch item failures"
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

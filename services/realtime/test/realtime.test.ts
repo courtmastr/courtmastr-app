@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { componentValidators } from '@courtmastr/api-schema/readmodel-validators';
 import { signLiveTicket, verifyLiveTicket, InvalidLiveTicket, keys, type MatchStateRecord } from '@courtmastr/services-api';
 import { ChangeFeed } from '@courtmastr/ddb-local-fake';
+import { batchItemFailures } from '@courtmastr/services-projector';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseYaml } from '@redocly/openapi-core';
 import { cmd, expectStatus, generate, workspace } from '../../api/test/support/workspace';
@@ -239,6 +240,68 @@ describe('broadcaster', () => {
     poster.sent.length = 0;
     await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...keys.court(tournamentId, 'gone-court') }, oldImage: { type: 'Court' } }]);
     expect(poster.sent.find((s) => s.connectionId === 'r-staff')?.message).toMatchObject({ type: 'resync', channel: `tournament/${tournamentId}` });
+  });
+
+  const courtRemoved = () => [{ keys: { ...keys.court(tournamentId, 'c-x') }, oldImage: { type: 'Court' } }];
+
+  it('closes an expired-credential subscriber with 4401 instead of delivering to it (CP-126)', async () => {
+    const { gw, poster, store } = gateway();
+    await gw.connect('x-staff', owner.token);
+    await gw.message('x-staff', JSON.stringify({ action: 'subscribe', channel: `tournament/${tournamentId}` }));
+    poster.sent.length = 0;
+    h.clock.advance(3601);
+    try {
+      const result = await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle(courtRemoved());
+      const toIt = poster.sent.filter((s) => s.connectionId === 'x-staff').map((s) => s.message);
+      expect(toIt).toEqual([expect.objectContaining({ type: 'error', data: expect.objectContaining({ code: 'TOKEN_EXPIRED' }) })]);
+      expect(poster.closed).toContainEqual({ connectionId: 'x-staff', code: 4401 });
+      expect(result.expired).toContain('x-staff');
+      expect(await store.get('x-staff')).toBeNull();
+      expect((await h.scanTable()).filter((i) => String(i.SK) === 'CONN#x-staff')).toHaveLength(0);
+    } finally {
+      h.clock.advance(-3601);
+    }
+  });
+
+  it('deletes an orphaned topic item of a gone connection even without its WSCONN item (CP-127)', async () => {
+    const { poster, store } = gateway();
+    const nowSeconds = Math.floor(h.clock.now().getTime() / 1000);
+    await h.runtime.deps.table.put({ Item: { ...keys.wsTopic(`tournament/${tournamentId}`, 'orphan'), type: 'WsSubscription', connectionId: 'orphan', kind: 'staff', expiresAt: nowSeconds + 600 } });
+    poster.gone.add('orphan');
+    const result = await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle(courtRemoved());
+    expect(result.gone).toEqual(['orphan']);
+    expect((await h.scanTable()).filter((i) => String(i.SK) === 'CONN#orphan')).toHaveLength(0);
+  });
+
+  it('isolates a poison change: the rest of the batch is delivered and the poison one is reported (CP-128)', async () => {
+    const { gw, poster, store } = gateway();
+    await gw.connect('p-staff', owner.token);
+    await gw.message('p-staff', JSON.stringify({ action: 'subscribe', channel: `tournament/${tournamentId}` }));
+    poster.sent.length = 0;
+    // structuredClone of a function throws: stands in for any item the event builders cannot read.
+    const poison = { sequenceNumber: '200', keys: { PK: `TOURN#${tournamentId}#BRKT`, SK: 'S#poison' }, newImage: { type: 'MatchState', scores: () => 0 } };
+    const result = await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([poison, ...courtRemoved()]);
+    expect(result.failed.map((c) => c.sequenceNumber)).toEqual(['200']);
+    expect(poster.sent.find((s) => s.connectionId === 'p-staff')?.message).toMatchObject({ type: 'resync' });
+    expect(batchItemFailures(result.failed)).toEqual({ batchItemFailures: [{ itemIdentifier: '200' }] });
+  });
+});
+
+describe('batchItemFailures', () => {
+  it('reports the lowest failed sequence number, none when nothing failed, and throws when one cannot be named', () => {
+    expect(batchItemFailures([])).toEqual({ batchItemFailures: [] });
+    const at = (sequenceNumber?: string) => ({ ...(sequenceNumber ? { sequenceNumber } : {}), keys: {} });
+    expect(batchItemFailures([at('1000'), at('999'), at('10001')])).toEqual({ batchItemFailures: [{ itemIdentifier: '999' }] });
+    expect(() => batchItemFailures([at('5'), at()])).toThrow('cannot be reported');
+  });
+
+  it('coalescing keeps the earliest sequence number of an item', () => {
+    const k = { PK: 'TOURN#t#BRKT', SK: 'S#1' };
+    const out = coalesceChanges([
+      { sequenceNumber: '10', keys: k, newImage: { type: 'MatchState', ver: 1 } },
+      { sequenceNumber: '11', keys: k, newImage: { type: 'MatchState', ver: 2 } },
+    ]);
+    expect(out[0].sequenceNumber).toBe('10');
   });
 });
 

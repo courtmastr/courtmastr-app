@@ -1,6 +1,8 @@
 // AWS Lambda entries: the WebSocket API routes ($connect, $disconnect, $default for client messages) and the
-// DynamoDB Streams broadcaster (NEW_AND_OLD_IMAGES, batching window 1 s, event filter on BROADCAST_TYPES).
-import { changesOf, type DynamoStreamEvent } from '@courtmastr/services-projector';
+// DynamoDB Streams broadcaster (NEW_AND_OLD_IMAGES, batching window 1 s, event filter on BROADCAST_TYPES). The
+// stream mapping must set FunctionResponseTypes [ReportBatchItemFailures], bisect-on-error, 3 retries and the SQS
+// on-failure destination (ADR-001 4.5); a poison change is reported, not thrown (CP-128).
+import { batchItemFailures, changesOf, type DynamoStreamEvent, type StreamBatchResponse } from '@courtmastr/services-projector';
 import {
   connectDynamo,
   createCognitoAccessTokenVerifier,
@@ -69,7 +71,8 @@ export const websocketHandler = async (event: WebSocketEvent): Promise<{ statusC
   return { statusCode: 200 };
 };
 
-export const streamHandler = async (event: DynamoStreamEvent): Promise<void> => {
+export const streamHandler = async (event: DynamoStreamEvent): Promise<StreamBatchResponse> => {
   runtime ??= coldStart();
-  await new Broadcaster({ ...runtime, logger: runtime.deps.logger }).handle(changesOf(event));
+  const { failed } = await new Broadcaster({ ...runtime, logger: runtime.deps.logger }).handle(changesOf(event));
+  return batchItemFailures(failed);
 };

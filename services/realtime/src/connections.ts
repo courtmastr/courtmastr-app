@@ -33,6 +33,8 @@ export interface ConnectionRecord {
 export interface Subscriber {
   readonly connectionId: string;
   readonly kind: ConnectionKind;
+  /** Copied from the connection at subscribe time: the broadcaster closes (4401) instead of delivering after it. */
+  readonly credentialExpiresAtMs: number | null;
 }
 
 export class TooManySubscriptions extends Error {
@@ -96,7 +98,7 @@ export class ConnectionStore {
   async subscribe(connection: ConnectionRecord, channel: string): Promise<void> {
     if (connection.topics.includes(channel)) return;
     await transaction(this.table)
-      .put({ ...keys.wsTopic(channel, connection.connectionId), type: 'WsSubscription', connectionId: connection.connectionId, kind: connection.kind, expiresAt: connection.expiresAt })
+      .put({ ...keys.wsTopic(channel, connection.connectionId), type: 'WsSubscription', connectionId: connection.connectionId, kind: connection.kind, expiresAt: connection.expiresAt, credentialExpiresAtMs: connection.credentialExpiresAtMs })
       .update(
         keys.wsConnection(connection.connectionId),
         'SET topics = list_append(topics, :topic)',
@@ -115,11 +117,16 @@ export class ConnectionStore {
       .commit();
   }
 
-  /** $disconnect and GoneException cleanup: the WSCONN item, each TOPIC item it lists, and its ticket slot. */
-  async remove(connectionId: string): Promise<void> {
+  /**
+   * $disconnect and GoneException cleanup: the WSCONN item, each TOPIC item it lists, and its ticket slot. `seenOn`
+   * names channels the caller found the connection on: their TOPIC items go too, even when WSCONN is already gone
+   * or no longer lists them (a subscribe that raced a $disconnect), so an orphan is not posted to until TTL (CP-127).
+   */
+  async remove(connectionId: string, seenOn: readonly string[] = []): Promise<void> {
     const connection = await this.get(connectionId);
+    const channels = new Set([...(connection?.topics ?? []), ...seenOn]);
+    for (const channel of channels) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
     if (!connection) return;
-    for (const channel of connection.topics) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
     await this.table.delete({ Key: keys.wsConnection(connectionId) });
     if (connection.principal.kind === 'ticket') await this.releaseTicket(connection.principal.ticketId);
   }
@@ -131,6 +138,10 @@ export class ConnectionStore {
       FilterExpression: 'expiresAt > :now',
       ExpressionAttributeValues: { ':pk': keys.wsTopicPartition(channel), ':now': nowSeconds },
     });
-    return items.map((i) => ({ connectionId: String(i.connectionId), kind: i.kind as ConnectionKind }));
+    return items.map((i) => ({
+      connectionId: String(i.connectionId),
+      kind: i.kind as ConnectionKind,
+      credentialExpiresAtMs: typeof i.credentialExpiresAtMs === 'number' ? i.credentialExpiresAtMs : null,
+    }));
   }
 }

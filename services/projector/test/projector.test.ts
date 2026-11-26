@@ -7,6 +7,7 @@ import { cmd, completeWith, createCourt, expectStatus, generate, workspace } fro
 import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
 import {
   assertPublicKey,
+  batchItemFailures,
   buildReadModels,
   cacheControlFor,
   changesOf,
@@ -219,5 +220,24 @@ describe('Projector', () => {
       { keys: { PK: `TOURN#${tournamentId}`, SK: 'COURT#x' }, newImage: { type: 'Court' } },
     ]);
     expect(results.map((r) => r.tournamentId)).toEqual([tournamentId]);
+  });
+});
+
+describe('stream failure isolation (CP-128)', () => {
+  it('a tournament whose rebuild throws does not hold back the others; its changes are reported', async () => {
+    // Every write of the live tournament fails (an S3 outage for its keys); the draft tournament still completes.
+    const live = await h.runtime.deps.repos.tournaments.get(tournamentId);
+    const store = new MemoryPublicStore();
+    const failing = {
+      put: async (o: Parameters<MemoryPublicStore['put']>[0]): Promise<void> =>
+        o.key.includes(tournamentId) || o.key.includes(`/t/${String(live?.slug)}/`) ? Promise.reject(new Error('S3 down')) : store.put(o),
+    };
+    const projector = new Projector({ table: h.runtime.deps.table, store: failing });
+    const change = (id: string, sequenceNumber: string) => ({ sequenceNumber, keys: { PK: `TOURN#${id}`, SK: 'META' }, newImage: { type: 'Tournament' } });
+    const { results, failed } = await projector.handleBatchIsolated([change(tournamentId, '7'), change(draftId, '8'), change(tournamentId, '9')]);
+    expect(results.map((r) => r.tournamentId)).toEqual([draftId]);
+    expect(failed.map((c) => c.sequenceNumber)).toEqual(['7', '9']);
+    expect(batchItemFailures(failed)).toEqual({ batchItemFailures: [{ itemIdentifier: '7' }] });
+    expect(changesOf({ Records: [{ dynamodb: { SequenceNumber: '42', Keys: { PK: { S: 'TOURN#x' }, SK: { S: 'META' } } } }] })[0].sequenceNumber).toBe('42');
   });
 });

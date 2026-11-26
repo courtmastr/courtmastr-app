@@ -10,6 +10,8 @@ import type { PublicObjectStore } from './store';
 
 /** A table change, in the shape both the local change feed and DynamoDB Streams records map to. */
 export interface TableChange {
+  /** The stream record's SequenceNumber (Lambda path): what a batch item failure names. */
+  readonly sequenceNumber?: string;
   readonly keys: Record<string, unknown>;
   readonly newImage?: Record<string, unknown>;
   readonly oldImage?: Record<string, unknown>;
@@ -120,6 +122,28 @@ export class Projector {
     const out: RebuildResult[] = [];
     for (const request of coalesceRequests(changes)) out.push(await this.rebuild(request));
     return out;
+  }
+
+  /**
+   * Lambda path with failure isolation (CP-128): a tournament whose rebuild throws does not hold back the others in
+   * the batch; its changes come back in `failed` so the handler can report them as batch item failures.
+   */
+  async handleBatchIsolated(changes: readonly TableChange[]): Promise<{ results: RebuildResult[]; failed: TableChange[] }> {
+    const results: RebuildResult[] = [];
+    const failedTournaments = new Set<string>();
+    for (const request of coalesceRequests(changes)) {
+      try {
+        results.push(await this.rebuild(request));
+      } catch (err) {
+        failedTournaments.add(request.tournamentId);
+        this.options.logger?.error('projector rebuild failed', { tournamentId: request.tournamentId, error: (err as Error).message });
+      }
+    }
+    const failed = changes.filter((c) => {
+      const request = projectionRequestOf(c);
+      return request !== null && failedTournaments.has(request.tournamentId);
+    });
+    return { results, failed };
   }
 
   /** Local path: debounced, coalesced per tournament. */

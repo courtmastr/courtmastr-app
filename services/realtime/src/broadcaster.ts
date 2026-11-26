@@ -2,7 +2,9 @@
 // builds one event per changed item and posts it to the live subscribers of the item's channels, in parallel with
 // bounded concurrency. Staff and volunteer connections get the staff shapes (Match, Standings); public-ticket
 // connections get the public projections only (PublicMatch, PublicStandings), never PII. A connection that is
-// gone (410) is removed with its topic items.
+// gone (410) is removed with its topic items. A connection whose credential has expired gets no event: it gets
+// TOKEN_EXPIRED, a 4401 close and is removed (CP-126). A change that cannot be turned into an event (a poison
+// item) is logged and returned in `failed`, without holding back the other changes of the batch (CP-128).
 import type { Schema } from '@courtmastr/api-types';
 import {
   computeStandings,
@@ -17,7 +19,7 @@ import {
 import { indexSource, loadTournamentSource, toPublicMatch, toPublicStandings, type ProjectionIndex, type TableChange } from '@courtmastr/services-projector';
 import { matchChannel, tournamentChannel } from './auth';
 import type { ConnectionStore, Subscriber } from './connections';
-import { envelope, type EnvelopeType } from './envelope';
+import { envelope, errorEnvelope, type EnvelopeType } from './envelope';
 import { GoneConnection, type PostToConnection } from './post';
 
 /** Item types the broadcaster reacts to (the Lambda event filter uses the same list). */
@@ -37,7 +39,18 @@ export const coalesceChanges = (changes: readonly TableChange[]): TableChange[] 
     if (!BROADCAST_TYPES.has(type)) continue;
     const key = itemKey(change);
     const previous = byItem.get(key);
-    byItem.set(key, previous ? { keys: change.keys, ...(change.newImage ? { newImage: change.newImage } : {}), ...(previous.oldImage ? { oldImage: previous.oldImage } : {}) } : change);
+    byItem.set(
+      key,
+      previous
+        ? {
+            // The first record's sequence number: a failure must make the stream retry from the earliest record.
+            ...(previous.sequenceNumber ? { sequenceNumber: previous.sequenceNumber } : {}),
+            keys: change.keys,
+            ...(change.newImage ? { newImage: change.newImage } : {}),
+            ...(previous.oldImage ? { oldImage: previous.oldImage } : {}),
+          }
+        : change,
+    );
   }
   return [...byItem.values()];
 };
@@ -74,6 +87,10 @@ export interface BroadcastResult {
   readonly events: number;
   readonly sent: number;
   readonly gone: string[];
+  /** Connections closed with 4401 because their credential expired. */
+  readonly expired: string[];
+  /** Changes that could not be turned into events (the stream handler reports them as batch item failures). */
+  readonly failed: TableChange[];
 }
 
 export interface BroadcasterOptions {
@@ -102,45 +119,55 @@ export class Broadcaster {
     };
 
     const outgoing: Outgoing[] = [];
+    const failed: TableChange[] = [];
     for (const change of coalesceChanges(changes)) {
-      const tournamentId = tournamentOf(String(change.keys.PK));
-      if (!tournamentId) continue;
-      const image = change.newImage;
-      const type = String((image ?? change.oldImage)?.type);
-      if (!image) {
-        outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'resync', staff: { tournamentId, hint: `${type} removed` }, publicBody: async () => ({ tournamentId, hint: 'changed' }) });
-        continue;
-      }
-      if (type === 'MatchState') {
-        const ms = fromMatchStateItem(image);
-        const before = change.oldImage ? fromMatchStateItem(change.oldImage) : null;
-        const reason = reasonOf(before, ms);
-        const channels = [tournamentChannel(tournamentId), matchChannel(tournamentId, ms.apiMatchId)];
-        outgoing.push({
-          channels,
-          type: 'matchUpdated',
-          staff: { tournamentId, matchId: ms.apiMatchId, version: ms.ver, match: matchToApi(ms), reason },
-          publicBody: async () => {
-            const index = await publicIndex(tournamentId);
-            return index ? { tournamentId, matchId: ms.apiMatchId, version: ms.ver, match: toPublicMatch(index, ms), reason } : null;
-          },
-        });
-        if (isFinalStatus(ms.status) && !isFinalStatus(before?.status)) outgoing.push(await this.standingsEvent(tournamentId, ms, publicIndex));
-      } else if (type === 'Court') {
-        const { PK: _pk, SK: _sk, type: _t, ...rest } = image;
-        const court = rest as unknown as CourtRecord;
-        const currentOf = async (): Promise<Schema<'PublicMatch'> | null> => {
-          if (!court.currentMatch) return null;
-          const index = await publicIndex(tournamentId);
-          const ms = index?.source.matches.find((m) => m.apiMatchId === court.currentMatch?.matchId);
-          return index && ms ? toPublicMatch(index, ms) : null;
-        };
-        const current = await currentOf();
-        const body = { tournamentId, courtId: court.id, court: courtToApi(court), currentMatch: current };
-        outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => body });
+      try {
+        await this.eventsOf(change, outgoing, publicIndex);
+      } catch (err) {
+        failed.push(change);
+        this.options.logger?.error('broadcast event build failed; change skipped', { pk: String(change.keys.PK), sk: String(change.keys.SK), error: (err as Error).message });
       }
     }
-    return this.deliver(outgoing, now, nowSeconds);
+    return { ...(await this.deliver(outgoing, now, nowSeconds)), failed };
+  }
+
+  private async eventsOf(change: TableChange, outgoing: Outgoing[], publicIndex: (t: string) => Promise<ProjectionIndex | null>): Promise<void> {
+    const tournamentId = tournamentOf(String(change.keys.PK));
+    if (!tournamentId) return;
+    const image = change.newImage;
+    const type = String((image ?? change.oldImage)?.type);
+    if (!image) {
+      outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'resync', staff: { tournamentId, hint: `${type} removed` }, publicBody: async () => ({ tournamentId, hint: 'changed' }) });
+      return;
+    }
+    if (type === 'MatchState') {
+      const ms = fromMatchStateItem(image);
+      const before = change.oldImage ? fromMatchStateItem(change.oldImage) : null;
+      const reason = reasonOf(before, ms);
+      const channels = [tournamentChannel(tournamentId), matchChannel(tournamentId, ms.apiMatchId)];
+      outgoing.push({
+        channels,
+        type: 'matchUpdated',
+        staff: { tournamentId, matchId: ms.apiMatchId, version: ms.ver, match: matchToApi(ms), reason },
+        publicBody: async () => {
+          const index = await publicIndex(tournamentId);
+          return index ? { tournamentId, matchId: ms.apiMatchId, version: ms.ver, match: toPublicMatch(index, ms), reason } : null;
+        },
+      });
+      if (isFinalStatus(ms.status) && !isFinalStatus(before?.status)) outgoing.push(await this.standingsEvent(tournamentId, ms, publicIndex));
+    } else if (type === 'Court') {
+      const { PK: _pk, SK: _sk, type: _t, ...rest } = image;
+      const court = rest as unknown as CourtRecord;
+      const currentOf = async (): Promise<Schema<'PublicMatch'> | null> => {
+        if (!court.currentMatch) return null;
+        const index = await publicIndex(tournamentId);
+        const ms = index?.source.matches.find((m) => m.apiMatchId === court.currentMatch?.matchId);
+        return index && ms ? toPublicMatch(index, ms) : null;
+      };
+      const current = await currentOf();
+      const body = { tournamentId, courtId: court.id, court: courtToApi(court), currentMatch: current };
+      outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => body });
+    }
   }
 
   private async standingsEvent(tournamentId: string, ms: MatchStateRecord, publicIndex: (t: string) => Promise<ProjectionIndex | null>): Promise<Outgoing> {
@@ -168,7 +195,7 @@ export class Broadcaster {
     };
   }
 
-  private async deliver(outgoing: readonly Outgoing[], now: Date, nowSeconds: number): Promise<BroadcastResult> {
+  private async deliver(outgoing: readonly Outgoing[], now: Date, nowSeconds: number): Promise<Omit<BroadcastResult, 'failed'>> {
     const subscribers = new Map<string, Promise<Subscriber[]>>();
     const subscribersOf = (channel: string): Promise<Subscriber[]> => {
       let promise = subscribers.get(channel);
@@ -178,25 +205,38 @@ export class Broadcaster {
       }
       return promise;
     };
-    const posts: { connectionId: string; data: string }[] = [];
+    const posts: { connectionId: string; channel: string; data: string }[] = [];
+    const expired = new Map<string, Set<string>>();
     for (const event of outgoing) {
       let publicBody: unknown;
       let publicLoaded = false;
       for (const channel of event.channels) {
         for (const sub of await subscribersOf(channel)) {
+          if (sub.credentialExpiresAtMs !== null && sub.credentialExpiresAtMs <= now.getTime()) {
+            const seen = expired.get(sub.connectionId) ?? new Set<string>();
+            expired.set(sub.connectionId, seen.add(channel));
+            continue;
+          }
           if (sub.kind === 'public') {
             if (!publicLoaded) {
-              publicBody = await event.publicBody();
               publicLoaded = true;
+              try {
+                publicBody = await event.publicBody();
+              } catch (err) {
+                publicBody = null;
+                this.options.logger?.error('public projection failed; public subscribers skipped', { type: event.type, error: (err as Error).message });
+              }
             }
-            if (publicBody !== null) posts.push({ connectionId: sub.connectionId, data: JSON.stringify(envelope(event.type, now, { channel, data: publicBody })) });
+            if (publicBody !== null) posts.push({ connectionId: sub.connectionId, channel, data: JSON.stringify(envelope(event.type, now, { channel, data: publicBody })) });
           } else {
-            posts.push({ connectionId: sub.connectionId, data: JSON.stringify(envelope(event.type, now, { channel, data: event.staff })) });
+            posts.push({ connectionId: sub.connectionId, channel, data: JSON.stringify(envelope(event.type, now, { channel, data: event.staff })) });
           }
         }
       }
     }
-    const gone = new Set<string>();
+    const gone = new Map<string, Set<string>>();
+    const postedOn = new Map<string, Set<string>>();
+    for (const { connectionId, channel } of posts) postedOn.set(connectionId, (postedOn.get(connectionId) ?? new Set<string>()).add(channel));
     let sent = 0;
     for (let i = 0; i < posts.length; i += POST_CONCURRENCY) {
       await Promise.all(
@@ -206,13 +246,22 @@ export class Broadcaster {
             await this.options.poster.post(connectionId, data);
             sent += 1;
           } catch (err) {
-            if (err instanceof GoneConnection) gone.add(connectionId);
+            if (err instanceof GoneConnection) gone.set(connectionId, postedOn.get(connectionId) ?? new Set<string>());
             else this.options.logger?.error('PostToConnection failed', { connectionId, error: (err as Error).message });
           }
         }),
       );
     }
-    for (const connectionId of gone) await this.options.store.remove(connectionId);
-    return { events: outgoing.length, sent, gone: [...gone] };
+    for (const [connectionId, channels] of expired) {
+      try {
+        await this.options.poster.post(connectionId, JSON.stringify(errorEnvelope('TOKEN_EXPIRED', 'The token expired; reconnect with a fresh one.', now)));
+        await this.options.poster.close(connectionId, 4401, 'token expired');
+      } catch (err) {
+        if (!(err instanceof GoneConnection)) this.options.logger?.error('closing an expired connection failed', { connectionId, error: (err as Error).message });
+      }
+      await this.options.store.remove(connectionId, [...channels]);
+    }
+    for (const [connectionId, channels] of gone) await this.options.store.remove(connectionId, [...channels]);
+    return { events: outgoing.length, sent, gone: [...gone.keys()], expired: [...expired.keys()] };
   }
 }
