@@ -1,4 +1,5 @@
-import type { MatchStatus } from '@/types';
+// Pool standings (smart-bracket order). Moved from src/utils/poolStandings.ts (ADR-001 E4).
+import type { MatchStatus } from '../scoring/types';
 
 export interface PoolStandingsParticipant {
   registrationId: string;

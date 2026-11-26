@@ -11,7 +11,7 @@ import {
   getGamesNeeded,
   resolveMatchScoringConfig,
   validateCompletedGameScore,
-} from '@/features/scoring/utils/validation';
+} from '@courtmastr/domain';
 import type { Match, Tournament, Category, ScoringConfig } from '@/types';
 import { logger } from '@/utils/logger';
 

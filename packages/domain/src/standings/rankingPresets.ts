@@ -1,8 +1,9 @@
+// Ranking presets (points model + tie-break order). Moved from src/features/leaderboard/rankingPresets.ts (ADR-001 E4).
 import type {
   RankingPresetId,
   RankingProgressionMode,
-} from '@/types';
-import type { TieBreakerStep } from '@/types/leaderboard';
+  TieBreakerStep,
+} from './types';
 
 export interface RankingPresetDefinition {
   id: RankingPresetId;

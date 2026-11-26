@@ -4,7 +4,7 @@ import type { GameScore, ScoringConfig } from '@/types';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
 import GameScoreEditor from './GameScoreEditor.vue';
-import { getGamesNeeded, validateCompletedGameScore } from '../utils/validation';
+import { getGamesNeeded, validateCompletedGameScore } from '@courtmastr/domain';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { logger } from '@/utils/logger';
 

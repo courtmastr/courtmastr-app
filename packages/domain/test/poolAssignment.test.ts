@@ -5,8 +5,8 @@ import {
   assignClassicSerpentine,
   assignShuffledSerpentineModelA,
   validatePoolAssignment,
-} from '@/utils/poolAssignment';
-import type { PoolTeam } from '@/types/poolAssignment';
+} from '../src';
+import type { PoolTeam } from '../src';
 
 // ============================================
 // Test Helpers

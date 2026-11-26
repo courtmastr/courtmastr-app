@@ -19,8 +19,18 @@ import {
 } from '@/services/firebase';
 import { BracketsManager } from 'brackets-manager';
 import { ClientFirestoreStorage } from '@/services/brackets-storage';
-import type { Registration, Category, LevelEliminationFormat, MatchStatus, PoolSeedingMethod } from '@/types';
+import type { Registration, Category, LevelEliminationFormat, PoolSeedingMethod } from '@/types';
 import { logger } from '@/utils/logger';
+import {
+  calculatePoolGroupCount,
+  convertBracketsStatus,
+  createSeedingArray,
+  createSeedingArrayWithExistingOrder,
+  createSeedingFromParticipantIds,
+  createSequentialSeeding,
+  resolveWinnerRegistrationId,
+  toNumberId,
+} from '@courtmastr/domain';
 
 // ============================================
 // Types
@@ -659,45 +669,10 @@ function orderRegistrationsForPool(
   return { ordered: sortedByRank, seedOrdering: ['groups.effort_balanced'] };
 }
 
-function createSeedingArray(participantCount: number): (number | null)[] {
-  const count = participantCount;
-  const bracketSize = Math.pow(2, Math.ceil(Math.log2(Math.max(count, 2))));
-  const seeding: (number | null)[] = [];
-
-  for (let i = 0; i < participantCount; i++) {
-    seeding.push(i + 1);
-  }
-
-  while (seeding.length < bracketSize) {
-    seeding.push(null);
-  }
-
-  logger.debug('🎯 Seeding array:', seeding.map((s, i) => s ? `Pos${i}:P${s}` : `Pos${i}:BYE`).join(', '));
-  logger.debug(`   ${count} participants -> ${bracketSize}-slot bracket (${bracketSize - count} BYEs)`);
-
-  return seeding;
-}
-
-function createSequentialSeeding(participantCount: number): number[] {
-  return Array.from({ length: participantCount }, (_, index) => index + 1);
-}
-
-function toNumberId(value: number | string | undefined | null): number | null {
-  if (value === null || value === undefined) return null;
-  const parsed = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function asArray<T>(value: T[] | T | null): T[] {
   if (Array.isArray(value)) return value;
   if (value === null) return [];
   return [value];
-}
-
-function calculatePoolGroupCount(participantCount: number, teamsPerPool?: number): number {
-  const size = teamsPerPool && teamsPerPool >= 2 ? Math.floor(teamsPerPool) : 4;
-  // Use floor so each pool gets at least `size` players; extras are spread by brackets-manager
-  return Math.max(1, Math.ceil(participantCount / size));
 }
 
 function getRoundRobinSeedOrdering(
@@ -726,7 +701,7 @@ async function createStandardStage(
   const roundRobin = stageType === 'round_robin';
   const seeding = roundRobin
     ? createSequentialSeeding(participantCount)
-    : createSeedingArray(participantCount);
+    : createSeedingArray(participantCount, logger);
 
   if (roundRobin) {
     return createStageWithStats(
@@ -815,69 +790,6 @@ function isCompletedMatch(match: StoredMatch, score?: StoredMatchScore): boolean
 
   // Fallback to brackets-manager status if match_scores isn't available yet.
   return match.status === 4;
-}
-
-function createSeedingFromParticipantIds(participantIds: number[]): (number | null)[] {
-  const bracketSize = Math.pow(2, Math.ceil(Math.log2(Math.max(participantIds.length, 2))));
-  const seeding: (number | null)[] = [...participantIds];
-
-  while (seeding.length < bracketSize) {
-    seeding.push(null);
-  }
-
-  return seeding;
-}
-
-function createSeedingArrayWithExistingOrder(
-  participantIds: number[],
-  maxBracketSize?: number
-): (number | null)[] {
-  const bracketSize = Math.pow(2, Math.ceil(Math.log2(Math.max(participantIds.length, 2))));
-  const targetSize = maxBracketSize || bracketSize;
-  const trimmed = participantIds.slice(0, targetSize);
-  const seeding: (number | null)[] = [...trimmed];
-
-  while (seeding.length < targetSize) {
-    seeding.push(null);
-  }
-
-  return seeding;
-}
-
-function convertBracketsStatus(status: number): MatchStatus {
-  switch (status) {
-    case 3:
-      return 'in_progress';
-    case 4:
-      return 'completed';
-    case 0:
-    case 1:
-    case 2:
-    default:
-      return 'ready';
-  }
-}
-
-function resolveWinnerRegistrationId(
-  match: StoredMatch,
-  registrationIdByParticipantId: Map<number, string>
-): string | undefined {
-  const p1Id = toNumberId(match.opponent1?.id ?? null);
-  const p2Id = toNumberId(match.opponent2?.id ?? null);
-
-  if (p1Id === null || p2Id === null) {
-    return undefined;
-  }
-
-  if (match.opponent1?.result === 'win') {
-    return registrationIdByParticipantId.get(p1Id);
-  }
-
-  if (match.opponent2?.result === 'win') {
-    return registrationIdByParticipantId.get(p2Id);
-  }
-
-  return undefined;
 }
 
 async function initializeLevelMatchScores(

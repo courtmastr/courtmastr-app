@@ -41,7 +41,8 @@ const mockDeps = vi.hoisted(() => ({
   generateCategoryLevels: vi.fn(),
 }));
 
-vi.mock('@/composables/usePoolLeveling', () => ({
+vi.mock('@courtmastr/domain', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@courtmastr/domain')>()),
   getDefaultLevelNames: (levelCount: number) =>
     Array.from({ length: levelCount }, (_, index) => `Level ${index + 1}`),
   assignByPoolPosition: (participants: Array<{ registrationId: string }>) => ({
@@ -52,6 +53,9 @@ vi.mock('@/composables/usePoolLeveling', () => ({
     assignments: new Map(participants.map((participant) => [participant.registrationId, 'level-1'])),
     countsByLevelId: { 'level-1': participants.length },
   }),
+}));
+
+vi.mock('@/composables/usePoolLeveling', () => ({
   usePoolLeveling: () => ({
     loading: runtime.loading,
     error: runtime.error,

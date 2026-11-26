@@ -5,7 +5,7 @@ import {
   sortRegistrationsForPoolStandings,
   toPoolStandingsParticipants,
   type PoolStandingsEntry,
-} from '@/utils/poolStandings';
+} from '../src';
 
 const makeEntry = (
   registrationId: string,

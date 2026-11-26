@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { mount } from '@vue/test-utils';
-import type { PoolLevelPreview } from '@/composables/usePoolLeveling';
+import type { PoolLevelPreview } from '@courtmastr/domain';
 import PoolSchedulePanel from '@/features/tournaments/components/PoolSchedulePanel.vue';
 
 interface MockRef<T> {

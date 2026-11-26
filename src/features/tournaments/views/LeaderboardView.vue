@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useLeaderboard } from '@/composables/useLeaderboard';
 import type { LeaderboardOptions, LeaderboardPhaseScope } from '@/types/leaderboard';
-import { RANKING_PRESETS } from '@/features/leaderboard/rankingPresets';
+import { RANKING_PRESETS } from '@courtmastr/domain';
 import LeaderboardSummary from '@/components/leaderboard/LeaderboardSummary.vue';
 import LeaderboardFilters from '@/components/leaderboard/LeaderboardFilters.vue';
 import LeaderboardTable from '@/components/leaderboard/LeaderboardTable.vue';

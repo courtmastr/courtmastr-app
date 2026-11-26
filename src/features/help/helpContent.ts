@@ -716,7 +716,7 @@ export const helpTopics: HelpTopic[] = [
         body: 'Leaderboard behavior combines selected phase scope with effective ranking presets from category and tournament settings.',
         sourceReferences: [
           'src/composables/useLeaderboard.ts',
-          'src/features/leaderboard/effectiveRankingConfig.ts',
+          'packages/domain/src/standings/effectiveRankingConfig.ts',
           'src/features/tournaments/views/LeaderboardView.vue',
           'docs/feature-rules/leaderboard-and-tiebreakers.md',
         ],

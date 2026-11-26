@@ -3,13 +3,13 @@ import { computed, ref, watch } from 'vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
+import { usePoolLeveling } from '@/composables/usePoolLeveling';
 import {
   getDefaultLevelNames,
-  usePoolLeveling,
   assignByGlobalBands,
   assignByPoolPosition,
   type PoolMapping,
-} from '@/composables/usePoolLeveling';
+} from '@courtmastr/domain';
 import type { LevelEliminationFormat, LevelingMode } from '@/types';
 
 const props = defineProps<{

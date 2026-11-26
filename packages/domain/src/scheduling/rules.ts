@@ -1,5 +1,5 @@
 /**
- * Scheduling Rules — Single Source of Truth
+ * Scheduling Rules — Single Source of Truth (moved from src/scheduling/scheduleRules.ts, ADR-001 E4)
  *
  * All scheduling defaults, constraints, canonical field names, and status
  * values live here. Nothing else in the codebase should hard-code these values.

@@ -29,7 +29,6 @@ import {
   uploadSponsorLogo,
   uploadTournamentLogo,
 } from '@/services/tournamentBrandingStorage';
-import { sanitizeScoringConfig } from '@/features/scoring/utils/validation';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
 import TournamentBrandingCard from '@/features/tournaments/components/TournamentBrandingCard.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -38,7 +37,8 @@ import {
   DEFAULT_RANKING_PRESET,
   DEFAULT_RANKING_PROGRESSION,
   RANKING_PRESETS,
-} from '@/features/leaderboard/rankingPresets';
+  sanitizeScoringConfig,
+} from '@courtmastr/domain';
 import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
 import { logger } from '@/utils/logger';
 

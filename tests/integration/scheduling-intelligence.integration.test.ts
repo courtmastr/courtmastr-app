@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scheduleTimes, type SchedulableMatch } from '@/composables/useTimeScheduler';
+import { scheduleTimes, type SchedulableMatch } from '@courtmastr/domain';
 import {
   buildOccupiedWindows,
   extractScheduledWindows,

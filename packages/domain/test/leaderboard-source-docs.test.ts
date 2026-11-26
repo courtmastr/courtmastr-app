@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveMatches } from '@/composables/useLeaderboard';
+import { resolveMatches } from '../src';
 
 describe('resolveMatches source-doc typing', () => {
   it('drops matches when participants cannot be resolved', () => {

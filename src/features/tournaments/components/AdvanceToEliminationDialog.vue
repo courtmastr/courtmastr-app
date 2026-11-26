@@ -7,7 +7,7 @@ import {
   suggestBracketFormat,
   quickPickSizes,
   nearestBracketSize,
-} from '@/composables/usePoolElimination';
+} from '@courtmastr/domain';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
 import type { QualifierCutMode } from '@/types';

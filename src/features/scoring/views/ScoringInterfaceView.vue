@@ -11,7 +11,7 @@ import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
-import { getGamesNeeded, resolveMatchScoringConfig, validateCompletedGameScore } from '../utils/validation';
+import { getGamesNeeded, resolveMatchScoringConfig, validateCompletedGameScore } from '@courtmastr/domain';
 import ScoreCorrectionDialog from '../components/ScoreCorrectionDialog.vue';
 import { logger } from '@/utils/logger';
 

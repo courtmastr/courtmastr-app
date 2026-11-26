@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue';
 import { usePoolLeveling } from '@/composables/usePoolLeveling';
-import type { PoolLevelParticipant, PoolSummary } from '@/composables/usePoolLeveling';
+import type { PoolLevelParticipant, PoolSummary } from '@courtmastr/domain';
 
 const props = defineProps<{
   tournamentId: string;

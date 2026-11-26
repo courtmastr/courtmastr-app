@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveEffectiveRankingConfig } from '@/features/leaderboard/effectiveRankingConfig';
+import { resolveEffectiveRankingConfig } from '../src';
 
 describe('resolveEffectiveRankingConfig', () => {
   it('uses category overrides when present', () => {

@@ -11,7 +11,7 @@ import StandingsTab from './StandingsTab.vue';
 import MatchesByRoundTab from './MatchesByRoundTab.vue';
 import { FORMAT_LABELS } from '@/types';
 import type { LeaderboardEntry, TiebreakerResolution } from '@/types/leaderboard';
-import { buildPoolStandingsEntries, toPoolStandingsParticipants } from '@/utils/poolStandings';
+import { buildPoolStandingsEntries, toPoolStandingsParticipants } from '@courtmastr/domain';
 
 const props = defineProps<{
   tournamentId: string;

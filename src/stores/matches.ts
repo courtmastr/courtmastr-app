@@ -24,11 +24,13 @@ import {
 import type { Match, GameScore, Registration, ScoringConfig } from '@/types';
 import { BADMINTON_CONFIG } from '@/types';
 import {
-  getGamesNeeded,
+  determineWinner,
+  evaluateAssignmentBlockers,
+  getPendingGameCompletion,
   resolveMatchScoringConfig,
-  validateCompletedGameScore,
+  type AssignmentGateOptions,
   type CategoryScoringSource,
-} from '@/features/scoring/utils/validation';
+} from '@courtmastr/domain';
 import {
   adaptBracketsMatchToLegacyMatch,
   buildMatchStructureMaps,
@@ -67,96 +69,6 @@ function toDate(value: unknown): Date | undefined {
   if (value instanceof Date) return value;
   if (value instanceof Timestamp) return value.toDate();
   return undefined;
-}
-
-function countWins(
-  games: GameScore[],
-  participant1Id: string,
-  participant2Id: string
-): { p1Wins: number; p2Wins: number } {
-  let p1Wins = 0;
-  let p2Wins = 0;
-  for (const game of games) {
-    if (!game.isComplete) continue;
-    if (game.winnerId === participant1Id) p1Wins++;
-    else if (game.winnerId === participant2Id) p2Wins++;
-  }
-  return { p1Wins, p2Wins };
-}
-
-function determineWinner(
-  games: GameScore[],
-  participant1Id: string,
-  participant2Id: string,
-  config: ScoringConfig
-): { isComplete: boolean; winnerId?: string } {
-  const gamesNeeded = getGamesNeeded(config);
-  const { p1Wins, p2Wins } = countWins(games, participant1Id, participant2Id);
-
-  if (p1Wins >= gamesNeeded) return { isComplete: true, winnerId: participant1Id };
-  if (p2Wins >= gamesNeeded) return { isComplete: true, winnerId: participant2Id };
-  return { isComplete: false };
-}
-
-function getPendingGameCompletion(
-  game: GameScore,
-  participant1Id: string,
-  participant2Id: string,
-  config: ScoringConfig
-): { canComplete: boolean; winnerId?: string } {
-  if (game.isComplete) {
-    return { canComplete: false };
-  }
-
-  const validation = validateCompletedGameScore(game.score1, game.score2, config);
-  if (!validation.isValid) {
-    return { canComplete: false };
-  }
-
-  return {
-    canComplete: true,
-    winnerId: game.score1 > game.score2 ? participant1Id : participant2Id,
-  };
-}
-
-export interface AssignmentGateInput {
-  plannedStartAt?: Date;
-  scheduleStatus?: string;
-  publishedAt?: Date;
-  participant1Id?: string;
-  participant2Id?: string;
-  participantsCheckedIn?: boolean;
-}
-
-export interface AssignmentGateOptions {
-  ignoreCheckInGate?: boolean;
-}
-
-export function evaluateAssignmentBlockers(
-  input: AssignmentGateInput,
-  options: AssignmentGateOptions = {}
-): string[] {
-  const blockers: string[] = [];
-
-  if (!input.plannedStartAt) {
-    blockers.push('Blocked: Not scheduled');
-  }
-
-  const isPublished = input.scheduleStatus === 'published' || Boolean(input.publishedAt);
-  if (!isPublished) {
-    blockers.push('Blocked: Not published');
-  }
-
-  if (!input.participant1Id || !input.participant2Id) {
-    blockers.push('Blocked: Players not checked-in');
-    return blockers;
-  }
-
-  if (options.ignoreCheckInGate !== true && input.participantsCheckedIn === false) {
-    blockers.push('Blocked: Players not checked-in');
-  }
-
-  return blockers;
 }
 
 /**

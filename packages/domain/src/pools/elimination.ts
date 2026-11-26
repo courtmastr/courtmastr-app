@@ -1,13 +1,14 @@
 /**
- * usePoolElimination — pure ranking and cut logic for Pool → Elimination.
+ * Pool → Elimination: pure ranking and cut logic.
+ * Moved from src/composables/usePoolElimination.ts (ADR-001 E4).
  *
  * Takes the ranked participant list produced by usePoolLeveling and applies
  * a cut, returning who advances and who is eliminated. All functions are pure
  * and have no side effects, making them straightforward to unit test.
  */
 
-import type { PoolLevelParticipant } from './usePoolLeveling';
-import type { LevelEliminationFormat, QualifierCutMode } from '@/types';
+import type { PoolLevelParticipant } from './leveling';
+import type { LevelEliminationFormat, QualifierCutMode } from './types';
 
 // ---------------------------------------------------------------------------
 // Public types

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
 import { useCheckInHistory } from '@/features/checkin/composables/useCheckInHistory';
-import { formatCheckInDateKey } from '@/features/checkin/utils/checkInDateKey';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 
 const { rows, loading, error, selectedDate, canGoForward, goBack, goForward, refresh } =
   useCheckInHistory();

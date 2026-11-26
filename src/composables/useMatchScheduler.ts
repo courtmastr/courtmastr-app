@@ -26,8 +26,16 @@ import {
   type Participant,
 } from '@/stores/bracketMatchAdapter';
 import { useMatchSlotState } from '@/composables/useMatchSlotState';
-import { computeEpochs, scheduleTimes, saveTimedSchedule, type TimeScheduleConfig } from './useTimeScheduler';
-import { SCHEDULE_DEFAULTS, SCHEDULE_STATUS, SCHEDULE_FIELDS } from '@/scheduling/scheduleRules';
+import { saveTimedSchedule } from './useTimeScheduler';
+import {
+  SCHEDULE_DEFAULTS,
+  SCHEDULE_FIELDS,
+  SCHEDULE_STATUS,
+  computeEpochs,
+  scheduleTimes,
+  type TimeScheduleConfig,
+  type UnscheduledMatch,
+} from '@courtmastr/domain';
 import { logger } from '@/utils/logger';
 
 // ============================================
@@ -51,12 +59,6 @@ export interface ScheduledMatch {
   scheduledTime: Date;
   estimatedEndTime: Date;
   sequence: number;
-}
-
-export interface UnscheduledMatch {
-  matchId: string;
-  reason?: string;
-  details?: Record<string, unknown>;
 }
 
 export interface ScheduleResult {

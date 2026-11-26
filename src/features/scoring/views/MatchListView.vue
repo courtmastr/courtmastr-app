@@ -13,7 +13,7 @@ import FilterBar from '@/components/common/FilterBar.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
 import ScoreCorrectionDialog from '@/features/scoring/components/ScoreCorrectionDialog.vue';
 import type { Match } from '@/types';
-import { resolveMatchScoringConfig } from '@/features/scoring/utils/validation';
+import { resolveMatchScoringConfig } from '@courtmastr/domain';
 
 const route = useRoute();
 const router = useRouter();

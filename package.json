@@ -74,6 +74,7 @@
     "e2e:compat": "npm run e2e:clean && playwright test --project=compat-desktop-chrome --project=compat-desktop-firefox --project=compat-desktop-webkit --project=compat-mobile-chrome --project=compat-mobile-webkit --project=compat-tablet-webkit --project=compat-landscape-chrome"
   },
   "dependencies": {
+    "@courtmastr/domain": "*",
     "@mdi/font": "^7.4.47",
     "brackets-manager": "^1.8.2",
     "brackets-viewer": "^1.9.0",

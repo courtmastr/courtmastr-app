@@ -41,8 +41,7 @@ import type {
   BracketSnapshot,
   BracketRound,
 } from '@/types';
-import { resolveParticipantName } from '@/composables/useLeaderboard';
-import { buildPoolStandingsEntries, toPoolStandingsParticipants } from '@/utils/poolStandings';
+import { buildPoolStandingsEntries, resolveParticipantName, toPoolStandingsParticipants } from '@courtmastr/domain';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 

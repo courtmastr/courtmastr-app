@@ -122,7 +122,8 @@ vi.mock('@/guards/tournamentState', () => ({
   isScoringLocked: () => runtime.currentTournament.state === 'LIVE',
 }));
 
-vi.mock('@/features/scoring/utils/validation', () => ({
+vi.mock('@courtmastr/domain', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@courtmastr/domain')>()),
   sanitizeScoringConfig: (config: Record<string, unknown>) => ({
     gamesPerMatch: Number(config.gamesPerMatch ?? 3),
     pointsToWin: Number(config.pointsToWin ?? 21),

@@ -5,7 +5,7 @@ import {
   type CheckInSearchRow,
   type CheckInStatus,
 } from '@/features/checkin/composables/checkInTypes';
-import { formatCheckInDateKey } from '@/features/checkin/utils/checkInDateKey';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 
 export type ScanInput =
   | { kind: 'registration'; value: string }

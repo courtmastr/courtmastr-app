@@ -4,7 +4,7 @@ import {
   DEFAULT_RANKING_PROGRESSION,
   RANKING_PRESETS,
   resolveRankingPreset,
-} from '@/features/leaderboard/rankingPresets';
+} from '../src';
 
 describe('ranking presets', () => {
   it('defines default preset and progression mode', () => {

@@ -8,7 +8,7 @@ import {
   writeBatch,
   serverTimestamp,
 } from '@/services/firebase';
-import { SCHEDULE_FIELDS, SCHEDULE_STATUS } from './scheduleRules';
+import { SCHEDULE_FIELDS, SCHEDULE_STATUS } from '@courtmastr/domain';
 
 export interface ManualPlannedTimeInput {
   tournamentId: string;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateAssignmentBlockers, type AssignmentGateInput } from '@/stores/matches';
+import { evaluateAssignmentBlockers, type AssignmentGateInput } from '../src';
 
 function makeInput(overrides: Partial<AssignmentGateInput> = {}): AssignmentGateInput {
   return {

@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import type { ComputedRef, Ref } from 'vue';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useTournamentStore } from '@/stores/tournaments';
-import { formatCheckInDateKey } from '@/features/checkin/utils/checkInDateKey';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 
 export interface CheckInHistoryRow {
   registrationId: string;

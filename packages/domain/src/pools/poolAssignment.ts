@@ -4,7 +4,7 @@ import type {
   PoolAssignmentResult,
   PoolAssignmentConfig,
   ShuffledSerpentineOptions,
-} from '@/types/poolAssignment';
+} from './poolAssignmentTypes';
 
 // ============================================
 // Seeded Random Number Generator

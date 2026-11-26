@@ -5,7 +5,7 @@ import {
   buildDefaultPoolMappings,
   type PoolLevelParticipant,
   type PoolSummary,
-} from '@/composables/usePoolLeveling';
+} from '../src';
 
 function makeParticipant(
   registrationId: string,

@@ -9,8 +9,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { resolveMatches } from '@/composables/useLeaderboard';
-import type { ResolvedMatch } from '@/types/leaderboard';
+import { resolveMatches } from '../src';
+import type { ResolvedMatch } from '../src';
 
 // ---------------------------------------------------------------------------
 // Helpers — build realistic Firestore-shaped mock docs

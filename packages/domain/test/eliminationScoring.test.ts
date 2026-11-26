@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { resolveMatchScoringConfig } from '@/features/scoring/utils/validation';
-import type { CategoryScoringSource } from '@/features/scoring/utils/validation';
-import type { ScoringConfig } from '@/types';
+import { resolveMatchScoringConfig } from '../src';
+import type { CategoryScoringSource } from '../src';
+import type { ScoringConfig } from '../src';
 
 const POOL_CONFIG: ScoringConfig = { gamesPerMatch: 1, pointsToWin: 15, mustWinBy: 2, maxPoints: null };
 const ELIM_CONFIG: ScoringConfig = { gamesPerMatch: 3, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 };

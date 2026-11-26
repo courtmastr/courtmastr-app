@@ -44,9 +44,13 @@ vi.mock('@/stores/bracketMatchAdapter', () => ({
 }));
 
 vi.mock('@/composables/useTimeScheduler', () => ({
+  saveTimedSchedule: mockDeps.saveTimedSchedule,
+}));
+
+vi.mock('@courtmastr/domain', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@courtmastr/domain')>()),
   scheduleTimes: mockDeps.scheduleTimes,
   computeEpochs: mockDeps.computeEpochs,
-  saveTimedSchedule: mockDeps.saveTimedSchedule,
 }));
 
 import { useMatchScheduler } from '@/composables/useMatchScheduler';

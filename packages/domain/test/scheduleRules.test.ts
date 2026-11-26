@@ -5,7 +5,7 @@ import {
   SCHEDULE_FIELDS,
   SCHEDULE_RULES,
   SCHEDULE_STATUS,
-} from '@/scheduling/scheduleRules';
+} from '../src';
 
 describe('scheduleRules', () => {
   it('has sensible default values', () => {

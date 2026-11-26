@@ -1,12 +1,12 @@
-import { BADMINTON_CONFIG } from '@/types';
-import type { ScoringConfig } from '@/types';
+import { BADMINTON_CONFIG } from './types';
+import type { ScoringConfig } from './types';
 
-interface GameValidationResult {
+export interface GameValidationResult {
   isValid: boolean;
   message?: string;
 }
 
-interface ScoringSource {
+export interface ScoringSource {
   gamesPerMatch?: number;
   pointsToWin?: number;
   mustWinBy?: number;

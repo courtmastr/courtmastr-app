@@ -7,6 +7,8 @@
     { "path": "./functions" },
     { "path": "./packages/api-types" },
     { "path": "./packages/api-schema" },
-    { "path": "./packages/api-client" }
+    { "path": "./packages/api-client" },
+    { "path": "./packages/domain" },
+    { "path": "./packages/domain/tsconfig.test.json" }
   ]
 }

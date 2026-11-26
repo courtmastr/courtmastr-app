@@ -5,7 +5,7 @@ import {
   matchesToResolvedMatches,
   resolveParticipantName,
   sortWithBWFTiebreaker,
-} from '@/composables/useLeaderboard';
+} from '@courtmastr/domain';
 import {
   FORMAT_LABELS,
   type Category,
@@ -15,6 +15,7 @@ import {
   type Registration,
   type Tournament,
 } from '@/types';
+import { logger } from '@/utils/logger';
 
 export interface HallOfChampionsCard {
   key: string;
@@ -186,7 +187,7 @@ const buildRoundRobinChampion = (input: {
     registration.categoryId === input.category.id
       && ELIGIBLE_REGISTRATION_STATUSES.has(registration.status)
   ));
-  const resolvedMatches = matchesToResolvedMatches(input.matches);
+  const resolvedMatches = matchesToResolvedMatches(input.matches, logger);
 
   if (eligibleRegistrations.length === 0 || resolvedMatches.length === 0) {
     return null;
@@ -198,6 +199,8 @@ const buildRoundRobinChampion = (input: {
     resolvedMatches,
     categoryMap,
     input.players,
+    undefined,
+    logger,
   );
 
   applyEliminationStatus(statsMap, resolvedMatches, input.category.format);

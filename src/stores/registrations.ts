@@ -20,7 +20,7 @@ import {
   httpsCallable,
 } from '@/services/firebase';
 import { convertTimestamps } from '@/utils/firestore';
-import { formatCheckInDateKey } from '@/features/checkin/utils/checkInDateKey';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 import type { Registration, RegistrationStatus, Player } from '@/types';
 import { useAuditStore } from '@/stores/audit';
 import { useAuthStore } from '@/stores/auth';
