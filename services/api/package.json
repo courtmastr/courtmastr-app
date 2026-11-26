@@ -1,0 +1,30 @@
+{
+  "name": "@courtmastr/services-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CourtMastr API runtime (ADR-001 E2): Lambda middleware chain, DynamoDB data layer, handlers and the local HTTP runner.",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "node dev/run.mjs dev/main.ts",
+    "seed": "node dev/run.mjs dev/seed.ts"
+  },
+  "dependencies": {
+    "@courtmastr/domain": "*",
+    "@courtmastr/api-schema": "*",
+    "@courtmastr/api-types": "*",
+    "@aws-lambda-powertools/logger": "^2.37.0",
+    "@aws-sdk/client-dynamodb": "^3.1178.0",
+    "@aws-sdk/lib-dynamodb": "^3.1178.0",
+    "aws-jwt-verify": "^5.2.1"
+  },
+  "devDependencies": {
+    "@courtmastr/ddb-local-fake": "*",
+    "esbuild": "^0.27.2"
+  }
+}

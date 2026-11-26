@@ -1,0 +1,57 @@
+// Shared types for the middleware chain and handlers.
+import type { OperationAuthz, OperationId, RateLimit } from '@courtmastr/api-schema';
+import type { AccessTokenVerifier, VolunteerTokenVerifier } from './auth/verifiers';
+import type { Principal } from './auth/principal';
+import type { Repositories } from './data/repositories';
+import type { Table } from './data/table';
+import type { ApiRequest, ApiResponse } from './http/types';
+import type { Clock, IdSource } from './ids';
+import type { AppLogger } from './logging';
+import type { AuthzContext } from './middleware/authorize';
+import type { IdempotencyHandle } from './middleware/idempotency';
+import type { MembershipCache } from './middleware/membership-cache';
+
+export interface AppDeps {
+  readonly table: Table;
+  readonly repos: Repositories;
+  readonly clock: Clock;
+  readonly ids: IdSource;
+  readonly logger: AppLogger;
+  readonly accessTokens: AccessTokenVerifier;
+  readonly volunteerTokens: VolunteerTokenVerifier;
+  readonly membershipCache: MembershipCache;
+  /**
+   * Per-operation rate-limit overrides (local runner and tests). `null` disables the spec limit.
+   * Production uses exactly the spec's x-courtmastr-rate-limit values.
+   */
+  readonly rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>;
+  /** Salt for hashing source IPs in rate-limit subjects. */
+  readonly ipHashSalt: string;
+}
+
+export interface RequestContext {
+  readonly operationId: OperationId;
+  readonly operation: OperationAuthz;
+  readonly request: ApiRequest;
+  readonly logger: AppLogger;
+  readonly deps: AppDeps;
+  /** Request start time; use it for every timestamp written by this request. */
+  readonly now: Date;
+  principal: Principal;
+  authz: AuthzContext;
+  /** Parsed If-Match version, or null when the header is absent. */
+  ifMatch: number | null;
+  idempotency: IdempotencyHandle | null;
+}
+
+export type Handler = (ctx: RequestContext) => Promise<ApiResponse>;
+
+export interface HandlerDefinition {
+  readonly operationId: OperationId;
+  readonly handle: Handler;
+}
+
+/** Declares the handler of one operation. The module path must be src/handlers/<tag>/<operationId>.ts (checked by api:gen). */
+export const defineHandler = (operationId: OperationId, handle: Handler): HandlerDefinition => ({ operationId, handle });
+
+export type RouteLoaders = Partial<Record<OperationId, () => Promise<HandlerDefinition>>>;

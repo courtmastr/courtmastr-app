@@ -1,0 +1,99 @@
+// TransactWriteItems helper. Each item can name the error to raise when its own condition fails, so a cancelled
+// transaction maps to the precise client error (slug taken, version conflict, last organizer, idempotent replay ...).
+import type { TableKey } from './keys';
+import { isTransactionCanceled, type Item, type Table, type TransactItem } from './table';
+
+type Names = Record<string, string>;
+type Values = Record<string, unknown>;
+
+export interface ConditionParts {
+  readonly condition?: string;
+  readonly names?: Names;
+  readonly values?: Values;
+}
+
+/** Raised by commit() when DynamoDB cancels the transaction; `failedIndex` is the first item whose condition failed. */
+export class TransactionConflictError extends Error {
+  constructor(
+    readonly failedIndex: number,
+    readonly reasons: readonly string[],
+  ) {
+    super(`Transaction cancelled: ${reasons.join(', ')}`);
+    this.name = 'TransactionConflictError';
+  }
+}
+
+type OnFail = () => Error;
+
+interface ExpressionFields {
+  ConditionExpression?: string;
+  ExpressionAttributeNames?: Names;
+  ExpressionAttributeValues?: Values;
+}
+
+const expressionFields = (parts: ConditionParts): ExpressionFields => {
+  const out: ExpressionFields = {};
+  if (parts.condition) out.ConditionExpression = parts.condition;
+  if (parts.names && Object.keys(parts.names).length > 0) out.ExpressionAttributeNames = parts.names;
+  if (parts.values && Object.keys(parts.values).length > 0) out.ExpressionAttributeValues = parts.values;
+  return out;
+};
+
+export class Transaction {
+  private readonly items: TransactItem[] = [];
+  private readonly onFail: (OnFail | undefined)[] = [];
+
+  constructor(private readonly table: Table) {}
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  put(item: Item, parts: ConditionParts = {}, onConditionFailed?: OnFail): this {
+    return this.push({ Put: { TableName: this.table.name, Item: item, ...expressionFields(parts) } }, onConditionFailed);
+  }
+
+  update(key: TableKey, update: string, parts: ConditionParts = {}, onConditionFailed?: OnFail): this {
+    return this.push({ Update: { TableName: this.table.name, Key: { ...key }, UpdateExpression: update, ...expressionFields(parts) } }, onConditionFailed);
+  }
+
+  delete(key: TableKey, parts: ConditionParts = {}, onConditionFailed?: OnFail): this {
+    return this.push({ Delete: { TableName: this.table.name, Key: { ...key }, ...expressionFields(parts) } }, onConditionFailed);
+  }
+
+  conditionCheck(key: TableKey, parts: ConditionParts & { condition: string }, onConditionFailed?: OnFail): this {
+    return this.push(
+      { ConditionCheck: { TableName: this.table.name, Key: { ...key }, ...expressionFields(parts), ConditionExpression: parts.condition } },
+      onConditionFailed,
+    );
+  }
+
+  /** Adds a pre-built item (e.g. the idempotency record from the middleware). */
+  raw(item: TransactItem, onConditionFailed?: OnFail): this {
+    return this.push(item, onConditionFailed);
+  }
+
+  private push(item: TransactItem, onFail?: OnFail): this {
+    if (this.items.length >= 100) throw new Error('A transaction holds at most 100 items');
+    this.items.push(item);
+    this.onFail.push(onFail);
+    return this;
+  }
+
+  /** Commits all items atomically. A cancelled transaction raises the failing item's mapped error, or TransactionConflictError. */
+  async commit(): Promise<void> {
+    if (this.items.length === 0) return;
+    try {
+      await this.table.transactWrite(this.items);
+    } catch (err) {
+      if (!isTransactionCanceled(err)) throw err;
+      const reasons = (err.CancellationReasons ?? []).map((r) => r.Code ?? 'None');
+      const failedIndex = reasons.findIndex((code) => code === 'ConditionalCheckFailed');
+      const mapped = failedIndex >= 0 ? this.onFail[failedIndex] : undefined;
+      if (mapped) throw mapped();
+      throw new TransactionConflictError(failedIndex, reasons);
+    }
+  }
+}
+
+export const transaction = (table: Table): Transaction => new Transaction(table);
