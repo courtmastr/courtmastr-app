@@ -19,6 +19,21 @@ This strategy keeps product velocity high while protecting tournament-day reliab
 3. E2E tests (`e2e`)
    - Validate critical user journeys in browser context.
    - Prioritize organizer setup, scoring, public schedule/scoring, and auth guards.
+   - No fixed sleeps (TO-08): wait for an event or a web-first assertion (`expect(locator)`, `expect.poll`,
+     `expect(...).toPass`, `waitForResponse`, `waitForURL`). `tests/unit/e2e-no-sleeps.test.ts` fails on
+     `waitForTimeout`, `setTimeout`, `sleep(` or `delay(<n>)` anywhere in `e2e/`.
+
+4. Persona journeys (`e2e/personas/*.journey.spec.ts`, Playwright project `personas`)
+   - One end-to-end journey per persona on the local stack (`api:dev` + Vite): platform admin, org organizer,
+     tournament organizer, check-in volunteer (PIN, kiosk), scorekeeper volunteer (PIN, full match with undo and
+     offline replay), player (self-register, own schedule) and anonymous spectator (public pages, no PII in
+     network responses).
+   - Run: `npm run e2e:personas` (or `npx playwright test --project=personas`). CI runs it in the `e2e-local` job.
+
+5. Deployed read-only smoke (`e2e/deployed/*.readonly.spec.ts`, Playwright project `deployed-smoke`)
+   - Read-only checks against a deployed staging/prod URL; every API write is blocked by a route guard.
+   - Run: `SMOKE_BASE_URL=https://<host> [SMOKE_API_URL=...] [SMOKE_TOURNAMENT_SLUG=...] npm run e2e:smoke:deployed`.
+     Skipped when `SMOKE_BASE_URL` is unset. Not wired to CI.
 
 ## Required Verification Gates
 
