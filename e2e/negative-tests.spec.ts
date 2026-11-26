@@ -13,6 +13,9 @@ async function loginAsAdmin(page: import('@playwright/test').Page): Promise<void
 test.describe('Negative Test Cases', () => {
   test.describe('Authentication', () => {
     test('shows an error for invalid credentials', async ({ page }) => {
+      // The local API stack's dev token issuer signs in any email without a password check (ADR-001 4.7);
+      // wrong-credential errors come from Cognito and are covered by the CognitoAuthProvider unit tests.
+      test.skip(process.env.TEST_ENV !== 'production', 'dev issuer has no password check');
       const loginPage = new LoginPage(page);
       await loginPage.goto();
       await loginPage.login('invalid@email.com', 'wrongpassword');

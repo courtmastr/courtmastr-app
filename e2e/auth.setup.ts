@@ -11,6 +11,11 @@ const authDir = join(__dirname, '.auth');
 const testDataFile = join(process.cwd(), 'e2e', '.test-data.json');
 const isVerboseSetupLog = process.env.PW_SEED_VERBOSE === '1';
 const SEED_TIMEOUT_MS = 180_000;
+/**
+ * The SPA reads the migrated areas through the API (E8), so the E2E data is seeded into the local API stack.
+ * The Firebase seed (scripts/seed/local.ts) remains for the Firestore-backed areas until E8 part 2.
+ */
+const SEED_COMMAND = 'npx tsx scripts/seed/api-e2e.ts';
 
 interface ProcessOutputError {
   stdout?: string | Buffer;
@@ -47,7 +52,7 @@ setup('seed test tournament', async () => {
   console.log('Seeding test tournament data...');
   
   try {
-    const result = execSync('npx tsx scripts/seed/local.ts', {
+    const result = execSync(SEED_COMMAND, {
       encoding: 'utf-8',
       timeout: SEED_TIMEOUT_MS,
       cwd: process.cwd(),
@@ -66,8 +71,11 @@ setup('seed test tournament', async () => {
       console.log(result.trim());
     }
     
+    const orgIdMatch = result.match(/Org ID:\s*([a-zA-Z0-9]+)/);
     const testData = {
       tournamentId,
+      backend: 'api',
+      ...(orgIdMatch ? { orgId: orgIdMatch[1] } : {}),
       createdAt: new Date().toISOString(),
     };
     

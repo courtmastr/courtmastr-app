@@ -11,6 +11,9 @@ async function loginAsAdmin(page: import('@playwright/test').Page): Promise<void
 
 test.describe('Edge Cases - Authentication', () => {
   test('shows an auth error for a valid-but-unknown email with special characters', async ({ page }) => {
+    // The local API stack's dev token issuer signs in any email without a password check (ADR-001 4.7);
+    // wrong-credential errors come from Cognito and are covered by the CognitoAuthProvider unit tests.
+    test.skip(process.env.TEST_ENV !== 'production', 'dev issuer has no password check');
     await page.goto('/login');
     await page.getByLabel('Email').fill('test+special@email.com');
     await page.locator('input[type="password"]').fill('password123');

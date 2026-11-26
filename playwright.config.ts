@@ -18,6 +18,42 @@ if (process.env.CI) {
 
 const AUTH_STORAGE = 'e2e/.auth/admin.json';
 
+/**
+ * The SPA signs in and reads tournaments, registrations, check-in, players and orgs through the API (E8), so every
+ * run starts the local API stack: `npm run api:dev` (in-process DynamoDB fake, dev token issuer, /ws, static public
+ * read models) plus Vite with VITE_BACKEND=local, seeded through the API by scripts/seed/api-e2e.ts.
+ *
+ * E2E_BACKEND=hybrid also starts the Firebase emulators, for the areas that still read Firestore until E8 part 2:
+ * brackets, matches, scoring, public views, notifications and audit, and the spec helpers that write Firestore
+ * directly (lifecycle and pool-cut scenarios). See docs/migration/E8_BACKEND_SPLIT.md.
+ */
+const backend = process.env.E2E_BACKEND === 'hybrid' ? 'hybrid' : 'api';
+
+const apiStackServers = [
+  {
+    command: 'npm run api:dev',
+    url: 'http://127.0.0.1:3010/v1/public/health',
+    reuseExistingServer: !process.env.CI,
+    timeout: 120000,
+    // Presigned upload and asset URLs go through the Vite proxy, so the browser stays same-origin.
+    env: { API_PUBLIC_URL: 'http://localhost:3000' },
+  },
+  {
+    command: 'npx vite --port 3000 --strictPort',
+    url: 'http://localhost:3000',
+    reuseExistingServer: !process.env.CI,
+    timeout: 60000,
+    env: { VITE_BACKEND: 'local' },
+  },
+];
+
+const firebaseEmulatorServer = {
+  command: 'npm run emulators',
+  url: 'http://localhost:4000',
+  reuseExistingServer: !process.env.CI,
+  timeout: 120000,
+};
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -188,20 +224,5 @@ export default defineConfig({
       testMatch: [/browser-compat-cache-recovery\.spec\.ts$/],
     },
   ],
-  webServer: isProduction
-    ? undefined 
-    : [
-        {
-          command: 'npm run emulators',
-          url: 'http://localhost:4000',
-          reuseExistingServer: !process.env.CI,
-          timeout: 120000,
-        },
-        {
-          command: 'npm run dev',
-          url: 'http://localhost:3000',
-          reuseExistingServer: !process.env.CI,
-          timeout: 60000,
-        },
-      ],
+  webServer: isProduction ? undefined : backend === 'hybrid' ? [firebaseEmulatorServer, ...apiStackServers] : apiStackServers,
 });

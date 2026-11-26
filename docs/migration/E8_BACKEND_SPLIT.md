@@ -1,0 +1,74 @@
+# E8 backend split: what the SPA reads from the API and what still reads Firestore
+
+Status after E8 part 1. The SPA signs in through an `AuthProvider` and gets every role from `GET /me`. It reads
+and writes the areas below through `src/services/api.ts` (the typed `@courtmastr/api-client`). The areas in the
+second table still use the Firebase SDK until E8 part 2.
+
+## On the API (part 1)
+
+| Area | SPA code | API routes |
+| --- | --- | --- |
+| Sign-in | `src/services/auth/*`, `src/stores/auth.ts` | Cognito (`CognitoAuthProvider`) or the local dev issuer `POST /__dev/token` (`LocalDevAuthProvider`); `GET/POST/PATCH /me` |
+| Route guards | `src/router/index.ts`, `src/guards/tournamentAccess.ts` | memberships from `GET /me`; `GET /tournaments/{id}` for an org admin's tournament org |
+| Users (platform admin) | `src/stores/users.ts` | `GET/PATCH /users`, `PUT /users/{id}/platform-role` |
+| Orgs, members, branding, sponsors, suspension | `src/stores/organizations.ts`, `src/stores/superAdmin.ts` | `/orgs/**`, `/admin/overview`, `/public/orgs/**` |
+| Tournaments, settings, state, team, volunteer PINs, branding | `src/stores/tournaments.ts` (API part) | `/tournaments/{id}`, `/settings`, `/state-transitions`, `/members`, `/volunteer-access/**`, `/branding`, `/sponsors/**` |
+| Categories, levels (read), courts | `src/stores/tournaments.ts` | `/tournaments/{id}/categories/**`, `/levels`, `/courts/**` (maintenance, release) |
+| Players and registrations, import, approval, check-in, no-show, seeds | `src/stores/registrations.ts`, `src/stores/players.ts`, `src/services/playerIdentityService.ts` | `/tournaments/{id}/players/**`, `/registrations/**`, `/registrations/imports`, `/players/**`, `/orgs/{id}/players` |
+| Self-registration (O19) | `src/features/registration/views/SelfRegistrationView.vue` | `POST /tournaments/{id}/self-registrations` (signed-in users only) |
+| Volunteer sessions, kiosk self check-in | `src/stores/volunteerAccess.ts`, `src/features/checkin/composables/useSelfCheckIn.ts` | `/public/volunteer-sessions`, `/volunteer-sessions/current`, `/kiosk/check-in-candidates`, `/kiosk/self-check-ins` |
+| Reviews | `src/stores/reviews.ts`, `src/services/reviewsService.ts` | `/reviews`, `/public/reviews` |
+| Bug reports | `src/components/layout/AppLayout.vue` | `POST /bug-reports` (screenshot as a `bug_screenshot` upload) |
+| Uploads | `src/services/uploads.ts` | `POST /uploads`, presigned `PUT`, `POST /uploads/{id}/complete` |
+
+## Still on Firestore (part 2)
+
+| Area | SPA code |
+| --- | --- |
+| Brackets, pools, levels generation, bracket regeneration | `LEGACY FIRESTORE` section of `src/stores/tournaments.ts`, `src/composables/useBracketGenerator.ts` |
+| Schedule, queue and court assignment | the same section, `src/composables/useMatchScheduler.ts` |
+| Matches, scoring, corrections, walkovers | `src/stores/matches.ts`, scoring views |
+| Public views, leaderboards, standings, player history | `src/features/public/**`, leaderboard composables |
+| Notifications, activities, alerts, announcements, audit log | `src/stores/notifications.ts`, `src/stores/activities.ts`, `src/stores/alerts.ts`, `src/stores/audit.ts` |
+
+A tournament created through the API does not exist in Firestore. Bracket, schedule, scoring and public flows
+therefore do not work for it until part 2 moves those areas. The legacy Firestore code no longer has a Firebase
+Auth user either, so Firestore rules that need `request.auth` refuse it.
+
+## Running locally
+
+```bash
+npm run api:dev                          # :3010, in-process DynamoDB fake, dev issuer, /ws, read models
+API_PUBLIC_URL=http://localhost:3000 npm run api:dev   # same, with upload/asset URLs through the Vite proxy
+VITE_BACKEND=local npx vite --port 3000  # proxies /v1, /__dev and /ws to the API
+npx tsx scripts/seed/api-e2e.ts          # personas, demo-club org, seeded tournament, PINs
+```
+
+Sign in with any of the dev personas (any password): `admin@courtmastr.com` (platform admin),
+`organizer@courtmastr.com`, `scorekeeper@courtmastr.com`, `checkin@courtmastr.com`, `player@courtmastr.com`.
+The seed sets the check-in PIN to `753146` and the scorekeeper PIN to `864205`. PINs must be 6 to 8 digits.
+
+## E2E
+
+`npx playwright test` starts the API stack (`api:dev` + Vite with `VITE_BACKEND=local`), and `e2e/auth.setup.ts`
+seeds it with `scripts/seed/api-e2e.ts`. `E2E_BACKEND=hybrid` also starts the Firebase emulators, for the
+Firestore-backed areas above and the spec helpers that write Firestore directly:
+
+| Needs Firestore (fails on the API stack until part 2) | Why |
+| --- | --- |
+| `feature-scoring` (match control, score correction, scorekeeper flow) | matches and scoring read Firestore |
+| `leaderboard*.spec.ts`, `p0-post-completion-outcomes`, `p0-public-views` (publish schedule) | brackets, schedules and leaderboards read Firestore |
+| `p0-tournament-lifecycle-pool-to-elimination`, `pool-cut-advance`, `p0-org-branding-public-home` | their helpers (`e2e/utils/lifecycle-scenarios.ts`, `pool-cut-scenarios.ts`) seed Firestore with the Firebase SDK; the branding spec also uploads SVGs, which `/uploads` rejects (PNG, JPEG, WebP only) |
+
+## Known gaps
+
+- The volunteer front desk (staff check-in PIN, `/checkin-kiosk`) cannot list registrations or players: the
+  `volunteer:checkin` principal may not call `listRegistrations` (SEC-08), and `check-in-candidates` needs at
+  least 2 characters and returns at most 20 rows. The kiosk list stays empty until a volunteer-scoped list
+  exists or the desk becomes search-first. The `volunteer-checkin.spec.ts` kiosk-action tests fail for this reason.
+- Self-registration: users without a staff role cannot read `GET /tournaments/{id}` and there is no public
+  by-id projection, so the page cannot load the categories for players. A public tournament-by-id read (or the
+  slug read model) is needed.
+- The local dev issuer has no password check, so the wrong-credential E2E tests are skipped outside production.
+- Bug reports from the local stack: the API accepts only `https` page URLs on `appOrigins`, and the local config
+  lists `http://localhost:3002`, not the E2E origin `http://localhost:3000`.

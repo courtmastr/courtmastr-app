@@ -15,7 +15,7 @@ import { test } from '@playwright/test';
 import { getTournamentId } from './utils/test-data';
 import type { Page } from '@playwright/test';
 
-const CHECKIN_PIN = '7531';
+const CHECKIN_PIN = '753146'; // 6-8 digits; matches E2E_PINS.checkin in scripts/seed/api-e2e.ts
 
 // ─── Setup: admin configures the volunteer check-in PIN ──────────────────────
 
