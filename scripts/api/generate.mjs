@@ -253,6 +253,8 @@ const generateAuthzTable = async (doc, operations, ruleset) => {
     '  readonly key: string;',
     '  readonly limit: number;',
     '  readonly windowSeconds: number;',
+    "  /** 'failures': only failed attempts count and the handler keeps the counters. Default: every request counts. */",
+    "  readonly counts?: 'requests' | 'failures';",
     '}',
     '',
     'export interface OperationAuthz {',

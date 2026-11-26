@@ -13,6 +13,8 @@ export interface RateLimit {
   readonly key: string;
   readonly limit: number;
   readonly windowSeconds: number;
+  /** 'failures': only failed attempts count and the handler keeps the counters. Default: every request counts. */
+  readonly counts?: 'requests' | 'failures';
 }
 
 export interface OperationAuthz {
@@ -127,7 +129,7 @@ export const OPERATIONS = {
   getVolunteerAccess: {"operationId":"getVolunteerAccess","method":"GET","path":"/tournaments/{tournamentId}/volunteer-access","tag":"Volunteer access","security":[["cognitoJwt"]],"authz":{"anyOf":["platform:admin","org:admin","tournament:organizer"],"resource":"tournament:{tournamentId}","audit":false},"rateLimit":null,"idempotency":"none","ifMatch":"none"},
   healthCheck: {"operationId":"healthCheck","method":"GET","path":"/public/health","tag":"Public","security":[],"authz":{"anyOf":["public"],"resource":null,"audit":false},"rateLimit":null,"idempotency":"none","ifMatch":"none"},
   importRegistrations: {"operationId":"importRegistrations","method":"POST","path":"/tournaments/{tournamentId}/registrations/imports","tag":"Registrations","security":[["cognitoJwt"]],"authz":{"anyOf":["platform:admin","org:admin","tournament:organizer"],"resource":"tournament:{tournamentId}","audit":true},"rateLimit":null,"idempotency":"required","ifMatch":"none"},
-  issueVolunteerSession: {"operationId":"issueVolunteerSession","method":"POST","path":"/public/volunteer-sessions","tag":"Public","security":[],"authz":{"anyOf":["public"],"resource":null,"audit":false},"rateLimit":{"key":"ip+tournament","limit":5,"windowSeconds":900},"idempotency":"none","ifMatch":"none"},
+  issueVolunteerSession: {"operationId":"issueVolunteerSession","method":"POST","path":"/public/volunteer-sessions","tag":"Public","security":[],"authz":{"anyOf":["public"],"resource":null,"audit":false},"rateLimit":{"key":"ip+tournament","limit":5,"windowSeconds":900,"counts":"failures"},"idempotency":"none","ifMatch":"none"},
   listActivities: {"operationId":"listActivities","method":"GET","path":"/tournaments/{tournamentId}/activities","tag":"Feeds","security":[["cognitoJwt"]],"authz":{"anyOf":["platform:admin","org:admin","tournament:organizer","tournament:scorekeeper","tournament:checkin"],"resource":"tournament:{tournamentId}","audit":false},"rateLimit":null,"idempotency":"none","ifMatch":"none"},
   listAlerts: {"operationId":"listAlerts","method":"GET","path":"/tournaments/{tournamentId}/alerts","tag":"Feeds","security":[["cognitoJwt"]],"authz":{"anyOf":["platform:admin","org:admin","tournament:organizer","tournament:scorekeeper"],"resource":"tournament:{tournamentId}","audit":false},"rateLimit":null,"idempotency":"none","ifMatch":"none"},
   listAnnouncements: {"operationId":"listAnnouncements","method":"GET","path":"/tournaments/{tournamentId}/announcements","tag":"Announcements","security":[["cognitoJwt"]],"authz":{"anyOf":["platform:admin","org:admin","tournament:organizer","tournament:scorekeeper","tournament:checkin"],"resource":"tournament:{tournamentId}","audit":false},"rateLimit":null,"idempotency":"none","ifMatch":"none"},

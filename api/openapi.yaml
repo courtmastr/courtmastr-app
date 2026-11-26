@@ -30,7 +30,7 @@ info:
       - `volunteer:scorekeeper`, `volunteer:checkin`: volunteerSession in `staff` mode whose tournament claim equals the path tournamentId and whose pinRevision is current.
       - `volunteer:kiosk`: a check-in volunteerSession started in `kiosk` mode. It is accepted only by the `/kiosk/*` routes, so an unattended kiosk device cannot use staff check-in or undo routes (SEC-08).
       - `audit: true` means the command writes an AuditLog entry in the same transaction.
-    - `x-courtmastr-rate-limit` declares per-key throttles enforced with a DynamoDB TTL counter, on top of API Gateway stage and route throttling. No WAF by default (fixed monthly cost; optional owner decision).
+    - `x-courtmastr-rate-limit` declares per-key throttles enforced with a DynamoDB TTL counter, on top of API Gateway stage and route throttling. No WAF by default (fixed monthly cost; optional owner decision). `counts: failures` means only failed attempts count (the handler keeps the counters, for example the PIN exchange lockout buckets); the default counts every request.
     - `x-courtmastr-cache` declares CloudFront caching for public read models. `origin: s3-readmodel` means CloudFront serves the projector-written S3 object named in `objectKey` (a CloudFront Function rewrites the path) and no Lambda or DynamoDB call happens; query strings are not part of the cache key and filtering happens in the client. `origin: lambda` is used only where the handler does not read tournament partitions (health, global player search and profile).
     - Public tournament routes are keyed by slug. Every tournament has a slug (generated at create when omitted, backfilled by the migration). Legacy links that carry a tournamentId (`/tournaments/{id}/schedule`, `/overlay/{id}/*`, `/obs/{id}/*`, printed QR codes) resolve through the S3 alias object `public/tid/{tournamentId}.json` = `{slug}`.
 
@@ -2087,7 +2087,8 @@ paths:
       summary: Set, generate, enable or disable a volunteer PIN
       tags:
       - Volunteer access
-      description: 'There is no reveal endpoint: the PIN is stored only as a salted hash. Generate a new one if it is lost.'
+      description: 'There is no reveal endpoint: the PIN is stored only as a salted hash. Generate a new one if it is lost. A generated PIN
+        is returned once and is never stored, not even in the Idempotency-Key record: a replay returns the result without `pin`.'
       security:
       - cognitoJwt: []
       x-courtmastr-authz:
@@ -8504,6 +8505,7 @@ paths:
         key: ip+tournament
         limit: 5
         windowSeconds: 900
+        counts: failures
       requestBody:
         required: true
         content:
@@ -8519,6 +8521,8 @@ paths:
                 $ref: '#/components/schemas/VolunteerSession'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -14441,6 +14445,20 @@ components:
       - registration_reject
       - bracket_generate
       - bracket_delete
+      - tournament_member_add
+      - tournament_member_update
+      - tournament_member_remove
+      - tournament_member_leave
+      - org_member_add
+      - org_member_update
+      - org_member_remove
+      - org_member_leave
+      - platform_role_change
+      - user_update
+      - volunteer_pin_set
+      - volunteer_pin_disable
+      - volunteer_sessions_revoke
+      - volunteer_pin_lockout
     AuditEntityType:
       type: string
       enum:
@@ -14449,6 +14467,10 @@ components:
       - court
       - tournament
       - bracket
+      - tournament_member
+      - org_member
+      - user
+      - volunteer_access
     AuditLog:
       type: object
       description: Written only by the server as a side effect of commands; there is no client write path.

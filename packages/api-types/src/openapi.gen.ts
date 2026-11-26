@@ -622,7 +622,7 @@ export interface paths {
         get?: never;
         /**
          * Set, generate, enable or disable a volunteer PIN
-         * @description There is no reveal endpoint: the PIN is stored only as a salted hash. Generate a new one if it is lost.
+         * @description There is no reveal endpoint: the PIN is stored only as a salted hash. Generate a new one if it is lost. A generated PIN is returned once and is never stored, not even in the Idempotency-Key record: a replay returns the result without `pin`.
          */
         put: operations["setVolunteerPin"];
         post?: never;
@@ -4575,9 +4575,9 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete";
+        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout";
         /** @enum {string} */
-        AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket";
+        AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access";
         /** @description Written only by the server as a side effect of commands; there is no client write path. */
         AuditLog: {
             id: components["schemas"]["Id"];
@@ -11493,6 +11493,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
             429: components["responses"]["TooManyRequests"];
