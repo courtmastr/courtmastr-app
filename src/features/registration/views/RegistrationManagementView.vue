@@ -473,8 +473,7 @@ async function approveRegistration(registrationId: string) {
   try {
     await registrationStore.approveRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id || ''
+      registrationId
     );
     notificationStore.showToast('success', 'Registration approved');
   } catch (error) {
@@ -504,8 +503,7 @@ async function undoCheckInRegistration(registrationId: string) {
   try {
     await registrationStore.undoCheckInRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id || ''
+      registrationId
     );
     notificationStore.showToast('success', 'Check-in undone');
   } catch (error) {
@@ -526,8 +524,7 @@ async function reinstateRegistration(registrationId: string) {
   try {
     await registrationStore.reinstateRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id || ''
+      registrationId
     );
     notificationStore.showToast('success', 'Registration reinstated');
   } catch (error) {
@@ -562,8 +559,7 @@ async function bulkApprove() {
     for (const regId of selectedRegistrations.value) {
       await registrationStore.approveRegistration(
         tournamentId.value,
-        regId,
-        authStore.currentUser?.id || ''
+        regId
       );
     }
     notificationStore.showToast('success', `${selectedRegistrations.value.length} registrations approved`);

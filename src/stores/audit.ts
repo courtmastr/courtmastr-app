@@ -187,9 +187,8 @@ export const useAuditStore = defineStore('audit', () => {
   ): Promise<string> {
     const authStore = useAuthStore();
     const actor = authStore.currentUser;
-    const firebaseUser = authStore.firebaseUser;
 
-    if (!actor || !firebaseUser) {
+    if (!actor) {
       logger.warn('Cannot log audit: no authenticated user');
       return '';
     }
@@ -200,7 +199,7 @@ export const useAuditStore = defineStore('audit', () => {
         {
           tournamentId,
           action,
-          actorId: firebaseUser.uid,
+          actorId: actor.id,
           actorEmail: actor.email || 'unknown',
           actorName: actor.displayName || actor.email || 'Unknown User',
           actorPhotoUrl: actor.photoUrl || null,

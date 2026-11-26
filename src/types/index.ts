@@ -420,7 +420,7 @@ export interface Team {
 // Registration Types
 export interface DailyCheckIn {
   checkedInAt?: Date;
-  source: 'admin' | 'kiosk';
+  source: 'admin' | 'kiosk' | 'volunteer';
   presence?: Record<string, boolean>; // doubles: playerId → present on this day
 }
 
@@ -439,7 +439,7 @@ export interface Registration {
   status: RegistrationStatus;
   isCheckedIn?: boolean; // Fast-path check-in flag (set alongside status='checked_in')
   participantPresence?: Record<string, boolean>; // Per-player presence map used by self check-in kiosk
-  checkInSource?: 'admin' | 'kiosk'; // Origin of latest check-in transition
+  checkInSource?: 'admin' | 'kiosk' | 'volunteer'; // Origin of latest check-in transition
   checkedInAt?: Date; // Timestamp when registration became fully checked in
   dailyCheckIns?: Record<string, DailyCheckIn>; // key: "YYYY-MM-DD" in tournament local timezone (America/Chicago for v1)
   paymentStatus?: PaymentStatus; // Payment tracking

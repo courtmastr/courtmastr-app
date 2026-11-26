@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useAuthStore } from '@/stores/auth';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
 import { useRegistrationStore } from '@/stores/registrations';
+import { useAuthStore } from '@/stores/auth';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
@@ -20,10 +20,10 @@ type FrontDeskTab = 'checkin' | 'history';
 
 const route = useRoute();
 const router = useRouter();
-const authStore = useAuthStore();
 const matchStore = useMatchStore();
 const notificationStore = useNotificationStore();
 const registrationStore = useRegistrationStore();
+const authStore = useAuthStore();
 const tournamentStore = useTournamentStore();
 const { getParticipantName } = useParticipantResolver();
 
@@ -76,8 +76,7 @@ const workflow = useFrontDeskCheckInWorkflow({
   undoCheckInRegistration: async (registrationId: string) => {
     await registrationStore.undoCheckInRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id
+      registrationId
     );
   },
   assignBibNumber: async (registrationId: string, bibNumber: number) => {
@@ -227,8 +226,10 @@ const handleUndoLatestShortcut = async (): Promise<void> => {
 };
 
 onMounted(async () => {
-  await tournamentStore.fetchTournament(tournamentId.value);
-  tournamentStore.subscribeTournament(tournamentId.value);
+  // In volunteer mode the layout loads the tournament from the volunteer session (no staff token).
+  if (authStore.isAuthenticated) {
+    await tournamentStore.fetchTournament(tournamentId.value);
+  }
   registrationStore.subscribeRegistrations(tournamentId.value);
   registrationStore.subscribePlayers(tournamentId.value);
   matchStore.subscribeAllMatches(tournamentId.value);

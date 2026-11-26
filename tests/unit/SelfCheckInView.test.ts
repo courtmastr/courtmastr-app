@@ -10,6 +10,22 @@ const mockDeps = vi.hoisted(() => ({
   fetchTournament: vi.fn(),
   subscribeTournament: vi.fn(),
   unsubscribeTournament: vi.fn(),
+  loadVolunteerTournament: vi.fn(),
+  requestSession: vi.fn(),
+}));
+
+const authRuntime = vi.hoisted(() => ({ isAuthenticated: true, hasKioskSession: false }));
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => authRuntime,
+}));
+
+vi.mock('@/stores/volunteerAccess', () => ({
+  useVolunteerAccessStore: () => ({
+    currentSession: null,
+    hasValidSession: () => authRuntime.hasKioskSession,
+    requestSession: mockDeps.requestSession,
+  }),
 }));
 
 const candidatesRef = ref<SelfCheckInCandidate[]>([]);
@@ -43,6 +59,7 @@ vi.mock('@/stores/tournaments', () => ({
     },
     fetchTournament: mockDeps.fetchTournament,
     subscribeTournament: mockDeps.subscribeTournament,
+    loadVolunteerTournament: mockDeps.loadVolunteerTournament,
     unsubscribeAll: mockDeps.unsubscribeTournament,
   }),
 }));
@@ -104,6 +121,9 @@ describe('SelfCheckInView', () => {
     mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
     mockDeps.subscribeTournament.mockReset();
     mockDeps.unsubscribeTournament.mockReset();
+    mockDeps.requestSession.mockReset();
+    authRuntime.isAuthenticated = true;
+    authRuntime.hasKioskSession = false;
   });
 
   it('loads tournament metadata for branded header rendering', async () => {
@@ -111,8 +131,28 @@ describe('SelfCheckInView', () => {
     await flushPromises();
 
     expect(mockDeps.fetchTournament).toHaveBeenCalledWith('t1');
-    expect(mockDeps.subscribeTournament).toHaveBeenCalledWith('t1');
     expect(wrapper.text()).toContain('CourtMastr');
+  });
+
+  it('asks for the front-desk PIN on an unattended kiosk and starts a kiosk-mode session', async () => {
+    authRuntime.isAuthenticated = false;
+    mockDeps.requestSession.mockResolvedValueOnce({ tournamentId: 't1', role: 'checkin', sessionToken: 'tok', pinRevision: 1, expiresAtMs: Date.now() + 60_000, mode: 'kiosk' });
+    mockDeps.loadVolunteerTournament.mockResolvedValueOnce(undefined);
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(mockDeps.fetchTournament).not.toHaveBeenCalled();
+    const vm = wrapper.vm as unknown as { kioskLocked: boolean; kioskPin: string; unlockKiosk: () => Promise<void> };
+    expect(vm.kioskLocked).toBe(true);
+    vm.kioskPin = '482913';
+    await vm.unlockKiosk();
+
+    expect(mockDeps.requestSession).toHaveBeenCalledWith(expect.objectContaining({
+      tournamentId: 't1',
+      role: 'checkin',
+      pin: '482913',
+      mode: 'kiosk',
+    }));
   });
 
   it('shows waiting-for-partner message when single participant checks in first', async () => {

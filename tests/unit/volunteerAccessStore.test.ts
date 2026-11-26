@@ -1,46 +1,67 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { apiFail, apiOk } from '../setup/mockApi';
 
-const mockDeps = vi.hoisted(() => ({
-  callableFactory: vi.fn(),
-  callableInvoke: vi.fn(),
-}));
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-vi.mock('@/services/firebase', () => ({
-  functions: { __mock: true },
-  httpsCallable: mockDeps.callableFactory,
+vi.mock('@/services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api')>()),
+  api,
 }));
 
 describe('volunteer access store', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     localStorage.clear();
-    mockDeps.callableFactory.mockReset();
-    mockDeps.callableInvoke.mockReset();
-    mockDeps.callableFactory.mockReturnValue(mockDeps.callableInvoke);
+    sessionStorage.clear();
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  it('persists a volunteer session for the matching tournament and role', async () => {
-    mockDeps.callableInvoke.mockResolvedValue({
-      data: {
-        tournamentId: 't1',
-        role: 'checkin',
-        sessionToken: 'signed-token',
-        pinRevision: 2,
-        expiresAtMs: Date.now() + 60_000,
-      },
-    });
+  it('exchanges the PIN for a session kept in sessionStorage only', async () => {
+    api.POST.mockResolvedValueOnce(apiOk({
+      tournamentId: 't1',
+      role: 'checkin',
+      sessionToken: 'signed-token',
+      mode: 'kiosk',
+      pinRevision: 2,
+      expiresAtMs: Date.now() + 60_000,
+    }, 201));
+    api.GET.mockResolvedValueOnce(apiOk({ tournamentId: 't1', role: 'checkin', expiresAtMs: Date.now() + 60_000, tournamentName: 'Spring Open' }));
 
     const { useVolunteerAccessStore } = await import('@/stores/volunteerAccess');
     const store = useVolunteerAccessStore();
 
-    await store.requestSession({
-      tournamentId: 't1',
-      role: 'checkin',
-      pin: '4829',
-    });
+    const session = await store.requestSession({ tournamentId: 't1', role: 'checkin', pin: '482913', mode: 'kiosk' });
 
+    expect(api.POST).toHaveBeenCalledWith('/public/volunteer-sessions', {
+      body: { tournamentId: 't1', role: 'checkin', pin: '482913', mode: 'kiosk', deviceLabel: undefined },
+    });
+    expect(api.GET).toHaveBeenCalledWith('/volunteer-sessions/current', { headers: { Authorization: 'Bearer signed-token' } });
+    expect(session).toMatchObject({ mode: 'kiosk', tournamentName: 'Spring Open' });
     expect(store.hasValidSession('t1', 'checkin')).toBe(true);
-    expect(localStorage.getItem('courtmaster_volunteer_session')).toContain('"role":"checkin"');
+    expect(store.tokenFor('t1', 'checkin')).toBe('signed-token');
+    expect(sessionStorage.getItem('courtmastr.volunteer.session')).toContain('"role":"checkin"');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('does not keep a session when the PIN is rejected', async () => {
+    api.POST.mockResolvedValueOnce(apiFail(401, { code: 'invalid_pin', detail: 'PIN is incorrect' }));
+    const { useVolunteerAccessStore } = await import('@/stores/volunteerAccess');
+    const store = useVolunteerAccessStore();
+
+    await expect(store.requestSession({ tournamentId: 't1', role: 'checkin', pin: '000000' })).rejects.toMatchObject({ status: 401 });
+    expect(store.hasValidSession('t1', 'checkin')).toBe(false);
+  });
+
+  it('signs the session out on the server when cleared', async () => {
+    api.DELETE.mockResolvedValueOnce(apiOk(undefined, 204));
+    const { useVolunteerAccessStore } = await import('@/stores/volunteerAccess');
+    const store = useVolunteerAccessStore();
+    store.setSession({ tournamentId: 't1', role: 'scorekeeper', sessionToken: 'tok', pinRevision: 1, expiresAtMs: Date.now() + 60_000 });
+
+    store.clearSession();
+
+    expect(store.currentSession).toBeNull();
+    expect(api.DELETE).toHaveBeenCalledWith('/volunteer-sessions/current', { headers: { Authorization: 'Bearer tok' } });
   });
 });

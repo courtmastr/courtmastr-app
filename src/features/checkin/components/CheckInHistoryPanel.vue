@@ -30,9 +30,10 @@ function formatTime(date: Date | null): string {
   }).format(date);
 }
 
-function chipColor(source: 'admin' | 'kiosk' | 'partial'): string {
+function chipColor(source: 'admin' | 'kiosk' | 'volunteer' | 'partial'): string {
   if (source === 'admin') return 'primary';
   if (source === 'kiosk') return 'success';
+  if (source === 'volunteer') return 'info';
   return 'warning';
 }
 

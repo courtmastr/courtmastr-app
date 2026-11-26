@@ -1,57 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Registration } from '@/types';
+import { apiOk } from '@tests/setup/mockApi';
 
-const mockDeps = vi.hoisted(() => {
-  const collection = vi.fn();
-  const addDoc = vi.fn();
-  const updateDoc = vi.fn();
-  const doc = vi.fn();
-  const serverTimestamp = vi.fn();
-  const logRegistrationCheckedIn = vi.fn();
-  const logRegistrationCheckedInUndo = vi.fn();
-  const logRegistrationNoShow = vi.fn();
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-  return {
-    collection,
-    addDoc,
-    updateDoc,
-    doc,
-    serverTimestamp,
-    logRegistrationCheckedIn,
-    logRegistrationCheckedInUndo,
-    logRegistrationNoShow,
-  };
-});
+vi.mock('@/services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/services/api')>()), api }));
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     currentUser: { id: 'admin-1', role: 'admin' },
+    isAuthenticated: true,
   }),
-}));
-
-vi.mock('@/stores/audit', () => ({
-  useAuditStore: () => ({
-    logRegistrationCheckedIn: mockDeps.logRegistrationCheckedIn,
-    logRegistrationCheckedInUndo: mockDeps.logRegistrationCheckedInUndo,
-    logRegistrationNoShow: mockDeps.logRegistrationNoShow,
-  }),
-}));
-
-vi.mock('@/services/firebase', () => ({
-  db: { __name: 'mock-db' },
-  collection: mockDeps.collection,
-  doc: mockDeps.doc,
-  getDocs: vi.fn(),
-  addDoc: mockDeps.addDoc,
-  updateDoc: mockDeps.updateDoc,
-  deleteDoc: vi.fn(),
-  query: vi.fn(),
-  where: vi.fn(),
-  orderBy: vi.fn(),
-  onSnapshot: vi.fn(),
-  serverTimestamp: mockDeps.serverTimestamp,
-  writeBatch: vi.fn(),
 }));
 
 const getRegistration = (id: string, status: Registration['status']): Registration => ({
@@ -65,71 +25,75 @@ const getRegistration = (id: string, status: Registration['status']): Registrati
   registeredAt: new Date('2026-01-01T00:00:00.000Z'),
 });
 
+const apiRegistration = (id: string, status: Registration['status']): Record<string, unknown> => ({
+  id,
+  tournamentId: 't1',
+  categoryId: 'cat-1',
+  participantType: 'player',
+  playerId: 'player-1',
+  status,
+  registeredBy: 'admin-1',
+  registeredAt: '2026-01-01T00:00:00.000Z',
+});
+
+const path = (registrationId: string) => ({ path: { tournamentId: 't1', registrationId } });
+
 describe('registration management integration (store transitions)', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockDeps.collection.mockReset().mockImplementation((_db, path: string) => `collection:${path}`);
-    mockDeps.addDoc.mockReset().mockResolvedValue({ id: 'reg-created' });
-    mockDeps.updateDoc.mockReset().mockResolvedValue(undefined);
-    mockDeps.doc.mockReset().mockImplementation(
-      (_db, path: string, id: string) => `doc:${path}/${id}`
-    );
-    mockDeps.serverTimestamp.mockReset().mockReturnValue('SERVER_TS');
-    mockDeps.logRegistrationCheckedIn.mockReset().mockResolvedValue(undefined);
-    mockDeps.logRegistrationCheckedInUndo.mockReset().mockResolvedValue(undefined);
-    mockDeps.logRegistrationNoShow.mockReset().mockResolvedValue(undefined);
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  it('applies registration status transitions and related audit hooks', async () => {
+  it('applies registration status transitions through the registration commands', async () => {
     const { useRegistrationStore } = await import('@/stores/registrations');
     const store = useRegistrationStore();
 
     store.registrations = [
-      getRegistration('reg-1', 'approved'),
-      getRegistration('reg-2', 'approved'),
+      getRegistration('reg-1', 'pending'),
+      getRegistration('reg-2', 'pending'),
       getRegistration('reg-3', 'approved'),
     ];
 
-    await store.approveRegistration('t1', 'reg-1', 'admin-1');
+    api.POST
+      .mockResolvedValueOnce(apiOk(apiRegistration('reg-1', 'approved')))
+      .mockResolvedValueOnce(apiOk(apiRegistration('reg-2', 'rejected')));
+    api.PUT
+      .mockResolvedValueOnce(apiOk(apiRegistration('reg-3', 'checked_in')))
+      .mockResolvedValueOnce(apiOk(apiRegistration('reg-3', 'no_show')));
+    api.DELETE.mockResolvedValueOnce(apiOk(apiRegistration('reg-3', 'approved')));
+
+    await store.approveRegistration('t1', 'reg-1');
     await store.rejectRegistration('t1', 'reg-2');
     await store.checkInRegistration('t1', 'reg-3');
-    await store.undoCheckInRegistration('t1', 'reg-3', 'admin-1');
-    await store.markNoShowRegistration('t1', 'reg-3', 'admin-1');
+    expect(store.registrations.find((r) => r.id === 'reg-3')?.status).toBe('checked_in');
+    await store.undoCheckInRegistration('t1', 'reg-3');
+    await store.markNoShowRegistration('t1', 'reg-3');
 
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'doc:tournaments/t1/registrations/reg-1',
-      expect.objectContaining({
-        status: 'approved',
-        approvedBy: 'admin-1',
-        approvedAt: 'SERVER_TS',
-        updatedAt: 'SERVER_TS',
-      })
+    expect(api.POST).toHaveBeenCalledWith(
+      '/tournaments/{tournamentId}/registrations/{registrationId}/approve',
+      { params: expect.objectContaining(path('reg-1')) },
     );
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'doc:tournaments/t1/registrations/reg-2',
-      expect.objectContaining({
-        status: 'rejected',
-        updatedAt: 'SERVER_TS',
-      })
+    expect(api.POST).toHaveBeenCalledWith(
+      '/tournaments/{tournamentId}/registrations/{registrationId}/reject',
+      expect.objectContaining({ params: expect.objectContaining(path('reg-2')) }),
     );
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'doc:tournaments/t1/registrations/reg-3',
-      expect.objectContaining({
-        status: 'checked_in',
-        updatedAt: 'SERVER_TS',
-      })
+    expect(api.PUT).toHaveBeenCalledWith(
+      '/tournaments/{tournamentId}/registrations/{registrationId}/check-in',
+      expect.objectContaining({ params: expect.objectContaining(path('reg-3')), body: {} }),
+    );
+    expect(api.DELETE).toHaveBeenCalledWith(
+      '/tournaments/{tournamentId}/registrations/{registrationId}/check-in',
+      expect.objectContaining({ params: expect.objectContaining(path('reg-3')) }),
+    );
+    expect(api.PUT).toHaveBeenCalledWith(
+      '/tournaments/{tournamentId}/registrations/{registrationId}/no-show',
+      expect.objectContaining({ params: expect.objectContaining(path('reg-3')) }),
     );
 
-    expect(mockDeps.logRegistrationCheckedIn).toHaveBeenCalledWith(
-      't1',
-      'reg-3',
-      'player-1'
-    );
-    expect(mockDeps.logRegistrationCheckedInUndo).toHaveBeenCalledWith(
-      't1',
-      'reg-3',
-      'player-1'
-    );
-    expect(mockDeps.logRegistrationNoShow).toHaveBeenCalled();
+    expect(store.registrations.map((r) => [r.id, r.status])).toEqual([
+      ['reg-1', 'approved'],
+      ['reg-2', 'rejected'],
+      ['reg-3', 'no_show'],
+    ]);
   });
 });

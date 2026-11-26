@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 
 const runtime = {
-  authUser: null as null | { email?: string; displayName?: string },
-  firebaseUser: null as null | { uid: string },
+  authUser: null as null | { id?: string; email?: string; displayName?: string },
 };
 
 const mockDeps = vi.hoisted(() => {
@@ -33,7 +32,6 @@ const mockDeps = vi.hoisted(() => {
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     currentUser: runtime.authUser,
-    firebaseUser: runtime.firebaseUser,
   }),
 }));
 
@@ -58,7 +56,6 @@ describe('audit store', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     runtime.authUser = null;
-    runtime.firebaseUser = null;
     mockDeps.addDoc.mockReset();
     mockDeps.getDocs.mockReset();
   });
@@ -81,10 +78,10 @@ describe('audit store', () => {
 
   it('writes actor metadata and returns audit id when user is authenticated', async () => {
     runtime.authUser = {
+      id: 'uid-1',
       email: 'admin@courtmaster.local',
       displayName: 'Admin User',
     };
-    runtime.firebaseUser = { uid: 'uid-1' };
     mockDeps.addDoc.mockResolvedValueOnce({ id: 'audit-1' });
 
     const { useAuditStore } = await import('@/stores/audit');

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { usePlayersStore } from '@/stores/players';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
@@ -12,6 +12,15 @@ const { execute, loading } = useAsyncOperation();
 const router = useRouter();
 
 onMounted(() => execute(() => playersStore.fetchPlayers()));
+
+// Signed-out visitors search the public registry by name (the list is not browsable without a query).
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+watch(search, (value) => {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    void execute(() => playersStore.fetchPlayers(value.trim() || undefined));
+  }, 300);
+});
 
 const goToProfile = (playerId: string): void => {
   router.push({ name: 'player-profile', params: { playerId } });

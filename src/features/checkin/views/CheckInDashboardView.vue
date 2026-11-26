@@ -3,7 +3,6 @@ import { ref, computed, onMounted, onUnmounted, useTemplateRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useRegistrationStore } from '@/stores/registrations';
-import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import CheckInList from '@/features/checkin/components/CheckInList.vue';
@@ -14,7 +13,6 @@ const route = useRoute();
 const router = useRouter();
 const tournamentStore = useTournamentStore();
 const registrationStore = useRegistrationStore();
-const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
 const { getParticipantName } = useParticipantResolver();
 
@@ -192,8 +190,7 @@ async function handleUndo(registrationId: string): Promise<void> {
   try {
     await registrationStore.undoCheckInRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id
+      registrationId
     );
     notificationStore.showToast('success', 'Check-in removed');
   } catch (error) {
@@ -205,8 +202,7 @@ async function handleRestore(registrationId: string): Promise<void> {
   try {
     await registrationStore.undoNoShowRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id
+      registrationId
     );
     notificationStore.showToast('success', 'Participant restored');
   } catch (error) {
@@ -218,8 +214,7 @@ async function handleMarkNoShow(registrationId: string): Promise<void> {
   try {
     await registrationStore.markNoShowRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id
+      registrationId
     );
     notificationStore.showToast('success', `${getParticipantName(registrationId)} marked as no-show`);
   } catch (error) {

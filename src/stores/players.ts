@@ -1,88 +1,73 @@
-// Global Player Store — find-or-create by email, cross-tournament player identity
+// Global Player Store — the platform player directory on the CourtMastr API (GET/POST /players, org rosters,
+// GET/PATCH /players/{id}). The server owns identity matching (find-or-create by email).
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import {
-  db,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  updateDoc,
-  runTransaction,
-  orderBy,
-  query,
-  onSnapshot,
-  serverTimestamp,
-} from '@/services/firebase';
-import { convertTimestamps } from '@/utils/firestore';
+import { api, call, collectPages, newIdempotencyKey } from '@/services/api';
+import { mapGlobalPlayer, mapPlayerSummary } from '@/services/apiMappers';
+import { useAuthStore } from '@/stores/auth';
 import type { GlobalPlayer } from '@/types';
 import { logger } from '@/utils/logger';
+
+const PUBLIC_SEARCH_MIN_LENGTH = 2;
+
+const splitDisplayName = (displayName: string): Pick<GlobalPlayer, 'firstName' | 'lastName'> => {
+  const [firstName = '', ...rest] = displayName.trim().split(/\s+/);
+  return { firstName, lastName: rest.join(' ') };
+};
 
 export const usePlayersStore = defineStore('players', () => {
   const players = ref<GlobalPlayer[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
-  let unsubscribeFn: (() => void) | null = null;
 
-  /**
-   * Find an existing global player by email, or create a new one.
-   * Uses runTransaction for atomic check-then-write (batch cannot read).
-   * Returns the globalPlayerId.
-   */
+  const sortByName = (list: GlobalPlayer[]): GlobalPlayer[] =>
+    [...list].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
+
+  /** Returns the platform player id for this email, creating the player when none exists. */
   const findOrCreateByEmail = async (
     email: string,
     data: Pick<GlobalPlayer, 'firstName' | 'lastName' | 'phone' | 'skillLevel'>
   ): Promise<string> => {
-    const emailNormalized = email.toLowerCase().trim();
-    const indexRef = doc(db, 'playerEmailIndex', emailNormalized);
-
-    return runTransaction(db, async (transaction) => {
-      const indexSnap = await transaction.get(indexRef);
-
-      if (indexSnap.exists()) {
-        // Global player already exists — return their ID
-        return indexSnap.data().playerId as string;
-      }
-
-      // Create new global player
-      const newPlayerRef = doc(collection(db, 'players'));
-      const now = serverTimestamp();
-
-      transaction.set(newPlayerRef, {
-        id: newPlayerRef.id,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email,
-        emailNormalized,
-        phone: data.phone ?? null,
-        skillLevel: data.skillLevel ?? null,
-        userId: null,
-        isActive: true,
-        isVerified: false,
-        createdAt: now,
-        updatedAt: now,
-        stats: {
-          overall: { wins: 0, losses: 0, gamesPlayed: 0, tournamentsPlayed: 0 },
+    const player = await call(
+      api.POST('/players', {
+        params: { header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: {
+          firstName: data.firstName,
+          lastName: data.lastName,
+          email: email.trim(),
+          phone: data.phone ?? undefined,
+          skillLevel: data.skillLevel ?? undefined,
         },
-      });
-
-      transaction.set(indexRef, {
-        playerId: newPlayerRef.id,
-        createdAt: now,
-      });
-
-      return newPlayerRef.id;
-    });
+      }),
+      { toast: 'Failed to save player' },
+    );
+    return player.id;
   };
 
-  const fetchPlayers = async (): Promise<void> => {
+  /** Signed-in staff search the directory; the public page searches the public projection (q required). */
+  const fetchPlayers = async (q?: string): Promise<void> => {
     loading.value = true;
     error.value = null;
     try {
-      const q = query(collection(db, 'players'), orderBy('lastName'), orderBy('firstName'));
-      const snap = await getDocs(q);
-      players.value = snap.docs.map((d) =>
-        convertTimestamps({ id: d.id, ...d.data() }) as GlobalPlayer
+      const authStore = useAuthStore();
+      if (authStore.isAuthenticated) {
+        const items = await collectPages(
+          (cursor) => call(api.GET('/players', { params: { query: { cursor, limit: 100, q: q || undefined } } }), { toast: false }),
+          10,
+        );
+        players.value = sortByName(items.map(mapPlayerSummary));
+        return;
+      }
+      const term = q?.trim() ?? '';
+      if (term.length < PUBLIC_SEARCH_MIN_LENGTH) {
+        players.value = [];
+        return;
+      }
+      const page = await call(api.GET('/public/players', { params: { query: { q: term, limit: 100 } } }), { toast: false });
+      players.value = sortByName(
+        page.items.map((p) => ({
+          ...mapPlayerSummary({ id: p.id, ...splitDisplayName(p.displayName), isVerified: p.isVerified }),
+        })),
       );
     } catch (err) {
       error.value = 'Failed to fetch players';
@@ -92,14 +77,9 @@ export const usePlayersStore = defineStore('players', () => {
     }
   };
 
+  /** Lists are REST with refetch on navigation (ADR-001 4.5). */
   const subscribePlayers = (): void => {
-    if (unsubscribeFn) return;
-    const q = query(collection(db, 'players'), orderBy('lastName'), orderBy('firstName'));
-    unsubscribeFn = onSnapshot(q, (snap) => {
-      players.value = snap.docs.map((d) =>
-        convertTimestamps({ id: d.id, ...d.data() }) as GlobalPlayer
-      );
-    });
+    void fetchPlayers();
   };
 
   const getPlayerById = (id: string): GlobalPlayer | undefined =>
@@ -107,10 +87,22 @@ export const usePlayersStore = defineStore('players', () => {
 
   const updatePlayer = async (id: string, updates: Partial<GlobalPlayer>): Promise<void> => {
     try {
-      await updateDoc(doc(db, 'players', id), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
+      const updated = await call(
+        api.PATCH('/players/{playerId}', {
+          params: { path: { playerId: id } },
+          body: {
+            firstName: updates.firstName,
+            lastName: updates.lastName,
+            email: updates.email === undefined ? undefined : updates.email || null,
+            phone: updates.phone === undefined ? undefined : updates.phone || null,
+            skillLevel: updates.skillLevel === undefined ? undefined : updates.skillLevel ?? null,
+          },
+        }),
+        { toast: false },
+      );
+      const mapped = mapGlobalPlayer(updated);
+      const index = players.value.findIndex((p) => p.id === id);
+      if (index !== -1) players.value.splice(index, 1, mapped);
     } catch (err) {
       logger.error('Error updating player:', err);
       throw err;
@@ -119,47 +111,25 @@ export const usePlayersStore = defineStore('players', () => {
 
   const fetchPlayerById = async (id: string): Promise<GlobalPlayer | null> => {
     try {
-      const snap = await getDoc(doc(db, 'players', id));
-      if (!snap.exists()) return null;
-      return convertTimestamps({ id: snap.id, ...snap.data() }) as GlobalPlayer;
+      return mapGlobalPlayer(
+        await call(api.GET('/players/{playerId}', { params: { path: { playerId: id } } }), { toast: false, quietStatuses: [404] }),
+      );
     } catch (err) {
+      if ((err as { status?: number }).status === 404) return null;
       logger.error('Error fetching player:', err);
       throw err;
     }
   };
 
-  const fetchOrgPlayers = async (orgTournamentIds: string[]): Promise<void> => {
-    if (orgTournamentIds.length === 0) {
-      players.value = [];
-      return;
-    }
+  /** Players who took part in the org's tournaments (GET /orgs/{orgId}/players). */
+  const fetchOrgPlayers = async (orgId: string): Promise<void> => {
     loading.value = true;
     error.value = null;
     try {
-      // Collect unique globalPlayerIds from all tournament player mirrors
-      const seenIds = new Set<string>();
-      await Promise.all(
-        orgTournamentIds.map(async (tournamentId) => {
-          const snap = await getDocs(collection(db, 'tournaments', tournamentId, 'players'));
-          snap.docs.forEach((d) => {
-            const gid = (d.data().globalPlayerId as string) || d.id;
-            seenIds.add(gid);
-          });
-        })
+      const items = await collectPages((cursor) =>
+        call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), { toast: false }),
       );
-
-      if (seenIds.size === 0) {
-        players.value = [];
-        return;
-      }
-
-      // Fetch global player records
-      const playerDocs = await Promise.all(
-        Array.from(seenIds).map((id) => getDoc(doc(db, 'players', id)))
-      );
-      players.value = playerDocs
-        .filter((d) => d.exists())
-        .map((d) => convertTimestamps({ id: d.id, ...d.data() }) as GlobalPlayer);
+      players.value = sortByName(items.map(mapPlayerSummary));
     } catch (err) {
       error.value = 'Failed to fetch org players';
       logger.error('Error fetching org players:', err);
@@ -169,8 +139,7 @@ export const usePlayersStore = defineStore('players', () => {
   };
 
   const unsubscribe = (): void => {
-    unsubscribeFn?.();
-    unsubscribeFn = null;
+    // Nothing to tear down: players are fetched, not streamed.
   };
 
   return {

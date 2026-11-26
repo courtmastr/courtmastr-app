@@ -6,6 +6,8 @@ import { rankItemsByQuery } from '@/features/checkin/composables/checkInSearchUt
 import { useActiveIndexNavigation } from '@/features/checkin/composables/useActiveIndexNavigation';
 import { useSelfCheckIn } from '@/features/checkin/composables/useSelfCheckIn';
 import { useTournamentStore } from '@/stores/tournaments';
+import { useAuthStore } from '@/stores/auth';
+import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import BrandLogo from '@/components/common/BrandLogo.vue';
 import { BRAND_NAME } from '@/constants/branding';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
@@ -15,6 +17,39 @@ const route = useRoute();
 const tournamentStore = useTournamentStore();
 const tournamentId = computed(() => String(route.params.tournamentId || ''));
 const tournament = computed(() => tournamentStore.currentTournament);
+const authStore = useAuthStore();
+const volunteerAccessStore = useVolunteerAccessStore();
+
+// An unattended kiosk unlocks with the check-in PIN in kiosk mode: that session only reaches the /kiosk routes.
+const kioskLocked = computed(() =>
+  !authStore.isAuthenticated && !volunteerAccessStore.hasValidSession(tournamentId.value, 'checkin'));
+const kioskPin = ref('');
+const kioskUnlocking = ref(false);
+const kioskError = ref<string | null>(null);
+
+const unlockKiosk = async (): Promise<void> => {
+  if (!kioskPin.value.trim()) return;
+  kioskUnlocking.value = true;
+  kioskError.value = null;
+  try {
+    const session = await volunteerAccessStore.requestSession({
+      tournamentId: tournamentId.value,
+      role: 'checkin',
+      pin: kioskPin.value.trim(),
+      mode: 'kiosk',
+      deviceLabel: 'Self check-in kiosk',
+    });
+    kioskPin.value = '';
+    await tournamentStore.loadVolunteerTournament(tournamentId.value, session).catch((err: unknown) => {
+      logger.warn('Could not load tournament header for the kiosk', err);
+    });
+  } catch (err) {
+    logger.error('Error unlocking the self check-in kiosk:', err);
+    kioskError.value = err instanceof Error ? err.message : 'Could not unlock the kiosk';
+  } finally {
+    kioskUnlocking.value = false;
+  }
+};
 
 usePublicPageMetadata({
   title: 'Self Check-In',
@@ -197,8 +232,12 @@ const checkInMeAndPartner = async (): Promise<void> => {
 
 onMounted(async () => {
   try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-    tournamentStore.subscribeTournament(tournamentId.value);
+    const session = volunteerAccessStore.currentSession;
+    if (authStore.isAuthenticated) {
+      await tournamentStore.fetchTournament(tournamentId.value);
+    } else if (session && session.tournamentId === tournamentId.value && session.role === 'checkin') {
+      await tournamentStore.loadVolunteerTournament(tournamentId.value, session);
+    }
   } catch (err) {
     logger.error('Error loading tournament for self check-in header:', err);
   }
@@ -243,6 +282,51 @@ onUnmounted(() => {
           lg="7"
         >
           <v-card
+            v-if="kioskLocked"
+            rounded="lg"
+            elevation="2"
+            data-testid="kiosk-unlock"
+          >
+            <v-card-title class="text-h5 font-weight-bold">
+              Unlock Self Check-In
+            </v-card-title>
+            <v-card-subtitle>
+              A staff member enters the front-desk PIN to start this kiosk.
+            </v-card-subtitle>
+            <v-card-text>
+              <v-alert
+                v-if="kioskError"
+                type="error"
+                variant="tonal"
+                class="mb-3"
+              >
+                {{ kioskError }}
+              </v-alert>
+              <v-form @submit.prevent="unlockKiosk">
+                <v-text-field
+                  v-model="kioskPin"
+                  label="Front-desk PIN"
+                  type="password"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  variant="outlined"
+                  :disabled="kioskUnlocking"
+                />
+                <v-btn
+                  type="submit"
+                  color="primary"
+                  block
+                  :loading="kioskUnlocking"
+                  :disabled="!kioskPin.trim() || kioskUnlocking"
+                >
+                  Unlock Kiosk
+                </v-btn>
+              </v-form>
+            </v-card-text>
+          </v-card>
+
+          <v-card
+            v-else
             rounded="lg"
             elevation="2"
           >

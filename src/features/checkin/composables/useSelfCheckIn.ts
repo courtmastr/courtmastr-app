@@ -1,6 +1,12 @@
+// Self check-in kiosk (ADR-001 E5): candidate search and submission through the /kiosk routes. The kiosk projection
+// carries no player IDs (SEC-08), so participants are addressed by key: 'player' and 'partner'.
 import { ref } from 'vue';
-import { functions, httpsCallable } from '@/services/firebase';
+import { api, call, newIdempotencyKey, volunteerAuth, type Schema } from '@/services/api';
+import { useAuthStore } from '@/stores/auth';
+import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { logger } from '@/utils/logger';
+
+type ParticipantKey = 'player' | 'partner';
 
 export interface SelfCheckInCandidate {
   registrationId: string;
@@ -8,13 +14,11 @@ export interface SelfCheckInCandidate {
   categoryName: string;
   displayName: string;
   partnerName: string;
+  /** The participant key ('player'), standing in for the player id the kiosk never sees. */
   playerId: string | null;
+  /** 'partner' for a doubles team, otherwise null. */
   partnerPlayerId: string | null;
   status: string;
-}
-
-interface SearchSelfCheckInCandidatesResponse {
-  candidates?: SelfCheckInCandidate[];
 }
 
 export interface SubmitSelfCheckInResult {
@@ -27,8 +31,26 @@ export interface SubmitSelfCheckInResult {
 
 export interface SubmitSelfCheckInInput {
   registrationId: string;
+  /** Participant keys from the candidate ('player', 'partner'). */
   participantIds: string[];
 }
+
+const isParticipantKey = (value: string): value is ParticipantKey => value === 'player' || value === 'partner';
+
+export const toSelfCheckInCandidate = (candidate: Schema<'SelfCheckInCandidate'>): SelfCheckInCandidate => {
+  const player = candidate.participants.find((p) => p.participantKey === 'player');
+  const partner = candidate.participants.find((p) => p.participantKey === 'partner');
+  return {
+    registrationId: candidate.registrationId,
+    categoryId: '',
+    categoryName: candidate.categoryName ?? '',
+    displayName: partner ? candidate.displayName : player?.displayName ?? candidate.displayName,
+    partnerName: partner?.displayName ?? '',
+    playerId: 'player',
+    partnerPlayerId: partner ? 'partner' : null,
+    status: candidate.checkedIn ? 'checked_in' : 'approved',
+  };
+};
 
 export const useSelfCheckIn = (tournamentId: string) => {
   const candidates = ref<SelfCheckInCandidate[]>([]);
@@ -37,8 +59,12 @@ export const useSelfCheckIn = (tournamentId: string) => {
   const error = ref<string | null>(null);
   const lastResult = ref<SubmitSelfCheckInResult | null>(null);
 
-  const searchSelfCheckInCandidates = httpsCallable(functions, 'searchSelfCheckInCandidates');
-  const submitSelfCheckIn = httpsCallable(functions, 'submitSelfCheckIn');
+  /** Staff use their own token; an unattended kiosk uses its check-in volunteer session. */
+  const authHeaders = (): { Authorization: string } | undefined => {
+    if (useAuthStore().isAuthenticated) return undefined;
+    const token = useVolunteerAccessStore().tokenFor(tournamentId, 'checkin');
+    return token ? volunteerAuth(token) : undefined;
+  };
 
   const search = async (query: string): Promise<void> => {
     const normalized = query.trim();
@@ -51,9 +77,14 @@ export const useSelfCheckIn = (tournamentId: string) => {
     error.value = null;
 
     try {
-      const response = await searchSelfCheckInCandidates({ tournamentId, query: normalized });
-      const data = response.data as SearchSelfCheckInCandidatesResponse;
-      candidates.value = data.candidates ?? [];
+      const page = await call(
+        api.GET('/tournaments/{tournamentId}/kiosk/check-in-candidates', {
+          params: { path: { tournamentId }, query: { q: normalized } },
+          headers: authHeaders(),
+        }),
+        { toast: false },
+      );
+      candidates.value = page.items.map(toSelfCheckInCandidate);
     } catch (err) {
       logger.error('Self check-in search failed:', err);
       error.value = 'Unable to search participants right now.';
@@ -68,14 +99,25 @@ export const useSelfCheckIn = (tournamentId: string) => {
     error.value = null;
 
     try {
-      const response = await submitSelfCheckIn({
-        tournamentId,
-        registrationId: input.registrationId,
-        participantIds: input.participantIds,
-      });
-      const result = response.data as SubmitSelfCheckInResult;
-      lastResult.value = result;
-      return result;
+      const participants = input.participantIds.filter(isParticipantKey);
+      const result = await call(
+        api.POST('/tournaments/{tournamentId}/kiosk/self-check-ins', {
+          params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+          body: { registrationId: input.registrationId, participants },
+          headers: authHeaders(),
+        }),
+        { toast: false },
+      );
+      const presence = result.participants ?? participants.map((key) => ({ participantKey: key, present: true }));
+      const mapped: SubmitSelfCheckInResult = {
+        registrationId: result.registrationId,
+        status: result.checkedIn ? 'checked_in' : 'approved',
+        waitingForPartner: !result.checkedIn && presence.some((p) => !p.present),
+        requiredParticipantIds: presence.map((p) => p.participantKey),
+        presentParticipantIds: presence.filter((p) => p.present).map((p) => p.participantKey),
+      };
+      lastResult.value = mapped;
+      return mapped;
     } catch (err) {
       logger.error('Self check-in submit failed:', err);
       error.value = 'Unable to complete check-in right now.';

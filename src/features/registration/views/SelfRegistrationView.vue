@@ -33,16 +33,6 @@ usePublicPageMetadata({
 const { loading, execute } = useAsyncOperation<void>();
 const submitted = ref(false);
 
-interface RegistrationDraft {
-  tournamentId: string;
-  categoryId: string;
-  participantType: 'player';
-  playerId: string;
-  status: 'pending' | 'approved';
-  registeredBy: string;
-  partnerPlayerId?: string;
-}
-
 // Form
 const firstName = ref('');
 const lastName = ref('');
@@ -85,7 +75,12 @@ const doublesCategories = computed(() => {
 const needsPartner = computed(() => doublesCategories.value.length > 0);
 
 onMounted(async () => {
-  await tournamentStore.fetchTournament(tournamentId.value);
+  try {
+    await tournamentStore.fetchTournament(tournamentId.value);
+  } catch (err) {
+    // Players without a staff role cannot read the staff tournament view (see docs/migration/E8_BACKEND_SPLIT.md).
+    logger.warn('Tournament details unavailable for self-registration', err);
+  }
 });
 
 function parseFullName(value: string): { firstName: string; lastName: string } | null {
@@ -142,49 +137,23 @@ async function searchPartnerPlayerCandidates(): Promise<void> {
 async function submitRegistration() {
   await execute(
     async () => {
-      // Create player record
-      const playerId = await registrationStore.addPlayer(tournamentId.value, {
-        firstName: firstName.value,
-        lastName: lastName.value,
-        email: email.value,
-        phone: phone.value,
-        userId: authStore.currentUser?.id,
-      }, PLAYER_IDENTITY_V2 ? selectedCandidate.value : undefined);
-
-      // Create partner if needed
-      let partnerPlayerId: string | undefined;
-      if (needsPartner.value && partnerName.value) {
-        const parsedPartnerName = parseFullName(partnerName.value);
-        const pFirstName = parsedPartnerName?.firstName ?? partnerName.value.trim();
-        const pLastName = parsedPartnerName?.lastName ?? '';
-        partnerPlayerId = await registrationStore.addPlayer(tournamentId.value, {
-          firstName: pFirstName,
-          lastName: pLastName,
-          email: partnerEmail.value,
-        }, PLAYER_IDENTITY_V2 ? partnerSelectedCandidate.value : undefined);
-      }
-
-      // Create registrations for each selected category
-      const requiresApproval = tournament.value?.settings.requireApproval ?? true;
+      // O19: the signed-in caller is the primary player; the server links their profile. One category per call.
+      const parsedPartnerName = needsPartner.value && partnerName.value ? parseFullName(partnerName.value) : null;
+      const partner = parsedPartnerName
+        ? {
+            firstName: parsedPartnerName.firstName,
+            lastName: parsedPartnerName.lastName || parsedPartnerName.firstName,
+            email: partnerEmail.value.trim() || undefined,
+          }
+        : undefined;
 
       for (const categoryId of selectedCategories.value) {
         const category = categories.value.find((c) => c.id === categoryId);
         const isDoubles = category?.type === 'doubles' || category?.type === 'mixed_doubles';
-
-        const registrationData: RegistrationDraft = {
-          tournamentId: tournamentId.value,
+        await registrationStore.selfRegister(tournamentId.value, {
           categoryId,
-          participantType: 'player',
-          playerId,
-          status: requiresApproval ? 'pending' : 'approved',
-          registeredBy: authStore.currentUser?.id || playerId,
-        };
-
-        if (isDoubles && partnerPlayerId) {
-          registrationData.partnerPlayerId = partnerPlayerId;
-        }
-
-        await registrationStore.createRegistration(tournamentId.value, registrationData);
+          partner: isDoubles ? partner : undefined,
+        });
       }
 
       submitted.value = true;

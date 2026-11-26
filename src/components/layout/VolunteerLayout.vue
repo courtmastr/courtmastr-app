@@ -5,6 +5,7 @@ import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
+import { useAuthStore } from '@/stores/auth';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -12,6 +13,7 @@ const route = useRoute();
 const router = useRouter();
 const tournamentStore = useTournamentStore();
 const volunteerAccessStore = useVolunteerAccessStore();
+const authStore = useAuthStore();
 const tournament = computed(() => tournamentStore.currentTournament);
 const { tournamentLogoUrl } = useTournamentBranding(tournament);
 
@@ -27,13 +29,18 @@ const tournamentName = computed(() => {
 });
 
 watch(
-  () => route.params.tournamentId as string | undefined,
-  async (routeTournamentId) => {
+  () => [route.params.tournamentId as string | undefined, volunteerAccessStore.currentSession?.sessionToken] as const,
+  async ([routeTournamentId]) => {
     if (!routeTournamentId) return;
     if (tournamentStore.currentTournament?.id === routeTournamentId) return;
 
     try {
-      await tournamentStore.fetchTournament(routeTournamentId);
+      const volunteerSession = volunteerAccessStore.currentSession;
+      if (authStore.isAuthenticated) {
+        await tournamentStore.fetchTournament(routeTournamentId);
+      } else if (volunteerSession && volunteerSession.tournamentId === routeTournamentId) {
+        await tournamentStore.loadVolunteerTournament(routeTournamentId, volunteerSession);
+      }
     } catch (error) {
       logger.error('Error loading tournament branding for volunteer layout:', error);
     }

@@ -19,11 +19,9 @@ const { execute, loading } = useAsyncOperation();
 
 function load() {
   return execute(async () => {
-    const activeOrgId = authStore.currentUser?.activeOrgId;
-    if (activeOrgId) {
-      await orgStore.fetchOrgTournaments(activeOrgId);
-      const tournamentIds = orgStore.orgTournaments.map((t) => t.id);
-      await playersStore.fetchOrgPlayers(tournamentIds);
+    const activeOrgId = orgStore.currentOrg?.id ?? authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId;
+    if (activeOrgId && !authStore.isSuperAdmin) {
+      await playersStore.fetchOrgPlayers(activeOrgId);
     } else {
       await playersStore.fetchPlayers();
     }

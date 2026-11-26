@@ -3,11 +3,9 @@ import { createPinia, setActivePinia } from 'pinia';
 
 const runtime = {
   authUser: {
+    id: 'uid-1',
     email: 'admin@courtmaster.local',
     displayName: 'Admin User',
-  },
-  firebaseUser: {
-    uid: 'uid-1',
   },
 };
 
@@ -55,7 +53,6 @@ const mockDeps = vi.hoisted(() => {
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     currentUser: runtime.authUser,
-    firebaseUser: runtime.firebaseUser,
   }),
 }));
 

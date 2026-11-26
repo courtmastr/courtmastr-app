@@ -1,46 +1,39 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiOk } from '../setup/mockApi';
 
-const mockDeps = vi.hoisted(() => ({
-  callableFactory: vi.fn(),
-  callableInvoke: vi.fn(),
-}));
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-vi.mock('@/services/firebase', () => ({
-  functions: { __mock: true },
-  httpsCallable: mockDeps.callableFactory,
+vi.mock('@/services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api')>()),
+  api,
 }));
 
 describe('reviewsService', () => {
   beforeEach(() => {
-    mockDeps.callableFactory.mockReset();
-    mockDeps.callableInvoke.mockReset();
-    mockDeps.callableFactory.mockReturnValue(mockDeps.callableInvoke);
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  it('submits review payload through submitReview callable', async () => {
+  it('submits the review through POST /reviews without client-chosen source fields', async () => {
+    api.POST.mockResolvedValueOnce(apiOk({ success: true, reviewId: 'review-1', status: 'pending' }, 201));
     const { submitReview } = await import('@/services/reviewsService');
 
-    mockDeps.callableInvoke.mockResolvedValue({
-      data: {
-        success: true,
-        reviewId: 'review-1',
-        status: 'pending',
-      },
-    });
-
-    await submitReview({
+    const result = await submitReview({
       quote: 'Great event flow and clear scheduling.',
       rating: 5,
       displayName: 'Alex Organizer',
       source: 'public',
     });
 
-    expect(mockDeps.callableFactory).toHaveBeenCalledWith(
-      { __mock: true },
-      'submitReview'
-    );
-    expect(mockDeps.callableInvoke).toHaveBeenCalledWith(
-      expect.objectContaining({ rating: 5, source: 'public' })
-    );
+    const [path, options] = api.POST.mock.calls[0] as [string, { body: Record<string, unknown>; params: { header: Record<string, string> } }];
+    expect(path).toBe('/reviews');
+    expect(options.body).toEqual({
+      rating: 5,
+      quote: 'Great event flow and clear scheduling.',
+      displayName: 'Alex Organizer',
+      organization: undefined,
+      tournamentId: undefined,
+    });
+    expect(options.params.header['Idempotency-Key']).toBeTruthy();
+    expect(result).toEqual({ success: true, reviewId: 'review-1', status: 'pending' });
   });
 });

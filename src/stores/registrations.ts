@@ -1,34 +1,24 @@
-// Registration Store - Pinia store for player/team registration management
+// Registration Store — tournament players and registrations on the CourtMastr API (ADR-001 E8): CRUD, approval,
+// check-in (staff or volunteer session), no-show, seeds, payment and bib numbers. The server writes the audit trail.
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import {
-  db,
-  collection,
-  doc,
-  getDocs,
-  addDoc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  orderBy,
-  onSnapshot,
-  serverTimestamp,
-  writeBatch,
-  functions,
-  httpsCallable,
-} from '@/services/firebase';
-import { convertTimestamps } from '@/utils/firestore';
-import { formatCheckInDateKey } from '@courtmastr/domain';
+import { api, call, collectPages, newIdempotencyKey, volunteerAuth, type Schema } from '@/services/api';
+import { mapPlayer, mapRegistration } from '@/services/apiMappers';
 import type { Registration, RegistrationStatus, Player } from '@/types';
-import { useAuditStore } from '@/stores/audit';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
-import { usePlayersStore } from '@/stores/players';
 import { logger } from '@/utils/logger';
 
-type VolunteerCheckInAction = 'check_in' | 'undo_check_in' | 'assign_bib';
+type PaymentStatus = 'unpaid' | 'paid' | 'partial' | 'refunded';
+
+export interface SelfRegistrationInput {
+  categoryId: string;
+  partner?: { firstName: string; lastName: string; email?: string; phone?: string };
+  teamName?: string;
+}
+
+const teamNameOf = (main: Player | undefined, partner: Player | undefined): string | undefined =>
+  main && partner ? `${main.firstName} ${main.lastName} / ${partner.firstName} ${partner.lastName}` : undefined;
 
 export const useRegistrationStore = defineStore('registrations', () => {
   // State
@@ -36,10 +26,8 @@ export const useRegistrationStore = defineStore('registrations', () => {
   const players = ref<Player[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
-
-  // Real-time listeners
-  let registrationsUnsubscribe: (() => void) | null = null;
-  let playersUnsubscribe: (() => void) | null = null;
+  /** The tournament the lists above belong to. */
+  const loadedTournamentId = ref<string | null>(null);
 
   // Getters
   const pendingRegistrations = computed(() =>
@@ -65,63 +53,51 @@ export const useRegistrationStore = defineStore('registrations', () => {
     return grouped;
   });
 
-  const getVolunteerSessionToken = (
-    tournamentId: string,
-    role: 'checkin' | 'scorekeeper',
-  ): string | null => {
-    const volunteerAccessStore = useVolunteerAccessStore();
-    if (!volunteerAccessStore.hasValidSession(tournamentId, role)) {
-      return null;
-    }
-
-    return volunteerAccessStore.currentSession?.sessionToken ?? null;
+  /** A check-in volunteer session for this tournament, used when no staff user is signed in. */
+  const volunteerHeaders = (tournamentId: string): { Authorization: string } | undefined => {
+    const authStore = useAuthStore();
+    if (authStore.isAuthenticated) return undefined;
+    const token = useVolunteerAccessStore().tokenFor(tournamentId, 'checkin');
+    return token ? volunteerAuth(token) : undefined;
   };
 
-  const applyVolunteerCheckInAction = async (
-    tournamentId: string,
-    registrationId: string,
-    action: VolunteerCheckInAction,
-    bibNumber?: number,
-    participantId?: string,
-  ): Promise<boolean> => {
-    const sessionToken = getVolunteerSessionToken(tournamentId, 'checkin');
-    if (!sessionToken) {
-      return false;
-    }
-
-    const volunteerCheckInFn = httpsCallable(functions, 'applyVolunteerCheckInAction');
-    const payload: Record<string, unknown> = { tournamentId, registrationId, action, sessionToken };
-    if (bibNumber !== undefined) payload.bibNumber = bibNumber;
-    if (participantId != null) payload.participantId = participantId;
-    await volunteerCheckInFn(payload);
-    return true;
+  const remember = (registration: Registration): Registration => {
+    const index = registrations.value.findIndex((r) => r.id === registration.id);
+    if (index === -1) registrations.value = [registration, ...registrations.value];
+    else registrations.value.splice(index, 1, registration);
+    return registration;
   };
 
-  // Fetch registrations for a tournament
+  const rememberPlayer = (player: Player): Player => {
+    const index = players.value.findIndex((p) => p.id === player.id);
+    if (index === -1) players.value = [...players.value, player];
+    else players.value.splice(index, 1, player);
+    return player;
+  };
+
+  // Registrations ------------------------------------------------------------------------------------------------
+
   async function fetchRegistrations(tournamentId: string, categoryId?: string): Promise<void> {
     loading.value = true;
     error.value = null;
-
     try {
-      let q;
-      if (categoryId) {
-        q = query(
-          collection(db, `tournaments/${tournamentId}/registrations`),
-          where('categoryId', '==', categoryId),
-          orderBy('registeredAt', 'desc')
-        );
-      } else {
-        q = query(
-          collection(db, `tournaments/${tournamentId}/registrations`),
-          orderBy('registeredAt', 'desc')
-        );
+      if (volunteerHeaders(tournamentId)) {
+        // Volunteer sessions cannot list registrations (SEC-08); the kiosk search covers lookups.
+        registrations.value = [];
+        return;
       }
-
-      const snapshot = await getDocs(q);
-      registrations.value = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...convertTimestamps(doc.data()),
-      })) as Registration[];
+      const items = await collectPages((cursor) =>
+        call(
+          api.GET('/tournaments/{tournamentId}/registrations', {
+            params: { path: { tournamentId }, query: { cursor, limit: 100, categoryId } },
+          }),
+          { toast: 'Failed to load registrations' },
+        ),
+      );
+      loadedTournamentId.value = tournamentId;
+      registrations.value = items
+        .map(mapRegistration)
+        .sort((a, b) => b.registeredAt.getTime() - a.registeredAt.getTime());
     } catch (err) {
       logger.error('Error fetching registrations:', err);
       error.value = 'Failed to load registrations';
@@ -130,52 +106,282 @@ export const useRegistrationStore = defineStore('registrations', () => {
     }
   }
 
-  // Subscribe to real-time registration updates
+  /** Lists are REST with refetch on navigation (ADR-001 4.5). */
   function subscribeRegistrations(tournamentId: string, categoryId?: string): void {
-    if (registrationsUnsubscribe) registrationsUnsubscribe();
-
-    let q;
-    if (categoryId) {
-      q = query(
-        collection(db, `tournaments/${tournamentId}/registrations`),
-        where('categoryId', '==', categoryId),
-        orderBy('registeredAt', 'desc')
-      );
-    } else {
-      q = query(
-        collection(db, `tournaments/${tournamentId}/registrations`),
-        orderBy('registeredAt', 'desc')
-      );
-    }
-
-    registrationsUnsubscribe = onSnapshot(q, (snapshot) => {
-      registrations.value = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...convertTimestamps(doc.data()),
-      })) as Registration[];
-    }, (err) => {
-      logger.error('Error in registrations subscription:', err);
-      error.value = 'Lost connection to registrations';
-    });
+    void fetchRegistrations(tournamentId, categoryId);
   }
 
-  // Fetch players for a tournament
+  async function createRegistration(
+    tournamentId: string,
+    registrationData: Omit<Registration, 'id' | 'registeredAt' | 'approvedAt' | 'approvedBy'>
+  ): Promise<string> {
+    try {
+      if (!registrationData.playerId) throw new Error('A registration needs a player');
+      const status = registrationData.status === 'pending' ? 'pending' : 'approved';
+      const body: Schema<'RegistrationCreate'> = {
+        categoryId: registrationData.categoryId,
+        participantType: registrationData.participantType,
+        playerId: registrationData.playerId,
+        partnerPlayerId: registrationData.partnerPlayerId || undefined,
+        teamName: registrationData.teamName || undefined,
+        seed: registrationData.seed ?? undefined,
+        bibNumber: registrationData.bibNumber ?? undefined,
+        paymentStatus: registrationData.paymentStatus,
+        paymentNote: registrationData.paymentNote || undefined,
+        status,
+      };
+      const created = await call(
+        api.POST('/tournaments/{tournamentId}/registrations', {
+          params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+          body,
+        }),
+        { toast: false },
+      );
+      return remember(mapRegistration(created)).id;
+    } catch (err) {
+      logger.error('Error creating registration:', err);
+      throw err;
+    }
+  }
+
+  /** O19 self-registration: the signed-in caller becomes the primary player, one category per call. */
+  async function selfRegister(tournamentId: string, input: SelfRegistrationInput): Promise<Registration> {
+    const created = await call(
+      api.POST('/tournaments/{tournamentId}/self-registrations', {
+        params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: { categoryId: input.categoryId, partner: input.partner, teamName: input.teamName || undefined },
+      }),
+      { toast: false },
+    );
+    return mapRegistration(created);
+  }
+
+  const registrationAction = async (
+    tournamentId: string,
+    registrationId: string,
+    action: 'approve' | 'reject' | 'withdraw' | 'reinstate',
+  ): Promise<void> => {
+    const params = { path: { tournamentId, registrationId }, header: { 'Idempotency-Key': newIdempotencyKey() } };
+    const toast = `Failed to ${action} registration`;
+    const updated = action === 'approve'
+      ? await call(api.POST('/tournaments/{tournamentId}/registrations/{registrationId}/approve', { params }), { toast })
+      : action === 'reject'
+        ? await call(api.POST('/tournaments/{tournamentId}/registrations/{registrationId}/reject', { params, body: {} }), { toast })
+        : action === 'withdraw'
+          ? await call(api.POST('/tournaments/{tournamentId}/registrations/{registrationId}/withdraw', { params, body: {} }), { toast })
+          : await call(api.POST('/tournaments/{tournamentId}/registrations/{registrationId}/reinstate', { params }), { toast });
+    remember(mapRegistration(updated));
+  };
+
+  /** Status changes are commands on the API; this maps a target status to its command. */
+  async function updateRegistrationStatus(
+    tournamentId: string,
+    registrationId: string,
+    status: RegistrationStatus,
+  ): Promise<void> {
+    const current = registrations.value.find((r) => r.id === registrationId);
+    switch (status) {
+      case 'approved':
+        if (current?.status === 'withdrawn' || current?.status === 'rejected') await registrationAction(tournamentId, registrationId, 'reinstate');
+        else if (current?.status === 'checked_in') await undoCheckInRegistration(tournamentId, registrationId);
+        else if (current?.status === 'no_show') await undoNoShowRegistration(tournamentId, registrationId);
+        else await registrationAction(tournamentId, registrationId, 'approve');
+        return;
+      case 'rejected':
+        await registrationAction(tournamentId, registrationId, 'reject');
+        return;
+      case 'withdrawn':
+        await registrationAction(tournamentId, registrationId, 'withdraw');
+        return;
+      case 'checked_in':
+        await checkInRegistration(tournamentId, registrationId);
+        return;
+      case 'no_show':
+        await markNoShowRegistration(tournamentId, registrationId);
+        return;
+      default:
+        throw new Error(`Cannot set registration status to ${status}`);
+    }
+  }
+
+  async function approveRegistration(tournamentId: string, registrationId: string): Promise<void> {
+    await registrationAction(tournamentId, registrationId, 'approve');
+  }
+
+  async function rejectRegistration(tournamentId: string, registrationId: string): Promise<void> {
+    await registrationAction(tournamentId, registrationId, 'reject');
+  }
+
+  async function withdrawRegistration(tournamentId: string, registrationId: string): Promise<void> {
+    await registrationAction(tournamentId, registrationId, 'withdraw');
+  }
+
+  async function reinstateRegistration(tournamentId: string, registrationId: string): Promise<void> {
+    await registrationAction(tournamentId, registrationId, 'reinstate');
+  }
+
+  /** Checks in the whole registration, or one participant of a doubles team; the server tracks day presence. */
+  async function checkInRegistration(
+    tournamentId: string,
+    registrationId: string,
+    participantId?: string,
+  ): Promise<void> {
+    const headers = volunteerHeaders(tournamentId);
+    const updated = await call(
+      api.PUT('/tournaments/{tournamentId}/registrations/{registrationId}/check-in', {
+        params: { path: { tournamentId, registrationId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: participantId ? { participantIds: [participantId] } : {},
+        headers,
+      }),
+      { toast: false },
+    );
+    remember(mapRegistration(updated));
+  }
+
+  async function undoCheckInRegistration(tournamentId: string, registrationId: string): Promise<void> {
+    const headers = volunteerHeaders(tournamentId);
+    const updated = await call(
+      api.DELETE('/tournaments/{tournamentId}/registrations/{registrationId}/check-in', {
+        params: { path: { tournamentId, registrationId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+        headers,
+      }),
+      { toast: false },
+    );
+    remember(mapRegistration(updated));
+  }
+
+  async function markNoShowRegistration(tournamentId: string, registrationId: string): Promise<void> {
+    const updated = await call(
+      api.PUT('/tournaments/{tournamentId}/registrations/{registrationId}/no-show', {
+        params: { path: { tournamentId, registrationId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+      }),
+      { toast: 'Failed to mark no-show' },
+    );
+    remember(mapRegistration(updated));
+  }
+
+  async function undoNoShowRegistration(tournamentId: string, registrationId: string): Promise<void> {
+    const updated = await call(
+      api.DELETE('/tournaments/{tournamentId}/registrations/{registrationId}/no-show', {
+        params: { path: { tournamentId, registrationId } },
+      }),
+      { toast: 'Failed to undo no-show' },
+    );
+    remember(mapRegistration(updated));
+  }
+
+  const patchRegistration = async (
+    tournamentId: string,
+    registrationId: string,
+    body: Schema<'RegistrationUpdate'>,
+    toast: string,
+  ): Promise<void> => {
+    const updated = await call(
+      api.PATCH('/tournaments/{tournamentId}/registrations/{registrationId}', {
+        params: { path: { tournamentId, registrationId } },
+        body,
+        headers: volunteerHeaders(tournamentId),
+      }),
+      { toast },
+    );
+    remember(mapRegistration(updated));
+  };
+
+  async function assignBibNumber(tournamentId: string, registrationId: string, bibNumber: number): Promise<void> {
+    try {
+      await patchRegistration(tournamentId, registrationId, { bibNumber }, 'Failed to assign bib number');
+    } catch (err) {
+      logger.error('Error assigning bib number:', err);
+      throw err;
+    }
+  }
+
+  async function setSeed(tournamentId: string, registrationId: string, seed: number): Promise<void> {
+    await updateSeed(tournamentId, registrationId, seed);
+  }
+
+  async function updateSeed(tournamentId: string, registrationId: string, seed: number | null): Promise<void> {
+    await batchUpdateSeeds(tournamentId, [{ registrationId, seed }]);
+  }
+
+  /** Seeds are set per category (PUT .../categories/{id}/seeds); updates for several categories are grouped. */
+  async function batchUpdateSeeds(
+    tournamentId: string,
+    updates: { registrationId: string; seed: number | null }[]
+  ): Promise<void> {
+    if (!updates.length) return;
+    try {
+      const byCategory = new Map<string, { registrationId: string; seed: number | null }[]>();
+      for (const update of updates) {
+        const categoryId = registrations.value.find((r) => r.id === update.registrationId)?.categoryId;
+        if (!categoryId) throw new Error(`Registration ${update.registrationId} is not loaded`);
+        byCategory.set(categoryId, [...(byCategory.get(categoryId) ?? []), update]);
+      }
+      for (const [categoryId, seeds] of byCategory) {
+        await call(
+          api.PUT('/tournaments/{tournamentId}/categories/{categoryId}/seeds', {
+            params: { path: { tournamentId, categoryId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+            body: { seeds },
+          }),
+          { toast: 'Failed to update seeds' },
+        );
+      }
+      const seedById = new Map(updates.map((u) => [u.registrationId, u.seed]));
+      registrations.value = registrations.value.map((r) =>
+        seedById.has(r.id) ? { ...r, seed: seedById.get(r.id) ?? undefined } : r,
+      );
+    } catch (err) {
+      logger.error('Error batch updating seeds:', err);
+      throw err;
+    }
+  }
+
+  async function updatePaymentStatus(
+    tournamentId: string,
+    registrationId: string,
+    paymentStatus: PaymentStatus,
+    paymentNote?: string
+  ): Promise<void> {
+    await patchRegistration(
+      tournamentId,
+      registrationId,
+      { paymentStatus, ...(paymentNote !== undefined ? { paymentNote } : {}) },
+      'Failed to update payment status',
+    );
+  }
+
+  async function deleteRegistration(tournamentId: string, registrationId: string): Promise<void> {
+    try {
+      await call(
+        api.DELETE('/tournaments/{tournamentId}/registrations/{registrationId}', { params: { path: { tournamentId, registrationId } } }),
+        { toast: false },
+      );
+      registrations.value = registrations.value.filter((r) => r.id !== registrationId);
+    } catch (err) {
+      logger.error('Error deleting registration:', err);
+      throw err;
+    }
+  }
+
+  // Players ------------------------------------------------------------------------------------------------------
+
   async function fetchPlayers(tournamentId: string): Promise<void> {
     loading.value = true;
     error.value = null;
-
     try {
-      const q = query(
-        collection(db, `tournaments/${tournamentId}/players`),
-        orderBy('lastName'),
-        orderBy('firstName')
+      if (volunteerHeaders(tournamentId)) {
+        players.value = [];
+        return;
+      }
+      const items = await collectPages((cursor) =>
+        call(api.GET('/tournaments/{tournamentId}/players', { params: { path: { tournamentId }, query: { cursor, limit: 100 } } }), {
+          toast: 'Failed to load players',
+        }),
       );
-
-      const snapshot = await getDocs(q);
-      players.value = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...convertTimestamps(doc.data()),
-      })) as Player[];
+      loadedTournamentId.value = tournamentId;
+      players.value = items
+        .map(mapPlayer)
+        .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
     } catch (err) {
       logger.error('Error fetching players:', err);
       error.value = 'Failed to load players';
@@ -184,116 +390,71 @@ export const useRegistrationStore = defineStore('registrations', () => {
     }
   }
 
-  // Subscribe to players
   function subscribePlayers(tournamentId: string): void {
-    if (playersUnsubscribe) playersUnsubscribe();
-
-    const q = query(
-      collection(db, `tournaments/${tournamentId}/players`),
-      orderBy('lastName'),
-      orderBy('firstName')
-    );
-
-    playersUnsubscribe = onSnapshot(q, (snapshot) => {
-      players.value = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...convertTimestamps(doc.data()),
-      })) as Player[];
-    });
+    void fetchPlayers(tournamentId);
   }
 
-  // Add a player — creates global player record then writes tournament mirror
+  /**
+   * Adds a tournament player. The server links it to the platform identity (by `chosenPlayerId` when the organizer
+   * picked an existing player, otherwise by email) and returns the tournament player id.
+   */
   async function addPlayer(
     tournamentId: string,
     playerData: Omit<Player, 'id' | 'createdAt' | 'updatedAt'>,
     chosenPlayerId?: string | null,
   ): Promise<string> {
     try {
-      const email = playerData.email?.trim() || '';
-      const { PLAYER_IDENTITY_V2 } = await import('@/config/featureFlags');
-      let globalPlayerId: string;
-
-      if (PLAYER_IDENTITY_V2) {
-        const { linkOrCreatePlayer } = await import('@/services/playerIdentityService');
-        globalPlayerId = await linkOrCreatePlayer(
-          {
-            firstName: playerData.firstName,
-            lastName: playerData.lastName,
-            email: playerData.email?.trim() || null,
-            phone: playerData.phone?.trim() || null,
-            userId: playerData.userId ?? null,
+      const created = await call(
+        api.POST('/tournaments/{tournamentId}/players', {
+          params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+          body: {
+            firstName: playerData.firstName.trim(),
+            lastName: playerData.lastName.trim(),
+            email: playerData.email?.trim() || undefined,
+            phone: playerData.phone?.trim() || undefined,
+            skillLevel: playerData.skillLevel ?? undefined,
+            globalPlayerId: chosenPlayerId || undefined,
           },
-          chosenPlayerId ?? null,
-        );
-      } else {
-        const playersStore = usePlayersStore();
-        if (!email) throw new Error('Player email is required');
-
-        globalPlayerId = await playersStore.findOrCreateByEmail(email, {
-          firstName: playerData.firstName,
-          lastName: playerData.lastName,
-          phone: playerData.phone ?? undefined,
-          skillLevel: playerData.skillLevel ?? undefined,
-        });
-      }
-
-      // Step 2: Write tournament mirror using setDoc — ID must match global player ID
-      await setDoc(
-        doc(db, `tournaments/${tournamentId}/players`, globalPlayerId),
-        {
-          ...playerData,
-          id: globalPlayerId,
-          globalPlayerId,
-          emailNormalized: email ? email.toLowerCase().trim() : null,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }
+        }),
+        { toast: false },
       );
-
-      return globalPlayerId;
+      return rememberPlayer(mapPlayer(created)).id;
     } catch (err) {
       logger.error('Error adding player:', err);
       throw err;
     }
   }
 
-  // Update a player
+  /** Updates the player and keeps doubles team names in step with the new name. */
   async function updatePlayer(
     tournamentId: string,
     playerId: string,
     updates: Partial<Player>
   ): Promise<void> {
     try {
-      const normalizedEmail = updates.email?.toLowerCase().trim();
-      await updateDoc(
-        doc(db, 'players', playerId),
-        {
-          ...updates,
-          ...(normalizedEmail !== undefined ? { emailNormalized: normalizedEmail } : {}),
-          updatedAt: serverTimestamp(),
-        }
+      const body: Schema<'PlayerUpdate'> = {};
+      if (updates.firstName !== undefined) body.firstName = updates.firstName;
+      if (updates.lastName !== undefined) body.lastName = updates.lastName;
+      if (updates.email !== undefined) body.email = updates.email?.trim() || null;
+      if (updates.phone !== undefined) body.phone = updates.phone?.trim() || null;
+      if (updates.skillLevel !== undefined) body.skillLevel = updates.skillLevel ?? null;
+      const updated = await call(
+        api.PATCH('/tournaments/{tournamentId}/players/{playerId}', { params: { path: { tournamentId, playerId } }, body }),
+        { toast: false },
       );
+      rememberPlayer(mapPlayer(updated));
 
-      // Update in-memory player list immediately so cascade uses fresh names
-      const playerIdx = players.value.findIndex((p) => p.id === playerId);
-      if (playerIdx !== -1) {
-        players.value[playerIdx] = { ...players.value[playerIdx], ...updates };
-      }
-
-      // Cascade teamName to all doubles registrations this player is part of
       if (updates.firstName !== undefined || updates.lastName !== undefined) {
         const affected = registrations.value.filter(
           (r) => r.teamName && (r.playerId === playerId || r.partnerPlayerId === playerId)
         );
         for (const reg of affected) {
-          const mainPlayer = players.value.find((p) => p.id === reg.playerId);
-          const partnerPlayer = players.value.find((p) => p.id === reg.partnerPlayerId);
-          if (mainPlayer && partnerPlayer) {
-            const newTeamName = `${mainPlayer.firstName} ${mainPlayer.lastName} / ${partnerPlayer.firstName} ${partnerPlayer.lastName}`;
-            await updateDoc(
-              doc(db, `tournaments/${tournamentId}/registrations`, reg.id),
-              { teamName: newTeamName, updatedAt: serverTimestamp() }
-            );
+          const teamName = teamNameOf(
+            players.value.find((p) => p.id === reg.playerId),
+            players.value.find((p) => p.id === reg.partnerPlayerId),
+          );
+          if (teamName && teamName !== reg.teamName) {
+            await patchRegistration(tournamentId, reg.id, { teamName }, 'Failed to update team name');
           }
         }
       }
@@ -303,7 +464,6 @@ export const useRegistrationStore = defineStore('registrations', () => {
     }
   }
 
-  // Reassign a player slot in a doubles registration
   async function reassignRegistrationPlayer(
     tournamentId: string,
     registrationId: string,
@@ -313,47 +473,35 @@ export const useRegistrationStore = defineStore('registrations', () => {
     try {
       const reg = registrations.value.find((r) => r.id === registrationId);
       if (!reg) throw new Error(`Registration ${registrationId} not found`);
-
-      const updatedPlayerId = slot === 'player' ? newPlayerId : (reg.playerId ?? '');
-      const updatedPartnerId = slot === 'partner' ? newPlayerId : (reg.partnerPlayerId ?? '');
-
-      const mainPlayer = players.value.find((p) => p.id === updatedPlayerId);
-      const partnerPlayer = players.value.find((p) => p.id === updatedPartnerId);
-      const newTeamName =
-        mainPlayer && partnerPlayer
-          ? `${mainPlayer.firstName} ${mainPlayer.lastName} / ${partnerPlayer.firstName} ${partnerPlayer.lastName}`
-          : reg.teamName;
-
-      const docUpdates: Record<string, unknown> = {
-        ...(newTeamName !== undefined ? { teamName: newTeamName } : {}),
-        updatedAt: serverTimestamp(),
-      };
-      if (slot === 'player') docUpdates.playerId = newPlayerId;
-      else docUpdates.partnerPlayerId = newPlayerId;
-
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/registrations`, registrationId),
-        docUpdates
-      );
-
-      const regIdx = registrations.value.findIndex((r) => r.id === registrationId);
-      if (regIdx !== -1) {
-        registrations.value[regIdx] = {
-          ...registrations.value[regIdx],
+      const updatedPlayerId = slot === 'player' ? newPlayerId : reg.playerId;
+      const updatedPartnerId = slot === 'partner' ? newPlayerId : reg.partnerPlayerId;
+      const teamName = teamNameOf(
+        players.value.find((p) => p.id === updatedPlayerId),
+        players.value.find((p) => p.id === updatedPartnerId),
+      ) ?? reg.teamName;
+      await patchRegistration(
+        tournamentId,
+        registrationId,
+        {
           ...(slot === 'player' ? { playerId: newPlayerId } : { partnerPlayerId: newPlayerId }),
-          teamName: newTeamName ?? registrations.value[regIdx].teamName,
-        };
-      }
+          ...(teamName !== undefined ? { teamName } : {}),
+        },
+        'Failed to reassign player',
+      );
     } catch (err) {
       logger.error('Error reassigning registration player:', err);
       throw err;
     }
   }
 
-  // Delete a player
-  async function deletePlayer(playerId: string): Promise<void> {
+  async function deletePlayer(playerId: string, tournamentId?: string): Promise<void> {
+    const scopedTournamentId = tournamentId ?? loadedTournamentId.value;
+    if (!scopedTournamentId) throw new Error('No tournament loaded');
     try {
-      await deleteDoc(doc(db, 'players', playerId));
+      await call(
+        api.DELETE('/tournaments/{tournamentId}/players/{playerId}', { params: { path: { tournamentId: scopedTournamentId, playerId } } }),
+        { toast: false },
+      );
       players.value = players.value.filter((p) => p.id !== playerId);
     } catch (err) {
       logger.error('Error deleting player:', err);
@@ -361,410 +509,45 @@ export const useRegistrationStore = defineStore('registrations', () => {
     }
   }
 
-  // Bulk import players
   async function bulkImportPlayers(
     tournamentId: string,
     playersData: Omit<Player, 'id' | 'createdAt' | 'updatedAt'>[]
   ): Promise<string[]> {
     const playerIds: string[] = [];
-
     for (const playerData of playersData) {
       try {
-        const id = await addPlayer(tournamentId, playerData);
-        playerIds.push(id);
+        playerIds.push(await addPlayer(tournamentId, playerData));
       } catch (err) {
         logger.error('Error importing player:', playerData, err);
       }
     }
-
     return playerIds;
   }
 
-  // Create registration
-  async function createRegistration(
+  /** Server-side bulk import of registration rows (players are created or linked as needed). */
+  async function importRegistrations(
     tournamentId: string,
-    registrationData: Omit<Registration, 'id' | 'registeredAt' | 'approvedAt' | 'approvedBy'>
-  ): Promise<string> {
-    try {
-      // Filter out undefined values
-      const safeData = Object.entries(registrationData).reduce((acc, [key, value]) => {
-        if (value !== undefined) {
-          acc[key] = value;
-        }
-        return acc;
-      }, {} as Record<string, any>);
-
-      const docRef = await addDoc(
-        collection(db, `tournaments/${tournamentId}/registrations`),
-        {
-          ...safeData,
-          registeredAt: serverTimestamp(),
-        }
-      );
-      return docRef.id;
-    } catch (err) {
-      logger.error('Error creating registration:', err);
-      throw err;
+    request: Schema<'RegistrationImportRequest'>,
+  ): Promise<Schema<'RegistrationImportResult'>> {
+    const result = (await call(
+      api.POST('/tournaments/{tournamentId}/registrations/imports', {
+        params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: request,
+      }),
+      { toast: 'Import failed' },
+    )) as Schema<'RegistrationImportResult'>;
+    if (!request.dryRun) {
+      await Promise.all([fetchPlayers(tournamentId), fetchRegistrations(tournamentId)]);
     }
+    return result;
   }
 
-  // Update registration status
-  async function updateRegistrationStatus(
-    tournamentId: string,
-    registrationId: string,
-    status: RegistrationStatus,
-    approvedBy?: string
-  ): Promise<void> {
-    try {
-      const updates: Record<string, unknown> = {
-        status,
-        updatedAt: serverTimestamp(),
-      };
-
-      if (status === 'approved' && approvedBy) {
-        updates.approvedAt = serverTimestamp();
-        updates.approvedBy = approvedBy;
-      }
-
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/registrations`, registrationId),
-        updates
-      );
-    } catch (err) {
-      logger.error('Error updating registration status:', err);
-      throw err;
-    }
-  }
-
-  // Approve registration
-  async function approveRegistration(
-    tournamentId: string,
-    registrationId: string,
-    approvedBy: string
-  ): Promise<void> {
-    await updateRegistrationStatus(tournamentId, registrationId, 'approved', approvedBy);
-  }
-
-  // Reject registration
-  async function rejectRegistration(
-    tournamentId: string,
-    registrationId: string
-  ): Promise<void> {
-    await updateRegistrationStatus(tournamentId, registrationId, 'rejected');
-  }
-
-  // Check in registration (whole team) or a single participant (doubles player-by-player)
-  async function checkInRegistration(
-    tournamentId: string,
-    registrationId: string,
-    participantId?: string,
-  ): Promise<void> {
-    const registration = registrations.value.find(r => r.id === registrationId);
-    const participantName = registration?.teamName || registration?.playerId || registrationId;
-
-    const usedVolunteerCallable = await applyVolunteerCheckInAction(
-      tournamentId,
-      registrationId,
-      'check_in',
-      undefined,
-      participantId,
-    );
-    if (!usedVolunteerCallable) {
-      // Admin direct path — replicate CF presence logic so partial doubles work correctly
-      const todayKey = formatCheckInDateKey(new Date());
-      const requiredIds = [registration?.playerId, registration?.partnerPlayerId]
-        .filter((id): id is string => Boolean(id));
-      const checkingInIds = participantId ? [participantId] : requiredIds;
-
-      const currentPresence = registration?.participantPresence ?? {};
-      const nextPresence = { ...currentPresence };
-      for (const id of checkingInIds) {
-        nextPresence[id] = true;
-      }
-      const allPresent =
-        requiredIds.length > 0 && requiredIds.every((id) => nextPresence[id] === true);
-
-      const adminUpdates: Record<string, unknown> = {
-        participantPresence: nextPresence,
-        status: allPresent ? 'checked_in' : 'approved',
-        isCheckedIn: allPresent,
-        checkInSource: 'admin',
-        updatedAt: serverTimestamp(),
-      };
-      if (allPresent && !registration?.checkedInAt) {
-        adminUpdates.checkedInAt = serverTimestamp();
-      }
-      for (const id of checkingInIds) {
-        adminUpdates[`dailyCheckIns.${todayKey}.presence.${id}`] = true;
-      }
-      if (allPresent) {
-        adminUpdates[`dailyCheckIns.${todayKey}.checkedInAt`] = serverTimestamp();
-        adminUpdates[`dailyCheckIns.${todayKey}.source`] = 'admin';
-      }
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/registrations`, registrationId),
-        adminUpdates,
-      );
-    }
-
-    const auditStore = useAuditStore();
-    const authStore = useAuthStore();
-    const actor = authStore.currentUser;
-
-    if (actor) {
-      await auditStore.logRegistrationCheckedIn(
-        tournamentId,
-        registrationId,
-        participantName
-      );
-    }
-  }
-
-  // Undo check-in (return to approved)
-  async function undoCheckInRegistration(
-    tournamentId: string,
-    registrationId: string,
-    approvedBy?: string
-  ): Promise<void> {
-    const registration = registrations.value.find(r => r.id === registrationId);
-    const participantName = registration?.teamName || registration?.playerId || registrationId;
-
-    const usedVolunteerCallable = await applyVolunteerCheckInAction(
-      tournamentId,
-      registrationId,
-      'undo_check_in',
-    );
-    if (!usedVolunteerCallable) {
-      await updateRegistrationStatus(tournamentId, registrationId, 'approved', approvedBy);
-    }
-
-    const auditStore = useAuditStore();
-    const authStore = useAuthStore();
-    const actor = authStore.currentUser;
-
-    if (actor) {
-      await auditStore.logRegistrationCheckedInUndo(
-        tournamentId,
-        registrationId,
-        participantName
-      );
-    }
-  }
-
-  // Withdraw registration
-  async function withdrawRegistration(
-    tournamentId: string,
-    registrationId: string
-  ): Promise<void> {
-    await updateRegistrationStatus(tournamentId, registrationId, 'withdrawn');
-  }
-
-  // Reinstate withdrawn registration (return to approved)
-  async function reinstateRegistration(
-    tournamentId: string,
-    registrationId: string,
-    approvedBy?: string
-  ): Promise<void> {
-    await updateRegistrationStatus(tournamentId, registrationId, 'approved', approvedBy);
-  }
-
-  // Mark registration as no-show
-  async function markNoShowRegistration(
-    tournamentId: string,
-    registrationId: string,
-    markedBy?: string
-  ): Promise<void> {
-    const registration = registrations.value.find(r => r.id === registrationId);
-    const participantName = registration?.teamName || registration?.playerId || registrationId;
-
-    await updateRegistrationStatus(tournamentId, registrationId, 'no_show', markedBy);
-
-    const auditStore = useAuditStore();
-    const authStore = useAuthStore();
-    const actor = authStore.currentUser;
-
-    if (actor) {
-      await auditStore.logRegistrationNoShow(
-        tournamentId,
-        registrationId,
-        participantName
-      );
-    }
-  }
-
-  // Undo no-show (return to approved)
-  async function undoNoShowRegistration(
-    tournamentId: string,
-    registrationId: string,
-    approvedBy?: string
-  ): Promise<void> {
-    const registration = registrations.value.find(r => r.id === registrationId);
-    const participantName = registration?.teamName || registration?.playerId || registrationId;
-
-    await updateRegistrationStatus(tournamentId, registrationId, 'approved', approvedBy);
-
-    const auditStore = useAuditStore();
-    const authStore = useAuthStore();
-    const actor = authStore.currentUser;
-
-    if (actor) {
-      await auditStore.logRegistrationNoShow(
-        tournamentId,
-        registrationId,
-        participantName
-      );
-    }
-  }
-
-  // Assign bib number to registration
-  async function assignBibNumber(
-    tournamentId: string,
-    registrationId: string,
-    bibNumber: number
-  ): Promise<void> {
-    try {
-      const usedVolunteerCallable = await applyVolunteerCheckInAction(
-        tournamentId,
-        registrationId,
-        'assign_bib',
-        bibNumber,
-      );
-      if (usedVolunteerCallable) {
-        return;
-      }
-
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/registrations`, registrationId),
-        {
-          bibNumber,
-          updatedAt: serverTimestamp(),
-        }
-      );
-    } catch (err) {
-      logger.error('Error assigning bib number:', err);
-      throw err;
-    }
-  }
-
-  // Set seed for registration
-  async function setSeed(
-    tournamentId: string,
-    registrationId: string,
-    seed: number
-  ): Promise<void> {
-    try {
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/registrations`, registrationId),
-        {
-          seed,
-          updatedAt: serverTimestamp(),
-        }
-      );
-    } catch (err) {
-      logger.error('Error setting seed:', err);
-      throw err;
-    }
-  }
-
-  // Update seed for registration (can be null to clear)
-  async function updateSeed(
-    tournamentId: string,
-    registrationId: string,
-    seed: number | null
-  ): Promise<void> {
-    try {
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/registrations`, registrationId),
-        {
-          seed: seed,
-          updatedAt: serverTimestamp(),
-        }
-      );
-    } catch (err) {
-      logger.error('Error updating seed:', err);
-      throw err;
-    }
-  }
-
-  // Batch update seeds efficiently using writeBatch
-  async function batchUpdateSeeds(
-    tournamentId: string,
-    updates: { registrationId: string; seed: number | null }[]
-  ): Promise<void> {
-    if (!updates.length) return;
-
-    try {
-      const batch = writeBatch(db);
-      for (const update of updates) {
-        const ref = doc(db, `tournaments/${tournamentId}/registrations`, update.registrationId);
-        batch.update(ref, {
-          seed: update.seed,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-
-      // We do not need to manually update local state since we use onSnapshot for registrations.
-    } catch (err) {
-      logger.error('Error batch updating seeds:', err);
-      throw err;
-    }
-  }
-
-  // Update payment status
-  async function updatePaymentStatus(
-    tournamentId: string,
-    registrationId: string,
-    paymentStatus: 'unpaid' | 'paid' | 'partial' | 'refunded',
-    paymentNote?: string
-  ): Promise<void> {
-    try {
-      const updates: Record<string, unknown> = {
-        paymentStatus,
-        updatedAt: serverTimestamp(),
-      };
-      if (paymentNote !== undefined) {
-        updates.paymentNote = paymentNote;
-      }
-      await updateDoc(
-        doc(db, `tournaments/${tournamentId}/registrations`, registrationId),
-        updates
-      );
-    } catch (err) {
-      logger.error('Error updating payment status:', err);
-      throw err;
-    }
-  }
-
-  // Delete registration
-  async function deleteRegistration(
-    tournamentId: string,
-    registrationId: string
-  ): Promise<void> {
-    try {
-      await deleteDoc(doc(db, `tournaments/${tournamentId}/registrations`, registrationId));
-      registrations.value = registrations.value.filter((r) => r.id !== registrationId);
-    } catch (err) {
-      logger.error('Error deleting registration:', err);
-      throw err;
-    }
-  }
-
-  // Get player by ID
   function getPlayerById(playerId: string): Player | undefined {
     return players.value.find((p) => p.id === playerId);
   }
 
-  // Cleanup subscriptions
   function unsubscribeAll(): void {
-    if (registrationsUnsubscribe) {
-      registrationsUnsubscribe();
-      registrationsUnsubscribe = null;
-    }
-    if (playersUnsubscribe) {
-      playersUnsubscribe();
-      playersUnsubscribe = null;
-    }
+    // Nothing to tear down: registrations and players are fetched, not streamed.
   }
 
   return {
@@ -788,7 +571,9 @@ export const useRegistrationStore = defineStore('registrations', () => {
     reassignRegistrationPlayer,
     deletePlayer,
     bulkImportPlayers,
+    importRegistrations,
     createRegistration,
+    selfRegister,
     updateRegistrationStatus,
     approveRegistration,
     rejectRegistration,
