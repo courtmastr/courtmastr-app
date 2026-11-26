@@ -3,7 +3,7 @@
 // arrive), and a change that arrives during a rebuild schedules exactly one more. Each rebuild reads the current
 // state, builds every file with the allow-list serializers, validates them and writes only valid, changed files.
 import { createHash } from 'node:crypto';
-import type { AppLogger, Table } from '@courtmastr/services-api';
+import { TournamentRepository, type AppLogger, type Table } from '@courtmastr/services-api';
 import { buildReadModels, validateReadModels, type ValidationFailure } from './build';
 import { loadTournamentSource } from './source';
 import type { PublicObjectStore } from './store';
@@ -41,6 +41,18 @@ export const projectionRequestOf = (change: TableChange): ProjectionRequest | nu
   if (!match) return null;
   const snapshot = type === 'Tournament' && snapshotVersion(change.newImage) > snapshotVersion(change.oldImage);
   return { tournamentId: match[1], snapshot };
+};
+
+const ORG_PK = /^ORG#([A-Za-z0-9_-]{1,64})$/;
+
+/**
+ * The org whose profile (name, about, logo, banner, sponsors) changed, or null. Org files are built with a
+ * tournament of the org, so the projector maps an org change to a rebuild of one of its tournaments.
+ */
+export const orgIdOf = (change: TableChange): string | null => {
+  const type = String((change.newImage ?? change.oldImage)?.type ?? '');
+  if (type !== 'Org') return null;
+  return ORG_PK.exec(String(change.keys.PK ?? ''))?.[1] ?? null;
 };
 
 /** Coalesces changes to one request per tournament (snapshot if any change asked for it). */
@@ -117,10 +129,34 @@ export class Projector {
     return result;
   }
 
+  /**
+   * One request per org that changed, for a tournament of that org (any one: every tournament rebuild writes the org
+   * files). An org without tournaments has no public files to refresh.
+   */
+  private async orgRequests(changes: readonly TableChange[], skip: readonly ProjectionRequest[] = []): Promise<ProjectionRequest[]> {
+    const orgIds = new Set(changes.map(orgIdOf).filter((id): id is string => id !== null));
+    if (orgIds.size === 0) return [];
+    const tournaments = new TournamentRepository(this.options.table);
+    const out: ProjectionRequest[] = [];
+    for (const orgId of orgIds) {
+      const owned = await tournaments.listByOrg(orgId);
+      // A tournament already in the batch rebuilds the org files anyway.
+      if (owned.length === 0 || owned.some((t) => skip.some((r) => r.tournamentId === t.id))) continue;
+      const first = [...owned].sort((a, b) => a.id.localeCompare(b.id))[0];
+      out.push({ tournamentId: first.id, snapshot: false });
+    }
+    return out;
+  }
+
+  private async requestsFor(changes: readonly TableChange[]): Promise<ProjectionRequest[]> {
+    const requests = coalesceRequests(changes);
+    return [...requests, ...(await this.orgRequests(changes, requests))];
+  }
+
   /** Lambda path: one rebuild per tournament in the batch (the stream batching window does the coalescing). */
   async handleBatch(changes: readonly TableChange[]): Promise<RebuildResult[]> {
     const out: RebuildResult[] = [];
-    for (const request of coalesceRequests(changes)) out.push(await this.rebuild(request));
+    for (const request of await this.requestsFor(changes)) out.push(await this.rebuild(request));
     return out;
   }
 
@@ -131,7 +167,8 @@ export class Projector {
   async handleBatchIsolated(changes: readonly TableChange[]): Promise<{ results: RebuildResult[]; failed: TableChange[] }> {
     const results: RebuildResult[] = [];
     const failedTournaments = new Set<string>();
-    for (const request of coalesceRequests(changes)) {
+    const orgRequests = await this.orgRequests(changes, coalesceRequests(changes));
+    for (const request of [...coalesceRequests(changes), ...orgRequests]) {
       try {
         results.push(await this.rebuild(request));
       } catch (err) {
@@ -139,16 +176,28 @@ export class Projector {
         this.options.logger?.error('projector rebuild failed', { tournamentId: request.tournamentId, error: (err as Error).message });
       }
     }
+    const orgFailed = orgRequests.some((r) => failedTournaments.has(r.tournamentId));
     const failed = changes.filter((c) => {
+      if (orgFailed && orgIdOf(c) !== null) return true;
       const request = projectionRequestOf(c);
       return request !== null && failedTournaments.has(request.tournamentId);
     });
     return { results, failed };
   }
 
+  /** Org lookups started by notify() that flush() waits for. */
+  private readonly expanding = new Set<Promise<void>>();
+
   /** Local path: debounced, coalesced per tournament. */
   notify(changes: readonly TableChange[]): void {
-    for (const request of coalesceRequests(changes)) this.schedule(request);
+    const requests = coalesceRequests(changes);
+    for (const request of requests) this.schedule(request);
+    if (!changes.some((c) => orgIdOf(c) !== null)) return;
+    const expanding: Promise<void> = this.orgRequests(changes, requests)
+      .then((orgRequests) => orgRequests.forEach((r) => this.schedule(r)))
+      .catch((err: unknown) => this.options.logger?.error('projector org lookup failed', { error: (err as Error).message }))
+      .finally(() => this.expanding.delete(expanding));
+    this.expanding.add(expanding);
   }
 
   private schedule(request: ProjectionRequest): void {
@@ -183,6 +232,7 @@ export class Projector {
 
   /** Runs every pending rebuild now and waits for them (tests, shutdown). */
   async flush(): Promise<void> {
+    await Promise.all([...this.expanding]);
     for (let round = 0; round < 10 && this.pending.size > 0; round += 1) {
       const entries = [...this.pending.entries()];
       for (const [tournamentId, entry] of entries) {

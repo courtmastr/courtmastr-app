@@ -15,6 +15,7 @@ import {
   loadTournamentSource,
   MemoryPublicStore,
   objectKeyFor,
+  orgIdOf,
   projectionRequestOf,
   Projector,
   PublicKeyError,
@@ -220,6 +221,24 @@ describe('Projector', () => {
       { keys: { PK: `TOURN#${tournamentId}`, SK: 'COURT#x' }, newImage: { type: 'Court' } },
     ]);
     expect(results.map((r) => r.tournamentId)).toEqual([tournamentId]);
+  });
+
+  it('an org profile change rebuilds the org files through one of its tournaments', async () => {
+    const live = await h.runtime.deps.repos.tournaments.get(tournamentId);
+    const orgId = String(live?.orgId);
+    const orgChange = { keys: { PK: `ORG#${orgId}`, SK: 'PROFILE' }, newImage: { type: 'Org' } };
+    expect(orgIdOf(orgChange)).toBe(orgId);
+
+    const store = new MemoryPublicStore();
+    const batch = await new Projector({ table: h.runtime.deps.table, store }).handleBatch([orgChange]);
+    expect(batch).toHaveLength(1);
+    expect([tournamentId, draftId]).toContain(batch[0].tournamentId);
+    expect(batch[0].written.some((k) => k.startsWith('public/o/'))).toBe(true);
+
+    const local = new Projector({ table: h.runtime.deps.table, store: new MemoryPublicStore(), debounceMs: 5 });
+    local.notify([orgChange]);
+    await local.flush();
+    expect(local.results).toHaveLength(1);
   });
 });
 
