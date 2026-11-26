@@ -4,6 +4,7 @@ import { OrgRepository } from './orgs';
 import { TournamentRepository } from './tournaments';
 import { UserRepository } from './users';
 import { VolunteerRepository } from './volunteer';
+import { CategoryRepository, CourtRepository, LevelRepository, PlayerRepository, RegistrationRepository } from './workspace';
 
 export interface Repositories {
   readonly users: UserRepository;
@@ -11,6 +12,11 @@ export interface Repositories {
   readonly memberships: MembershipRepository;
   readonly orgs: OrgRepository;
   readonly volunteer: VolunteerRepository;
+  readonly categories: CategoryRepository;
+  readonly courts: CourtRepository;
+  readonly players: PlayerRepository;
+  readonly registrations: RegistrationRepository;
+  readonly levels: LevelRepository;
 }
 
 export const createRepositories = (table: Table): Repositories => ({
@@ -19,6 +25,11 @@ export const createRepositories = (table: Table): Repositories => ({
   memberships: new MembershipRepository(table),
   orgs: new OrgRepository(table),
   volunteer: new VolunteerRepository(table),
+  categories: new CategoryRepository(table),
+  courts: new CourtRepository(table),
+  players: new PlayerRepository(table),
+  registrations: new RegistrationRepository(table),
+  levels: new LevelRepository(table),
 });
 
 export { MembershipRepository, OrgRepository, TournamentRepository, UserRepository, VolunteerRepository };
@@ -28,3 +39,16 @@ export type { OrgMembership, OrgMemberRole, TournamentMembership, TournamentMemb
 export { newTournamentRecord } from './tournaments';
 export type { TournamentRecord, TournamentStatus } from './tournaments';
 export type { UserProfile, UserRecord } from './users';
+export { CategoryRepository, CourtRepository, LevelRepository, PlayerRepository, RegistrationRepository } from './workspace';
+export type {
+  CategoryBracketFields,
+  CategoryRecord,
+  CourtCurrentMatch,
+  CourtRecord,
+  LevelAssignmentRecord,
+  LevelConfigRecord,
+  LevelRecord,
+  RegistrationRecord,
+  TournamentPlayerContact,
+  TournamentPlayerRecord,
+} from './workspace';
