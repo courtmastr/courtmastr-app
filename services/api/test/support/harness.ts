@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { DeleteTableCommand } from '@aws-sdk/client-dynamodb';
 import { ScanCommand } from '@aws-sdk/lib-dynamodb';
 import type { OperationId, RateLimit } from '@courtmastr/api-schema';
-import { createLocalRuntime, createRequestListener, listen, type LocalRuntime, type RunningServer } from '../../dev/server';
+import { createLocalRuntime, createRequestListener, listen, type LocalRealtimeOptions, type LocalRuntime, type RunningServer } from '../../dev/server';
 import type { Clock } from '../../src/ids';
 import { MemoryLogger } from '../../src/logging';
 import { TEST_SCRYPT_COST } from '../../src/volunteer/pin';
@@ -69,7 +69,9 @@ export interface TestUser {
   readonly token: string;
 }
 
-export const startHarness = async (options: { rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>} = {}): Promise<Harness> => {
+export const startHarness = async (
+  options: { rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>; realtime?: LocalRealtimeOptions } = {},
+): Promise<Harness> => {
   const prefix = `t${randomUUID().slice(0, 8)}`;
   const clock = new TestClock();
   const logger = new MemoryLogger();
@@ -82,10 +84,21 @@ export const startHarness = async (options: { rateLimitOverrides?: Partial<Recor
     clock,
     rateLimitOverrides: options.rateLimitOverrides,
     scryptCost: TEST_SCRYPT_COST,
+    realtime: options.realtime,
   });
   const server = await listen(
-    createRequestListener({ app: runtime.app, issuer: runtime.issuer, deps: runtime.deps, identity: runtime.identity, objects: runtime.objects, trustForwardedFor: true }),
+    createRequestListener({
+      app: runtime.app,
+      issuer: runtime.issuer,
+      deps: runtime.deps,
+      identity: runtime.identity,
+      objects: runtime.objects,
+      trustForwardedFor: true,
+      publicDir: runtime.realtime?.publicDir,
+    }),
     0,
+    '127.0.0.1',
+    runtime.realtime?.ws,
   );
   runtime.setBaseUrl(server.url);
 
@@ -188,6 +201,7 @@ export const startHarness = async (options: { rateLimitOverrides?: Partial<Recor
   };
 
   const close = async (): Promise<void> => {
+    runtime.realtime?.stop();
     await server.close();
     if (endpoint) await runtime.client.send(new DeleteTableCommand({ TableName: runtime.tableName }));
   };

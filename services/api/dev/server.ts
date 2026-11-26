@@ -1,16 +1,24 @@
 // Local HTTP shim (ADR-001 4.7). Maps each request to an operation through the spec paths (authz.gen.ts), turns it
 // into an API Gateway HTTP API v2 event and runs the same app (middleware + handlers) in-process.
 // Also serves the local token issuer: POST /__dev/token {sub, groups?, email?, uid?} and GET /__dev/jwks.json.
-import { randomUUID } from 'node:crypto';
+// With realtime on (E7) it also stands in for CloudFront + S3 (the read-model operations are served from the
+// projector's local directory at the same paths), for the WebSocket API (/ws) and for DynamoDB Streams (the pump).
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { OPERATIONS, type OperationAuthz, type OperationId, type RateLimit } from '@courtmastr/api-schema';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { OPERATIONS, READ_MODEL_ROUTES, type OperationAuthz, type OperationId, type RateLimit, type ReadModelOperationId } from '@courtmastr/api-schema';
+import type { FakeDocumentClient } from '@courtmastr/ddb-local-fake';
+import { FileSystemPublicStore, objectKeyFor, Projector } from '@courtmastr/services-projector';
+import { Broadcaster, ConnectionStore, RealtimeGateway } from '@courtmastr/services-realtime';
 import { createApp, type App } from '../src/app';
 import type { AppDeps } from '../src/context';
 import { connectDynamo, ensureTable, type DocumentSender } from '../src/data/table';
 import { createDeps } from '../src/deps';
 import { systemClock } from '../src/ids';
-import { MemoryObjectStore, RecordingBugReportForwarder, RecordingSnapshotPublisher } from '../src/integrations';
+import { LOCAL_WORKSPACE_CONFIG, MemoryObjectStore, RecordingBugReportForwarder, RecordingSnapshotPublisher, type WorkspaceConfig } from '../src/integrations';
 import type { ApiGatewayProxyEventV2 } from '../src/http/types';
 import type { AppLogger } from '../src/logging';
 import { InMemoryIdentityDirectory } from '../src/identity/directory';
@@ -18,6 +26,8 @@ import { routes } from '../src/routes.gen';
 import { LOCAL_DEV_SECRETS, envSecretProvider, staticSecretProvider, type SecretProvider } from '../src/secrets';
 import type { ScryptCost } from '../src/volunteer/pin';
 import { createLocalTokenIssuer, type LocalTokenIssuer } from './auth-stub';
+import { StreamPump } from './stream-pump';
+import { LocalWebSocketServer } from './ws-server';
 
 export const DEFAULT_PORT = 3010;
 const BASE_PATH = '/v1';
@@ -168,7 +178,42 @@ export interface DevServerOptions {
   readonly trustForwardedFor?: boolean;
   /** The in-memory uploads bucket: serves PUT /__dev/objects/<key>?exp=&sig= (presigned uploads) when given. */
   readonly objects?: MemoryObjectStore;
+  /** The projector's local directory: serves the read-model operations from it, like CloudFront + S3. */
+  readonly publicDir?: string;
 }
+
+const READ_MODELS = READ_MODEL_ROUTES as Record<string, (typeof READ_MODEL_ROUTES)[ReadModelOperationId]>;
+
+/**
+ * A read-model operation, as CloudFront would answer it: the object at its key (from the path and the selecting
+ * query parameters only), the Cache-Control the projector stored with it, a strong ETag and 304 on If-None-Match.
+ * A missing object is 404 (S3 behind OAC answers 403, which CloudFront maps to 404).
+ */
+const serveReadModel = async (res: ServerResponse, req: IncomingMessage, url: URL, match: RouteMatch, publicDir: string): Promise<void> => {
+  const operationId = match.route.operationId as ReadModelOperationId;
+  const params: Record<string, string | undefined> = { ...match.pathParameters };
+  for (const name of READ_MODELS[operationId].query) params[name] = url.searchParams.get(name) ?? undefined;
+  if (operationId === 'listPublicOrgTournaments') params.when ??= 'all';
+  const key = objectKeyFor(operationId, params);
+  if (!key) return problem(res, 404, 'NOT_FOUND', 'Not Found');
+  const store = new FileSystemPublicStore(publicDir);
+  let body: Buffer;
+  let meta: { cacheControl?: string; contentType?: string } = {};
+  try {
+    body = await readFile(store.pathOf(key));
+    meta = JSON.parse(await readFile(`${store.pathOf(key)}.meta.json`, 'utf8').catch(() => '{}')) as typeof meta;
+  } catch {
+    return problem(res, 404, 'NOT_FOUND', 'Not Found');
+  }
+  const etag = `"${createHash('sha256').update(body).digest('base64url').slice(0, 27)}"`;
+  const headers = { 'content-type': meta.contentType ?? 'application/json', 'cache-control': meta.cacheControl ?? 'no-cache', etag };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    return void res.end();
+  }
+  res.writeHead(200, headers);
+  res.end(req.method === 'HEAD' ? undefined : body);
+};
 
 /**
  * POST /__dev/orgs {id, name, slug, adminUserId}: writes an org and its first org admin membership directly.
@@ -256,9 +301,11 @@ export const createRequestListener =
       }
 
       if (url.pathname !== BASE_PATH && !url.pathname.startsWith(`${BASE_PATH}/`)) return problem(res, 404, 'ROUTE_NOT_FOUND', 'Not Found');
-      const match = matchRoute(method, url.pathname.slice(BASE_PATH.length) || '/');
+      const match = matchRoute(method === 'HEAD' ? 'GET' : method, url.pathname.slice(BASE_PATH.length) || '/');
       if (match === 'not-found') return problem(res, 404, 'ROUTE_NOT_FOUND', 'Not Found');
       if (match === 'method-not-allowed') return problem(res, 405, 'METHOD_NOT_ALLOWED', 'Method Not Allowed');
+      if (options.publicDir && match.route.operationId in READ_MODELS) return await serveReadModel(res, req, url, match, options.publicDir);
+      if (method === 'HEAD') return problem(res, 405, 'METHOD_NOT_ALLOWED', 'Method Not Allowed');
 
       let body: Buffer;
       try {
@@ -293,7 +340,38 @@ export interface LocalRuntimeOptions {
   readonly scryptCost?: ScryptCost;
   /** Volunteer secrets. Default: VOLUNTEER_PIN_PEPPER / VOLUNTEER_SESSION_SECRET from the environment, else local dev values. */
   readonly secrets?: SecretProvider;
+  /**
+   * E7 locally: the projector writing read models to `publicDir`, the WebSocket server and the stream pump feeding
+   * both from the fake's change feed. Needs the in-process fake (DynamoDB Local has no change feed here).
+   */
+  readonly realtime?: LocalRealtimeOptions;
 }
+
+export interface LocalRealtimeOptions {
+  /** Default: services/api/.local/s3 (gitignored). */
+  readonly publicDir?: string;
+  /** PUBLIC_WS_ENABLED: accept public live tickets on /ws and issue them (createLiveTicket). Default off (ADR-001 O4). */
+  readonly publicWsEnabled?: boolean;
+  /** Projector debounce per tournament (ms). */
+  readonly debounceMs?: number;
+  /** Stream pump batching window (ms). */
+  readonly windowMs?: number;
+}
+
+export interface LocalRealtime {
+  readonly publicDir: string;
+  readonly projector: Projector;
+  readonly broadcaster: Broadcaster;
+  readonly connections: ConnectionStore;
+  readonly gateway: RealtimeGateway;
+  readonly ws: LocalWebSocketServer;
+  readonly pump: StreamPump;
+  /** Delivers every pending change and finishes every pending rebuild (tests). */
+  settle(): Promise<void>;
+  stop(): void;
+}
+
+export const DEFAULT_PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.local', 's3');
 
 export interface LocalRuntime {
   readonly app: App;
@@ -306,9 +384,72 @@ export interface LocalRuntime {
   readonly objects: MemoryObjectStore;
   readonly snapshots: RecordingSnapshotPublisher;
   readonly bugReports: RecordingBugReportForwarder;
+  /** E7 local wiring (null unless `realtime` was requested and the storage is the in-process fake). */
+  readonly realtime: LocalRealtime | null;
   /** The base URL presigned upload URLs point at (the listener's URL once it is known). */
   setBaseUrl(url: string): void;
 }
+
+const isFakeClient = (client: DocumentSender): client is DocumentSender & Pick<FakeDocumentClient, 'changeFeed'> =>
+  typeof (client as { changeFeed?: unknown }).changeFeed === 'function';
+
+const createLocalRealtime = (deps: AppDeps, client: DocumentSender, tableName: string, options: LocalRealtimeOptions, baseUrl: () => string, logger?: AppLogger): LocalRealtime | null => {
+  if (!isFakeClient(client)) {
+    logger?.warn('realtime needs the in-process fake: DynamoDB Local has no change feed here, so no stream pump, projector or broadcaster', {});
+    return null;
+  }
+  const publicDir = options.publicDir ?? DEFAULT_PUBLIC_DIR;
+  const projector = new Projector({ table: deps.table, store: new FileSystemPublicStore(publicDir), logger, clock: deps.clock, debounceMs: options.debounceMs });
+  const connections = new ConnectionStore(deps.table);
+  const ws = new LocalWebSocketServer((message, details) => logger?.error(message, details));
+  const gateway = new RealtimeGateway({
+    deps,
+    store: connections,
+    poster: ws,
+    publicWsEnabled: options.publicWsEnabled ?? false,
+    get apiBaseUrl() {
+      return `${baseUrl()}/v1`;
+    },
+    get publicBaseUrl() {
+      return `${baseUrl()}/v1/public`;
+    },
+  });
+  ws.attach(gateway);
+  const broadcaster = new Broadcaster({ deps, store: connections, poster: ws, logger });
+  const pump = new StreamPump({
+    source: client.changeFeed(tableName),
+    consumers: [
+      { name: 'broadcaster', handle: (changes) => broadcaster.handle(changes) },
+      {
+        name: 'projector',
+        handle: async (changes) => {
+          projector.notify(changes);
+        },
+      },
+    ],
+    logger,
+    windowMs: options.windowMs,
+  }).start();
+  return {
+    publicDir,
+    projector,
+    broadcaster,
+    connections,
+    gateway,
+    ws,
+    pump,
+    settle: async () => {
+      await pump.drain();
+      await projector.flush();
+      // A rebuild reads only; nothing it does feeds the stream, so one more drain catches writes made meanwhile.
+      await pump.drain();
+    },
+    stop: () => {
+      pump.stop();
+      ws.closeAll();
+    },
+  };
+};
 
 /** Wires the app against DynamoDB Local or the fake, with the local issuer, and bootstraps the table. */
 export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Promise<LocalRuntime> => {
@@ -335,7 +476,17 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
   const objects = new MemoryObjectStore(() => baseUrl, clock);
   const snapshots = new RecordingSnapshotPublisher();
   const bugReports = new RecordingBugReportForwarder();
+  const publicWsEnabled = options.realtime?.publicWsEnabled ?? false;
+  // The WebSocket URL follows the listener (an ephemeral port in tests), like the presigned upload base URL.
+  const config: WorkspaceConfig = {
+    ...LOCAL_WORKSPACE_CONFIG,
+    publicWsEnabled,
+    get wsUrl() {
+      return `${baseUrl.replace(/^http/, 'ws')}/ws`;
+    },
+  };
   const deps = createDeps({
+    config,
     objects,
     snapshots,
     bugReportForwarder: bugReports,
@@ -352,7 +503,8 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
   const setBaseUrl = (url: string): void => {
     baseUrl = url;
   };
-  return { app: createApp(deps, routes), deps, identity, issuer, client, tableName, storage, objects, snapshots, bugReports, setBaseUrl };
+  const realtime = options.realtime ? createLocalRealtime(deps, client, tableName, options.realtime, () => baseUrl, options.logger) : null;
+  return { app: createApp(deps, routes), deps, identity, issuer, client, tableName, storage, objects, snapshots, bugReports, realtime, setBaseUrl };
 };
 
 export interface RunningServer {
@@ -361,18 +513,28 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-export const listen = (listener: ReturnType<typeof createRequestListener>, port = DEFAULT_PORT, host = '127.0.0.1'): Promise<RunningServer> =>
+export const listen = (
+  listener: ReturnType<typeof createRequestListener>,
+  port = DEFAULT_PORT,
+  host = '127.0.0.1',
+  ws?: LocalWebSocketServer,
+): Promise<RunningServer> =>
   new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       void listener(req, res);
     });
+    if (ws) server.on('upgrade', ws.handleUpgrade);
     server.once('error', reject);
     server.listen(port, host, () => {
       const address = server.address() as AddressInfo;
       resolve({
         server,
         url: `http://${host}:${address.port}`,
-        close: () => new Promise((done, fail) => server.close((err) => (err ? fail(err) : done()))),
+        close: () =>
+          new Promise((done, fail) => {
+            ws?.closeAll();
+            server.close((err) => (err ? fail(err) : done()));
+          }),
       });
     });
   });

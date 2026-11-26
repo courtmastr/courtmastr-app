@@ -29,6 +29,8 @@
   },
   "devDependencies": {
     "@courtmastr/ddb-local-fake": "*",
+    "@courtmastr/services-projector": "*",
+    "@courtmastr/services-realtime": "*",
     "brackets-memory-db": "^1.0.5",
     "esbuild": "^0.27.2"
   }

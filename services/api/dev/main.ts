@@ -1,5 +1,6 @@
 // `npm run api:dev`: the local API on :3010 against DynamoDB Local (DDB_ENDPOINT) or, without it, the in-process
 // fake (data lives only as long as the process). Tokens: POST http://localhost:3010/__dev/token {"sub":"alice","groups":[]}.
+import { liveTicketConfigFromEnv } from '../src/integrations';
 import { createLogger } from '../src/logging';
 import { DEFAULT_PORT, assertLocalEnvironment, createLocalRuntime, createRequestListener, listen } from './server';
 
@@ -13,14 +14,28 @@ const main = async (): Promise<void> => {
     tableName: process.env.TABLE_NAME ?? 'courtmastr-dev',
     issuerUrl: `http://localhost:${port}/__dev`,
     logger,
+    realtime: { publicDir: process.env.PUBLIC_DIR, publicWsEnabled: liveTicketConfigFromEnv(process.env).publicWsEnabled },
   });
-  const server = await listen(createRequestListener({ app: runtime.app, issuer: runtime.issuer, logger, deps: runtime.deps, identity: runtime.identity, objects: runtime.objects }), port, host);
+  const realtime = runtime.realtime;
+  const server = await listen(
+    createRequestListener({ app: runtime.app, issuer: runtime.issuer, logger, deps: runtime.deps, identity: runtime.identity, objects: runtime.objects, publicDir: realtime?.publicDir }),
+    port,
+    host,
+    realtime?.ws,
+  );
   runtime.setBaseUrl(server.url);
   console.log(`CourtMastr API (local) on ${server.url}/v1  storage=${runtime.storage} table=${runtime.tableName}`);
   console.log(`Token issuer: POST ${server.url}/__dev/token {"sub":"<persona>","groups":["admin"]?}  JWKS: ${server.url}/__dev/jwks.json`);
   console.log(`Volunteer sessions: POST ${server.url}/v1/public/volunteer-sessions {"tournamentId","role","pin","mode"?} (PINs set by api:seed)`);
   if (runtime.storage === 'in-process-fake') console.log('No DDB_ENDPOINT: using the in-process DynamoDB stand-in (data is lost on exit).');
+  if (realtime) {
+    console.log(`Realtime: ws://${server.url.replace(/^https?:\/\//, '')}/ws?token=<jwt|volunteer|ticket>  public read models: ${server.url}/v1/public/... from ${realtime.publicDir}`);
+    console.log(`Public live tickets (PUBLIC_WS_ENABLED): ${runtime.deps.config.publicWsEnabled ? 'on' : 'off'}`);
+  } else {
+    console.log('Realtime off: DynamoDB Local has no change feed here (stream pump, projector and broadcaster need the in-process fake).');
+  }
   const shutdown = (): void => {
+    realtime?.stop();
     void server.close().then(() => process.exit(0));
   };
   process.on('SIGINT', shutdown);

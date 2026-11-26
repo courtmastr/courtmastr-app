@@ -6352,6 +6352,43 @@ npm run api:gen 2>&1 | grep -A5 "Unsatisfiable allOf" && echo "Violation: allOf 
 
 ---
 
+### CP-124: Assign an Async Loop's Promise Before Its Body Can Finish
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 dev stream pump: `pump()` did `this.running = (async () => { try { ... break ... } finally { this.running = null } })()`. With an empty feed the body never awaited, so `finally` cleared `running` *before* the assignment ran, leaving a settled promise in `running` for good. `drain()`'s `while (this.running) await this.running` then spun forever on microtasks (timers, including vitest's test timeout, never fired) and the pump stopped waking up |
+| **Severity** | High (hangs the dev runner's realtime path and the test process with no timeout or error) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+this.running = (async () => {
+  try {
+    for (;;) { const batch = read(); if (batch.length === 0) break; await handle(batch); }
+  } finally {
+    this.running = null; // runs synchronously when the first read is empty: before the assignment above
+  }
+})();
+```
+
+**Correct Pattern (✅):**
+```typescript
+this.running = (async () => {
+  await Promise.resolve(); // yield first: the assignment always lands before `finally`
+  try { /* ... */ } finally { this.running = null; }
+})();
+```
+
+**Rule:** An async IIFE that clears its own "in flight" field in `finally` must yield before any path can reach `finally`; otherwise a synchronous fast path leaves the field holding a settled promise. Any `while (x) await x` loop over such a field becomes a microtask spin.
+
+**Detection:**
+```bash
+rg -n -U 'this\.\w+ = \(async \(\) => \{\n\s*try' services packages --glob '!**/node_modules/**' && echo "Check: does the body yield before finally can clear the field?"
+```
+
+---
+
 ### CP-125: A Nullable Enum Must List `null`
 
 | Field | Value |
