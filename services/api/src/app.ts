@@ -65,8 +65,8 @@ export const createApp = (deps: AppDeps, routes: RouteLoaders): App => {
     ctx.ifMatch = parseIfMatch(request, operation.ifMatch);
     const definition = loadHandler(operationId);
     if (!definition) throw errors.notImplemented(operationId);
-    const handler = (await definition).handle;
-    const start = await beginIdempotency(ctx.principal, request, deps, operation.idempotency !== 'none');
+    const { handle: handler, selfIdempotent } = await definition;
+    const start = await beginIdempotency(ctx.principal, request, deps, operation.idempotency !== 'none' && selfIdempotent !== true);
     if (start.kind === 'replay') return start.response;
     ctx.idempotency = start.handle;
     // 8. handler

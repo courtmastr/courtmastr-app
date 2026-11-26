@@ -1,0 +1,193 @@
+// MatchState (`<scope>#MS#<bracketMatchId>`): the operational match the UI trusts (DDB 1, 4.1). Status is the
+// string enum; the numeric brackets-manager status never leaves the server.
+import type { Schema } from '@courtmastr/api-types';
+import { formatScoreLine, type GameScore, type ScoringConfig } from '@courtmastr/domain';
+import { gsiKeys, keys } from '../data/keys';
+import { bracketKeys } from '../data/bracket/scope';
+import type { Item } from '../data/table';
+
+export type MatchStatus = 'scheduled' | 'ready' | 'in_progress' | 'completed' | 'walkover' | 'cancelled';
+export type BracketSide = 'winners' | 'losers' | 'finals';
+
+export const FINAL_STATUSES: readonly MatchStatus[] = ['completed', 'walkover', 'cancelled'];
+export const isFinal = (status: MatchStatus): boolean => FINAL_STATUSES.includes(status);
+/** How many point event ids a MatchState remembers for duplicate detection (DDB 5.3). */
+export const RECENT_EVENTS = 8;
+
+export interface MatchStateRecord {
+  apiMatchId: string;
+  tournamentId: string;
+  categoryId: string;
+  levelId: string | null;
+  scope: string;
+  bracketMatchId: string;
+  stageId: string;
+  groupId: string | null;
+  roundId: string | null;
+  round: number;
+  matchNumber: number;
+  bracket: BracketSide;
+  /** Default queue position (generation order); the queue key uses it while the match waits for a court. */
+  queueOrder: number;
+  participant1Id: string | null;
+  participant2Id: string | null;
+  winnerId: string | null;
+  status: MatchStatus;
+  courtId?: string;
+  scores: GameScore[];
+  lastSeq: number;
+  recentEvents: string[];
+  ver: number;
+  queuedAt?: string;
+  startedAt?: string;
+  completedAt?: string;
+  walkoverReason?: string;
+  /** True when the match was a BYE (one side empty in the bracket). */
+  bye?: boolean;
+  corrected?: boolean;
+  correctionCount?: number;
+  scoringBy?: string;
+  plannedStartAt?: string;
+  plannedEndAt?: string;
+  plannedCourtId?: string;
+  scheduleVersion?: number;
+  scheduleStatus?: 'draft' | 'published';
+  createdAt: string;
+  updatedAt: string;
+}
+
+const MATCH_STATE_FIELDS: readonly (keyof MatchStateRecord)[] = [
+  'apiMatchId',
+  'tournamentId',
+  'categoryId',
+  'levelId',
+  'scope',
+  'bracketMatchId',
+  'stageId',
+  'groupId',
+  'roundId',
+  'round',
+  'matchNumber',
+  'bracket',
+  'queueOrder',
+  'participant1Id',
+  'participant2Id',
+  'winnerId',
+  'status',
+  'courtId',
+  'scores',
+  'lastSeq',
+  'recentEvents',
+  'ver',
+  'queuedAt',
+  'startedAt',
+  'completedAt',
+  'walkoverReason',
+  'bye',
+  'corrected',
+  'correctionCount',
+  'scoringBy',
+  'plannedStartAt',
+  'plannedEndAt',
+  'plannedCourtId',
+  'scheduleVersion',
+  'scheduleStatus',
+  'createdAt',
+  'updatedAt',
+];
+
+export const fromMatchStateItem = (item: Item): MatchStateRecord => {
+  const out: Record<string, unknown> = {};
+  for (const field of MATCH_STATE_FIELDS) if (item[field] !== undefined) out[field] = structuredClone(item[field]);
+  return out as unknown as MatchStateRecord;
+};
+
+/** The table item, with the sparse queue keys set only while the match waits for a court (AP10). */
+export const toMatchStateItem = (ms: MatchStateRecord): Item => {
+  const item: Item = { ...bracketKeys.matchState(ms.tournamentId, ms.scope, ms.bracketMatchId), type: 'MatchState' };
+  for (const field of MATCH_STATE_FIELDS) if (ms[field] !== undefined) item[field] = structuredClone(ms[field]);
+  if (isQueued(ms) && ms.queuedAt) Object.assign(item, gsiKeys.matchQueue(ms.tournamentId, ms.queueOrder, ms.queuedAt, ms.scope, ms.bracketMatchId));
+  return item;
+};
+
+export const isQueued = (ms: Pick<MatchStateRecord, 'status' | 'courtId' | 'participant1Id' | 'participant2Id'>): boolean =>
+  ms.status === 'scheduled' && !ms.courtId && Boolean(ms.participant1Id) && Boolean(ms.participant2Id);
+
+/** Keeps `queuedAt` in step with the queue rule after any change. */
+export const refreshQueue = (ms: MatchStateRecord, now: string): MatchStateRecord => {
+  if (isQueued(ms)) return { ...ms, queuedAt: ms.queuedAt ?? now };
+  const { queuedAt: _queuedAt, ...rest } = ms;
+  return rest;
+};
+
+export const firstGame = (): GameScore => ({ gameNumber: 1, score1: 0, score2: 0, isComplete: false });
+
+export const matchRefItem = (ms: MatchStateRecord, now: string): Item => ({
+  ...keys.matchRef(ms.tournamentId, ms.apiMatchId),
+  type: 'MatchRef',
+  scope: ms.scope,
+  bracketMatchId: ms.bracketMatchId,
+  categoryId: ms.categoryId,
+  levelId: ms.levelId,
+  createdAt: now,
+});
+
+type Match = Schema<'Match'>;
+
+export interface MatchViewOptions {
+  readonly scoringConfig?: ScoringConfig;
+  readonly names?: ReadonlyMap<string, string>;
+  readonly courtNames?: ReadonlyMap<string, string>;
+}
+
+/** Allow-list serializer to the contract's Match (closed schema). */
+export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {}): Match => {
+  const view: Record<string, unknown> = {
+    id: ms.apiMatchId,
+    tournamentId: ms.tournamentId,
+    categoryId: ms.categoryId,
+    levelId: ms.levelId,
+    stageId: ms.stageId,
+    bracketMatchId: ms.bracketMatchId,
+    round: ms.round,
+    matchNumber: ms.matchNumber,
+    bracketPosition: { bracket: ms.bracket, round: ms.round, position: ms.matchNumber },
+    participant1Id: ms.participant1Id,
+    participant2Id: ms.participant2Id,
+    winnerId: ms.winnerId,
+    status: ms.status,
+    groupId: ms.groupId,
+    courtId: ms.courtId ?? null,
+    queuePosition: isQueued(ms) ? ms.queueOrder : null,
+    queuedAt: isQueued(ms) ? (ms.queuedAt ?? null) : null,
+    startedAt: ms.startedAt ?? null,
+    completedAt: ms.completedAt ?? null,
+    plannedStartAt: ms.plannedStartAt ?? null,
+    plannedEndAt: ms.plannedEndAt ?? null,
+    plannedCourtId: ms.plannedCourtId ?? null,
+    scheduleVersion: ms.scheduleVersion ?? null,
+    scheduleStatus: ms.scheduleStatus ?? null,
+    scores: ms.scores.map((g) => ({
+      gameNumber: g.gameNumber,
+      score1: g.score1,
+      score2: g.score2,
+      isComplete: g.isComplete,
+      ...(g.winnerId ? { winnerId: g.winnerId } : {}),
+    })),
+    isLosersBracket: ms.bracket === 'losers',
+    corrected: ms.corrected === true,
+    correctionCount: ms.correctionCount ?? 0,
+    score: formatScoreLine(ms.scores),
+    version: ms.ver,
+    lastSeq: ms.lastSeq,
+    createdAt: ms.createdAt,
+    updatedAt: ms.updatedAt,
+  };
+  if (options.scoringConfig) view.scoringConfig = { ...options.scoringConfig };
+  if (options.names) {
+    view.participant1Name = ms.participant1Id ? (options.names.get(ms.participant1Id) ?? null) : null;
+    view.participant2Name = ms.participant2Id ? (options.names.get(ms.participant2Id) ?? null) : null;
+  }
+  if (options.courtNames && ms.courtId) view.courtName = options.courtNames.get(ms.courtId) ?? null;
+  return view as unknown as Match;
+};

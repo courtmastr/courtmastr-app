@@ -56,12 +56,20 @@ export interface RequestContext {
 
 export type Handler = (ctx: RequestContext) => Promise<ApiResponse>;
 
-export interface HandlerDefinition {
+export interface HandlerOptions {
+  /**
+   * The handler deduplicates by Idempotency-Key itself (scorePoint: the key is the event id, checked against the
+   * match's recent events inside the conditional write, DDB 5.3), so the middleware writes no idempotency record.
+   */
+  readonly selfIdempotent?: boolean;
+}
+
+export interface HandlerDefinition extends HandlerOptions {
   readonly operationId: OperationId;
   readonly handle: Handler;
 }
 
 /** Declares the handler of one operation. The module path must be src/handlers/<tag>/<operationId>.ts (checked by api:gen). */
-export const defineHandler = (operationId: OperationId, handle: Handler): HandlerDefinition => ({ operationId, handle });
+export const defineHandler = (operationId: OperationId, handle: Handler, options: HandlerOptions = {}): HandlerDefinition => ({ operationId, handle, ...options });
 
 export type RouteLoaders = Partial<Record<OperationId, () => Promise<HandlerDefinition>>>;

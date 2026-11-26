@@ -1,0 +1,614 @@
+// Bracket generation, regeneration and deletion, pool -> elimination and level brackets (ADR-001 E6, ARCH-02/04).
+// brackets-manager runs only here, against the DynamoUnitOfWorkStorage of one scope; the client bracket path is
+// retired (E8 deletes it from src/).
+import { randomInt } from 'node:crypto';
+import type { Schema } from '@courtmastr/api-types';
+import {
+  buildPoolSummaries,
+  buildResolvedPoolMatches,
+  calculatePoolGroupCount,
+  computeEliminationPreview,
+  createSeedingArray,
+  createSeedingArrayWithExistingOrder,
+  createSeedingFromParticipantIds,
+  createSequentialSeeding,
+  nearestBracketSize,
+  orderRegistrationsForPool,
+  rankPools,
+  rngSeedFromString,
+  SeededRng,
+  sortRegistrationsBySeed,
+  type PoolLevelParticipant,
+  type PoolStoredMatch,
+  type PoolStoredScore,
+  type PoolSummary,
+} from '@courtmastr/domain';
+import type { RequestContext } from '../context';
+import type { CategoryBracketFields, CategoryRecord, RegistrationRecord } from '../data/repositories';
+import { keys } from '../data/keys';
+import type { Transaction } from '../data/transaction';
+import { bracketTournamentId, scopeOf } from '../data/bracket/scope';
+import type { BracketRecord } from '../data/bracket/uow-storage';
+import { errors } from '../http/problem';
+import { BracketSession, withScopeRetry } from './bracket-session';
+import { syncMatchStates } from './bracket-sync';
+import { isFinal, matchToApi, type MatchStateRecord } from './match-state';
+import { actorOf, commandAudit } from './support';
+
+type Bracket = Schema<'Bracket'>;
+type GenerationRequest = Schema<'BracketGenerationRequest'>;
+type QualifierCutMode = 'global_top_n' | 'pool_first_global' | 'top_n_per_pool';
+type StageType = 'single_elimination' | 'double_elimination' | 'round_robin';
+type SeedOrdering = 'inner_outer' | 'groups.effort_balanced';
+
+/** O18: the synchronous (201) path covers up to 200 matches per category; larger events need the Operation path. */
+export const MAX_MATCHES_PER_SCOPE = 200;
+const ELIGIBLE: readonly RegistrationRecord['status'][] = ['approved', 'checked_in'];
+
+const num = (value: unknown): number => (typeof value === 'number' ? value : Number(value ?? 0));
+
+// ------------------------------------------------------------------ views
+
+/** MatchStates with the versions they will have once the session commits (responses are built before the commit). */
+export const projectedMatchStates = (session: BracketSession): MatchStateRecord[] =>
+  session.matchStates().map((ms) => ({ ...ms, ver: session.projectedVersion(ms.bracketMatchId) }));
+
+export const bracketToApi = (session: BracketSession, version: number, generated?: { at?: string; by?: string }): Bracket => {
+  const store = session.store;
+  const stageView = (s: BracketRecord): Schema<'BracketStage'> => ({
+    id: String(s.id),
+    name: String(s.name ?? ''),
+    type: s.type as StageType,
+    number: num(s.number),
+  });
+  const groups = store.records('group').map((g) => ({ id: String(g.id), stageId: String(g.stage_id), number: num(g.number), label: `Pool ${num(g.number)}` }));
+  const rounds = store.records('round').map((r) => ({ id: String(r.id), stageId: String(r.stage_id), groupId: String(r.group_id), number: num(r.number) }));
+  const participants = store.records('participant').map((p) => ({
+    id: String(p.id),
+    registrationId: String(p.name),
+    seed: typeof p.seed === 'number' ? p.seed : null,
+  }));
+  const matches = session
+    .matchStates()
+    .sort((a, b) => a.queueOrder - b.queueOrder)
+    .map((ms) => matchToApi(ms));
+  const view: Bracket = {
+    tournamentId: session.tournamentId,
+    categoryId: session.categoryId,
+    levelId: session.levelId,
+    stages: store.records('stage').map(stageView),
+    groups,
+    rounds,
+    participants,
+    matches,
+    version,
+  };
+  if (generated?.at) view.generatedAt = generated.at;
+  if (generated?.by) view.generatedBy = generated.by;
+  return view;
+};
+
+/** Bracket view as it will be after the commit (projected versions). */
+const projectedBracket = (session: BracketSession, ctx: RequestContext): Bracket => {
+  const projected = projectedMatchStates(session);
+  for (const ms of projected) session.setMatchState(ms);
+  return bracketToApi(session, session.version + 1, { at: ctx.now.toISOString(), by: actorOf(ctx).actorId });
+};
+
+export const loadBracketView = async (ctx: RequestContext, tournamentId: string, scope: string): Promise<Bracket> => {
+  const session = await BracketSession.load(ctx.deps.table, tournamentId, scope);
+  if (!session.hasBracket) throw errors.notFound('BRACKET_NOT_FOUND', 'No bracket has been generated.');
+  return bracketToApi(session, session.version, { at: session.meta?.generatedAt, by: session.meta?.generatedBy });
+};
+
+// ------------------------------------------------------------------ participants and seeding
+
+const rngFor = (rngSeed: string | undefined): SeededRng => new SeededRng(rngSeed ? rngSeedFromString(rngSeed) : randomInt(0, 2 ** 31));
+
+const eligibleRegistrations = async (ctx: RequestContext, tournamentId: string, categoryId: string, requested?: readonly string[]): Promise<RegistrationRecord[]> => {
+  const all = await ctx.deps.repos.registrations.listByCategory(tournamentId, categoryId);
+  const eligible = all.filter((r) => ELIGIBLE.includes(r.status));
+  let chosen = eligible;
+  if (requested && requested.length > 0) {
+    const byId = new Map(eligible.map((r) => [r.id, r]));
+    const missing = requested.filter((id) => !byId.has(id));
+    if (missing.length > 0) {
+      throw errors.unprocessable('REGISTRATION_NOT_ELIGIBLE', `Registrations must be approved or checked in for this category: ${missing.join(', ')}.`);
+    }
+    chosen = requested.map((id) => byId.get(id) as RegistrationRecord);
+  }
+  if (chosen.length < 2) throw errors.unprocessable('NOT_ENOUGH_PARTICIPANTS', 'At least 2 approved registrations are needed to generate a bracket.');
+  return chosen;
+};
+
+const insertParticipants = (session: BracketSession, tournamentKey: string, ordered: readonly { id: string; seed?: number | null }[], seeded: boolean): number[] => {
+  const base = session.store.nextIds.participant;
+  const ids = ordered.map((_, index) => base + index + 1);
+  session.store.insert(
+    'participant',
+    ordered.map((reg, index) => ({ id: ids[index], tournament_id: tournamentKey, name: reg.id, seed: seeded && typeof reg.seed === 'number' ? reg.seed : null })),
+  );
+  return ids;
+};
+
+const createStage = async (
+  session: BracketSession,
+  input: { tournamentKey: string; name: string; type: StageType; seeding: (number | null)[]; seedOrdering: SeedOrdering[]; groupCount?: number; grandFinal?: 'double' },
+): Promise<string> => {
+  const manager = session.manager();
+  const stage = await manager.create.stage({
+    tournamentId: input.tournamentKey,
+    name: input.name,
+    type: input.type,
+    seedingIds: input.seeding,
+    settings: {
+      seedOrdering: input.seedOrdering,
+      ...(input.groupCount ? { groupCount: input.groupCount } : {}),
+      ...(input.grandFinal ? { grandFinal: input.grandFinal } : {}),
+    },
+  });
+  const stageId = String(stage.id);
+  const matchCount = session.store.records('match').filter((m) => String(m.stage_id) === stageId).length;
+  if (matchCount > MAX_MATCHES_PER_SCOPE) {
+    throw errors.unprocessable('BRACKET_TOO_LARGE', `A stage of ${matchCount} matches exceeds the ${MAX_MATCHES_PER_SCOPE}-match limit of synchronous generation.`);
+  }
+  return stageId;
+};
+
+// ------------------------------------------------------------------ commit helpers
+
+interface CommitExtras {
+  readonly category?: { current: CategoryRecord; changes: CategoryBracketFields };
+  readonly audit: Parameters<typeof commandAudit>[2];
+  readonly extra?: (tx: Transaction) => void;
+  readonly response?: (tx: Transaction) => void;
+}
+
+const commitSession = async (ctx: RequestContext, session: BracketSession, extras: CommitExtras, generated: boolean): Promise<void> => {
+  const now = ctx.now.toISOString();
+  await session.commit({
+    now,
+    opId: ctx.deps.ids.next(),
+    generatedBy: generated ? actorOf(ctx).actorId : undefined,
+    decorate: (tx) => {
+      if (extras.category) {
+        ctx.deps.repos.categories.updateInTransaction(tx, extras.category.current, extras.category.changes, now, () =>
+          errors.conflict('CATEGORY_CHANGED', 'The category changed concurrently; retry.'),
+        );
+      }
+      tx.put(commandAudit(ctx, session.tournamentId, extras.audit));
+      extras.extra?.(tx);
+      extras.response?.(tx);
+    },
+  });
+};
+
+/** Court releases for matches that are removed or reset while holding a court (DDB 5.1 row 8). */
+export const releaseCourtsOf = (ctx: RequestContext, tournamentId: string, matches: readonly MatchStateRecord[]) => (tx: Transaction): void => {
+  const now = ctx.now.toISOString();
+  for (const ms of matches) {
+    if (!ms.courtId) continue;
+    tx.update(keys.court(tournamentId, ms.courtId), 'SET #status = :available, updatedAt = :now REMOVE currentMatch ADD ver :one', {
+      condition: 'currentMatch.matchId = :m',
+      names: { '#status': 'status' },
+      values: { ':available': 'available', ':now': now, ':one': 1, ':m': ms.apiMatchId },
+    });
+  }
+};
+
+const started = (ms: MatchStateRecord): boolean => ms.status === 'in_progress' || (isFinal(ms.status) && ms.bye !== true);
+
+// ------------------------------------------------------------------ category brackets
+
+export interface GenerateInput {
+  readonly tournamentId: string;
+  readonly categoryId: string;
+  readonly request: GenerationRequest;
+  readonly respond: (bracket: Bracket) => (tx: Transaction) => void;
+}
+
+const buildCategoryStage = async (ctx: RequestContext, session: BracketSession, category: CategoryRecord, request: GenerationRequest): Promise<CategoryBracketFields> => {
+  const registrations = await eligibleRegistrations(ctx, session.tournamentId, category.id, request.registrationIds);
+  const format = request.format ?? category.format;
+  const rng = rngFor(request.rngSeed);
+  const seeded = request.seedingEnabled ?? category.seedingEnabled;
+  const ranked = sortRegistrationsBySeed(
+    registrations.map((r) => ({ id: r.id, seed: seeded ? r.seed : null })),
+    rng,
+  );
+  const tournamentKey = bracketTournamentId(category.id, null);
+
+  if (format === 'pool_to_elimination') {
+    const teamsPerPool = request.teamsPerPool ?? category.teamsPerPool ?? 4;
+    const groupCount = request.poolGroupCount ?? calculatePoolGroupCount(ranked.length, teamsPerPool);
+    const method = request.poolSeedingMethod ?? category.poolSeedingMethod ?? 'serpentine';
+    const ordered = orderRegistrationsForPool(ranked, method, groupCount, rng);
+    const ids = insertParticipants(session, tournamentKey, ordered, seeded);
+    const slots = request.poolGroupCount ? Math.ceil(ids.length / groupCount) * groupCount : groupCount * teamsPerPool;
+    const seeding: (number | null)[] = [...ids];
+    while (seeding.length < slots) seeding.push(null);
+    const stageId = await createStage(session, {
+      tournamentKey,
+      name: `${category.name} - Pool Play`,
+      type: 'round_robin',
+      seeding,
+      seedOrdering: ['groups.effort_balanced'],
+      groupCount,
+    });
+    return {
+      status: 'active',
+      stageId,
+      poolStageId: stageId,
+      eliminationStageId: null,
+      poolPhase: 'pool',
+      poolGroupCount: groupCount,
+      poolQualifiersPerGroup: request.poolQualifiersPerGroup ?? category.poolQualifiersPerGroup ?? 2,
+      poolQualifiedRegistrationIds: [],
+    };
+  }
+
+  const ids = insertParticipants(session, tournamentKey, ranked, seeded);
+  const roundRobin = format === 'round_robin';
+  const seeding = roundRobin ? createSequentialSeeding(ids.length).map((i) => ids[i - 1]) : createSeedingArray(ids.length).map((i) => (i === null ? null : ids[i - 1]));
+  const stageId = await createStage(session, {
+    tournamentKey,
+    name: category.name,
+    type: format,
+    seeding,
+    seedOrdering: roundRobin ? ['groups.effort_balanced'] : ['inner_outer'],
+    groupCount: roundRobin ? (request.poolGroupCount ?? 1) : undefined,
+    grandFinal: format === 'double_elimination' ? 'double' : undefined,
+  });
+  return { status: 'active', stageId, poolStageId: null, eliminationStageId: null, poolPhase: null, poolGroupCount: null, poolQualifiersPerGroup: null, poolQualifiedRegistrationIds: [] };
+};
+
+export const generateCategoryBracket = async (ctx: RequestContext, input: GenerateInput, options: { regenerate: boolean }): Promise<Bracket> => {
+  const now = ctx.now.toISOString();
+  return withScopeRetry(async () => {
+    const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
+    session.assertReady(now, { allowExpiredLease: true });
+    let released: MatchStateRecord[] = [];
+    if (options.regenerate) {
+      if ((category.format !== 'pool_to_elimination' && (input.request.format ?? category.format) !== 'pool_to_elimination') || !category.poolStageId) {
+        throw errors.conflict('NO_POOL_STAGE', 'Only a pool stage can be regenerated.');
+      }
+      if (category.eliminationStageId || session.matchStates().some(started)) {
+        throw errors.conflict('POOL_PLAY_STARTED', 'Pool play has started; pools can no longer be regenerated.');
+      }
+      released = session.matchStates().filter((ms) => ms.courtId);
+      const manager = session.manager();
+      for (const stage of [...session.store.records('stage')]) await manager.delete.stage(stage.id);
+      session.store.delete('participant');
+    } else if (session.hasBracket) {
+      throw errors.conflict('BRACKET_EXISTS', 'A bracket already exists for this category. Delete it first.');
+    }
+    const changes = await buildCategoryStage(ctx, session, category, input.request);
+    syncMatchStates(session, { now, ids: ctx.deps.ids });
+    const bracket = projectedBracket(session, ctx);
+    await commitSession(
+      ctx,
+      session,
+      {
+        category: { current: category, changes },
+        audit: {
+          action: options.regenerate ? 'bracket.pools_regenerated' : 'bracket.generated',
+          entityType: 'category',
+          entityId: category.id,
+          description: `${options.regenerate ? 'Regenerated pools' : 'Generated bracket'} for ${category.name} (${bracket.matches.length} matches).`,
+        },
+        extra: releaseCourtsOf(ctx, input.tournamentId, released),
+        response: input.respond(bracket),
+      },
+      true,
+    );
+    return bracket;
+  });
+};
+
+const loadCategoryOr404 = async (ctx: RequestContext, tournamentId: string, categoryId: string): Promise<CategoryRecord> => {
+  const category = await ctx.deps.repos.categories.get(tournamentId, categoryId);
+  if (!category) throw errors.notFound('CATEGORY_NOT_FOUND', 'Category not found.');
+  return category;
+};
+
+export const deleteCategoryBracket = async (
+  ctx: RequestContext,
+  input: { tournamentId: string; categoryId: string; force: boolean; respond: (tx: Transaction) => void },
+): Promise<void> => {
+  const now = ctx.now.toISOString();
+  await withScopeRetry(async () => {
+    const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
+    if (!session.hasBracket) throw errors.notFound('BRACKET_NOT_FOUND', 'No bracket has been generated.');
+    session.assertReady(now, { allowExpiredLease: true });
+    if (ctx.ifMatch !== null && ctx.ifMatch !== session.version) throw errors.preconditionFailed('The bracket changed since it was read.');
+    const levels = await ctx.deps.repos.levels.list(input.tournamentId, input.categoryId);
+    if (levels.some((l) => l.stageId)) throw errors.conflict('LEVEL_BRACKETS_EXIST', 'Delete the level brackets of this category first.');
+    if (!input.force && session.matchStates().some((ms) => ms.status === 'in_progress')) {
+      throw errors.conflict('MATCHES_IN_PROGRESS', 'Matches of this bracket are in progress. Pass force=true to delete anyway.');
+    }
+    const released = session.matchStates().filter((ms) => ms.courtId);
+    for (const table of ['match_game', 'match', 'round', 'group', 'stage', 'participant'] as const) session.store.delete(table);
+    syncMatchStates(session, { now, ids: ctx.deps.ids });
+    await commitSession(
+      ctx,
+      session,
+      {
+        category: {
+          current: category,
+          changes: { status: 'setup', stageId: null, poolStageId: null, eliminationStageId: null, poolPhase: null, poolGroupCount: null, poolQualifiersPerGroup: null, poolQualifiedRegistrationIds: [] },
+        },
+        audit: { action: 'bracket.deleted', entityType: 'category', entityId: category.id, description: `Deleted the bracket of ${category.name}.`, metadata: { force: input.force } },
+        extra: releaseCourtsOf(ctx, input.tournamentId, released),
+        response: input.respond,
+      },
+      false,
+    );
+  });
+};
+
+// ------------------------------------------------------------------ pools: ranking, cut, elimination
+
+export interface PoolRanking {
+  readonly pools: PoolSummary[];
+  readonly participants: PoolLevelParticipant[];
+  readonly pendingMatches: number;
+  readonly poolLabelById: Map<string, string>;
+}
+
+/** Pool standings from the bracket records and MatchStates of the pool stage (packages/domain ranking). */
+export const rankPoolStage = async (ctx: RequestContext, session: BracketSession, poolStageId: string): Promise<PoolRanking> => {
+  const store = session.store;
+  const matches = store.records('match').filter((m) => String(m.stage_id) === poolStageId) as unknown as PoolStoredMatch[];
+  const rounds = store.records('round').filter((r) => String(r.stage_id) === poolStageId).map((r) => ({ id: r.id, group_id: r.group_id as number }));
+  const groups = store.records('group').filter((g) => String(g.stage_id) === poolStageId).map((g) => ({ id: g.id, number: num(g.number) }));
+  const participantById = new Map<number, string>(store.records('participant').map((p) => [num(p.id), String(p.name)]));
+  const scores = new Map<string, PoolStoredScore>(
+    session.matchStates().map((ms) => [ms.bracketMatchId, { id: ms.bracketMatchId, status: ms.status, winnerId: ms.winnerId ?? undefined, scores: ms.scores }]),
+  );
+  const summary = buildPoolSummaries(matches, rounds, groups, participantById);
+  const resolved = buildResolvedPoolMatches(matches, scores, participantById);
+  const registrationIds = new Set(participantById.values());
+  const registrations = (await ctx.deps.repos.registrations.listByCategory(session.tournamentId, session.categoryId)).filter((r) => registrationIds.has(r.id));
+  const players = await ctx.deps.repos.players.list(session.tournamentId);
+  const participants = rankPools(
+    registrations.map((r) => ({ id: r.id, teamName: r.teamName, playerId: r.playerId, seed: r.seed ?? undefined })),
+    players.map((p) => ({ id: p.id, firstName: p.firstName, lastName: p.lastName })),
+    summary.pools,
+    summary.participantPoolByRegistrationId,
+    resolved.matches,
+    summary.poolLabelById,
+  );
+  return { pools: summary.pools, participants, pendingMatches: resolved.pendingMatches, poolLabelById: summary.poolLabelById };
+};
+
+export interface CutInput {
+  readonly mode?: QualifierCutMode;
+  readonly count?: number;
+  readonly perPool?: number;
+}
+
+const applyCut = (category: CategoryRecord, ranking: PoolRanking, input: CutInput): { mode: QualifierCutMode; advancing: PoolLevelParticipant[] } => {
+  const mode = input.mode ?? category.qualifierCutMode ?? 'top_n_per_pool';
+  const count =
+    mode === 'top_n_per_pool'
+      ? (input.perPool ?? input.count ?? category.poolQualifiersPerGroup ?? 2)
+      : (input.count ?? category.qualifierCount ?? nearestBracketSize(ranking.participants.length));
+  return { mode, advancing: computeEliminationPreview(ranking.participants, count, mode).advancing };
+};
+
+const poolStageOf = (category: CategoryRecord): string => {
+  if (category.format !== 'pool_to_elimination' || !category.poolStageId) throw errors.conflict('NO_POOL_STAGE', 'Generate pool play first.');
+  return category.poolStageId;
+};
+
+export const previewPoolCut = async (ctx: RequestContext, tournamentId: string, categoryId: string, input: CutInput): Promise<Schema<'PoolCutPreview'>> => {
+  const category = await loadCategoryOr404(ctx, tournamentId, categoryId);
+  const session = await BracketSession.load(ctx.deps.table, tournamentId, scopeOf(categoryId));
+  const ranking = await rankPoolStage(ctx, session, poolStageOf(category));
+  const { mode, advancing } = applyCut(category, ranking, input);
+  const qualified = new Set(advancing.map((p) => p.registrationId));
+  return {
+    categoryId,
+    poolsComplete: ranking.pendingMatches === 0,
+    mode,
+    qualifierCount: advancing.length,
+    pools: ranking.pools.map((pool) => ({
+      poolId: pool.id,
+      label: ranking.poolLabelById.get(pool.id) ?? pool.label,
+      standings: ranking.participants
+        .filter((p) => p.poolId === pool.id)
+        .sort((a, b) => a.poolRank - b.poolRank)
+        .map((p) => ({
+          rank: p.poolRank,
+          name: p.participantName,
+          mp: p.matchPoints,
+          wins: p.matchesWon,
+          losses: p.matchesLost,
+          setWins: p.gamesWon,
+          setLosses: p.gamesLost,
+          ptsFor: p.pointsFor,
+          ptsAgainst: p.pointsAgainst,
+          pointsDiff: p.pointDifference,
+          registrationId: p.registrationId,
+          poolId: p.poolId,
+          poolLabel: p.poolLabel,
+          poolRank: p.poolRank,
+          globalRank: p.globalRank,
+          qualified: qualified.has(p.registrationId),
+        })),
+    })),
+    qualifiedRegistrationIds: advancing.map((p) => p.registrationId),
+  };
+};
+
+export const generateEliminationFromPool = async (
+  ctx: RequestContext,
+  input: { tournamentId: string; categoryId: string; request: Schema<'EliminationFromPoolRequest'>; respond: (bracket: Bracket) => (tx: Transaction) => void },
+): Promise<Bracket> => {
+  const now = ctx.now.toISOString();
+  return withScopeRetry(async () => {
+    const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    const poolStageId = poolStageOf(category);
+    if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'The elimination stage already exists. Delete it first.');
+    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
+    session.assertReady(now);
+    const ranking = await rankPoolStage(ctx, session, poolStageId);
+    if (ranking.pendingMatches > 0 && !input.request.allowIncompletePools) {
+      throw errors.conflict('POOLS_INCOMPLETE', `Pool play is not complete: ${ranking.pendingMatches} match(es) pending.`);
+    }
+    const { request } = input;
+    const { advancing } = applyCut(category, ranking, { mode: request.qualifierCutMode, count: request.qualifierCount, perPool: request.qualifiersPerPool });
+    const participantIdByRegistration = new Map(session.store.records('participant').map((p) => [String(p.name), num(p.id)]));
+    const excluded = new Set(request.excludeRegistrationIds ?? []);
+    const qualifiers = [...advancing.map((p) => p.registrationId), ...(request.includeRegistrationIds ?? [])].filter(
+      (id, index, all) => !excluded.has(id) && all.indexOf(id) === index,
+    );
+    const unknown = qualifiers.filter((id) => !participantIdByRegistration.has(id));
+    if (unknown.length > 0) throw errors.unprocessable('REGISTRATION_NOT_IN_POOLS', `Not a pool participant: ${unknown.join(', ')}.`);
+    if (qualifiers.length < 2) throw errors.unprocessable('NOT_ENOUGH_QUALIFIERS', 'At least 2 qualifiers are needed for an elimination stage.');
+    const participantIds = qualifiers.map((id) => participantIdByRegistration.get(id) as number);
+    const format = request.eliminationFormat ?? 'single_elimination';
+    const seeding = (format === 'playoff_8' ? createSeedingArrayWithExistingOrder(participantIds, 8) : createSeedingFromParticipantIds(participantIds)) as (number | null)[];
+    const stageId = await createStage(session, {
+      tournamentKey: bracketTournamentId(category.id, null),
+      name: `${category.name} - Elimination`,
+      type: format === 'double_elimination' ? 'double_elimination' : 'single_elimination',
+      seeding,
+      seedOrdering: ['inner_outer'],
+      grandFinal: format === 'double_elimination' ? 'double' : undefined,
+    });
+    syncMatchStates(session, { now, ids: ctx.deps.ids });
+    const bracket = projectedBracket(session, ctx);
+    await commitSession(
+      ctx,
+      session,
+      {
+        category: {
+          current: category,
+          changes: {
+            stageId,
+            eliminationStageId: stageId,
+            poolPhase: 'elimination',
+            poolQualifiedRegistrationIds: qualifiers,
+            poolCompletedAt: ranking.pendingMatches === 0 ? now : null,
+          },
+        },
+        audit: {
+          action: 'bracket.elimination_generated',
+          entityType: 'category',
+          entityId: category.id,
+          description: `Generated the elimination stage of ${category.name} with ${qualifiers.length} qualifiers.`,
+          metadata: { qualifierCutMode: request.qualifierCutMode, qualifiers },
+        },
+        response: input.respond(bracket),
+      },
+      true,
+    );
+    return bracket;
+  });
+};
+
+export const deleteEliminationStage = async (ctx: RequestContext, input: { tournamentId: string; categoryId: string; respond: (tx: Transaction) => void }): Promise<void> => {
+  const now = ctx.now.toISOString();
+  await withScopeRetry(async () => {
+    const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    if (!category.eliminationStageId) throw errors.notFound('ELIMINATION_NOT_FOUND', 'This category has no elimination stage.');
+    const stageId = category.eliminationStageId;
+    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
+    session.assertReady(now, { allowExpiredLease: true });
+    const stageMatches = session.matchStates().filter((ms) => ms.stageId === stageId);
+    if (stageMatches.some(started)) throw errors.conflict('MATCHES_IN_PROGRESS', 'Elimination matches have started; correct or reset them first.');
+    if (session.store.records('stage').some((s) => String(s.id) === stageId)) await session.manager().delete.stage(num(stageId));
+    syncMatchStates(session, { now, ids: ctx.deps.ids });
+    await commitSession(
+      ctx,
+      session,
+      {
+        category: { current: category, changes: { stageId: category.poolStageId ?? null, eliminationStageId: null, poolPhase: 'pool', poolQualifiedRegistrationIds: [], poolCompletedAt: null } },
+        audit: { action: 'bracket.elimination_deleted', entityType: 'category', entityId: category.id, description: `Deleted the elimination stage of ${category.name}.` },
+        extra: releaseCourtsOf(ctx, input.tournamentId, stageMatches),
+        response: input.respond,
+      },
+      false,
+    );
+  });
+};
+
+// ------------------------------------------------------------------ level brackets
+
+export const generateLevelBracket = async (
+  ctx: RequestContext,
+  input: { tournamentId: string; categoryId: string; levelId: string; respond: (bracket: Bracket) => (tx: Transaction) => void },
+): Promise<Bracket> => {
+  const now = ctx.now.toISOString();
+  const { levels } = ctx.deps.repos;
+  return withScopeRetry(async () => {
+    await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    const level = await levels.get(input.tournamentId, input.categoryId, input.levelId);
+    if (!level) throw errors.notFound('LEVEL_NOT_FOUND', 'Level not found.');
+    const assignments = (await levels.assignments(input.tournamentId, input.categoryId))
+      .filter((a) => a.levelId === level.id)
+      .sort((a, b) => (a.levelSeed ?? a.globalRank ?? 0) - (b.levelSeed ?? b.globalRank ?? 0) || a.registrationId.localeCompare(b.registrationId));
+    if (assignments.length < 2) throw errors.unprocessable('NOT_ENOUGH_PARTICIPANTS', 'A level bracket needs at least 2 assigned registrations.');
+    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId, level.id));
+    session.assertReady(now, { allowExpiredLease: true });
+    if (session.hasBracket) throw errors.conflict('BRACKET_EXISTS', 'This level already has a bracket. Delete it first.');
+    const tournamentKey = bracketTournamentId(input.categoryId, level.id);
+    const ids = insertParticipants(session, tournamentKey, assignments.map((a, index) => ({ id: a.registrationId, seed: index + 1 })), true);
+    const seeding = createSeedingArrayWithExistingOrder(ids, level.eliminationFormat === 'playoff_8' ? 8 : undefined) as (number | null)[];
+    const stageId = await createStage(session, {
+      tournamentKey,
+      name: level.name,
+      type: level.eliminationFormat === 'double_elimination' ? 'double_elimination' : 'single_elimination',
+      seeding,
+      seedOrdering: ['inner_outer'],
+      grandFinal: level.eliminationFormat === 'double_elimination' ? 'double' : undefined,
+    });
+    syncMatchStates(session, { now, ids: ctx.deps.ids });
+    const bracket = projectedBracket(session, ctx);
+    await commitSession(
+      ctx,
+      session,
+      {
+        audit: { action: 'bracket.level_generated', entityType: 'level', entityId: level.id, description: `Generated the ${level.name} bracket (${bracket.matches.length} matches).` },
+        extra: (tx) =>
+          tx.update(levels.levelKey(level), 'SET stageId = :stage, updatedAt = :now', { condition: 'attribute_exists(PK)', values: { ':stage': stageId, ':now': now } }),
+        response: input.respond(bracket),
+      },
+      true,
+    );
+    return bracket;
+  });
+};
+
+export const deleteLevelBracket = async (ctx: RequestContext, input: { tournamentId: string; categoryId: string; levelId: string; respond: (tx: Transaction) => void }): Promise<void> => {
+  const now = ctx.now.toISOString();
+  const { levels } = ctx.deps.repos;
+  await withScopeRetry(async () => {
+    const level = await levels.get(input.tournamentId, input.categoryId, input.levelId);
+    if (!level) throw errors.notFound('LEVEL_NOT_FOUND', 'Level not found.');
+    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId, level.id));
+    if (!session.hasBracket) throw errors.notFound('BRACKET_NOT_FOUND', 'This level has no bracket.');
+    session.assertReady(now, { allowExpiredLease: true });
+    if (session.matchStates().some((ms) => ms.status === 'in_progress')) throw errors.conflict('MATCHES_IN_PROGRESS', 'Matches of this level are in progress.');
+    const released = session.matchStates().filter((ms) => ms.courtId);
+    for (const table of ['match_game', 'match', 'round', 'group', 'stage', 'participant'] as const) session.store.delete(table);
+    syncMatchStates(session, { now, ids: ctx.deps.ids });
+    await commitSession(
+      ctx,
+      session,
+      {
+        audit: { action: 'bracket.level_deleted', entityType: 'level', entityId: level.id, description: `Deleted the ${level.name} bracket.` },
+        extra: (tx) => {
+          releaseCourtsOf(ctx, input.tournamentId, released)(tx);
+          tx.update(levels.levelKey(level), 'SET updatedAt = :now REMOVE stageId', { condition: 'attribute_exists(PK)', values: { ':now': now } });
+        },
+        response: input.respond,
+      },
+      false,
+    );
+  });
+};
+

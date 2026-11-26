@@ -122,9 +122,12 @@ export class IdempotencyHandle {
     });
   }
 
-  /** Releases the claim after a failed attempt (best effort; the lock also expires on its own). */
+  /**
+   * Releases the claim after a failed attempt (best effort; the lock also expires on its own). It also runs when a
+   * command transaction that carried the COMPLETED record was cancelled: the condition only deletes our own
+   * IN_PROGRESS claim, never a committed record.
+   */
   async release(): Promise<void> {
-    if (this.completed) return;
     try {
       await this.deps.table.delete({
         Key: { ...this.key },
