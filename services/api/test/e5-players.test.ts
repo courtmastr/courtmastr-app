@@ -153,6 +153,18 @@ describe('global directory and find-or-create', () => {
     expect(holder?.playerId).toBe(victim.body.id);
     expectStatus(await h.call('POST', `/v1/players/${String(victim.body.id)}/claim`, { token, headers: cmd() }), 422);
   });
+
+  it('claims schema-valid emails with # or % without a 500, and refuses over-long ones with 422 (CP-122)', async () => {
+    const hash = await findOrCreate(orgAdmin.token, { firstName: 'Ha', lastName: 'Sh', email: 'a#b@example.test' });
+    expectStatus(hash, 201);
+    const pct = await findOrCreate(orgAdmin.token, { firstName: 'Pe', lastName: 'Rcent', email: 'a%23b@example.test' });
+    expectStatus(pct, 201);
+    expect(pct.body.id).not.toBe(hash.body.id);
+    expect(expectStatus(await findOrCreate(orgAdmin.token, { firstName: 'X', lastName: 'Y', email: 'A#B@example.test' }), 200).body.id).toBe(hash.body.id);
+    const roster = await h.call('POST', `/v1/tournaments/${tournamentA}/players`, { token: orgAdmin.token, body: { firstName: 'R', lastName: 'H', email: 'r#h@example.test' } });
+    expectStatus(roster, 201);
+    expectStatus(await findOrCreate(orgAdmin.token, { firstName: 'Lo', lastName: 'Ng', email: `${'a'.repeat(70)}@example.test` }), 422);
+  });
 });
 
 describe('identity claims, stats and history', () => {

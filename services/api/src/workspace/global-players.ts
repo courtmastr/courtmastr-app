@@ -3,7 +3,7 @@
 // and the server-only EMAIL#<normalized>/CLAIM uniqueness item, written with attribute_not_exists (SEC-10).
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
-import { directoryLetter, directoryText, gsiKeys, keys } from '../data/keys';
+import { directoryLetter, directoryText, gsiKeys, isClaimableEmail, keys } from '../data/keys';
 import type { Item } from '../data/table';
 import { transaction, type Transaction } from '../data/transaction';
 import { errors } from '../http/problem';
@@ -138,8 +138,17 @@ export const releaseEmail = (tx: Transaction, normalized: string, playerId: stri
   tx.delete(keys.emailClaim(normalized), { condition: 'playerId = :playerId', values: { ':playerId': playerId } }, emailTaken);
 };
 
+/** The normalized email when it can be an EMAIL# claim key; 422 INVALID_EMAIL otherwise (never a KeyPartError 500). */
+export const claimableEmail = (email: string): string => {
+  const normalized = normalizeEmailAddress(email);
+  if (!isClaimableEmail(normalized)) throw errors.unprocessable('INVALID_EMAIL', 'The email is not a valid address (at most 64 characters before the @).');
+  return normalized;
+};
+
 export const playerIdByEmail = async (ctx: RequestContext, email: string): Promise<string | null> => {
-  const claim = await ctx.deps.table.get(keys.emailClaim(normalizeEmailAddress(email)), { consistent: true });
+  const normalized = normalizeEmailAddress(email);
+  if (!isClaimableEmail(normalized)) return null;
+  const claim = await ctx.deps.table.get(keys.emailClaim(normalized), { consistent: true });
   return typeof claim?.playerId === 'string' ? claim.playerId : null;
 };
 
@@ -161,7 +170,7 @@ export const findOrCreateGlobalPlayer = async (
   input: NewGlobalPlayer,
   createdBy: string,
 ): Promise<{ player: GlobalPlayerRecord; created: boolean }> => {
-  const normalized = normalizeEmailAddress(input.email);
+  const normalized = claimableEmail(input.email);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const existingId = await playerIdByEmail(ctx, normalized);
     if (existingId) {

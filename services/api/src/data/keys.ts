@@ -34,9 +34,14 @@ const time = (value: string): string => check('timestamp', SORTABLE_TIME_PATTERN
 const SCOPE_PATTERN = /^S#(?:[A-Za-z0-9_-]{1,64})#(?:[A-Za-z0-9_-]{1,64})$/;
 export const scopeToken = (value: string): string => check('scope', SCOPE_PATTERN, value);
 
-/** Normalized emails inside EMAIL# claim keys: no whitespace and no '#', so a claim can never alias another prefix. */
-const EMAIL_KEY_PATTERN = /^[^\s#@]{1,64}@[^\s#@]{1,190}$/;
-const email = (value: string): string => check('email', EMAIL_KEY_PATTERN, value);
+/**
+ * Normalized emails inside EMAIL# claim keys: no whitespace, one '@', RFC 5321 part lengths. A schema-valid email may
+ * contain '#' or '%', so both are percent-encoded (an injective mapping) and the key never carries a raw '#' (CP-122).
+ */
+const EMAIL_KEY_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,253}$/;
+/** True when the normalized email can become an EMAIL# claim key (callers answer 422 otherwise, never a 500). */
+export const isClaimableEmail = (value: string): boolean => typeof value === 'string' && EMAIL_KEY_PATTERN.test(value);
+const email = (value: string): string => check('email', EMAIL_KEY_PATTERN, value).replace(/%/g, '%25').replace(/#/g, '%23');
 /** Check-in day keys (YYYY-MM-DD in the tournament timezone, O17). */
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const dateKey = (value: string): string => check('date key', DATE_KEY_PATTERN, value);

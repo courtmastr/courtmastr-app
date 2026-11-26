@@ -6,8 +6,8 @@ import { gsiKeys, keys } from '../../data/keys';
 import { body, json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { etag } from '../../middleware/conditional';
-import { allowListed, mutateItem, normalizeEmailAddress } from '../../workspace/common';
-import { claimEmail, getGlobalContact, getGlobalPlayer, getStatsItem, globalPlayerToApi, releaseEmail, type GlobalPlayerRecord } from '../../workspace/global-players';
+import { allowListed, mutateItem } from '../../workspace/common';
+import { claimEmail, claimableEmail, getGlobalContact, getGlobalPlayer, getStatsItem, globalPlayerToApi, releaseEmail, type GlobalPlayerRecord } from '../../workspace/global-players';
 
 export default defineHandler('updatePlayer', async (ctx) => {
   const { playerId } = ctx.request.pathParams;
@@ -15,7 +15,7 @@ export default defineHandler('updatePlayer', async (ctx) => {
   const changes = allowListed(input, ['firstName', 'lastName', 'skillLevel'] as const);
   if (input.email === null) throw errors.unprocessable('EMAIL_REQUIRED', 'A global player keeps an email; change it instead of removing it.');
   const contact = await getGlobalContact(ctx, playerId);
-  const newEmail = typeof input.email === 'string' ? normalizeEmailAddress(input.email) : undefined;
+  const newEmail = typeof input.email === 'string' ? claimableEmail(input.email) : undefined;
   const statsItem = await getStatsItem(ctx, playerId);
   const { response } = await mutateItem<GlobalPlayerRecord>(ctx, {
     key: keys.globalPlayer(playerId),
