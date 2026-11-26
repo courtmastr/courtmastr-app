@@ -1,7 +1,6 @@
 // Cloud Functions Entry Point
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
-import { BracketsManager } from 'brackets-manager';
 import {
   createBracket,
   createEliminationFromPool,
@@ -19,7 +18,6 @@ import {
   revealVolunteerPin as revealVolunteerPinFn,
   setVolunteerPin as setVolunteerPinFn,
 } from './volunteerAccess';
-import { FirestoreStorage } from './storage/firestore-adapter';
 import { aggregatePlayerStats as aggregatePlayerStatsFn } from './playerStats';
 import { executeMerge as executeMergeFn } from './playerMerge';
 import { processScoreEvent as processScoreEventFn } from './processScoreEvent';
@@ -207,66 +205,6 @@ export const generateSchedule = functions.https.onCall(
       throw new functions.https.HttpsError(
         'internal',
         error instanceof Error ? error.message : 'Failed to generate schedule'
-      );
-    }
-  }
-);
-
-/**
- * Advance winner to next match after match completion
- */
-export const advanceWinner = functions.https.onCall(
-  async (request) => {
-    const { tournamentId, matchId, winnerId } = request.data;
-
-    console.log('advanceWinner called:', { tournamentId, matchId, winnerId });
-
-    try {
-      // Initialize brackets-manager with tournament root path
-      const manager = new BracketsManager(
-        new FirestoreStorage(db, `tournaments/${tournamentId}`)
-      );
-
-      // Fetch current match to get opponent IDs
-      const match = await manager.storage.select('match', matchId);
-      if (!match) {
-        throw new Error(`Match ${matchId} not found`);
-      }
-
-      const opponent1Id = String(match.opponent1?.id ?? '');
-      const opponent2Id = String(match.opponent2?.id ?? '');
-
-      // Determine winner result
-      const isOpponent1Winner = winnerId === opponent1Id;
-      const isOpponent2Winner = winnerId === opponent2Id;
-
-      if (!isOpponent1Winner && !isOpponent2Winner) {
-        console.warn('Winner ID does not match any opponent', {
-          winnerId,
-          opponent1Id,
-          opponent2Id
-        });
-      }
-
-      // Update match with winner - brackets-manager handles advancement
-      await manager.update.match({
-        id: matchId,
-        opponent1: {
-          result: isOpponent1Winner ? 'win' : 'loss'
-        },
-        opponent2: {
-          result: isOpponent2Winner ? 'win' : 'loss'
-        }
-      });
-
-      console.log('Match updated successfully, winner advanced');
-      return { success: true };
-    } catch (error) {
-      console.error('Error advancing winner:', error);
-      const message = error instanceof Error ? error.message : String(error);
-      throw new functions.https.HttpsError(
-        'internal',
-        `Failed to advance winner: ${message}`
       );
     }
   }

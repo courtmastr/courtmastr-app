@@ -5885,6 +5885,45 @@ fi
 
 ---
 
+### CP-111: Firestore Rules Must Not Trust Client-Written Roles Or Global Roles For Tournament Writes
+
+**Category:** Security / Firestore
+**Source Bug:** GA audit 2026-11-26 (SEC-01, SEC-02, SEC-03). `users/{uid}` allowed `create` for any signed-in user with any `role`, so anyone could become `admin`. Tournament `update` accepted the global `isOrganizer()` role, so any organizer could rewrite `organizerIds` on any tournament. The `advanceWinner` callable had no auth check.
+
+**Anti-Pattern:**
+```
+match /users/{userId} {
+  allow create: if isAuthenticated();               // any uid, any role
+}
+match /tournaments/{tournamentId} {
+  allow update: if isAdmin() || isOrganizer() || isOrganizerOf(tournamentId);
+}
+```
+
+**Correct Pattern:**
+```
+match /users/{userId} {
+  allow create: if (isOwner(userId) &&
+                    request.resource.data.get('role', 'viewer') in ['viewer', 'player'])
+                || isAdmin();
+}
+match /tournaments/{tournamentId} {
+  allow update: if isAdmin() || isOrganizerOf(tournamentId);
+}
+```
+Every `onCall` must check `request.auth` and a tournament-scoped permission before writing.
+
+**Rule:** Roles that grant access are never client-chosen. Writes to tournament data require tournament membership, not a global role. Verify with `node scripts/testing/verify-security-rules.mjs` under the emulators.
+
+**Detection:**
+```bash
+rg -n "allow create: if isAuthenticated\(\);" firestore.rules
+rg -n "allow (update|write): if[^;]*isOrganizer\(\)" firestore.rules
+rg -n "onCall\(" -A3 functions/src | rg -v "request.auth" | rg "onCall" # review each hit manually
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

@@ -33,11 +33,10 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.healthCheck = exports.advanceWinner = exports.generateSchedule = exports.deleteBracket = exports.generateLevelBracket = exports.generateEliminationFromPool = exports.generateBracket = exports.processScoreEvent = exports.executeMerge = exports.aggregatePlayerStats = exports.applyVolunteerCheckInAction = exports.issueVolunteerSession = exports.revealVolunteerPin = exports.setVolunteerPin = exports.submitSelfCheckIn = exports.searchSelfCheckInCandidates = exports.submitReview = exports.submitBugReport = exports.updateMatch = void 0;
+exports.healthCheck = exports.generateSchedule = exports.deleteBracket = exports.generateLevelBracket = exports.generateEliminationFromPool = exports.generateBracket = exports.processScoreEvent = exports.executeMerge = exports.aggregatePlayerStats = exports.applyVolunteerCheckInAction = exports.issueVolunteerSession = exports.revealVolunteerPin = exports.setVolunteerPin = exports.submitSelfCheckIn = exports.searchSelfCheckInCandidates = exports.submitReview = exports.submitBugReport = exports.updateMatch = void 0;
 // Cloud Functions Entry Point
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
-const brackets_manager_1 = require("brackets-manager");
 const bracket_1 = require("./bracket");
 const scheduling_1 = require("./scheduling");
 const updateMatch_1 = require("./updateMatch");
@@ -45,7 +44,6 @@ const bugReport_1 = require("./bugReport");
 const reviews_1 = require("./reviews");
 const selfCheckIn_1 = require("./selfCheckIn");
 const volunteerAccess_1 = require("./volunteerAccess");
-const firestore_adapter_1 = require("./storage/firestore-adapter");
 const playerStats_1 = require("./playerStats");
 const playerMerge_1 = require("./playerMerge");
 const processScoreEvent_1 = require("./processScoreEvent");
@@ -198,52 +196,6 @@ exports.generateSchedule = functions.https.onCall(async (request) => {
     catch (error) {
         console.error('Error generating schedule:', error);
         throw new functions.https.HttpsError('internal', error instanceof Error ? error.message : 'Failed to generate schedule');
-    }
-});
-/**
- * Advance winner to next match after match completion
- */
-exports.advanceWinner = functions.https.onCall(async (request) => {
-    var _a, _b, _c, _d;
-    const { tournamentId, matchId, winnerId } = request.data;
-    console.log('advanceWinner called:', { tournamentId, matchId, winnerId });
-    try {
-        // Initialize brackets-manager with tournament root path
-        const manager = new brackets_manager_1.BracketsManager(new firestore_adapter_1.FirestoreStorage(db, `tournaments/${tournamentId}`));
-        // Fetch current match to get opponent IDs
-        const match = await manager.storage.select('match', matchId);
-        if (!match) {
-            throw new Error(`Match ${matchId} not found`);
-        }
-        const opponent1Id = String((_b = (_a = match.opponent1) === null || _a === void 0 ? void 0 : _a.id) !== null && _b !== void 0 ? _b : '');
-        const opponent2Id = String((_d = (_c = match.opponent2) === null || _c === void 0 ? void 0 : _c.id) !== null && _d !== void 0 ? _d : '');
-        // Determine winner result
-        const isOpponent1Winner = winnerId === opponent1Id;
-        const isOpponent2Winner = winnerId === opponent2Id;
-        if (!isOpponent1Winner && !isOpponent2Winner) {
-            console.warn('Winner ID does not match any opponent', {
-                winnerId,
-                opponent1Id,
-                opponent2Id
-            });
-        }
-        // Update match with winner - brackets-manager handles advancement
-        await manager.update.match({
-            id: matchId,
-            opponent1: {
-                result: isOpponent1Winner ? 'win' : 'loss'
-            },
-            opponent2: {
-                result: isOpponent2Winner ? 'win' : 'loss'
-            }
-        });
-        console.log('Match updated successfully, winner advanced');
-        return { success: true };
-    }
-    catch (error) {
-        console.error('Error advancing winner:', error);
-        const message = error instanceof Error ? error.message : String(error);
-        throw new functions.https.HttpsError('internal', `Failed to advance winner: ${message}`);
     }
 });
 /**
