@@ -70,6 +70,12 @@ export const validateRequest = async (operationId: OperationId, request: ApiRequ
   const validators = await loadValidators(operationId);
 
   const query: Record<string, unknown> = { ...request.query };
+  // Form-style arrays (`?status=a,b`; a repeated parameter is comma-joined by the gateway) become lists, so Ajv
+  // validates and coerces each item.
+  for (const name of validators.queryArrays) {
+    const value = query[name];
+    if (typeof value === 'string') query[name] = value === '' ? [] : value.split(',');
+  }
   if (validators.query) run('query', validators.query, query);
   else if (Object.keys(query).length > 0) {
     throw errors.badRequest('VALIDATION_FAILED', 'This operation takes no query parameters.', Object.keys(query).map((name) => ({ pointer: name, code: 'unknown_field' })));

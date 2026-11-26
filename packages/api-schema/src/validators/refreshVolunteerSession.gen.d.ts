@@ -3,6 +3,7 @@
 import type { RequestValidator } from '../types';
 export declare const operationId: 'refreshVolunteerSession';
 export declare const bodyRequired: false;
+export declare const queryArrays: readonly string[];
 export declare const path: null;
 export declare const query: null;
 export declare const headers: null;

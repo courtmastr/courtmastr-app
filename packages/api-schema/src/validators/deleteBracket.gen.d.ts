@@ -3,6 +3,7 @@
 import type { RequestValidator } from '../types';
 export declare const operationId: 'deleteBracket';
 export declare const bodyRequired: false;
+export declare const queryArrays: readonly string[];
 export declare const path: RequestValidator;
 export declare const query: RequestValidator;
 export declare const headers: RequestValidator;

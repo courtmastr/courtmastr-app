@@ -97,6 +97,23 @@ const paramSchema = (params, location, { closed, lowerCase }) => {
   };
 };
 
+/**
+ * Query parameters with an array schema. They arrive as one comma-joined string: `style: form, explode: false`
+ * sends `a,b`, and both API Gateway v2 and the dev server join a repeated (exploded) parameter with commas. The
+ * request validator splits them before the Ajv query validator runs.
+ */
+const queryArrayNames = (doc, params) =>
+  params
+    .filter((param) => param.in === 'query')
+    .filter((param) => {
+      const schema = deref(doc, param.schema ?? {});
+      if (schema.type !== 'array') return false;
+      if (param.style && param.style !== 'form') throw new Error(`query parameter ${param.name}: only style form arrays are supported`);
+      return true;
+    })
+    .map((param) => param.name)
+    .sort();
+
 const headerState = (params, name) => {
   const header = params.find((param) => param.in === 'header' && param.name.toLowerCase() === name.toLowerCase());
   if (!header) return 'none';
@@ -148,6 +165,7 @@ const generateValidators = async (doc, operations) => {
       headers: paramSchema(parameters, 'header', { closed: false, lowerCase: true }),
       body: null,
     };
+    const queryArrays = queryArrayNames(doc, parameters);
     const requestBody = deref(doc, operation.requestBody);
     const media = requestBody?.content?.['application/json'];
     if (requestBody && !media) throw new Error(`${id}: only application/json request bodies are supported`);
@@ -175,11 +193,13 @@ const generateValidators = async (doc, operations) => {
     const js = [
       BANNER.trimEnd(),
       `// Request validators for operation ${id}: path, query (both closed; query values are coerced from strings,`,
-      '// arrays must be split by the caller), headers (lower-case names, open) and the JSON body (closed, not coerced).',
+      '// the `queryArrays` parameters are split on commas first), headers (lower-case names, open) and the JSON body',
+      '// (closed, not coerced).',
       ...importLines,
       'const __cjs = (factory) => { const module = { exports: {} }; factory(module, module.exports); return module.exports; };',
       `export const operationId = '${id}';`,
       `export const bodyRequired = ${Boolean(requestBody?.required)};`,
+      `export const queryArrays = ${JSON.stringify(queryArrays)};`,
       ...exportsCode,
       '',
     ].join('\n');
@@ -188,6 +208,7 @@ const generateValidators = async (doc, operations) => {
       "import type { RequestValidator } from '../types';",
       `export declare const operationId: '${id}';`,
       `export declare const bodyRequired: ${Boolean(requestBody?.required)};`,
+      `export declare const queryArrays: readonly string[];`,
       ...Object.keys(parts).map((part) => `export declare const ${part}: ${parts[part] ? 'RequestValidator' : 'null'};`),
       '',
     ].join('\n');

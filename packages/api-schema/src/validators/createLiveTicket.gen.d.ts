@@ -3,6 +3,7 @@
 import type { RequestValidator } from '../types';
 export declare const operationId: 'createLiveTicket';
 export declare const bodyRequired: false;
+export declare const queryArrays: readonly string[];
 export declare const path: RequestValidator;
 export declare const query: null;
 export declare const headers: null;

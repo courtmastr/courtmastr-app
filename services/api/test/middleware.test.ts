@@ -133,6 +133,23 @@ describe('validation', () => {
     await expect(validateRequest('getTournament', request({ query: { x: '1' } }))).rejects.toMatchObject({ status: 400 });
   });
 
+  it('splits form-style array query parameters (style form, explode false) and validates each item', async () => {
+    const one = request({ query: { status: 'ready' }, pathParams: { tournamentId: 't1' } });
+    await validateRequest('listMatches', one);
+    expect(one.query.status).toEqual(['ready']);
+    const many = request({ query: { status: 'ready,in_progress' }, pathParams: { tournamentId: 't1' } });
+    await validateRequest('listMatches', many);
+    expect(many.query.status).toEqual(['ready', 'in_progress']);
+    await expect(validateRequest('listMatches', request({ query: { status: 'ready,bogus' }, pathParams: { tournamentId: 't1' } }))).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      errors: [expect.objectContaining({ pointer: 'status' })],
+    });
+    const registrations = request({ query: { status: 'approved,pending' }, pathParams: { tournamentId: 't1' } });
+    await validateRequest('listRegistrations', registrations);
+    expect(registrations.query.status).toEqual(['approved', 'pending']);
+  });
+
   it('requires JSON for bodies and rejects bodies on operations without one', async () => {
     const body = JSON.stringify({ displayName: 'A' });
     await expect(validateRequest('createMyProfile', request({ rawBody: body, headers: { 'content-type': 'text/plain' } }))).rejects.toMatchObject({ code: 'UNSUPPORTED_MEDIA_TYPE' });

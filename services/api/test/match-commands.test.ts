@@ -475,6 +475,13 @@ describe('reads and lists', () => {
     const reg = semi1.participant1Id as string;
     const byReg = expectStatus(await h.call<{ items: MatchView[] }>('GET', `/v1/tournaments/${tournamentId}/matches?registrationId=${reg}`, { token: owner.token }), 200).body;
     expect(byReg.items.map((m) => m.id)).toEqual([semi1.id]);
+
+    // Form-style array filters (style form, explode false): one value, several values, and a bad item (400).
+    const scheduled = expectStatus(await h.call<{ items: MatchView[] }>('GET', `/v1/tournaments/${tournamentId}/categories/${categoryId}/matches?status=scheduled`, { token: owner.token }), 200).body;
+    expect(scheduled.items.map((m) => m.id).sort()).toEqual(bracket.matches.filter((m) => m.status === 'scheduled').map((m) => m.id).sort());
+    const either = expectStatus(await h.call<{ items: MatchView[] }>('GET', `/v1/tournaments/${tournamentId}/matches?categoryId=${categoryId}&status=scheduled,completed`, { token: owner.token }), 200).body;
+    expect(either.items).toHaveLength(bracket.matches.filter((m) => m.status === 'scheduled' || m.status === 'completed').length);
+    expect((await h.call('GET', `/v1/tournaments/${tournamentId}/matches?status=scheduled,bogus`, { token: owner.token })).status).toBe(400);
   });
 
   it('lists categories, courts and registrations with pagination', async () => {
