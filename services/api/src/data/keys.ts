@@ -30,6 +30,9 @@ const slug = (value: string): string => check('slug', SLUG_PATTERN, value);
 const sub = (value: string): string => check('sub', SUB_PATTERN, value);
 const segment = (value: string): string => check('segment', SEGMENT_PATTERN, value);
 const time = (value: string): string => check('timestamp', SORTABLE_TIME_PATTERN, value);
+/** Bracket scope token `S#<categoryId|_>#<levelId|_>` (DDB 4.1). */
+const SCOPE_PATTERN = /^S#(?:[A-Za-z0-9_-]{1,64})#(?:[A-Za-z0-9_-]{1,64})$/;
+export const scopeToken = (value: string): string => check('scope', SCOPE_PATTERN, value);
 
 export type VolunteerRoleKey = 'scorekeeper' | 'checkin';
 const volunteerRole = (value: string): VolunteerRoleKey => {
@@ -73,6 +76,35 @@ export const keys = {
   /** VolunteerSession: id + revision only; the token itself is never stored (SEC-04). */
   volunteerSession: (t: string, sessionId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `VSESS#${id(sessionId)}` }),
   volunteerSessionPrefix: 'VSESS#',
+
+  // ---- tournament workspace (TOURN#t partition; minimal E6 prerequisites, completed in E5)
+  category: (t: string, c: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `CAT#${id(c)}` }),
+  categoryPrefix: 'CAT#',
+  level: (t: string, c: string, l: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `LEVEL#${id(c)}#${id(l)}` }),
+  levelPrefix: (c: string): string => `LEVEL#${id(c)}#`,
+  levelAssignment: (t: string, c: string, r: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `LVLASG#${id(c)}#${id(r)}` }),
+  levelAssignmentPrefix: (c: string): string => `LVLASG#${id(c)}#`,
+  levelConfig: (t: string, c: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `LVLCFG#${id(c)}` }),
+  court: (t: string, courtId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `COURT#${id(courtId)}` }),
+  courtPrefix: 'COURT#',
+  player: (t: string, p: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `PLAYER#${id(p)}` }),
+  playerPrefix: 'PLAYER#',
+  playerContact: (t: string, p: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `PII#PLAYER#${id(p)}` }),
+  registration: (t: string, r: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `REG#${id(r)}` }),
+  registrationPrefix: 'REG#',
+  regLink: (t: string, r: string, p: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `REGLINK#${id(r)}#${id(p)}` }),
+
+  // ---- brackets (TOURN#t#BRKT partition, DDB section 4.1)
+  bracketPartition: (t: string): string => `TOURN#${id(t)}#BRKT`,
+  /** Immutable API match id -> {scope, bracketMatchId} (AP28). */
+  matchRef: (t: string, matchId: string): TableKey => ({ PK: `TOURN#${id(t)}#BRKT`, SK: `MREF#${id(matchId)}` }),
+  activity: (t: string, at: string, activityId: string): TableKey => ({ PK: `TOURN#${id(t)}#LOG`, SK: `ACT#${time(at)}#${id(activityId)}` }),
+  /** Immutable score correction (SEC-15: organizer-only read). `scope` is a bracket scope token. */
+  correction: (t: string, scope: string, matchId: string, at: string, correctionId: string): TableKey => ({
+    PK: `TOURN#${id(t)}#LOG`,
+    SK: `CORR#${scopeToken(scope)}#${id(matchId)}#${time(at)}#${id(correctionId)}`,
+  }),
+  correctionPrefix: (scope: string, matchId: string): string => `CORR#${scopeToken(scope)}#${id(matchId)}#`,
 
   // ---- organizations (ORG#o partition)
   org: (o: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: 'PROFILE' }),
@@ -124,6 +156,22 @@ export const gsiKeys = {
   userPartition: (u: string): string => `USER#${id(u)}`,
   orgPartition: (o: string): string => `ORG#${id(o)}`,
   tournamentStatusPartition: (status: string): string => `TSTATUS#${id(status)}`,
+  /** AP7: a player's registrations (one RegLink per player of the registration). */
+  regLinkByPlayer: (p: string, registeredAt: string, t: string, r: string): { GSI1PK: string; GSI1SK: string } => ({
+    GSI1PK: `PLAYER#${id(p)}`,
+    GSI1SK: `REG#${time(registeredAt)}#${id(t)}#${id(r)}`,
+  }),
+  /** AP8: pending registrations (sparse, only while status = pending). */
+  registrationPending: (registeredAt: string, t: string, r: string): { GSI2PK: string; GSI2SK: string } => ({
+    GSI2PK: 'REGPENDING',
+    GSI2SK: `${time(registeredAt)}#${id(t)}#${id(r)}`,
+  }),
+  /** AP10: the court queue (sparse, only while scheduled, both participants known and no court). */
+  matchQueue: (t: string, queuePos: number, queuedAt: string, scope: string, bracketMatchId: string): { GSI2PK: string; GSI2SK: string } => ({
+    GSI2PK: `QUEUE#${id(t)}`,
+    GSI2SK: `${String(Math.max(0, Math.min(999_999, Math.trunc(queuePos)))).padStart(6, '0')}#${time(queuedAt)}#${scopeToken(scope)}#${id(bracketMatchId)}`,
+  }),
+  queuePartition: (t: string): string => `QUEUE#${id(t)}`,
 } as const;
 
 /** Extracts the trailing ID from an SK such as `MEMBER#u` or `TOURN#<date>#t`. */

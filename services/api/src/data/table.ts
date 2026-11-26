@@ -4,6 +4,7 @@
 import { CreateTableCommand, DescribeTableCommand, DynamoDBClient, type DescribeTableCommandOutput } from '@aws-sdk/client-dynamodb';
 import {
   BatchGetCommand,
+  BatchWriteCommand,
   DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
@@ -12,6 +13,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
   type BatchGetCommandOutput,
+  type BatchWriteCommandOutput,
   type DeleteCommandInput,
   type GetCommandOutput,
   type PutCommandInput,
@@ -101,6 +103,24 @@ export class Table {
       }
     }
     return items;
+  }
+
+  /**
+   * BatchWriteItem in chunks of 25 (no conditions), retrying unprocessed requests. Only for the bulk bracket flush,
+   * which holds the scope lease and writes deterministic keys, so a retry overwrites rather than duplicates (DDB 4.2).
+   */
+  async batchWrite(requests: readonly ({ put: Item } | { delete: TableKey })[]): Promise<void> {
+    for (let i = 0; i < requests.length; i += 25) {
+      let pending: Record<string, unknown>[] = requests
+        .slice(i, i + 25)
+        .map((r) => ('put' in r ? { PutRequest: { Item: r.put } } : { DeleteRequest: { Key: { ...r.delete } } }));
+      for (let attempt = 0; pending.length > 0; attempt += 1) {
+        if (attempt > 5) throw new Error('BatchWrite: unprocessed items after retries');
+        const out = (await this.client.send(new BatchWriteCommand({ RequestItems: { [this.name]: pending } }))) as BatchWriteCommandOutput;
+        pending = (out.UnprocessedItems?.[this.name] as Record<string, unknown>[] | undefined) ?? [];
+        if (pending.length > 0) await new Promise((resolve) => setTimeout(resolve, 2 ** attempt * 20));
+      }
+    }
   }
 
   async transactWrite(items: readonly TransactItem[]): Promise<void> {

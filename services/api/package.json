@@ -22,10 +22,12 @@
     "@courtmastr/api-schema": "*",
     "@courtmastr/api-types": "*",
     "@courtmastr/domain": "*",
-    "aws-jwt-verify": "^5.2.1"
+    "aws-jwt-verify": "^5.2.1",
+    "brackets-manager": "^1.8.2"
   },
   "devDependencies": {
     "@courtmastr/ddb-local-fake": "*",
+    "brackets-memory-db": "^1.0.5",
     "esbuild": "^0.27.2"
   }
 }
