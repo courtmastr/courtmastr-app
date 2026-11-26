@@ -7,8 +7,10 @@
 // It also rejects unused ExpressionAttributeNames/Values like the real service, so code that passes here
 // should pass against DynamoDB Local. Anything unsupported throws ValidationException.
 //
+// Streams: every table has a change feed (NEW_AND_OLD_IMAGES, see streams.ts) that the local stream pump replays.
+//
 // Not modeled: TTL deletion (items stay until overwritten, which is the worst case the API must already handle),
-// capacity, throttling, Streams, Scan, parallel queries, ProjectionExpression on reads, item collections metrics.
+// capacity, throttling, Scan filters, parallel queries, ProjectionExpression on reads, item collections metrics.
 import {
   CreateTableCommand,
   DeleteTableCommand,
@@ -31,6 +33,7 @@ import {
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { FakeDynamoError, validationError } from './errors';
+import { ChangeFeed } from './streams';
 import {
   applyUpdate,
   compareValues,
@@ -100,6 +103,7 @@ const clone = <T>(value: T): T => structuredClone(value);
 
 export class FakeDocumentClient {
   private readonly tables = new Map<string, TableState>();
+  private readonly feeds = new Map<string, ChangeFeed>();
 
   /** Number of commands received, by command name (handy for asserting read/write counts in tests). */
   readonly calls = new Map<string, number>();
@@ -123,6 +127,7 @@ export class FakeDocumentClient {
     if (command instanceof DeleteTableCommand) {
       this.table(command.input.TableName);
       this.tables.delete(command.input.TableName as string);
+      this.feeds.delete(command.input.TableName as string);
       return {};
     }
     throw validationError(`FakeDocumentClient does not support ${name}`);
@@ -130,6 +135,27 @@ export class FakeDocumentClient {
 
   destroy(): void {
     this.tables.clear();
+    this.feeds.clear();
+  }
+
+  /** The table's change feed (DynamoDB Streams, NEW_AND_OLD_IMAGES). Created with the table; survives until destroy(). */
+  changeFeed(tableName: string): ChangeFeed {
+    this.table(tableName);
+    let feed = this.feeds.get(tableName);
+    if (!feed) {
+      feed = new ChangeFeed(tableName);
+      this.feeds.set(tableName, feed);
+    }
+    return feed;
+  }
+
+  /** Writes (or removes) one item and appends its change to the table's feed. */
+  private write(table: TableState, key: string, next: Item | undefined): void {
+    const previous = table.items.get(key);
+    if (next) table.items.set(key, next);
+    else table.items.delete(key);
+    const keyAttrs = this.keyFromItem(table, (next ?? previous) as Item);
+    if (previous || next) this.changeFeed(table.name).append(keyAttrs, previous, next);
   }
 
   // ------------------------------------------------------------ tables
@@ -212,7 +238,7 @@ export class FakeDocumentClient {
     checkAllUsed(ctx);
     if (!ok) throw new FakeDynamoError('ConditionalCheckFailedException', 'The conditional request failed');
     this.checkItem(table, item);
-    table.items.set(key, clone(item));
+    this.write(table, key, clone(item));
     return input.ReturnValues === 'ALL_OLD' && existing ? { Attributes: clone(existing) } : {};
   }
 
@@ -236,7 +262,7 @@ export class FakeDocumentClient {
     const input = command.input;
     const plan = this.planUpdate(input);
     if (!plan.ok) throw new FakeDynamoError('ConditionalCheckFailedException', 'The conditional request failed');
-    plan.table.items.set(plan.key, clone(plan.next));
+    this.write(plan.table, plan.key, clone(plan.next));
     if (input.ReturnValues === 'ALL_NEW' || input.ReturnValues === 'UPDATED_NEW') return { Attributes: clone(plan.next) };
     if ((input.ReturnValues === 'ALL_OLD' || input.ReturnValues === 'UPDATED_OLD') && plan.existing) return { Attributes: clone(plan.existing) };
     return {};
@@ -251,7 +277,7 @@ export class FakeDocumentClient {
     const ok = this.condition(input.ConditionExpression, ctx, existing);
     checkAllUsed(ctx);
     if (!ok) throw new FakeDynamoError('ConditionalCheckFailedException', 'The conditional request failed');
-    table.items.delete(key);
+    if (existing) this.write(table, key, undefined);
     return input.ReturnValues === 'ALL_OLD' && existing ? { Attributes: clone(existing) } : {};
   }
 
@@ -381,7 +407,7 @@ export class FakeDocumentClient {
       if (kind === 'Update') {
         const plan = this.planUpdate(op as UpdateCommand['input']);
         reasons.push(plan.ok ? { Code: 'None' } : { Code: 'ConditionalCheckFailed', Message: 'The conditional request failed' });
-        writes.push(() => plan.table.items.set(plan.key, clone(plan.next)));
+        writes.push(() => this.write(plan.table, plan.key, clone(plan.next)));
         continue;
       }
       const ctx = newContext(op.ExpressionAttributeNames, op.ExpressionAttributeValues);
@@ -392,9 +418,11 @@ export class FakeDocumentClient {
       if (kind === 'Put') {
         this.checkItem(table, op.Item as Item);
         const item = clone(op.Item as Item);
-        writes.push(() => table.items.set(key, item));
+        writes.push(() => this.write(table, key, item));
       } else if (kind === 'Delete') {
-        writes.push(() => table.items.delete(key));
+        writes.push(() => {
+          if (table.items.has(key)) this.write(table, key, undefined);
+        });
       }
     }
     if (reasons.some((r) => r.Code !== 'None')) {
@@ -442,9 +470,11 @@ export class FakeDocumentClient {
         if (put) {
           this.checkItem(table, put.Item as Item);
           const item = clone(put.Item as Item);
-          writes.push(() => table.items.set(key, item));
+          writes.push(() => this.write(table, key, item));
         } else {
-          writes.push(() => table.items.delete(key));
+          writes.push(() => {
+            if (table.items.has(key)) this.write(table, key, undefined);
+          });
         }
       }
     }
