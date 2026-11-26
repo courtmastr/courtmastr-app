@@ -70,17 +70,17 @@ describe('SEC-01: no client-chosen roles', () => {
     expect(me.body.orgs).toEqual([]);
   });
 
-  it('a non-admin cannot reach platform-admin operations (even unimplemented ones are denied, not 501)', async () => {
+  it('a non-admin cannot reach platform-admin operations', async () => {
     const mallory = await h.user('sec01b');
     const setRole = await h.call('PUT', `/v1/users/${mallory.id}/platform-role`, { token: mallory.token, body: { role: 'admin' } });
     expect(setRole.status).toBe(403);
     const listUsers = await h.call('GET', '/v1/users', { token: mallory.token });
     expect(listUsers.status).toBe(403);
     expect((await h.call('GET', '/v1/orgs', { token: mallory.token })).status).toBe(403);
-    // A platform admin gets through authz: listUsers is implemented (E3), listOrganizations is not yet (501).
+    // A platform admin gets through authz on the same routes (listUsers is E3, listOrganizations E5).
     const admin = await h.user('sec01-admin', { groups: ['admin'] });
     expect((await h.call('GET', '/v1/users', { token: admin.token })).status).toBe(200);
-    expect((await h.call('GET', '/v1/orgs', { token: admin.token })).status).toBe(501);
+    expect((await h.call('GET', '/v1/orgs', { token: admin.token })).status).toBe(200);
   });
 
   it('admin authority comes only from the Cognito group claim, not from anything the user wrote', async () => {

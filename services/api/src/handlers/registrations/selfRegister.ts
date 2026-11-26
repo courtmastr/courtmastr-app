@@ -5,6 +5,7 @@ import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { keys } from '../../data/keys';
 import type { RegistrationRecord, TournamentPlayerRecord } from '../../data/repositories';
+import { rosterItem } from '../../data/repositories/workspace';
 import type { Transaction } from '../../data/transaction';
 import { body, callerUserId, json, userPrincipal, withIdempotency } from '../../handler-support';
 import { errors } from '../../http/problem';
@@ -55,7 +56,7 @@ export default defineHandler('selfRegister', async (ctx) => {
     updatedAt: now,
   };
   if (!existing) {
-    writes.push((tx) => tx.put({ ...keys.player(tournamentId, me.id), type: 'TournamentPlayer', ...me }, { condition: 'attribute_not_exists(PK)' }));
+    writes.push((tx) => tx.put(rosterItem(me), { condition: 'attribute_not_exists(PK)' }));
     writes.push((tx) => tx.put({ ...keys.playerContact(tournamentId, me.id), type: 'TournamentPlayerContact', email: normalizeEmailAddress(email) }));
     writes.push((tx) => tx.put({ ...keys.userTournamentPlayer(userId, tournamentId, me.id), type: 'UserTournamentPlayer', userId, tournamentId, playerId: me.id, linkedAt: now }));
   }

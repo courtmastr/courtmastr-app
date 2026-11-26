@@ -214,6 +214,14 @@ export interface TournamentPlayerContact {
   readonly phone?: string;
 }
 
+/** The TournamentPlayer item; a linked global player puts it on the GPLAYER#g roster index (GSI1). */
+export const rosterItem = (record: TournamentPlayerRecord): Item => ({
+  ...keys.player(record.tournamentId, record.id),
+  ...(record.globalPlayerId ? gsiKeys.rosterByGlobalPlayer(record.globalPlayerId, record.tournamentId, record.id) : {}),
+  type: 'TournamentPlayer',
+  ...strip(record),
+});
+
 export class PlayerRepository {
   constructor(private readonly table: Table) {}
 
@@ -231,7 +239,7 @@ export class PlayerRepository {
   async create(record: TournamentPlayerRecord, contact: TournamentPlayerContact, decorate?: Decorate): Promise<void> {
     const tx = transaction(this.table)
       .conditionCheck(keys.tournament(record.tournamentId), { condition: 'attribute_exists(PK)' })
-      .put({ ...keys.player(record.tournamentId, record.id), type: 'TournamentPlayer', ...strip(record) }, { condition: 'attribute_not_exists(PK)' });
+      .put(rosterItem(record), { condition: 'attribute_not_exists(PK)' });
     if (contact.email !== undefined || contact.phone !== undefined) {
       tx.put({ ...keys.playerContact(record.tournamentId, record.id), type: 'TournamentPlayerContact', ...strip(contact) });
     }

@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IMPLEMENTED_OPERATIONS } from '../src/routes.gen';
 import { keys } from '../src/data/keys';
 import { transaction } from '../src/data/transaction';
+import { mergeRequestItem } from '../src/workspace/merge-requests';
 import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
 import { createCategory, createCourt, createPlayer, generate, workspace } from './support/workspace';
 
@@ -124,6 +125,18 @@ const foreignOperation = async (h: Harness, tournamentId?: string): Promise<stri
   const now = h.clock.now().toISOString();
   await transaction(h.runtime.deps.table)
     .put({ ...keys.operation(id), type: 'Operation', id, operationType: 'registration_import', status: 'succeeded', tournamentId: tournamentId ?? null, createdBy: creator.id, createdAt: now, updatedAt: now })
+    .commit();
+  return id;
+};
+
+/** A pending merge request filed by a fresh user between two fresh global players (written directly). */
+const foreignMergeRequest = async (f: Fixture, h: Harness): Promise<string> => {
+  const requester = await fresh(h);
+  const id = uuid();
+  const now = h.clock.now().toISOString();
+  const [sourcePlayerId, targetPlayerId] = [await globalPlayer(f, h), await globalPlayer(f, h)];
+  await transaction(h.runtime.deps.table)
+    .put(mergeRequestItem({ id, sourcePlayerId, targetPlayerId, requestedBy: requester.id, requestedByRole: 'player', status: 'pending', conflictingUserIds: false, ver: 1, createdAt: now, updatedAt: now }))
     .commit();
   return id;
 };
@@ -328,6 +341,17 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   listOrgTournaments: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/tournaments` }),
   listOrgPlayers: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/players` }),
   getOrgDashboard: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/dashboard` }),
+  // ---- E5: merge requests (self-scoped list and create; the create body names one player twice, so every allowed
+  // caller meets the handler's 422 rather than its own-identity rule)
+  createMergeRequest: async (f, h) => {
+    const p = await globalPlayer(f, h);
+    return { method: 'POST', path: '/v1/merge-requests', body: { sourcePlayerId: p, targetPlayerId: p } };
+  },
+  listMergeRequests: async () => ({ method: 'GET', path: '/v1/merge-requests' }),
+  getMergeRequest: async (f, h) => ({ method: 'GET', path: `/v1/merge-requests/${await foreignMergeRequest(f, h)}` }),
+  approveMergeRequest: async (f, h) => ({ method: 'POST', path: `/v1/merge-requests/${await foreignMergeRequest(f, h)}/approve`, body: {} }),
+  rejectMergeRequest: async (f, h) => ({ method: 'POST', path: `/v1/merge-requests/${await foreignMergeRequest(f, h)}/reject`, body: {} }),
+  executeMerge: async (f, h) => ({ method: 'POST', path: `/v1/merge-requests/${await foreignMergeRequest(f, h)}/execute` }),
   issueVolunteerSession: async (f) => ({
     method: 'POST',
     path: '/v1/public/volunteer-sessions',

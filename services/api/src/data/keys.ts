@@ -157,6 +157,9 @@ export const keys = {
   notification: (u: string, at: string, n: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `NOTIF#${time(at)}#${id(n)}` }),
   notificationPrefix: 'NOTIF#',
   mergeRequest: (m: string): TableKey => ({ PK: `MERGEREQ#${id(m)}`, SK: 'META' }),
+  /** USER#u / MERGEREQ#<createdAt>#m: the merge requests a user created (listMergeRequests for non-admins). */
+  userMergeRequest: (u: string, createdAt: string, m: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `MERGEREQ#${time(createdAt)}#${id(m)}` }),
+  userMergeRequestPrefix: 'MERGEREQ#',
   review: (r: string): TableKey => ({ PK: `REVIEW#${id(r)}`, SK: 'META' }),
   bugReport: (b: string): TableKey => ({ PK: `BUG#${id(b)}`, SK: 'META' }),
   upload: (u: string): TableKey => ({ PK: `UPLOAD#${id(u)}`, SK: 'META' }),
@@ -234,6 +237,8 @@ export const gsiKeys = {
     GSI3PK: `PDIR#${directoryLetter(lastName)}`,
     GSI3SK: `${directoryText(lastName)}#${directoryText(firstName)}#${id(p)}`,
   }),
+  /** Roster entries linked to a global player (executeMerge repoints them): on the TournamentPlayer item. */
+  rosterByGlobalPlayer: (g: string, t: string, p: string): { GSI1PK: string; GSI1SK: string } => ({ GSI1PK: `GPLAYER#${id(g)}`, GSI1SK: `TPLAYER#${id(t)}#${id(p)}` }),
   /** AP19: merge requests by status (sparse per status). */
   mergeRequestByStatus: (status: string, createdAt: string, m: string): { GSI2PK: string; GSI2SK: string } => ({
     GSI2PK: `MERGEREQ#${id(status)}`,

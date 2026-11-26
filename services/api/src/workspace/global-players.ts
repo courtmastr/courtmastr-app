@@ -166,6 +166,9 @@ export const findOrCreateGlobalPlayer = async (
     const existingId = await playerIdByEmail(ctx, normalized);
     if (existingId) {
       const existing = await getGlobalPlayer(ctx, existingId);
+      // A merged identity's email resolves to the player it was merged into.
+      const survivor = existing?.mergedIntoPlayerId ? await getGlobalPlayer(ctx, existing.mergedIntoPlayerId) : null;
+      if (survivor) return { player: survivor, created: false };
       if (existing) return { player: existing, created: false };
     }
     const now = ctx.now.toISOString();
