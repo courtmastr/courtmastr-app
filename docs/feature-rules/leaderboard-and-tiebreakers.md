@@ -42,6 +42,7 @@
 ## Source References
 - `src/features/tournaments/views/LeaderboardView.vue`
 - `src/composables/useLeaderboard.ts`
-- `src/features/leaderboard/rankingPresets.ts`
-- `src/features/leaderboard/effectiveRankingConfig.ts`
+- `packages/domain/src/standings/rankingPresets.ts`
+- `packages/domain/src/standings/leaderboard.ts` (aggregation and tie-breakers)
+- `packages/domain/src/standings/effectiveRankingConfig.ts`
 - `src/features/tournaments/views/TournamentSettingsView.vue`

@@ -2453,7 +2453,7 @@ const standings = buildPoolStandingsEntries(
 **Detection:**
 ```bash
 rg -n "sortWithBWFTiebreaker|aggregateStats|extractPoolQualifiers|winRate[^\\n]*pointDifference|pointDifference[^\\n]*pointsFor" src/composables/usePoolLeveling.ts src/composables/useBracketGenerator.ts src/stores/tournaments.ts functions/src/bracket.ts functions/src/bracketHelpers.ts --glob "*.ts"
-rg -n "buildPoolStandingsEntries" src/utils/poolStandings.ts src/composables/usePoolLeveling.ts src/composables/usePublishSnapshot.ts src/features/brackets/components/RoundRobinStandings.vue src/features/brackets/components/PoolDrawView.vue --glob "*.ts" --glob "*.vue"
+rg -n "buildPoolStandingsEntries" packages/domain/src/standings/poolStandings.ts packages/domain/src/pools/leveling.ts src/composables/usePoolLeveling.ts src/composables/usePublishSnapshot.ts src/features/brackets/components/RoundRobinStandings.vue src/features/brackets/components/PoolDrawView.vue --glob "*.ts" --glob "*.vue"
 rg -n "toPoolStandingsParticipants" src/composables/usePoolLeveling.ts src/composables/usePublishSnapshot.ts src/features/brackets/components/RoundRobinStandings.vue src/features/brackets/components/PoolDrawView.vue --glob "*.ts" --glob "*.vue"
 rg -n "useLeaderboard|generateSnapshot|aggregateStats|sortWithBWFTiebreaker" src/features/brackets/components/SmartBracketView.vue src/features/brackets/components/StandingsTab.vue --glob "*.vue" --glob "*.ts"
 ```
@@ -5613,7 +5613,7 @@ const gamesNeeded = getGamesNeeded(scoringConfig.value);
 
 **Detection:**
 ```bash
-rg -n "match\\.scoringConfig|selectedMatch\\?\\.scoringConfig|\\|\\| BADMINTON_CONFIG|\\?\\? BADMINTON_CONFIG" src/features/scoring src/features/tournaments/dialogs/ManualScoreDialog.vue src/composables/useLeaderboard.ts --glob '!src/features/scoring/utils/validation.ts'
+rg -n "match\\.scoringConfig|selectedMatch\\?\\.scoringConfig|\\|\\| BADMINTON_CONFIG|\\?\\? BADMINTON_CONFIG" src/features/scoring src/features/tournaments/dialogs/ManualScoreDialog.vue src/composables/useLeaderboard.ts --glob '!packages/domain/src/scoring/validation.ts'
 ```
 
 ---
