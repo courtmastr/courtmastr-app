@@ -6165,6 +6165,96 @@ rg -q "ifMatch === 'required'" services/api/src/middleware/validate.ts || echo "
 
 ---
 
+### CP-118: A Record Field Named `type` Must Not Share the Item's Entity-Type Attribute
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 registrations: `CategoryRepository.create` wrote `{ type: 'Category', ...record }`, so the category's `type` (singles/doubles) overwrote the entity type, and `withoutKeys` (which strips `type`) dropped it on read. Every category read back without a type: imports and self-registration treated singles as doubles, and `GET /categories/{id}` answered no `type` |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+tx.put({ ...keys.category(t, c), type: 'Category', ...strip(record) });       // record.type wins, then is stripped on read
+```
+
+**Correct Pattern (✅):**
+```ts
+const { type, ...rest } = strip(record);
+tx.put({ ...keys.category(t, c), ...rest, categoryType: type, type: 'Category' }); // map back in readCategory()
+// updates write `categoryType`, never `type` (updateCategory maps the field)
+```
+
+**Rule:** The item attribute `type` is reserved for the entity type. A domain field called `type` is stored under its own name (`categoryType`, `operationType`) and mapped in the repository's read and write functions.
+
+**Detection:**
+```bash
+rg -n "type: '[A-Z][A-Za-z]+', \.\.\.(strip\()?(record|rest|next)" services/api/src && echo "Check: a spread after the entity type can overwrite it"
+rg -n "categoryType|CATEGORY_TYPE_ATTRIBUTE" services/api/src/data/repositories/workspace.ts >/dev/null || echo "Violation: categories store their type under the entity-type attribute"
+```
+
+---
+
+### CP-119: Guards That Can Refuse a Command Run Before Its Write
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 `updateRegistration`: the duplicate-seed check ran after the transaction committed, so a refused PATCH (409) had already changed the registration |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+await tx.commit();
+if (seedTaken(next)) throw errors.conflict('SEED_TAKEN', '...');   // refused, but written
+```
+
+**Correct Pattern (✅):**
+```ts
+if (seedTaken(planned)) throw errors.conflict('SEED_TAKEN', '...'); // inside build(), before the transaction
+await tx.commit();
+```
+
+**Rule:** Every check that can refuse a command (409/422) runs in the read/plan phase; nothing after `commit()` may throw a client error.
+
+**Detection:**
+```bash
+rg -n -A3 "await tx.commit\(\);" services/api/src | rg "throw errors\.(conflict|unprocessable|badRequest)" && echo "Violation: refusal after commit"
+```
+
+---
+
+### CP-120: Invisible Characters in Regexes Are Written as `\u` Escapes
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 text cleaning and CSV import: regexes held literal zero-width, bidi-control and BOM characters, which `no-irregular-whitespace` rejects and reviewers cannot see |
+| **Severity** | Low |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+text.replace(/^<literal U+FEFF>/, '');
+```
+
+**Correct Pattern (✅):**
+```ts
+text.replace(/^\uFEFF/, '');
+value.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, '');
+```
+
+**Rule:** Zero-width, bidi-control and BOM characters appear in source only as `\u` escapes.
+
+**Detection:**
+```bash
+rg -n "[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]" services/api/src && echo "Violation: literal invisible character"
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

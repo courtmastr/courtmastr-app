@@ -3,6 +3,7 @@ import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { keys } from '../../data/keys';
 import type { CategoryRecord } from '../../data/repositories';
+import { CATEGORY_TYPE_ATTRIBUTE } from '../../data/repositories/workspace';
 import { body, json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { etag } from '../../middleware/conditional';
@@ -25,7 +26,10 @@ export default defineHandler('updateCategory', async (ctx) => {
       const min = (changes.minParticipants ?? current.minParticipants) as number | undefined;
       const max = (changes.maxParticipants ?? current.maxParticipants) as number | undefined;
       if (min !== undefined && max !== undefined && min > max) throw errors.unprocessable('INVALID_PARTICIPANT_RANGE', 'minParticipants must not exceed maxParticipants.');
-      return { changes, respond: (next) => json(200, categoryToApi(next), { etag: etag(next.ver) }) };
+      // `type` is stored as categoryType (the item attribute `type` is the entity type).
+      const { type, ...rest } = changes as Record<string, unknown>;
+      const stored = type === undefined ? rest : { ...rest, [CATEGORY_TYPE_ATTRIBUTE]: type };
+      return { changes: stored, respond: (next) => json(200, categoryToApi({ ...next, type: (type as string | undefined) ?? current.type }), { etag: etag(next.ver) }) };
     },
   });
   return response;

@@ -8,8 +8,10 @@
 import { OPERATIONS, type AuthzTerm, type OperationAuthz, type OperationId } from '@courtmastr/api-schema';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IMPLEMENTED_OPERATIONS } from '../src/routes.gen';
+import { keys } from '../src/data/keys';
+import { transaction } from '../src/data/transaction';
 import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
-import { createCategory, createCourt, generate, workspace } from './support/workspace';
+import { createCategory, createCourt, createPlayer, generate, workspace } from './support/workspace';
 
 type UserPersona =
   | 'stranger'
@@ -99,6 +101,31 @@ const foreignUpload = async (h: Harness): Promise<string> => {
   const res = await h.call<{ uploadId: string }>('POST', '/v1/uploads', { token: owner.token, body: { purpose: 'bug_screenshot', contentType: 'image/png', contentLength: 64 } });
   if (res.status !== 201) throw new Error(`fixture upload: ${res.status}`);
   return res.body.uploadId;
+};
+
+let registrationCounter = 0;
+/** A fresh pending registration on T whose player is linked to no user (so `self` never holds). */
+const matrixRegistration = async (f: Fixture, h: Harness): Promise<string> => {
+  registrationCounter += 1;
+  const owner = f.users.tournamentOwner;
+  const playerId = await createPlayer(h, owner, f.tournamentId, `MatrixReg${registrationCounter}`);
+  const res = await h.call<{ id: string }>('POST', `/v1/tournaments/${f.tournamentId}/registrations`, {
+    token: owner.token,
+    body: { categoryId: f.categoryId, participantType: 'player', playerId },
+  });
+  if (res.status !== 201) throw new Error(`fixture registration: ${res.status}`);
+  return res.body.id;
+};
+
+/** An operation record created by a fresh user (on T when `tournamentId` is given). */
+const foreignOperation = async (h: Harness, tournamentId?: string): Promise<string> => {
+  const creator = await fresh(h);
+  const id = uuid();
+  const now = h.clock.now().toISOString();
+  await transaction(h.runtime.deps.table)
+    .put({ ...keys.operation(id), type: 'Operation', id, operationType: 'registration_import', status: 'succeeded', tournamentId: tournamentId ?? null, createdBy: creator.id, createdAt: now, updatedAt: now })
+    .commit();
+  return id;
 };
 
 /** One valid request per implemented operation. `self` targets are never the calling persona. */
@@ -260,12 +287,38 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   createUpload: async () => ({ method: 'POST', path: '/v1/uploads', body: { purpose: 'bug_screenshot', contentType: 'image/png', contentLength: 64 } }),
   completeUpload: async (_f, h) => ({ method: 'POST', path: `/v1/uploads/${await foreignUpload(h)}/complete` }),
   getUpload: async (_f, h) => ({ method: 'GET', path: `/v1/uploads/${await foreignUpload(h)}` }),
+  // ---- E5: registrations and check-in (status actions target fresh registrations; `self` never holds)
+  getRegistration: async (f, h) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}` }),
+  updateRegistration: async (f, h) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}`, body: { paymentStatus: 'paid' } }),
+  deleteRegistration: async (f, h) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}` }),
+  approveRegistration: async (f, h) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}/approve` }),
+  rejectRegistration: async (f, h) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}/reject`, body: { reason: 'matrix' } }),
+  withdrawRegistration: async (f, h) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}/withdraw`, body: { reason: 'matrix' } }),
+  reinstateRegistration: async (f, h) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}/reinstate` }),
+  selfRegister: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/self-registrations`, body: { categoryId: f.categoryId } }),
+  importRegistrations: async (f) => ({
+    method: 'POST',
+    path: `/v1/tournaments/${f.tournamentId}/registrations/imports`,
+    body: { rows: [{ categoryName: 'no-such-category', firstName: 'Matrix', lastName: 'Import' }], dryRun: true },
+  }),
+  listMyRegistrations: async () => ({ method: 'GET', path: '/v1/me/registrations' }),
+  checkInRegistration: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/registrations/${f.registrationIds[1]}/check-in`, body: {} }),
+  undoCheckIn: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/registrations/${f.registrationIds[1]}/check-in` }),
+  markNoShow: async (f, h) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}/no-show` }),
+  undoNoShow: async (f, h) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}/no-show` }),
+  searchSelfCheckInCandidates: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/kiosk/check-in-candidates?q=matrix` }),
+  submitSelfCheckIn: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/kiosk/self-check-ins`, body: { registrationId: f.registrationIds[1], participants: ['player'] } }),
+  // ---- E5: operations (created by a fresh user; the platform route is self-scoped, the handler answers 404)
+  getOperation: async (f, h) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/operations/${await foreignOperation(h, f.tournamentId)}` }),
+  getPlatformOperation: async (_f, h) => ({ method: 'GET', path: `/v1/operations/${await foreignOperation(h)}` }),
   issueVolunteerSession: async (f) => ({
     method: 'POST',
     path: '/v1/public/volunteer-sessions',
     body: { tournamentId: f.tournamentId, role: 'scorekeeper', pin: PINS.scorekeeper },
   }),
 };
+
+const SELF_SCOPED = new Set(['GET /merge-requests', 'POST /merge-requests', 'GET /operations/{operationId}']);
 
 const operations = OPERATIONS as Record<OperationId, OperationAuthz>;
 
@@ -294,8 +347,9 @@ const expected = (operationId: OperationId, persona: PersonaName): 'allow' | 401
   if (volunteer && op.authz.resource === null && op.path.startsWith('/volunteer-sessions/')) terms.add(VOLUNTEER_PERSONAS[persona].own);
   // Kiosk sessions work only on /kiosk/* and their own session routes (SEC-08).
   if (persona === 'volunteerKiosk' && !op.path.includes('/kiosk/') && !op.path.startsWith('/volunteer-sessions/')) terms.delete('volunteer:kiosk');
-  // `self` holds on /me routes for every signed-in persona; fixtures never target the caller elsewhere.
-  if (!volunteer && (op.path === '/me' || op.path.startsWith('/me/'))) terms.add('self');
+  // `self` holds on /me routes for every signed-in persona, and on the self-scoped routes whose handler scopes the
+  // result to the caller (SELF_SCOPED_ROUTES in middleware/authorize.ts); fixtures never target the caller elsewhere.
+  if (!volunteer && (op.path === '/me' || op.path.startsWith('/me/') || SELF_SCOPED.has(`${op.method} ${op.path}`))) terms.add('self');
   return op.authz.anyOf.some((term) => terms.has(term)) ? 'allow' : 403;
 };
 

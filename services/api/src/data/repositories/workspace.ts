@@ -90,25 +90,41 @@ export const levelsLeaseFree = {
   names: { '#levelsLock': LEVELS_LOCK_ATTRIBUTE, '#levelsUntil': 'leaseUntil' },
 } as const;
 
+/**
+ * The category's `type` (singles/doubles) is stored as `categoryType`: the item attribute `type` is the entity type
+ * ('Category'), and reading the item strips it.
+ */
+export const CATEGORY_TYPE_ATTRIBUTE = 'categoryType';
+
+const categoryItem = (record: CategoryRecord): Item => {
+  const { type, ...rest } = strip(record) as Record<string, unknown>;
+  return { ...rest, [CATEGORY_TYPE_ATTRIBUTE]: type, type: 'Category' };
+};
+
+const readCategory = (item: Item): CategoryRecord => {
+  const { [CATEGORY_TYPE_ATTRIBUTE]: categoryType, ...rest } = withoutKeys(item);
+  return { ...rest, type: categoryType } as unknown as CategoryRecord;
+};
+
 export class CategoryRepository {
   constructor(private readonly table: Table) {}
 
   async get(tournamentId: string, categoryId: string): Promise<CategoryRecord | null> {
     const item = await this.table.get(keys.category(tournamentId, categoryId), { consistent: true });
-    return item ? (withoutKeys(item) as unknown as CategoryRecord) : null;
+    return item ? readCategory(item) : null;
   }
 
   async list(tournamentId: string): Promise<CategoryRecord[]> {
     const items = await listPrefix(this.table, keys.tournamentPartition(tournamentId), keys.categoryPrefix);
     return items
-      .map((item) => withoutKeys(item) as unknown as CategoryRecord)
+      .map(readCategory)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt.localeCompare(b.createdAt));
   }
 
   async create(record: CategoryRecord, decorate?: Decorate): Promise<void> {
     const tx = transaction(this.table)
       .conditionCheck(keys.tournament(record.tournamentId), { condition: 'attribute_exists(PK)' })
-      .put({ ...keys.category(record.tournamentId, record.id), type: 'Category', ...strip(record) }, { condition: 'attribute_not_exists(PK)' });
+      .put({ ...keys.category(record.tournamentId, record.id), ...categoryItem(record) }, { condition: 'attribute_not_exists(PK)' });
     decorate?.(tx);
     await tx.commit();
   }

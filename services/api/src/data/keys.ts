@@ -151,6 +151,9 @@ export const keys = {
   emailClaim: (normalizedEmail: string): TableKey => ({ PK: `EMAIL#${email(normalizedEmail)}`, SK: 'CLAIM' }),
   /** USER#u / PLAYER#p: the reverse of GlobalPlayer.userId (claimPlayerIdentity). */
   userPlayerLink: (u: string, p: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `PLAYER#${id(p)}` }),
+  /** USER#u / TPLAYER#t#p: a roster entry linked to the user (listMyRegistrations reads these, then AP7). */
+  userTournamentPlayer: (u: string, t: string, p: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `TPLAYER#${id(t)}#${id(p)}` }),
+  userTournamentPlayerPrefix: 'TPLAYER#',
   notification: (u: string, at: string, n: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `NOTIF#${time(at)}#${id(n)}` }),
   notificationPrefix: 'NOTIF#',
   mergeRequest: (m: string): TableKey => ({ PK: `MERGEREQ#${id(m)}`, SK: 'META' }),

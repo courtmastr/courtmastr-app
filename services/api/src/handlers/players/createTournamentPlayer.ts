@@ -2,6 +2,7 @@
 // otherwise an email finds or creates the global identity (EMAIL# claim, SEC-10) and links it, with its user.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
+import { keys } from '../../data/keys';
 import type { TournamentPlayerContact, TournamentPlayerRecord } from '../../data/repositories';
 import { body, callerUserId, json, nowIso, withIdempotency } from '../../handler-support';
 import { loadTournament } from '../../matches/support';
@@ -35,6 +36,9 @@ export default defineHandler('createTournamentPlayer', async (ctx) => {
   };
   const contact: TournamentPlayerContact = { ...(input.email !== undefined ? { email: normalizeEmailAddress(input.email) } : {}), ...(input.phone !== undefined ? { phone: input.phone } : {}) };
   const response = json(201, playerToApi(record, contact), { location: `/v1/tournaments/${tournamentId}/players/${record.id}` });
-  await ctx.deps.repos.players.create(record, contact, withIdempotency(ctx, response));
+  await ctx.deps.repos.players.create(record, contact, (tx) => {
+    if (linkedUser) tx.put({ ...keys.userTournamentPlayer(linkedUser, tournamentId, record.id), type: 'UserTournamentPlayer', userId: linkedUser, tournamentId, playerId: record.id, linkedAt: now });
+    withIdempotency(ctx, response)(tx);
+  });
   return response;
 });

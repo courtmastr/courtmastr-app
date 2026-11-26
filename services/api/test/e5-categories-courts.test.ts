@@ -38,6 +38,18 @@ describe('categories', () => {
     expectStatus(await h.call('PATCH', path, { token: owner.token, body: { name: 'Still fine' } }), 200);
   });
 
+  it('keeps the category type (singles/doubles) apart from the item type on create, read and update', async () => {
+    const categoryId = await createCategory(h, owner, tournamentId, { type: 'doubles' });
+    const path = `${base()}/categories/${categoryId}`;
+    expect(expectStatus(await h.call<Record<string, unknown>>('GET', path, { token: owner.token }), 200).body.type).toBe('doubles');
+    const listed = await h.call<{ items: { id: string; type: string }[] }>('GET', `${base()}/categories`, { token: owner.token });
+    expect(listed.body.items.find((c) => c.id === categoryId)?.type).toBe('doubles');
+    expect(expectStatus(await h.call<Record<string, unknown>>('PATCH', path, { token: owner.token, body: { type: 'mixed_doubles' } }), 200).body.type).toBe('mixed_doubles');
+    expect(expectStatus(await h.call<Record<string, unknown>>('GET', path, { token: owner.token }), 200).body.type).toBe('mixed_doubles');
+    const item = (await h.scanTable()).find((i) => i.SK === `CAT#${categoryId}`);
+    expect(item).toMatchObject({ type: 'Category', categoryType: 'mixed_doubles' });
+  });
+
   it('opens and closes the check-in window (check-in staff may do it)', async () => {
     const categoryId = await createCategory(h, owner, tournamentId);
     const path = `${base()}/categories/${categoryId}/check-in-window`;

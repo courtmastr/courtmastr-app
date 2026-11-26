@@ -1,6 +1,7 @@
 // POST /registrations (organizer entry, E6 prerequisite): a player or a team in one category.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
+import { tournamentAudit } from '../../workspace/common';
 import type { RegistrationRecord } from '../../data/repositories';
 import { body, json, nowIso, withIdempotency } from '../../handler-support';
 import { errors } from '../../http/problem';
@@ -40,6 +41,9 @@ export default defineHandler('createRegistration', async (ctx) => {
     ver: 1,
   };
   const response = json(201, registrationToApi(record), { etag: etag(record.ver), location: `/v1/tournaments/${tournamentId}/registrations/${record.id}` });
-  await ctx.deps.repos.registrations.create(record, withIdempotency(ctx, response));
+  await ctx.deps.repos.registrations.create(record, (tx) => {
+    tx.put(tournamentAudit(ctx, tournamentId, { action: 'registration_create', entityType: 'registration', entityId: record.id, description: `Registered ${record.id} (${status})` }));
+    withIdempotency(ctx, response)(tx);
+  });
   return response;
 });

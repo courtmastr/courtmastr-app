@@ -278,9 +278,9 @@ describe('SEC-08: a kiosk token works only on kiosk and its own session routes',
   });
 
   it('is rejected on staff check-in and read routes that a staff check-in session may use', async () => {
-    // Expected staff answers once authorization passed: 501 (not implemented yet), 200, or 404 for a missing id.
+    // Expected staff answers once authorization passed: 200, or 404 for a missing id.
     const staffRoutes: [string, string, number][] = [
-      ['DELETE', `/v1/tournaments/${tournamentId}/registrations/r1/check-in`, 501],
+      ['DELETE', `/v1/tournaments/${tournamentId}/registrations/r1/check-in`, 404],
       ['GET', `/v1/tournaments/${tournamentId}/categories`, 200],
       ['GET', `/v1/tournaments/${tournamentId}/categories/c1`, 404],
     ];
@@ -295,7 +295,7 @@ describe('SEC-08: a kiosk token works only on kiosk and its own session routes',
   });
 
   it('passes authorization on the kiosk routes of its own tournament only', async () => {
-    expect((await h.call('GET', `/v1/tournaments/${tournamentId}/kiosk/check-in-candidates?q=smith`, { token: kiosk })).status).toBe(501);
+    expect((await h.call('GET', `/v1/tournaments/${tournamentId}/kiosk/check-in-candidates?q=smith`, { token: kiosk })).status).toBe(200);
     const other = await newTournament();
     expect((await h.call('GET', `/v1/tournaments/${other}/kiosk/check-in-candidates?q=smith`, { token: kiosk })).status).toBe(403);
   });
