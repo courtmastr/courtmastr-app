@@ -61,6 +61,12 @@ const submitPin = async (): Promise<void> => {
     return;
   }
 
+  // Volunteer PINs are 6 to 8 digits (ADR section 9); say so instead of surfacing a schema error from the API.
+  if (!/^\d{6,8}$/.test(pin.value.trim())) {
+    error.value = 'PIN must be 6 to 8 digits';
+    return;
+  }
+
   submitting.value = true;
   error.value = null;
 
