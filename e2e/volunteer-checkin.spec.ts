@@ -35,6 +35,9 @@ adminTest.describe('Volunteer Check-In — Admin Setup', () => {
     // The Check-in role card (outlined, inside the Volunteer Access card; distinct from the Scorekeeper card)
     const checkinCard = page.locator('.v-card--variant-outlined').filter({ hasText: 'Enable Check-in access' });
     await expect(checkinCard).toBeVisible();
+    // Wait until the form shows the server's access state (the seed configures a PIN). Reading the toggle before
+    // that races the hydration: the click could turn an enabled role off, and the saved PIN would then be refused.
+    await expect(checkinCard.getByLabel('Current PIN')).not.toHaveValue('Not set', { timeout: 15000 });
 
     // Enable the toggle if it isn't already
     const enableToggle = checkinCard.getByLabel('Enable Check-in access');
