@@ -60,6 +60,16 @@ export interface RequestContext {
   /** Parsed If-Match version, or null when the header is absent. */
   ifMatch: number | null;
   idempotency: IdempotencyHandle | null;
+  /**
+   * Set while submitScoreEvents applies one offline-outbox event through a match command: the command's MatchState
+   * write consumes the event's per-match sequence number atomically (lastSeq, recentEvents; COR-02).
+   */
+  scoreEvent?: ScoreEventStamp | null;
+}
+
+export interface ScoreEventStamp {
+  readonly eventId: string;
+  readonly sequence: number;
 }
 
 export type Handler = (ctx: RequestContext) => Promise<ApiResponse>;

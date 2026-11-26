@@ -33,7 +33,7 @@ beforeAll(async () => {
   scorekeeper = await h.user('match-scorekeeper');
   const orgId = await h.org(owner);
   // Short games keep the fixtures small: best of 3 to 5, win by 2, capped at 7.
-  tournamentId = (await h.tournament(owner, orgId, { settings: { gamesPerMatch: 3, pointsToWin: 5, mustWinBy: 2, maxPoints: 7 } })).id;
+  tournamentId = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0, gamesPerMatch: 3, pointsToWin: 5, mustWinBy: 2, maxPoints: 7 } })).id;
   expectStatus(await h.addMember(owner, tournamentId, scorekeeper, 'scorekeeper'), 201);
 });
 

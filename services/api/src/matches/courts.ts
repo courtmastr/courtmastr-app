@@ -10,8 +10,10 @@ import { json, withIdempotency } from '../handler-support';
 import { ApiError, errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
-import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, refreshQueue, toMatchStateItem, type MatchStateRecord } from './match-state';
-import { commandAudit, isOrganizerLevel, loadMatchState } from './support';
+import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, refreshQueue, stampScoreEvent, toMatchStateItem, type MatchStateRecord } from './match-state';
+import { checkInsOfDay } from '../workspace/registrations';
+import { todayKey } from '../workspace/common';
+import { commandAudit, isOrganizerLevel, loadMatchState, loadTournament } from './support';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
@@ -36,7 +38,7 @@ export const courtToApi = (court: CourtRecord): Schema<'Court'> =>
  * direct writers; commit with commitMatchWrites so a fenced match maps to BRACKET_BUSY).
  */
 export const putMatchState = (tx: Transaction, previous: MatchStateRecord, next: MatchStateRecord, ctx: RequestContext): MatchStateRecord => {
-  const written = { ...next, ver: previous.ver + 1 };
+  const written = { ...stampScoreEvent(ctx.scoreEvent, previous, next), ver: previous.ver + 1 };
   tx.put(toMatchStateItem(written), andNotBulkLeased({ condition: '#ver = :expectedVer', names: { '#ver': 'ver' }, values: { ':expectedVer': previous.ver } }, ctx.now.toISOString()), () =>
     ctx.ifMatch !== null ? errors.preconditionFailed('The match changed since it was read.') : errors.conflict('MATCH_CHANGED', 'The match changed concurrently; reload and retry.'),
   );
@@ -103,15 +105,81 @@ const busyParticipants = async (ctx: RequestContext, tournamentId: string, excep
   return busy;
 };
 
-const assignmentBlockers = (ms: MatchStateRecord, court: CourtRecord, busy: Map<string, string>): AssignmentBlocker[] => {
+const participantsOf = (ms: MatchStateRecord): string[] => [ms.participant1Id, ms.participant2Id].filter((p): p is string => Boolean(p));
+
+const minutesSetting = (tournament: TournamentRecord, name: string): number => {
+  const value = tournament.settings?.[name];
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+};
+
+/**
+ * REST_TIME (soft): a participant finished a played match less than the tournament's minRestTimeMinutes ago.
+ * Walkovers and BYEs are not played, so they do not count. One filtered Query of the bracket partition.
+ */
+const restBlockers = async (ctx: RequestContext, tournament: TournamentRecord, ms: MatchStateRecord, now: string): Promise<AssignmentBlocker[]> => {
+  const restMinutes = minutesSetting(tournament, 'minRestTimeMinutes');
+  const participants = participantsOf(ms);
+  if (restMinutes <= 0 || participants.length === 0) return [];
+  const values: Record<string, unknown> = { ':pk': keys.bracketPartition(tournament.id), ':prefix': 'S#', ':ms': 'MatchState', ':completed': 'completed' };
+  participants.forEach((p, i) => {
+    values[`:p${i}`] = p;
+  });
+  const list = participants.map((_p, i) => `:p${i}`).join(', ');
+  const items = await ctx.deps.table.queryAll({
+    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+    FilterExpression: `#type = :ms AND #status = :completed AND (participant1Id IN (${list}) OR participant2Id IN (${list}))`,
+    ExpressionAttributeNames: { '#type': 'type', '#status': 'status' },
+    ExpressionAttributeValues: values,
+    ConsistentRead: true,
+  });
+  const nowMs = Date.parse(now);
+  const blockers: AssignmentBlocker[] = [];
+  for (const p of participants) {
+    const last = items
+      .map(fromMatchStateItem)
+      .filter((m) => m.apiMatchId !== ms.apiMatchId && !m.bye && m.completedAt && (m.participant1Id === p || m.participant2Id === p))
+      .reduce((max, m) => Math.max(max, Date.parse(m.completedAt as string)), 0);
+    if (last === 0) continue;
+    const restedMinutes = (nowMs - last) / 60_000;
+    if (restedMinutes < restMinutes) {
+      blockers.push({ code: 'REST_TIME', soft: true, detail: `Participant ${p} finished a match ${Math.floor(restedMinutes)} min ago (rest time ${restMinutes} min).` });
+    }
+  }
+  return blockers;
+};
+
+/**
+ * NOT_CHECKED_IN (soft): the tournament runs check-in today (at least one CHECKIN#<today># item) and a participant
+ * registration is not fully present. Tournaments that do not use check-in are never blocked.
+ */
+const checkInBlockers = async (ctx: RequestContext, tournament: TournamentRecord, ms: MatchStateRecord): Promise<AssignmentBlocker[]> => {
+  const participants = participantsOf(ms);
+  if (participants.length === 0) return [];
+  const checkIns = await checkInsOfDay(ctx, tournament.id, await todayKey(ctx, tournament));
+  if (checkIns.size === 0) return [];
+  return participants
+    .filter((p) => checkIns.get(p)?.allPresent !== true)
+    .map((p) => ({ code: 'NOT_CHECKED_IN' as const, soft: true, detail: `Participant ${p} is not checked in today.` }));
+};
+
+/** Every blocker for putting `ms` on `court` (hard: PARTICIPANT_MISSING, COURT_MAINTENANCE, COURT_BUSY; soft: the rest). */
+export const assignmentBlockers = async (
+  ctx: RequestContext,
+  tournament: TournamentRecord,
+  ms: MatchStateRecord,
+  court: CourtRecord,
+  busy: Map<string, string>,
+): Promise<AssignmentBlocker[]> => {
   const blockers: AssignmentBlocker[] = [];
   if (!ms.participant1Id || !ms.participant2Id) blockers.push({ code: 'PARTICIPANT_MISSING', soft: false, detail: 'Both participants must be known.' });
   if (court.status === 'maintenance') blockers.push({ code: 'COURT_MAINTENANCE', soft: false, detail: court.maintenanceReason ?? 'The court is in maintenance.' });
   else if (court.currentMatch && court.currentMatch.matchId !== ms.apiMatchId) blockers.push({ code: 'COURT_BUSY', soft: false, detail: 'The court holds another match.' });
-  for (const p of [ms.participant1Id, ms.participant2Id]) {
-    const elsewhere = p ? busy.get(p) : undefined;
-    if (p && elsewhere) blockers.push({ code: 'PLAYER_BUSY', soft: true, detail: `Participant ${p} is playing on court ${elsewhere}.` });
+  for (const p of participantsOf(ms)) {
+    const elsewhere = busy.get(p);
+    if (elsewhere) blockers.push({ code: 'PLAYER_BUSY', soft: true, detail: `Participant ${p} is playing on court ${elsewhere}.` });
   }
+  blockers.push(...(await restBlockers(ctx, tournament, ms, ctx.now.toISOString())));
+  blockers.push(...(await checkInBlockers(ctx, tournament, ms)));
   return blockers;
 };
 
@@ -122,21 +190,34 @@ const blockerError = (blockers: readonly AssignmentBlocker[]): ApiError =>
     extensions: { blockers },
   });
 
-/** PUT /matches/{m}/court-assignment. Moving a match releases its previous court in the same transaction. */
-export const assignMatchCourt = async (ctx: RequestContext, tournamentId: string, matchId: string, request: Schema<'CourtAssignmentRequest'>): Promise<ApiResponse> => {
+interface CourtAssignment {
+  readonly written: MatchStateRecord;
+  readonly court: CourtRecord;
+  readonly overridden: AssignmentBlocker[];
+  readonly tx: Transaction;
+  readonly previous: MatchStateRecord;
+}
+
+/**
+ * The checks and writes of a court assignment (DDB 5.2): blockers (hard always refuse; soft need `force` from an
+ * organizer), the court claim, the previous court's release and the MatchState. The caller adds its audit and
+ * idempotency items and commits with commitMatchWrites.
+ */
+export const planCourtAssignment = async (ctx: RequestContext, tournamentId: string, matchId: string, courtId: string, force: boolean): Promise<CourtAssignment> => {
   const now = ctx.now.toISOString();
   const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId, now);
   assertVersion(ctx.ifMatch, ms.ver, { current: ms.ver });
   if (isFinal(ms.status)) throw errors.conflict('MATCH_FINAL', 'A final match cannot be assigned to a court.');
   if (ms.status === 'in_progress') throw errors.conflict('MATCH_IN_PROGRESS', 'An in-progress match cannot be moved; release its court first.');
-  const court = await ctx.deps.repos.courts.get(tournamentId, request.courtId);
+  const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
   if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
   if (ms.courtId === court.id) throw errors.conflict('ALREADY_ASSIGNED', 'The match is already on this court.');
-  const blockers = assignmentBlockers(ms, court, await busyParticipants(ctx, tournamentId, matchId));
+  const tournament = await loadTournament(ctx, tournamentId);
+  const blockers = await assignmentBlockers(ctx, tournament, ms, court, await busyParticipants(ctx, tournamentId, matchId));
   const hard = blockers.filter((b) => !b.soft);
   if (hard.length > 0) throw blockerError(hard);
   const soft = blockers.filter((b) => b.soft);
-  if (soft.length > 0 && !request.force) throw blockerError(soft);
+  if (soft.length > 0 && !force) throw blockerError(soft);
   if (soft.length > 0 && !isOrganizerLevel(ctx)) throw errors.forbidden('FORCE_NOT_ALLOWED', 'Only organizers can override assignment blockers.');
 
   const tx = transaction(ctx.deps.table);
@@ -145,7 +226,13 @@ export const assignMatchCourt = async (ctx: RequestContext, tournamentId: string
   const { queuedAt: _q, ...rest } = ms;
   const written = putMatchState(tx, ms, { ...rest, courtId: court.id, status: 'ready', updatedAt: now }, ctx);
   const courtAfter: CourtRecord = { ...court, status: 'in_use', currentMatch: { scope: ms.scope, matchId, bracketMatchId: ms.bracketMatchId }, ver: court.ver + 1, updatedAt: now };
-  const body: Schema<'CourtAssignmentResult'> = { match: matchToApi(written), court: courtToApi(courtAfter), ...(soft.length > 0 ? { overriddenBlockers: soft } : {}) };
+  return { written, court: courtAfter, overridden: soft, tx, previous: ms };
+};
+
+/** PUT /matches/{m}/court-assignment. Moving a match releases its previous court in the same transaction. */
+export const assignMatchCourt = async (ctx: RequestContext, tournamentId: string, matchId: string, request: Schema<'CourtAssignmentRequest'>): Promise<ApiResponse> => {
+  const { written, court, overridden, tx, previous: ms } = await planCourtAssignment(ctx, tournamentId, matchId, request.courtId, request.force === true);
+  const body: Schema<'CourtAssignmentResult'> = { match: matchToApi(written), court: courtToApi(court), ...(overridden.length > 0 ? { overriddenBlockers: overridden } : {}) };
   const response = json(200, body, { etag: etag(written.ver) });
   tx.put(
     commandAudit(ctx, tournamentId, {
@@ -153,7 +240,7 @@ export const assignMatchCourt = async (ctx: RequestContext, tournamentId: string
       entityType: 'match',
       entityId: matchId,
       description: `Match ${ms.round}.${ms.matchNumber} assigned to ${court.name}.`,
-      metadata: { courtId: court.id, previousCourtId: ms.courtId ?? null, overriddenBlockers: soft.map((b) => b.code) },
+      metadata: { courtId: court.id, previousCourtId: ms.courtId ?? null, overriddenBlockers: overridden.map((b) => b.code) },
     }),
   );
   withIdempotency(ctx, response)(tx);
@@ -243,12 +330,14 @@ export const autoAssignCourt = async (ctx: RequestContext, tournamentId: string,
   });
   if (page.items.length === 0) return null;
   const busy = await busyParticipants(ctx, tournamentId, '');
+  const tournament = await loadTournament(ctx, tournamentId);
   for (const item of page.items) {
     const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
     if (!court || court.status !== 'available' || court.currentMatch) return null;
     if (activeBulkLease(item, now)) continue;
     const ms = fromMatchStateItem(item);
-    if ([ms.participant1Id, ms.participant2Id].some((p) => p && busy.has(p))) continue;
+    // Auto-assignment never overrides a blocker: a busy, resting or absent participant keeps the match queued.
+    if ((await assignmentBlockers(ctx, tournament, ms, court, busy)).length > 0) continue;
     const tx = transaction(ctx.deps.table);
     claimCourt(tx, tournamentId, courtId, ms, now);
     const { queuedAt: _q, ...rest } = ms;

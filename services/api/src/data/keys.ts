@@ -126,6 +126,9 @@ export const keys = {
   checkInPrefix: 'CHECKIN#',
   announcement: (t: string, a: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `ANN#${id(a)}` }),
   announcementPrefix: 'ANN#',
+  /** TBD placeholder rows of the public schedule (DDB section 1: `tournaments/{t}/tbdSchedule/{id}`). */
+  tbdEntry: (t: string, e: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `TBD#${id(e)}` }),
+  tbdPrefix: 'TBD#',
   playerContactPrefix: 'PII#PLAYER#',
   activityPrefix: 'ACT#',
   auditPrefix: 'AUDIT#',

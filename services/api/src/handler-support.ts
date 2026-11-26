@@ -57,3 +57,9 @@ export const queryList = (ctx: RequestContext, name: string): string[] | undefin
   if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string');
   return typeof value === 'string' ? value.split(',') : undefined;
 };
+
+/** A boolean query parameter (coerced by the validator; the string form is accepted too). */
+export const queryFlag = (ctx: RequestContext, name: string): boolean => {
+  const value = ctx.request.query[name];
+  return value === true || value === 'true';
+};

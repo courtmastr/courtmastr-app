@@ -6,7 +6,7 @@ import { gsiKeys, keys } from '../data/keys';
 import { bracketKeys } from '../data/bracket/scope';
 import type { Item } from '../data/table';
 import type { ConditionParts } from '../data/transaction';
-import { errors, type ApiError } from '../http/problem';
+import { ApiError as ApiErrorClass, errors, type ApiError } from '../http/problem';
 
 export type MatchStatus = 'scheduled' | 'ready' | 'in_progress' | 'completed' | 'walkover' | 'cancelled';
 export type BracketSide = 'winners' | 'losers' | 'finals';
@@ -54,6 +54,16 @@ export interface MatchStateRecord {
   plannedCourtId?: string;
   scheduleVersion?: number;
   scheduleStatus?: 'draft' | 'published';
+  /** Set when the planned time was published (publishSchedule). */
+  publishedAt?: string;
+  publishedBy?: string;
+  /** The organizer pinned the planned time; regeneration leaves it alone. */
+  lockedTime?: boolean;
+  /** Players were called to the court (announceMatch). */
+  calledAt?: string;
+  delayedAt?: string;
+  delayMinutes?: number;
+  delayReason?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -94,6 +104,13 @@ const MATCH_STATE_FIELDS: readonly (keyof MatchStateRecord)[] = [
   'plannedCourtId',
   'scheduleVersion',
   'scheduleStatus',
+  'publishedAt',
+  'publishedBy',
+  'lockedTime',
+  'calledAt',
+  'delayedAt',
+  'delayMinutes',
+  'delayReason',
   'createdAt',
   'updatedAt',
 ];
@@ -159,6 +176,19 @@ export const refreshQueue = (ms: MatchStateRecord, now: string): MatchStateRecor
   return rest;
 };
 
+/**
+ * An offline-outbox event applied through a match command (submitScoreEvents) consumes the shared per-match sequence:
+ * the command's own MatchState write sets lastSeq and remembers the event id, so command and sequence commit together
+ * (COR-02). The command must apply to exactly lastSeq + 1; anything else is a SEQ_CONFLICT the batch classifies.
+ */
+export const stampScoreEvent = (stamp: { eventId: string; sequence: number } | null | undefined, previous: MatchStateRecord, next: MatchStateRecord): MatchStateRecord => {
+  if (!stamp) return next;
+  if (previous.lastSeq !== stamp.sequence - 1) {
+    throw new ApiErrorClass(409, 'SEQ_CONFLICT', { detail: `Expected sequence ${previous.lastSeq + 1}.`, extensions: { lastSeq: previous.lastSeq } });
+  }
+  return { ...next, lastSeq: stamp.sequence, recentEvents: [...previous.recentEvents.filter((e) => e !== stamp.eventId), stamp.eventId].slice(-RECENT_EVENTS) };
+};
+
 export const firstGame = (): GameScore => ({ gameNumber: 1, score1: 0, score2: 0, isComplete: false });
 
 export const matchRefItem = (ms: MatchStateRecord, now: string): Item => ({
@@ -206,6 +236,10 @@ export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {})
     plannedCourtId: ms.plannedCourtId ?? null,
     scheduleVersion: ms.scheduleVersion ?? null,
     scheduleStatus: ms.scheduleStatus ?? null,
+    publishedAt: ms.publishedAt ?? null,
+    publishedBy: ms.publishedBy ?? null,
+    lockedTime: ms.lockedTime === true,
+    calledAt: ms.calledAt ?? null,
     scores: ms.scores.map((g) => ({
       gameNumber: g.gameNumber,
       score1: g.score1,

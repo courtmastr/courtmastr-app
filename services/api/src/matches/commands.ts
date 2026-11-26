@@ -25,7 +25,7 @@ import { assertVersion, etag } from '../middleware/conditional';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
 import { autoAssignAfterRelease, claimCourt, commitMatchWrites, putMatchState } from './courts';
-import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, type MatchStateRecord } from './match-state';
+import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, stampScoreEvent, type MatchStateRecord } from './match-state';
 import { actorOf, activityItem, commandAudit, loadMatchState, resolveMatchRef, scoringConfigFor } from './support';
 
 type MatchScoreResult = Schema<'MatchScoreResult'>;
@@ -199,7 +199,7 @@ const completeInScope = async (
       throw new ApiError(409, 'BRACKET_LOCKED', { detail: `The bracket refused the result: ${(err as Error).message}` });
     }
     const { courtId: _court, ...rest } = ms;
-    const completed: MatchStateRecord = refreshQueue(
+    const completed: MatchStateRecord = stampScoreEvent(ctx.scoreEvent, ms, refreshQueue(
       {
         ...rest,
         status: decision.status,
@@ -210,7 +210,7 @@ const completeInScope = async (
         ...(decision.walkoverReason ? { walkoverReason: decision.walkoverReason } : {}),
       },
       now,
-    );
+    ));
     session.setMatchState(completed);
     const sync = syncMatchStates(session, { now, ids: ctx.deps.ids });
     const projected = { ...completed, ver: session.projectedVersion(completed.bracketMatchId) };

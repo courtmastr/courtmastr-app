@@ -21,7 +21,7 @@ beforeAll(async () => {
   h = await startHarness();
   owner = await h.user('regression-owner');
   const orgId = await h.org(owner);
-  tournamentId = (await h.tournament(owner, orgId, { settings: { gamesPerMatch: 3, pointsToWin: 5, mustWinBy: 2, maxPoints: 7 } })).id;
+  tournamentId = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0, gamesPerMatch: 3, pointsToWin: 5, mustWinBy: 2, maxPoints: 7 } })).id;
 });
 
 afterAll(async () => {
