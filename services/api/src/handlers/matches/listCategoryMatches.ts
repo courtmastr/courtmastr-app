@@ -1,0 +1,11 @@
+import { defineHandler } from '../../context';
+import { json, pageLimit, queryString } from '../../handler-support';
+import { listMatchStates, matchPage } from '../../matches/match-list';
+import { loadCategory } from '../../matches/support';
+
+export default defineHandler('listCategoryMatches', async (ctx) => {
+  const { tournamentId, categoryId } = ctx.request.pathParams;
+  await loadCategory(ctx, tournamentId, categoryId);
+  const states = await listMatchStates(ctx, tournamentId, { categoryId, levelId: queryString(ctx, 'levelId'), status: queryString(ctx, 'status') });
+  return json(200, matchPage(states, queryString(ctx, 'cursor'), pageLimit(ctx)));
+});
