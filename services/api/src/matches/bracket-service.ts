@@ -25,6 +25,7 @@ import {
 } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import type { CategoryBracketFields, CategoryRecord, RegistrationRecord } from '../data/repositories';
+import { levelsLeaseFree } from '../data/repositories/workspace';
 import { keys } from '../data/keys';
 import type { Transaction } from '../data/transaction';
 import { bracketTournamentId, scopeOf } from '../data/bracket/scope';
@@ -538,6 +539,13 @@ export const deleteEliminationStage = async (ctx: RequestContext, input: { tourn
 
 // ------------------------------------------------------------------ level brackets
 
+/** Level-bracket writes refuse while generateLevels holds the levels lease on the category (it batch-writes levels). */
+const levelsNotBusy = (tx: Transaction, tournamentId: string, categoryId: string, now: string): void => {
+  tx.conditionCheck(keys.category(tournamentId, categoryId), { condition: levelsLeaseFree.condition, names: { ...levelsLeaseFree.names }, values: { ':levelsNow': now } }, () =>
+    errors.conflict('LEVELS_BUSY', 'The levels of this category are being generated; retry shortly.'),
+  );
+};
+
 export const generateLevelBracket = async (
   ctx: RequestContext,
   input: { tournamentId: string; categoryId: string; levelId: string; respond: (bracket: Bracket) => (tx: Transaction) => void },
@@ -573,8 +581,10 @@ export const generateLevelBracket = async (
       session,
       {
         audit: { action: 'bracket.level_generated', entityType: 'level', entityId: level.id, description: `Generated the ${level.name} bracket (${bracket.matches.length} matches).` },
-        extra: (tx) =>
-          tx.update(levels.levelKey(level), 'SET stageId = :stage, updatedAt = :now', { condition: 'attribute_exists(PK)', values: { ':stage': stageId, ':now': now } }),
+        extra: (tx) => {
+          levelsNotBusy(tx, input.tournamentId, input.categoryId, now);
+          tx.update(levels.levelKey(level), 'SET stageId = :stage, updatedAt = :now', { condition: 'attribute_exists(PK)', values: { ':stage': stageId, ':now': now } });
+        },
         response: input.respond(bracket),
       },
       true,
@@ -603,6 +613,7 @@ export const deleteLevelBracket = async (ctx: RequestContext, input: { tournamen
         audit: { action: 'bracket.level_deleted', entityType: 'level', entityId: level.id, description: `Deleted the ${level.name} bracket.` },
         extra: (tx) => {
           releaseCourtsOf(ctx, input.tournamentId, released)(tx);
+          levelsNotBusy(tx, input.tournamentId, input.categoryId, now);
           tx.update(levels.levelKey(level), 'SET updatedAt = :now REMOVE stageId', { condition: 'attribute_exists(PK)', values: { ':now': now } });
         },
         response: input.respond,

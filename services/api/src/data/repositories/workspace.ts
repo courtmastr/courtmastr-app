@@ -81,6 +81,15 @@ export type CategoryBracketFields = Partial<
   >
 >;
 
+/** Category attribute holding the levels lease `{opId, leaseUntil}` while generateLevels batch-writes (DDB 4.2). */
+export const LEVELS_LOCK_ATTRIBUTE = 'levelsLock';
+
+/** Condition (on the category item) that no live levels lease is held; bind `:levelsNow` to the caller's clock. */
+export const levelsLeaseFree = {
+  condition: '(attribute_not_exists(#levelsLock) OR #levelsLock.#levelsUntil < :levelsNow)',
+  names: { '#levelsLock': LEVELS_LOCK_ATTRIBUTE, '#levelsUntil': 'leaseUntil' },
+} as const;
+
 export class CategoryRepository {
   constructor(private readonly table: Table) {}
 
@@ -104,10 +113,10 @@ export class CategoryRepository {
     await tx.commit();
   }
 
-  /** Adds the category update to a bracket transaction, conditioned on the version that was read. */
+  /** Adds the category update to a bracket transaction, conditioned on the version that was read and no live levels lease. */
   updateInTransaction(tx: Transaction, current: CategoryRecord, changes: CategoryBracketFields, now: string, onFail?: () => Error): CategoryRecord {
-    const names: Record<string, string> = { '#ver': 'ver', '#updatedAt': 'updatedAt' };
-    const values: Record<string, unknown> = { ':expected': current.ver, ':nextVer': current.ver + 1, ':now': now };
+    const names: Record<string, string> = { '#ver': 'ver', '#updatedAt': 'updatedAt', ...levelsLeaseFree.names };
+    const values: Record<string, unknown> = { ':expected': current.ver, ':nextVer': current.ver + 1, ':now': now, ':levelsNow': now };
     const sets = ['#ver = :nextVer', '#updatedAt = :now'];
     const removes: string[] = [];
     Object.entries(changes).forEach(([field, value], index) => {
@@ -120,7 +129,7 @@ export class CategoryRepository {
       }
     });
     const expression = `SET ${sets.join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`;
-    tx.update(keys.category(current.tournamentId, current.id), expression, { condition: '#ver = :expected', names, values }, onFail);
+    tx.update(keys.category(current.tournamentId, current.id), expression, { condition: `#ver = :expected AND ${levelsLeaseFree.condition}`, names, values }, onFail);
     const next: Record<string, unknown> = { ...current, ...changes, ver: current.ver + 1, updatedAt: now };
     for (const [field, value] of Object.entries(changes)) if (value === null) delete next[field];
     return next as CategoryRecord;

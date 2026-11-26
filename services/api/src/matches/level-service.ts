@@ -4,7 +4,9 @@ import type { Schema } from '@courtmastr/api-types';
 import { assignByGlobalBands, assignByPoolPosition, buildDefaultPoolMappings, getSuggestedGlobalBands, recommendMode } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import type { LevelAssignmentRecord, LevelConfigRecord, LevelRecord } from '../data/repositories';
+import { LEVELS_LOCK_ATTRIBUTE, levelsLeaseFree } from '../data/repositories/workspace';
 import { scopeOf } from '../data/bracket/scope';
+import { keys } from '../data/keys';
 import { transaction, type Transaction } from '../data/transaction';
 import { errors } from '../http/problem';
 import { BracketSession } from './bracket-session';
@@ -12,6 +14,7 @@ import { rankPoolStage } from './bracket-service';
 import { actorOf, commandAudit, loadCategory } from './support';
 
 type LevelPlan = Schema<'LevelPlan'>;
+const LEVELS_LEASE_SECONDS = 120;
 type LevelRequest = Schema<'LevelGenerationRequest'>;
 
 const defined = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
@@ -139,19 +142,70 @@ export const generateLevels = async (ctx: RequestContext, tournamentId: string, 
         .map((a) => ({ delete: repo.assignmentKey(tournamentId, categoryId, a.registrationId) })),
       { put: repo.configItem(tournamentId, categoryId, config) },
     ];
-    // Levels and assignments are bounded by the category size; they are idempotent puts keyed by id.
-    await ctx.deps.table.batchWrite(items);
-    const tx = transaction(ctx.deps.table);
-    ctx.deps.repos.categories.updateInTransaction(
-      tx,
-      category,
-      { levelingStatus: 'generated', selectedLevelMode: request.mode, recommendedLevelMode: config.recommendedMode, levelCount: request.levelCount, levelsVersion: (category.levelsVersion ?? 0) + 1 },
-      now,
-      () => errors.conflict('CATEGORY_CHANGED', 'The category changed concurrently; retry.'),
+    // Levels and assignments can exceed one transaction, so they are batch-written (idempotent puts keyed by id)
+    // under a levels lease on the category, the bracket bulk-mode pattern (DDB 4.2):
+    //   1. the finalize transaction is built first;
+    //   2. one transaction takes the lease (category unchanged since the read, no live lease) together with the
+    //      finalize's own conditions (idempotency record ...) and "no level has a bracket" checks, so a foreseeable
+    //      finalize failure aborts before anything is written;
+    //   3. while the lease is live, level-bracket generation/deletion and category bracket writes refuse
+    //      (409 LEVELS_BUSY / CATEGORY_CHANGED), so nothing sets a level's stageId that the batch would overwrite;
+    //   4. batch write, then the finalize (category fields, ver+1, REMOVE the lease IF it is still ours).
+    const lock = { opId: ctx.deps.ids.next(), leaseUntil: new Date(Date.parse(now) + LEVELS_LEASE_SECONDS * 1000).toISOString() };
+    const categoryKey = keys.category(tournamentId, categoryId);
+    const finalize = transaction(ctx.deps.table);
+    finalize.update(
+      categoryKey,
+      'SET #status = :status, #mode = :mode, #recommended = :recommended, #count = :count, #levelsVersion = :levelsVersion, #ver = #ver + :one, #updatedAt = :now REMOVE #lock',
+      {
+        condition: '#lock.#op = :op',
+        names: {
+          '#status': 'levelingStatus',
+          '#mode': 'selectedLevelMode',
+          '#recommended': 'recommendedLevelMode',
+          '#count': 'levelCount',
+          '#levelsVersion': 'levelsVersion',
+          '#ver': 'ver',
+          '#updatedAt': 'updatedAt',
+          '#lock': LEVELS_LOCK_ATTRIBUTE,
+          '#op': 'opId',
+        },
+        values: {
+          ':status': 'generated',
+          ':mode': request.mode,
+          ':recommended': config.recommendedMode,
+          ':count': request.levelCount,
+          ':levelsVersion': (category.levelsVersion ?? 0) + 1,
+          ':one': 1,
+          ':now': now,
+          ':op': lock.opId,
+        },
+      },
+      () => errors.conflict('LEVELS_BUSY', 'Another operation took over the levels lease; retry.'),
     );
-    tx.put(commandAudit(ctx, tournamentId, { action: 'levels.generated', entityType: 'category', entityId: categoryId, description: `Generated ${request.levelCount} levels (${request.mode}).` }));
-    decorate(tx);
-    await tx.commit();
+    finalize.put(commandAudit(ctx, tournamentId, { action: 'levels.generated', entityType: 'category', entityId: categoryId, description: `Generated ${request.levelCount} levels (${request.mode}).` }));
+    decorate(finalize);
+
+    const lease = transaction(ctx.deps.table);
+    lease.update(
+      categoryKey,
+      'SET #levelsLock = :lock',
+      {
+        condition: `#ver = :expected AND ${levelsLeaseFree.condition}`,
+        names: { '#ver': 'ver', ...levelsLeaseFree.names },
+        values: { ':expected': category.ver, ':lock': lock, ':levelsNow': now },
+      },
+      () => errors.conflict('CATEGORY_CHANGED', 'The category changed concurrently or its levels are being generated; retry.'),
+    );
+    for (const level of existing) {
+      lease.conditionCheck(repo.levelKey(level), { condition: 'attribute_not_exists(stageId) OR stageId = :noStage', values: { ':noStage': null } }, () =>
+        errors.conflict('LEVEL_BRACKETS_EXIST', 'Delete the level brackets before regenerating levels.'),
+      );
+    }
+    for (const check of finalize.conditionChecks().slice(1)) lease.raw(check.item, check.onConditionFailed);
+    await lease.commit();
+    await ctx.deps.table.batchWrite(items);
+    await finalize.commit();
   };
   return { plan, commit };
 };
