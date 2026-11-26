@@ -71,6 +71,7 @@ vi.mock('@/stores/organizations', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     currentUser: { id: 'admin-1', role: 'admin', activeOrgId: null },
+    orgMemberships: [],
     isAdmin: true,
   }),
 }));
