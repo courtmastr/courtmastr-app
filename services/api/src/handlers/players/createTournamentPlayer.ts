@@ -1,15 +1,26 @@
-// POST /players (tournament roster, E6 prerequisite). Linking to a global player profile (find-or-create) is E5.
+// POST /tournaments/{tournamentId}/players: a roster entry. A given globalPlayerId must name an active global player;
+// otherwise an email finds or creates the global identity (EMAIL# claim, SEC-10) and links it, with its user.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import type { TournamentPlayerContact, TournamentPlayerRecord } from '../../data/repositories';
-import { body, json, nowIso, withIdempotency } from '../../handler-support';
+import { body, callerUserId, json, nowIso, withIdempotency } from '../../handler-support';
 import { loadTournament } from '../../matches/support';
 import { playerToApi } from '../../views/workspace';
+import { normalizeEmailAddress } from '../../workspace/common';
+import { findOrCreateGlobalPlayer, getGlobalPlayer } from '../../workspace/global-players';
+import { assertLinkableGlobalPlayer } from '../../workspace/tournament-players';
 
 export default defineHandler('createTournamentPlayer', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
   const input = body<Schema<'PlayerCreate'>>(ctx);
   await loadTournament(ctx, tournamentId);
+  let globalPlayerId = input.globalPlayerId ?? null;
+  if (globalPlayerId) await assertLinkableGlobalPlayer(ctx, globalPlayerId);
+  else if (input.email) {
+    const found = await findOrCreateGlobalPlayer(ctx, { firstName: input.firstName, lastName: input.lastName, email: input.email, phone: input.phone, skillLevel: input.skillLevel }, callerUserId(ctx));
+    globalPlayerId = found.player.id;
+  }
+  const linkedUser = globalPlayerId ? ((await getGlobalPlayer(ctx, globalPlayerId))?.userId ?? null) : null;
   const now = nowIso(ctx);
   const record: TournamentPlayerRecord = {
     id: ctx.deps.ids.next(),
@@ -17,12 +28,12 @@ export default defineHandler('createTournamentPlayer', async (ctx) => {
     firstName: input.firstName,
     lastName: input.lastName,
     ...(input.skillLevel !== undefined ? { skillLevel: input.skillLevel } : {}),
-    globalPlayerId: input.globalPlayerId ?? null,
-    userId: null,
+    globalPlayerId,
+    userId: linkedUser,
     createdAt: now,
     updatedAt: now,
   };
-  const contact: TournamentPlayerContact = { ...(input.email !== undefined ? { email: input.email } : {}), ...(input.phone !== undefined ? { phone: input.phone } : {}) };
+  const contact: TournamentPlayerContact = { ...(input.email !== undefined ? { email: normalizeEmailAddress(input.email) } : {}), ...(input.phone !== undefined ? { phone: input.phone } : {}) };
   const response = json(201, playerToApi(record, contact), { location: `/v1/tournaments/${tournamentId}/players/${record.id}` });
   await ctx.deps.repos.players.create(record, contact, withIdempotency(ctx, response));
   return response;

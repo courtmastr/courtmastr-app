@@ -81,6 +81,18 @@ const matrixCourt = async (f: Fixture, h: Harness): Promise<string> => {
   return createCourt(h, f.users.tournamentOwner, f.tournamentId, courtCounter);
 };
 
+let playerCounter = 0;
+/** A fresh global player linked to no user. */
+const globalPlayer = async (f: Fixture, h: Harness): Promise<string> => {
+  playerCounter += 1;
+  const res = await h.call<{ id: string }>('POST', '/v1/players', {
+    token: f.users.orgAdmin.token,
+    body: { firstName: 'Matrix', lastName: `Global${playerCounter}`, email: `matrix-${playerCounter}@example.test` },
+  });
+  if (res.status !== 201) throw new Error(`fixture player: ${res.status}`);
+  return res.body.id;
+};
+
 /** An upload created by a fresh user (so `self` never holds for the calling persona). */
 const foreignUpload = async (h: Harness): Promise<string> => {
   const owner = await fresh(h);
@@ -229,6 +241,21 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   setCourtMaintenance: async (f, h) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}/maintenance`, body: { reason: 'matrix' } }),
   clearCourtMaintenance: async (f, h) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}/maintenance` }),
   listCourtMatches: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/matches` }),
+  // ---- E5: players (global players are created fresh and linked to nobody, so `self` never holds)
+  listTournamentPlayers: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/players` }),
+  updateTournamentPlayer: async (f) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/players/no-player`, body: { firstName: 'Matrix' } }),
+  deleteTournamentPlayer: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/players/no-player` }),
+  searchPlayers: async () => ({ method: 'GET', path: '/v1/players?q=matrix' }),
+  findOrCreatePlayer: async () => ({ method: 'POST', path: '/v1/players', body: { firstName: 'Matrix', lastName: 'NoEmail' } }),
+  getPlayer: async (f, h) => ({ method: 'GET', path: `/v1/players/${await globalPlayer(f, h)}` }),
+  updatePlayer: async (f, h) => ({ method: 'PATCH', path: `/v1/players/${await globalPlayer(f, h)}`, body: { firstName: 'Matrix' } }),
+  getPlayerContact: async (f, h) => ({ method: 'GET', path: `/v1/players/${await globalPlayer(f, h)}/contact` }),
+  claimPlayerIdentity: async (f, h) => ({ method: 'POST', path: `/v1/players/${await globalPlayer(f, h)}/claim` }),
+  getPlayerStats: async (f, h) => ({ method: 'GET', path: `/v1/players/${await globalPlayer(f, h)}/stats` }),
+  getPlayerHistory: async (f, h) => ({ method: 'GET', path: `/v1/players/${await globalPlayer(f, h)}/history` }),
+  healthCheck: async () => ({ method: 'GET', path: '/v1/public/health' }),
+  searchPublicPlayers: async () => ({ method: 'GET', path: '/v1/public/players?q=matrix' }),
+  getPublicPlayer: async (f, h) => ({ method: 'GET', path: `/v1/public/players/${await globalPlayer(f, h)}` }),
   // ---- E5: uploads (self = the creator; fixtures are created by a fresh user, never the calling persona)
   createUpload: async () => ({ method: 'POST', path: '/v1/uploads', body: { purpose: 'bug_screenshot', contentType: 'image/png', contentLength: 64 } }),
   completeUpload: async (_f, h) => ({ method: 'POST', path: `/v1/uploads/${await foreignUpload(h)}/complete` }),
@@ -259,6 +286,10 @@ const expected = (operationId: OperationId, persona: PersonaName): 'allow' | 401
       terms.delete(t);
     }
   }
+  // Without an org or tournament resource, org terms mean "that role in any org" (global players, merge requests):
+  // the admins of the other orgs qualify too.
+  const resourceKind = op.authz.resource?.split(':')[0] ?? null;
+  if (resourceKind !== 'org' && resourceKind !== 'tournament' && (persona === 'otherOrgAdmin' || persona === 'otherTournamentOrganizer')) terms.add('org:admin');
   // Session-scoped routes take their scope from the token: every volunteer owns its session.
   if (volunteer && op.authz.resource === null && op.path.startsWith('/volunteer-sessions/')) terms.add(VOLUNTEER_PERSONAS[persona].own);
   // Kiosk sessions work only on /kiosk/* and their own session routes (SEC-08).
@@ -272,7 +303,8 @@ let h: Harness;
 let fixture: Fixture;
 
 beforeAll(async () => {
-  h = await startHarness();
+  // Fixtures create many global players through findOrCreatePlayer; its per-caller limit is covered in e5-players.
+  h = await startHarness({ rateLimitOverrides: { findOrCreatePlayer: null } });
   const names: UserPersona[] = ['stranger', 'platformAdmin', 'orgAdmin', 'orgOrganizer', 'otherOrgAdmin', 'tournamentOwner', 'otherTournamentOrganizer', 'scorekeeper', 'checkin'];
   const users = {} as Fixture['users'];
   for (const name of names) users[name] = await h.user(name, name === 'platformAdmin' ? { groups: ['admin'] } : {});
