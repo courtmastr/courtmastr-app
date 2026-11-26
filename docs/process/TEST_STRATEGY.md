@@ -7,10 +7,14 @@ This strategy keeps product velocity high while protecting tournament-day reliab
 1. Unit tests (`tests/unit`)
    - Primary safety net for views, composables, stores, and services.
    - Mock external systems (Firebase, router, browser APIs) when possible.
+   - Mocked multi-store/component flows live in `tests/unit/flows` (`*.flow.test.ts`). They mock the API client,
+     so they are unit tests, not integration tests.
 
-2. Integration tests (`tests/integration`)
-   - Validate feature flows spanning multiple stores/components.
-   - Use realistic fixtures for public pages, check-in, and scoring workflows.
+2. Integration tests (`tests/integration`, `services/api/test`)
+   - Run real code over real HTTP against the local API app (`services/api/dev/server.ts`), with no mocks.
+   - Storage is the in-process DynamoDB fake by default, or DynamoDB Local when `DDB_ENDPOINT` is set:
+     `docker run -d -p 8000:8000 amazon/dynamodb-local:2.5.4` then `npm run test:integration:ddb`.
+   - CI runs them on DynamoDB Local in the `api-integration` job (ADR-001 4.7, TO-05/TO-06).
 
 3. E2E tests (`e2e`)
    - Validate critical user journeys in browser context.

@@ -1,5 +1,6 @@
 // Integration harness: the real app behind the local HTTP shim, on an ephemeral port, against DynamoDB Local when
-// DDB_ENDPOINT is set (a fresh table per suite) or the in-process fake otherwise. Requests go over real HTTP.
+// DDB_ENDPOINT is set (a fresh table per suite, created with its GSIs from table-schema.ts, i.e. DYNAMODB_DESIGN) or
+// the in-process fake otherwise. Requests go over real HTTP. `npm run test:api:ddb` runs these suites on DynamoDB Local.
 import { randomUUID } from 'node:crypto';
 import { DeleteTableCommand } from '@aws-sdk/client-dynamodb';
 import { ScanCommand } from '@aws-sdk/lib-dynamodb';
@@ -75,7 +76,9 @@ export const startHarness = async (
   const prefix = `t${randomUUID().slice(0, 8)}`;
   const clock = new TestClock();
   const logger = new MemoryLogger();
-  const endpoint = process.env.DDB_ENDPOINT;
+  // The realtime wiring (stream pump, projector, broadcaster) reads the in-process fake's change feed; DynamoDB Local's
+  // stream has no poller here yet, so realtime suites stay on the fake even when DDB_ENDPOINT is set.
+  const endpoint = options.realtime ? undefined : process.env.DDB_ENDPOINT;
   const runtime = await createLocalRuntime({
     ddbEndpoint: endpoint,
     tableName: endpoint ? `courtmastr-test-${prefix}` : 'courtmastr-test',
