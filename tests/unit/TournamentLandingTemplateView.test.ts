@@ -1,17 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
-import type { Tournament } from '@/types';
+import { createPinia, setActivePinia } from 'pinia';
 import TournamentLandingTemplateView from '@/features/public/views/TournamentLandingTemplateView.vue';
+import {
+  makePublicTournament,
+  publicFixtures,
+  publicReadModelsModule,
+  resetPublicFixtures,
+} from '@tests/fixtures/publicReadModels';
 
 const runtime = {
   queryTemplate: 'event-night',
-  tournament: null as Tournament | null,
 };
 
 const mockDeps = vi.hoisted(() => ({
-  fetchTournament: vi.fn(),
-  subscribeTournament: vi.fn(),
-  unsubscribeTournament: vi.fn(),
   setMetadata: vi.fn(),
 }));
 
@@ -22,42 +24,11 @@ vi.mock('vue-router', () => ({
   }),
 }));
 
-vi.mock('@/stores/tournaments', () => ({
-  useTournamentStore: () => ({
-    currentTournament: runtime.tournament,
-    fetchTournament: mockDeps.fetchTournament,
-    subscribeTournament: mockDeps.subscribeTournament,
-    unsubscribeAll: mockDeps.unsubscribeTournament,
-  }),
-}));
+vi.mock('@/services/publicReadModels', async () => (await import('@tests/fixtures/publicReadModels')).publicReadModelsModule);
 
 vi.mock('@/composables/usePublicPageMetadata', () => ({
   usePublicPageMetadata: mockDeps.setMetadata,
 }));
-
-const baseTournament = {
-  id: 't1',
-  name: 'Spring Invitational',
-  sport: 'badminton',
-  format: 'single_elimination',
-  status: 'active',
-  startDate: new Date('2026-04-10T09:00:00.000Z'),
-  endDate: new Date('2026-04-10T17:00:00.000Z'),
-  location: 'Chicago, IL',
-  settings: {
-    minRestTimeMinutes: 10,
-    matchDurationMinutes: 25,
-    allowSelfRegistration: true,
-    requireApproval: true,
-    gamesPerMatch: 3,
-    pointsToWin: 21,
-    mustWinBy: 2,
-    maxPoints: 30,
-  },
-  createdBy: 'admin-1',
-  createdAt: new Date('2026-03-01T10:00:00.000Z'),
-  updatedAt: new Date('2026-03-01T10:00:00.000Z'),
-} as unknown as Tournament;
 
 const readString = (value: unknown): string => {
   if (typeof value === 'string') return value;
@@ -94,11 +65,11 @@ const mountView = () =>
 
 describe('TournamentLandingTemplateView', () => {
   beforeEach(() => {
+    setActivePinia(createPinia());
+    resetPublicFixtures();
     runtime.queryTemplate = 'event-night';
-    runtime.tournament = baseTournament;
-    mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
-    mockDeps.subscribeTournament.mockReset();
-    mockDeps.unsubscribeTournament.mockReset();
+    publicFixtures.tournament = makePublicTournament({ name: 'Spring Invitational', location: 'Chicago, IL' });
+    publicFixtures.aliases = { t1: 'spring-open' };
     mockDeps.setMetadata.mockReset();
   });
 
@@ -109,15 +80,17 @@ describe('TournamentLandingTemplateView', () => {
     const vm = wrapper.vm as unknown as {
       resolvedThemeKey: string | { value: string };
       notFound: boolean | { value: boolean };
+      tournamentLocationLabel: string | { value: string };
     };
 
-    expect(mockDeps.fetchTournament).toHaveBeenCalledWith('t1');
-    expect(mockDeps.subscribeTournament).toHaveBeenCalledWith('t1');
+    expect(publicReadModelsModule.fetchPublicTournament).toHaveBeenCalledWith('spring-open', null);
     expect(readString(vm.resolvedThemeKey)).toBe('event-night');
     expect(readBoolean(vm.notFound)).toBe(false);
+    expect(readString(vm.tournamentLocationLabel)).toBe('Chicago, IL');
     expect(mockDeps.setMetadata).toHaveBeenCalledWith(expect.objectContaining({
       canonicalPath: '/tournaments/t1/landing',
     }));
+    wrapper.unmount();
   });
 
   it('falls back to classic template when query variant is invalid', async () => {
@@ -131,10 +104,12 @@ describe('TournamentLandingTemplateView', () => {
     };
 
     expect(readString(vm.resolvedThemeKey)).toBe('classic');
+    wrapper.unmount();
   });
 
-  it('shows not-found state when tournament fetch fails', async () => {
-    mockDeps.fetchTournament.mockRejectedValueOnce(new Error('missing'));
+  it('shows not-found state when the tournament is not public', async () => {
+    publicFixtures.tournament = null;
+    publicFixtures.aliases = {};
 
     const wrapper = mountView();
     await flushPromises();
@@ -144,6 +119,6 @@ describe('TournamentLandingTemplateView', () => {
     };
 
     expect(readBoolean(vm.notFound)).toBe(true);
-    expect(mockDeps.subscribeTournament).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });

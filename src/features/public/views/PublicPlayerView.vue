@@ -1,25 +1,25 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useTournamentStore } from '@/stores/tournaments';
-import { useRegistrationStore } from '@/stores/registrations';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
-import { usePlayerSchedule } from '@/composables/usePlayerSchedule';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
-import BracketsManagerViewer from '@/features/brackets/components/BracketsManagerViewer.vue';
+import { toDisplayMatch } from '@/features/public/utils/publicMatch';
+import type { PublicResource } from '@/stores/publicTournament';
 import type { Match } from '@/types';
 
+// Player lookup from the read models: the public participant list (participants.json) and one participant's
+// schedule (p/{registrationId}.json). No registration or player PII is read.
 const route = useRoute();
 const router = useRouter();
-const tournamentStore = useTournamentStore();
-const registrationStore = useRegistrationStore();
-const { getParticipantName } = useParticipantResolver();
 
-const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
+const routeRef = computed(() => String(route.params.tournamentId ?? ''));
+const { store: publicStore, initializing, trackMore, untrackMore } = usePublicTournament(() => routeRef.value, ['participants']);
+
+const tournamentId = computed(() => publicStore.slug ?? routeRef.value);
+const tournament = computed(() => publicStore.tournamentModel);
 const canonicalPath = computed(() => `/tournaments/${tournamentId.value}/player`);
-const notFound = ref(false);
+const notFound = computed(() => !initializing.value && publicStore.notFound);
 
 watch(
   [tournament, canonicalPath],
@@ -48,20 +48,13 @@ interface PlayerResult {
 const searchResults = computed<PlayerResult[]>(() => {
   const q = searchQuery.value.trim().toLowerCase();
   if (q.length < 2) return [];
-
-  const results: PlayerResult[] = [];
-  for (const reg of registrationStore.registrations) {
-    const name = getParticipantName(reg.id).toLowerCase();
-    if (name.includes(q) && name !== 'tbd' && name !== 'unknown') {
-      const category = tournamentStore.categories.find((c) => c.id === reg.categoryId);
-      results.push({
-        registrationId: reg.id,
-        displayName: getParticipantName(reg.id),
-        categoryName: category?.name ?? reg.categoryId,
-      });
-    }
-  }
-  return results;
+  return publicStore.participants
+    .filter((p) => p.displayName.toLowerCase().includes(q))
+    .map((p) => ({
+      registrationId: p.registrationId,
+      displayName: p.displayName,
+      categoryName: p.categoryName ?? publicStore.categories.find((c) => c.id === p.categoryId)?.name ?? p.categoryId,
+    }));
 });
 
 // Persist search to URL (debounced)
@@ -79,29 +72,25 @@ watch(searchQuery, (val) => {
 const selectedRegistrationId = ref<string | null>(null);
 
 const selectedRegistration = computed(
-  () => registrationStore.registrations.find((r) => r.id === selectedRegistrationId.value) ?? null
+  () => publicStore.participants.find((p) => p.registrationId === selectedRegistrationId.value) ?? null
 );
 
-const selectedPlayerName = computed(() =>
-  selectedRegistrationId.value ? getParticipantName(selectedRegistrationId.value) : null
-);
+const selectedPlayerName = computed(() => selectedRegistration.value?.displayName ?? null);
 
 const selectedCategoryName = computed(() => {
   if (!selectedRegistration.value) return null;
-  return (
-    tournamentStore.categories.find((c) => c.id === selectedRegistration.value!.categoryId)?.name ?? null
-  );
+  return selectedRegistration.value.categoryName
+    ?? publicStore.categories.find((c) => c.id === selectedRegistration.value!.categoryId)?.name
+    ?? null;
 });
 
 // Auto-select if exactly one result
 watch(searchResults, (results) => {
   if (results.length === 1) {
     selectedRegistrationId.value = results[0].registrationId;
-  } else if (results.length !== 1) {
+  } else if (!results.some((r) => r.registrationId === selectedRegistrationId.value)) {
     // Only clear if no longer single-match (don't clear on manually selected reg)
-    if (!results.some((r) => r.registrationId === selectedRegistrationId.value)) {
-      selectedRegistrationId.value = null;
-    }
+    selectedRegistrationId.value = null;
   }
 });
 
@@ -116,31 +105,48 @@ function clearPlayer() {
   router.replace({ query: {} });
 }
 
-// ─── Match data (via composable) ────────────────────────────────────────────
+// ─── Match data (participant schedule read model) ────────────────────────────
 
-const { upcomingMatches, playedMatches, nextMatch } = usePlayerSchedule(
-  () => tournamentId.value,
-  () => selectedRegistration.value
+let trackedParticipant: PublicResource | null = null;
+watch(selectedRegistrationId, (registrationId) => {
+  if (trackedParticipant) untrackMore([trackedParticipant]);
+  trackedParticipant = registrationId ? { kind: 'participant', registrationId } : null;
+  if (trackedParticipant) void trackMore([trackedParticipant]);
+});
+
+const playerMatches = computed<Match[]>(() => {
+  const id = selectedRegistrationId.value;
+  const schedule = id ? publicStore.participantSchedules[id] : undefined;
+  return (schedule?.matches ?? [])
+    .map((m) => toDisplayMatch(m, publicStore.tournamentId ?? ''))
+    .sort((a, b) => (a.plannedStartAt?.getTime() ?? 0) - (b.plannedStartAt?.getTime() ?? 0));
+});
+const upcomingMatches = computed(() => playerMatches.value.filter((m) => m.status !== 'completed'));
+const playedMatches = computed(() => playerMatches.value.filter((m) => m.status === 'completed'));
+const nextMatch = computed<Match | null>(
+  () => upcomingMatches.value.find((m) => m.status === 'in_progress') ?? upcomingMatches.value[0] ?? null
 );
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-function getOpponentName(match: Match, myRegistrationId: string): string {
-  const opponentId =
-    match.participant1Id === myRegistrationId ? match.participant2Id : match.participant1Id;
-  return getParticipantName(opponentId);
+/** Whether the selected participant is side 1 of the match (public matches carry names, not ids). */
+function isSideOne(match: Match): boolean {
+  return match.participant1Name === selectedPlayerName.value || match.participant2Name !== selectedPlayerName.value;
+}
+
+function getOpponentName(match: Match, _myRegistrationId: string): string {
+  return (isSideOne(match) ? match.participant2Name : match.participant1Name) || 'TBD';
 }
 
 function formatMatchTime(match: Match): string {
   const time = match.plannedStartAt;
   if (!time) return 'Time TBD';
-  const formatted = time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return match.scheduleStatus === 'draft' ? `${formatted} (Tentative)` : formatted;
+  return time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function getMatchScore(match: Match, myRegistrationId: string): string {
+function getMatchScore(match: Match, _myRegistrationId: string): string {
   if (!match.scores?.length) return '';
-  const iP1 = match.participant1Id === myRegistrationId;
+  const iP1 = isSideOne(match);
   return match.scores
     .map((g) => {
       const mine = iP1 ? g.score1 : g.score2;
@@ -154,23 +160,13 @@ function isWinner(match: Match, myRegistrationId: string): boolean {
   return match.winnerId === myRegistrationId;
 }
 
-function getCourtName(courtId: string | null | undefined): string {
-  if (!courtId) return 'Court TBD';
-  return tournamentStore.courts.find((c) => c.id === courtId)?.name ?? 'Court TBD';
+function getCourtName(match: Match): string {
+  return match.courtName || 'Court TBD';
 }
 
 // ─── Lifecycle ──────────────────────────────────────────────────────────────
 
-onMounted(async () => {
-  try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-  } catch {
-    notFound.value = true;
-    return;
-  }
-  tournamentStore.subscribeTournament(tournamentId.value);
-  await registrationStore.fetchRegistrations(tournamentId.value);
-
+onMounted(() => {
   // Restore from URL params
   const qParam = route.query.q as string | undefined;
   if (qParam) searchQuery.value = qParam;
@@ -330,7 +326,7 @@ onUnmounted(() => {
               </span>
               <span class="d-flex align-center gap-1">
                 <v-icon size="16">mdi-map-marker</v-icon>
-                {{ getCourtName(nextMatch.courtId ?? nextMatch.plannedCourtId) }}
+                {{ getCourtName(nextMatch) }}
               </span>
               <span
                 v-if="nextMatch.categoryName"
@@ -386,8 +382,8 @@ onUnmounted(() => {
               <v-list-item-title>vs. {{ getOpponentName(match, selectedRegistrationId!) }}</v-list-item-title>
               <v-list-item-subtitle>
                 {{ formatMatchTime(match) }}
-                <template v-if="match.courtId || match.plannedCourtId">
-                  &nbsp;·&nbsp;{{ getCourtName(match.courtId ?? match.plannedCourtId) }}
+                <template v-if="match.courtName">
+                  &nbsp;·&nbsp;{{ getCourtName(match) }}
                 </template>
               </v-list-item-subtitle>
               <template #append>
@@ -464,11 +460,14 @@ onUnmounted(() => {
                 </v-icon>
                 Bracket — {{ selectedCategoryName }}
               </v-expansion-panel-title>
-              <v-expansion-panel-text class="pa-0">
-                <BracketsManagerViewer
-                  :tournament-id="tournamentId"
-                  :category-id="selectedRegistration.categoryId"
-                />
+              <v-expansion-panel-text>
+                <v-btn
+                  :to="{ path: `/tournaments/${tournamentId}/bracket`, query: { category: selectedRegistration.categoryId } }"
+                  variant="tonal"
+                  prepend-icon="mdi-tournament"
+                >
+                  Open the {{ selectedCategoryName ?? 'category' }} bracket
+                </v-btn>
               </v-expansion-panel-text>
             </v-expansion-panel>
           </v-expansion-panels>

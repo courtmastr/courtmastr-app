@@ -1,24 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { useMatchStore } from '@/stores/matches';
-import { useTournamentStore } from '@/stores/tournaments';
-import { useRegistrationStore } from '@/stores/registrations';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import BrandLogo from '@/components/common/BrandLogo.vue';
+import { gamesWon, toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { Match } from '@/types';
-import { logger } from '@/utils/logger';
 
 const route = useRoute();
-const matchStore = useMatchStore();
-const tournamentStore = useTournamentStore();
-const registrationStore = useRegistrationStore();
-const { getParticipantName } = useParticipantResolver();
 
 const matchId = computed(() => route.params.matchId as string);
 const tournamentId = computed(() => route.params.tournamentId as string);
-const categoryId = computed(() => route.query.category as string | undefined);
 const theme = computed(() => {
   const t = route.query.theme as string;
   return t === 'light' ? 'light' : 'dark';
@@ -39,13 +31,26 @@ usePublicPageMetadata({
   noIndex: true,
 });
 
-const loading = ref(true);
-const error = ref<string | null>(null);
+// The public match read model (3 s) is polled anonymously; the overlay never needs a sign-in.
+const { store: publicStore, initializing } = usePublicTournament(
+  () => String(route.params.tournamentId ?? ''),
+  [{ kind: 'match', matchId: String(route.params.matchId ?? '') }],
+);
 
-const match = computed<Match | null>(() => matchStore.currentMatch);
+const loading = computed(() => initializing.value);
+const error = computed<string | null>(() => {
+  if (initializing.value) return null;
+  if (publicStore.notFound) return 'Match not found';
+  return publicStore.matches[matchId.value] ? null : 'Match not found';
+});
 
-const p1Name = computed(() => getParticipantName(match.value?.participant1Id));
-const p2Name = computed(() => getParticipantName(match.value?.participant2Id));
+const match = computed<Match | null>(() => {
+  const pm = publicStore.matches[matchId.value];
+  return pm ? toDisplayMatch(pm, publicStore.tournamentId ?? tournamentId.value) : null;
+});
+
+const p1Name = computed(() => match.value?.participant1Name ?? 'TBD');
+const p2Name = computed(() => match.value?.participant2Name ?? 'TBD');
 
 const currentGame = computed(() => {
   if (!match.value?.scores?.length) {
@@ -59,56 +64,12 @@ const currentGame = computed(() => {
   return scores[scores.length - 1];
 });
 
-const gamesWon1 = computed(() => {
-  if (!match.value?.scores?.length || !match.value.participant1Id) return 0;
-  return match.value.scores.filter(
-    (s) => s.isComplete && s.winnerId === match.value!.participant1Id
-  ).length;
-});
-
-const gamesWon2 = computed(() => {
-  if (!match.value?.scores?.length || !match.value.participant2Id) return 0;
-  return match.value.scores.filter(
-    (s) => s.isComplete && s.winnerId === match.value!.participant2Id
-  ).length;
-});
+const gamesWon1 = computed(() => (match.value ? gamesWon(match.value).p1 : 0));
+const gamesWon2 = computed(() => (match.value ? gamesWon(match.value).p2 : 0));
 
 const isLive = computed(() => match.value?.status === 'in_progress');
 const courtName = computed(() => match.value?.courtName);
 const categoryName = computed(() => match.value?.categoryName);
-
-onMounted(async () => {
-  try {
-    loading.value = true;
-    error.value = null;
-
-    await tournamentStore.fetchTournament(tournamentId.value);
-    await matchStore.fetchMatch(
-      tournamentId.value,
-      matchId.value,
-      categoryId.value
-    );
-    matchStore.subscribeMatch(
-      tournamentId.value,
-      matchId.value,
-      categoryId.value
-    );
-
-    registrationStore.subscribeRegistrations(tournamentId.value);
-    registrationStore.subscribePlayers(tournamentId.value);
-  } catch (err) {
-    logger.error('Error loading OBS score bug:', err);
-    error.value = 'Failed to load match';
-  } finally {
-    loading.value = false;
-  }
-});
-
-onUnmounted(() => {
-  matchStore.clearCurrentMatch();
-  registrationStore.unsubscribeAll();
-  tournamentStore.unsubscribeAll();
-});
 </script>
 
 <template>

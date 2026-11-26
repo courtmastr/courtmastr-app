@@ -198,7 +198,7 @@ const poolsWithMeta = computed(() =>
 .pools-tab__empty {
   text-align: center;
   padding: 40px 16px;
-  color: rgba(255,255,255,0.4);
+  color: rgba(255,255,255,0.7);
   font-size: 13px;
 }
 
@@ -251,7 +251,7 @@ const poolsWithMeta = computed(() =>
 }
 .pool-card__meta {
   font-size: 10px;
-  color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.7);
 }
 
 /* ── Standings ─────────────────────────── */
@@ -267,7 +267,7 @@ const poolsWithMeta = computed(() =>
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.7px;
-  color: rgba(255,255,255,0.25);
+  color: rgba(255,255,255,0.7);
 }
 .pool-standings__row {
   display: grid;
@@ -287,10 +287,10 @@ const poolsWithMeta = computed(() =>
 }
 
 /* Columns */
-.col-r { font-size: 11px; color: rgba(255,255,255,0.3); text-align: center; }
+.col-r { font-size: 11px; color: rgba(255,255,255,0.7); text-align: center; }
 .col-r--val { font-weight: 700; }
 .col-r--leader { color: var(--accent); }
-.col-n { font-size: 10px; color: rgba(255,255,255,0.3); }
+.col-n { font-size: 10px; color: rgba(255,255,255,0.7); }
 .col-n--val {
   font-size: 12px;
   font-weight: 500;
@@ -303,7 +303,7 @@ const poolsWithMeta = computed(() =>
   color: #e6edf3;
   font-weight: 700;
 }
-.col-s { font-size: 10px; color: rgba(255,255,255,0.25); text-align: right; }
+.col-s { font-size: 10px; color: rgba(255,255,255,0.7); text-align: right; }
 .col-s--w  { font-size: 12px; color: #4ade80; font-weight: 700; text-align: right; }
 .col-s--l  { font-size: 12px; color: #f87171; font-weight: 700; text-align: right; }
 .col-s--pos { font-size: 12px; color: #4ade80; font-weight: 600; text-align: right; }
@@ -319,7 +319,7 @@ const poolsWithMeta = computed(() =>
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.7px;
-  color: rgba(255,255,255,0.22);
+  color: rgba(255,255,255,0.7);
   padding: 0 14px 4px;
   display: flex;
   align-items: center;
@@ -333,13 +333,13 @@ const poolsWithMeta = computed(() =>
 }
 .pool-upcoming__time {
   font-size: 10px;
-  color: rgba(255,255,255,0.35);
+  color: rgba(255,255,255,0.7);
   white-space: nowrap;
   flex-shrink: 0;
 }
 .pool-upcoming__vs {
   font-size: 12px;
-  color: rgba(255,255,255,0.6);
+  color: rgba(255,255,255,0.7);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -348,7 +348,7 @@ const poolsWithMeta = computed(() =>
 }
 .pool-upcoming__vs em {
   font-style: normal;
-  color: rgba(255,255,255,0.25);
+  color: rgba(255,255,255,0.7);
   font-size: 10px;
 }
 

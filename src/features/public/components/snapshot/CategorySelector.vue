@@ -76,7 +76,7 @@ onUnmounted(() => { ctx?.revert(); });
 }
 .cat-selector__label {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255,255,255,0.7);
   text-transform: uppercase;
   letter-spacing: 1px;
   margin-bottom: 6px;
@@ -103,7 +103,7 @@ onUnmounted(() => { ctx?.revert(); });
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
   background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255,255,255,0.86);
   touch-action: manipulation;
   display: flex;
   align-items: center;
@@ -112,10 +112,10 @@ onUnmounted(() => { ctx?.revert(); });
   outline: 2px solid #3b82f6;
   outline-offset: 2px;
 }
+/* UI-03: a solid court-blue tint instead of the purple-blue gradient and glow. */
 .cat-chip--active {
-  background: linear-gradient(135deg, #1d4ed8, #6d28d9);
-  color: #fff;
+  background: #dbeafe;
+  color: #0f172a;
   font-weight: 600;
-  box-shadow: 0 0 12px rgba(21,101,192,0.45);
 }
 </style>

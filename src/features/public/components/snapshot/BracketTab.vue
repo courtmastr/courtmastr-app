@@ -94,7 +94,7 @@ function matchColor(match: MatchSnapshot): string {
 .bracket-tab__empty {
   text-align: center;
   padding: 40px 16px;
-  color: rgba(255,255,255,0.4);
+  color: rgba(255,255,255,0.7);
   font-size: 13px;
 }
 .bracket-rounds {
@@ -105,7 +105,7 @@ function matchColor(match: MatchSnapshot): string {
 .bracket-round__label {
   font-size: 11px;
   font-weight: 700;
-  color: rgba(255,255,255,0.5);
+  color: rgba(255,255,255,0.7);
   text-transform: uppercase;
   letter-spacing: 1px;
   margin-bottom: 8px;
@@ -141,7 +141,7 @@ function matchColor(match: MatchSnapshot): string {
 }
 .bracket-match__time {
   font-size: 10px;
-  color: rgba(255,255,255,0.35);
+  color: rgba(255,255,255,0.7);
   margin-top: 4px;
 }
 .bracket-match__score {

@@ -213,11 +213,12 @@ function timeAgo(isoDate: string): string {
   margin-bottom: 4px;
   display: flex;
   align-items: center;
-  text-shadow: 0 0 8px rgba(245,158,11,0.4);
 }
 .pub-header__title {
-  font-size: clamp(20px, 5.5vw, 32px);
+  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-size: clamp(26px, 7vw, 40px);
   font-weight: 700;
+  letter-spacing: 0.2px;
   color: #fff;
   margin: 0 0 4px;
   line-height: 1.2;
@@ -262,7 +263,7 @@ function timeAgo(isoDate: string): string {
 }
 .pub-badge--updated {
   background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.6);
+  color: rgba(255,255,255,0.7);
 }
 @keyframes livePulse {
   0%, 100% { opacity: 1; transform: scale(1); }

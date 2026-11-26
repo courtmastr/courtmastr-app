@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import { ref, computed, onUnmounted, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { gsap } from 'gsap';
-import { usePublicSnapshot } from '@/composables/usePublicSnapshot';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import PublicPageHeader from '@/features/public/components/snapshot/PublicPageHeader.vue';
 import CategorySelector from '@/features/public/components/snapshot/CategorySelector.vue';
 import ScheduleTab from '@/features/public/components/snapshot/ScheduleTab.vue';
@@ -10,10 +10,31 @@ import PoolsTab from '@/features/public/components/snapshot/PoolsTab.vue';
 import StandingsTab from '@/features/public/components/snapshot/StandingsTab.vue';
 import BracketTab from '@/features/public/components/snapshot/BracketTab.vue';
 import AddToHomeScreen from '@/features/public/components/snapshot/AddToHomeScreen.vue';
+import type { TournamentSnapshot } from '@/types';
 
 const route = useRoute();
 const router = useRouter();
-const { snapshot, loading, error, notFound, loadBySlug } = usePublicSnapshot();
+// The published snapshot read model (public/t/{slug}/snapshot.json), polled with If-None-Match.
+const { store: publicStore, initializing } = usePublicTournament(() => String(route.params.slug ?? ''), ['snapshot']);
+
+const snapshot = computed<TournamentSnapshot | null>(() => {
+  const value = publicStore.snapshot;
+  if (!value) return null;
+  return {
+    meta: { ...value.meta, pushedBy: value.meta.pushedBy ?? '' },
+    categories: value.categories.map((c) => ({
+      ...c,
+      schedule: c.schedule ?? [],
+      pools: c.pools ?? [],
+      standings: c.standings ?? [],
+      bracket: c.bracket ?? undefined,
+    })),
+  } as TournamentSnapshot;
+});
+const loading = computed(() => initializing.value && !snapshot.value);
+// No public tournament, or the organizer has not published the snapshot yet.
+const notFound = computed(() => !snapshot.value && (publicStore.notFound || publicStore.snapshotMissing));
+const error = computed(() => (snapshot.value ? null : publicStore.error));
 
 const selectedCategoryId = ref<string>('');
 const activeTab = ref(0);
@@ -28,7 +49,7 @@ function switchTab(i: number) {
   if (i === 3 && snapshot.value) {
     void router.push({
       name: 'public-bracket',
-      params: { tournamentId: snapshot.value.meta.tournamentId },
+      params: { tournamentId: snapshot.value.meta.slug },
       query: selectedCategoryId.value ? { category: selectedCategoryId.value } : undefined,
     });
     return;
@@ -133,13 +154,10 @@ watch(snapshot, (val) => {
   document.title = name;
 }, { once: true });
 
-onMounted(async () => {
-  const slug = route.params.slug as string;
-  await loadBySlug(slug);
-  if (snapshot.value?.categories.length) {
-    selectedCategoryId.value = snapshot.value.categories[0].id;
-  }
-});
+watch(snapshot, (val) => {
+  if (!val?.categories.length) return;
+  if (!val.categories.some((c) => c.id === selectedCategoryId.value)) selectedCategoryId.value = val.categories[0].id;
+}, { immediate: true });
 
 onUnmounted(() => {
   ctx?.revert();
@@ -179,10 +197,12 @@ onUnmounted(() => {
         mdi-calendar-remove
       </v-icon>
       <h2 class="pub-page__state-title">
-        Not published yet
+        {{ publicStore.notFound ? 'Tournament not found' : 'Not published yet' }}
       </h2>
       <p class="pub-page__state-sub">
-        The organizer hasn't published this tournament's schedule yet. Check back soon.
+        {{ publicStore.notFound
+          ? 'Check the link, or ask the organizer for the tournament page.'
+          : "The organizer hasn't published this tournament's schedule yet. Check back soon." }}
       </p>
     </div>
 
@@ -372,7 +392,7 @@ onUnmounted(() => {
         <v-icon
           size="13"
           class="mr-1"
-          style="color:#3b82f6"
+          style="color:#93c5fd"
         >
           mdi-badminton
         </v-icon>
@@ -404,7 +424,7 @@ onUnmounted(() => {
   min-height: 60vh;
   padding: 24px 16px;
   text-align: center;
-  color: rgba(255,255,255,0.5);
+  color: rgba(255,255,255,0.72);
 }
 .pub-page__state-title {
   font-size: 18px;
@@ -414,7 +434,7 @@ onUnmounted(() => {
 }
 .pub-page__state-sub {
   font-size: 13px;
-  color: rgba(255,255,255,0.5);
+  color: rgba(255,255,255,0.72);
   max-width: 280px;
 }
 
@@ -437,7 +457,7 @@ onUnmounted(() => {
   min-height: 56px;
   border: none;
   background: transparent;
-  color: rgba(255,255,255,0.38);
+  color: rgba(255,255,255,0.7);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -449,15 +469,12 @@ onUnmounted(() => {
   background: rgba(255,255,255,0.04);
 }
 .pub-tab--active {
-  color: #3b82f6;
+  color: #93c5fd;
 }
 .pub-tab:focus-visible {
   outline: 2px solid #3b82f6;
   outline-offset: -3px;
   border-radius: 4px;
-}
-.pub-tab--active .v-icon {
-  filter: drop-shadow(0 0 5px rgba(59,130,246,0.6));
 }
 
 /* Sliding indicator — child of .pub-tabs, spans 25%; position driven by GSAP */
@@ -467,9 +484,8 @@ onUnmounted(() => {
   left: 0;
   width: 25%;
   height: 3px;
-  background: linear-gradient(90deg, #3b82f6 0%, #f59e0b 100%);
+  background: #60a5fa;
   border-radius: 2px 2px 0 0;
-  box-shadow: 0 0 10px 1px rgba(59,130,246,0.5);
   pointer-events: none;
 }
 
@@ -494,7 +510,6 @@ onUnmounted(() => {
   pointer-events: none;
   z-index: 9999;
   visibility: hidden; /* GSAP autoAlpha will unhide it */
-  filter: drop-shadow(0 0 10px rgba(88,166,255,0.5));
 }
 
 /* ── Footer ────────────────────────────────────── */
@@ -503,14 +518,14 @@ onUnmounted(() => {
   padding: 20px 16px;
   text-align: center;
   font-size: 11px;
-  color: rgba(255,255,255,0.28);
+  color: rgba(255,255,255,0.62);
   display: flex;
   align-items: center;
   justify-content: center;
   letter-spacing: 0.3px;
 }
 .pub-footer strong {
-  color: #3b82f6;
+  color: #93c5fd;
   font-weight: 700;
   margin-left: 3px;
 }
