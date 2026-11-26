@@ -1,6 +1,6 @@
 // GET /matches: the tournament's MatchStates with filters; `queued=true` reads the court queue index (AP10).
 import { defineHandler } from '../../context';
-import { json, pageLimit, queryString } from '../../handler-support';
+import { json, pageLimit, queryList, queryString } from '../../handler-support';
 import { listMatchStates, matchPage } from '../../matches/match-list';
 
 export default defineHandler('listMatches', async (ctx) => {
@@ -9,7 +9,7 @@ export default defineHandler('listMatches', async (ctx) => {
     categoryId: queryString(ctx, 'categoryId'),
     levelId: queryString(ctx, 'levelId'),
     courtId: queryString(ctx, 'courtId'),
-    status: queryString(ctx, 'status'),
+    status: queryList(ctx, 'status'),
     queued: ctx.request.query.queued === true,
     registrationId: queryString(ctx, 'registrationId'),
     updatedSince: queryString(ctx, 'updatedSince'),

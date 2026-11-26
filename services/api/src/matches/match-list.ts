@@ -12,7 +12,7 @@ export interface MatchFilters {
   readonly categoryId?: string;
   readonly levelId?: string;
   readonly courtId?: string;
-  readonly status?: string;
+  readonly status?: readonly string[];
   readonly queued?: boolean;
   readonly registrationId?: string;
   readonly updatedSince?: string;
@@ -45,7 +45,7 @@ export const listMatchStates = async (ctx: RequestContext, tournamentId: string,
       (filters.categoryId ? ms.categoryId === filters.categoryId : true) &&
       (filters.levelId ? ms.levelId === filters.levelId : true) &&
       (filters.courtId ? ms.courtId === filters.courtId : true) &&
-      (filters.status ? ms.status === filters.status : true) &&
+      (filters.status && filters.status.length > 0 ? filters.status.includes(ms.status) : true) &&
       (filters.registrationId ? ms.participant1Id === filters.registrationId || ms.participant2Id === filters.registrationId : true) &&
       (filters.updatedSince ? Date.parse(ms.updatedAt) > Date.parse(filters.updatedSince) : true),
   );

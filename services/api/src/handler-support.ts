@@ -50,3 +50,10 @@ export const queryString = (ctx: RequestContext, name: string): string | undefin
   const value = ctx.request.query[name];
   return typeof value === 'string' ? value : undefined;
 };
+
+/** A form-style array query parameter (`style: form, explode: false`), as a list of values. */
+export const queryList = (ctx: RequestContext, name: string): string[] | undefined => {
+  const value = ctx.request.query[name];
+  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string');
+  return typeof value === 'string' ? value.split(',') : undefined;
+};
