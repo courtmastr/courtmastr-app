@@ -191,7 +191,8 @@ jobs:
     name: E2E on the local API stack
     needs: [detect-changes]
     if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full'
-    runs-on: ubuntu-latest
+    # Pinned: the repo's Playwright 1.58 cannot install Chromium on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout
