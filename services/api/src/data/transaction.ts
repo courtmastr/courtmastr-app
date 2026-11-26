@@ -23,6 +23,14 @@ export class TransactionConflictError extends Error {
   }
 }
 
+/** Raised when an item would push a transaction past DynamoDB's 100-item limit (callers may fall back to bulk mode). */
+export class TransactionTooLargeError extends Error {
+  constructor() {
+    super('A transaction holds at most 100 items');
+    this.name = 'TransactionTooLargeError';
+  }
+}
+
 type OnFail = () => Error;
 
 interface ExpressionFields {
@@ -102,7 +110,7 @@ export class Transaction {
   }
 
   private push(item: TransactItem, onFail?: OnFail): this {
-    if (this.items.length >= 100) throw new Error('A transaction holds at most 100 items');
+    if (this.items.length >= 100) throw new TransactionTooLargeError();
     this.items.push(item);
     this.onFail.push(onFail);
     return this;

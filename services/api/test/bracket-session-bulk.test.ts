@@ -82,3 +82,31 @@ describe('BracketSession bulk commit', () => {
     }
   });
 });
+
+describe('BracketSession commit sizing', () => {
+  it('falls back to bulk mode when the caller items exceed the transactional reserve', async () => {
+    const { table, scope } = await setup();
+    const first = await BracketSession.load(table, T, scope);
+    await generate(first, 8);
+    await first.commit({ now: NOW, opId: 'op1' });
+
+    // A small bracket change, but the caller adds more items than the 12-item reserve leaves room for (a correction
+    // that cascades through many downstream matches releases one court per reset match).
+    const session = await BracketSession.load(table, T, scope);
+    const record = session.store.records('match')[0];
+    session.store.update('match', record.id, { ...record, child_count: 3 });
+    await session.commit({
+      now: NOW,
+      opId: 'op2',
+      decorate: (tx) => {
+        for (let i = 0; i < 99; i += 1) tx.put({ PK: `TOURN#${T}#LOG`, SK: `AUDIT#${i}`, type: 'Audit' }, { condition: 'attribute_not_exists(PK)' });
+      },
+    });
+    const loaded = await BracketSession.load(table, T, scope);
+    expect(loaded.meta?.state).toBe('ready');
+    expect(loaded.meta?.lock).toBeUndefined();
+    expect(loaded.version).toBe(2);
+    expect(loaded.store.records('match').find((m) => m.id === record.id)?.child_count).toBe(3);
+    expect(await table.get({ PK: `TOURN#${T}#LOG`, SK: 'AUDIT#98' })).toBeDefined();
+  });
+});

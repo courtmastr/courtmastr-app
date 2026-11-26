@@ -18,7 +18,7 @@ import { ApiError, errors } from '../http/problem';
 import { canonicalJson } from '../middleware/idempotency';
 import { keys, type TableKey } from '../data/keys';
 import { isConditionalCheckFailed, type Item, type Table } from '../data/table';
-import { TransactionConflictError, transaction, type Transaction } from '../data/transaction';
+import { TransactionConflictError, TransactionTooLargeError, transaction, type Transaction } from '../data/transaction';
 import { BRACKET_TABLES, bracketKeys, isBracketTable, parseScope, type BracketTable } from '../data/bracket/scope';
 import { persistedRecord, UnitOfWorkStore, type BracketRecord, type BracketTables, type NextIds } from '../data/bracket/uow-storage';
 import { BULK_LEASE_ATTRIBUTE, fromMatchStateItem, toMatchStateItem, type BulkLease, type MatchStateRecord } from './match-state';
@@ -218,9 +218,19 @@ export class BracketSession {
       const tx = transaction(this.table);
       for (const write of writes) addWrite(tx, write);
       this.addMetaFinalize(tx, options, null);
-      options.decorate?.(tx);
-      await tx.commit();
-      return;
+      // The reserve is an estimate: a caller with more items than it (a correction cascading through many courts)
+      // falls back to bulk mode instead of failing.
+      let fits = true;
+      try {
+        options.decorate?.(tx);
+      } catch (err) {
+        if (!(err instanceof TransactionTooLargeError)) throw err;
+        fits = false;
+      }
+      if (fits) {
+        await tx.commit();
+        return;
+      }
     }
     // The finalize transaction is built first so the lease transaction can verify the caller's conditions (category
     // version, court holder, idempotency record ...): a foreseeable finalize failure then aborts before anything is
