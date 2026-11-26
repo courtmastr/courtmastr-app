@@ -1,6 +1,9 @@
 // `npm run api:seed` (skeleton, ADR-001 4.7): seeds a running local API through the API itself, as personas,
 // so seeding exercises authn, authz and validation. Orgs are bootstrapped through the dev-only /__dev/orgs
-// endpoint until the org routes exist (E5). Re-running is safe: existing profiles, tournament and members are kept.
+// endpoint until the org routes exist (E5); org members are added through addOrgMember. Volunteer PINs are set
+// through setVolunteerPin (SEED_SCOREKEEPER_PIN / SEED_CHECKIN_PIN, 6-8 digits) and exchanged for sessions through
+// the real PIN flow, so the printed tokens are what a volunteer device would get. Re-running is safe: profiles,
+// tournament and members are kept; setting the PINs again bumps pinRevision, which ends earlier volunteer sessions.
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3010').replace(/\/$/, '');
 
 interface Persona {
@@ -20,6 +23,10 @@ const PERSONAS = {
 const SEED_ORG = { id: 'seed-org', name: 'Seed Badminton Club', slug: 'seed-badminton-club' };
 const SEED_TOURNAMENT_SLUG = 'seed-open-2026';
 const SEED_IDEMPOTENCY_KEY = '00000000-0000-4000-8000-00000000c0de';
+const PINS = {
+  scorekeeper: process.env.SEED_SCOREKEEPER_PIN ?? '480315',
+  checkin: process.env.SEED_CHECKIN_PIN ?? '729046',
+} as const;
 
 const call = async (method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: unknown }> => {
   const res = await fetch(`${API}${path}`, {
@@ -95,7 +102,31 @@ const main = async (): Promise<void> => {
     expectStatus(`add ${name}`, added, [201, 409]);
   }
 
-  console.log(JSON.stringify({ api: API, orgId: SEED_ORG.id, tournamentId, users: userIds }, null, 2));
+  const orgOrganizer = await call('POST', `/v1/orgs/${SEED_ORG.id}/members`, tokens.orgAdmin, { userId: userIds.organizer, role: 'organizer' });
+  expectStatus('add org organizer', orgOrganizer, [201, 409]);
+
+  for (const role of ['scorekeeper', 'checkin'] as const) {
+    const set = await call('PUT', `/v1/tournaments/${tournamentId}/volunteer-access/${role}`, tokens.organizer, { enabled: true, pin: PINS[role] });
+    expectStatus(`set ${role} PIN`, set, [200]);
+  }
+  const volunteerSessions: Record<string, string> = {};
+  for (const [label, role, mode] of [
+    ['scorekeeper', 'scorekeeper', 'staff'],
+    ['checkin', 'checkin', 'staff'],
+    ['kiosk', 'checkin', 'kiosk'],
+  ] as const) {
+    const issued = await call('POST', '/v1/public/volunteer-sessions', undefined, { tournamentId, role, pin: PINS[role], mode, deviceLabel: `seed ${label}` });
+    expectStatus(`volunteer session ${label}`, issued, [201]);
+    volunteerSessions[label] = (issued.body as { sessionToken: string }).sessionToken;
+  }
+
+  console.log(
+    JSON.stringify(
+      { api: API, orgId: SEED_ORG.id, tournamentId, users: userIds, volunteerPins: PINS, volunteerSessions },
+      null,
+      2,
+    ),
+  );
 };
 
 main().catch((err: unknown) => {
