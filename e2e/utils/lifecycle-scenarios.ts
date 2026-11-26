@@ -1,63 +1,20 @@
-import { getApps, initializeApp } from 'firebase/app';
+// The completed pool-to-elimination lifecycle on the local API stack (E8 part 3). Everything is created and played
+// through the API as the dev personas, like a client: an org, a 28-team men's doubles pool_to_elimination category
+// in 7 pools of 4, every pool match finished, three levels (Gold, Silver, Bronze) with their brackets played to the
+// final, the category and tournament completed (COMPLETED aggregates the players' stats, COR-12). Replaces the
+// Firestore writes this file used to make.
 import {
-  collection,
-  connectFirestoreEmulator,
-  doc,
-  getDoc,
-  getDocs,
-  getFirestore,
-  query,
-  setDoc,
-  Timestamp,
-  updateDoc,
-  writeBatch,
-  where,
-  type Firestore,
-} from 'firebase/firestore';
-import {
-  connectAuthEmulator,
-  getAuth,
-  signInWithEmailAndPassword,
-  type Auth,
-} from 'firebase/auth';
-import { createOrSignIn, seedGlobalPlayer } from '../../scripts/seed/helpers';
-
-interface SeedClients {
-  auth: Auth;
-  db: Firestore;
-  adminId: string;
-}
-
-interface TeamSeed {
-  index: number;
-  registrationId: string;
-  participantId: string;
-  teamName: string;
-  playerOne: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string;
-  };
-  playerTwo: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string;
-  };
-}
-
-interface SeededTeam extends TeamSeed {
-  playerOneId: string;
-  playerTwoId: string;
-}
-
-interface LifecycleLevel {
-  id: string;
-  name: string;
-  order: number;
-  registrationIds: string[];
-}
+  TournamentClient,
+  createTournament,
+  expectOk,
+  finishMatch,
+  generateBracket,
+  idem,
+  request,
+  tokenFor,
+  type ApiMatch,
+  type CreatedTournament,
+} from './api-scenarios';
 
 export interface LifecycleScenario {
   orgId: string;
@@ -103,7 +60,6 @@ export interface LifecycleSnapshot {
   registrationCount: number;
   checkedInRegistrations: number;
   tournamentPlayerCount: number;
-  globalPlayerCount: number;
   allRegistrationEmailsPresent: boolean;
   poolMatchCount: number;
   completedPoolMatchCount: number;
@@ -123,744 +79,239 @@ export interface LifecyclePlayerSnapshot {
 
 const ORG_SLUG = 'courtmastr-lifecycle-club';
 const ORG_NAME = 'CourtMastr Lifecycle Club';
-const TOURNAMENT_ID = 'e2e-lifecycle-tournament';
 const TOURNAMENT_NAME = 'CourtMastr Lifecycle Championship';
-const CATEGORY_ID = 'e2e-lifecycle-md';
-const CATEGORY_NAME = "Men's Doubles";
-const LEVELS: LifecycleLevel[] = [
-  {
-    id: 'e2e-lifecycle-gold',
-    name: 'Gold Flight',
-    order: 1,
-    registrationIds: ['life-reg-01', 'life-reg-02', 'life-reg-05', 'life-reg-06'],
-  },
-  {
-    id: 'e2e-lifecycle-silver',
-    name: 'Silver Flight',
-    order: 2,
-    registrationIds: ['life-reg-09', 'life-reg-10', 'life-reg-13', 'life-reg-14'],
-  },
-  {
-    id: 'e2e-lifecycle-bronze',
-    name: 'Bronze Flight',
-    order: 3,
-    registrationIds: ['life-reg-17', 'life-reg-18', 'life-reg-21', 'life-reg-22'],
-  },
+const LEVEL_NAMES = ['Gold Flight', 'Silver Flight', 'Bronze Flight'];
+/** Top 4 to Gold, next 4 to Silver, the other 20 to Bronze. */
+const LEVEL_BANDS = [4, 4, 20];
+const TEAM_COUNT = 28;
+const POOL_COUNT = 7;
+
+const FIRST = [
+  'Aiden', 'Bryce', 'Caleb', 'Dev', 'Ethan', 'Faris', 'Gavin', 'Harsh', 'Ilan', 'Jared', 'Kiran', 'Logan', 'Milan', 'Nikhil',
+  'Owen', 'Pranav', 'Quinn', 'Rohan', 'Shiv', 'Taran', 'Uday', 'Varun', 'Wes', 'Xavier', 'Yash', 'Zane', 'Arjun', 'Bhavesh',
+  'Chris', 'Dhruv', 'Eli', 'Faiz', 'Grant', 'Hitesh', 'Ishaan', 'Jay', 'Kunal', 'Liam', 'Manav', 'Noah', 'Om', 'Parth',
+  'Rishi', 'Sahil', 'Tejas', 'Utkarsh', 'Vihaan', 'Wyatt', 'Yuvan', 'Zayd', 'Aarav', 'Bodhi', 'Cyrus', 'Daksh', 'Emil', 'Finn',
 ];
-const COURT_IDS = ['life-court-1', 'life-court-2', 'life-court-3', 'life-court-4', 'life-court-5', 'life-court-6'];
-const BASE_DATE = new Date('2026-02-14T09:00:00.000Z');
-const TOURNAMENT_START = Timestamp.fromDate(new Date('2026-02-14T09:00:00.000Z'));
-const TOURNAMENT_END = Timestamp.fromDate(new Date('2026-02-16T22:00:00.000Z'));
+const LAST = [
+  'Patel', 'Shah', 'Rao', 'Gupta', 'Kumar', 'Menon', 'Iyer', 'Trivedi', 'Yadav', 'Patnaik', 'Reddy', 'Srinivasan', 'Mukku',
+  'Mishra', 'Singh', 'Joshi', 'Desai', 'Chaudhary', 'Nair', 'Prakash', 'Madan', 'Kapoor', 'Bhat', 'Narayan', 'Saxena', 'Verma',
+  'Jain', 'Sethi',
+];
 
-let seedClients: SeedClients | null = null;
-let emulatorConnectionsReady = false;
+interface OrgRecord {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl?: string | null;
+  bannerUrl?: string | null;
+  sponsors?: Array<{ id: string }>;
+}
 
-const levelChampionByLevelId: Record<string, string> = {
-  'e2e-lifecycle-gold': 'life-reg-01',
-  'e2e-lifecycle-silver': 'life-reg-09',
-  'e2e-lifecycle-bronze': 'life-reg-17',
-};
+interface SeededLifecycle {
+  scenario: LifecycleScenario;
+  levelIds: string[];
+}
 
-const getLifecycleSeedClients = async (): Promise<SeedClients> => {
-  if (seedClients) return seedClients;
+let lastSeeded: SeededLifecycle | null = null;
 
-  const existingApp = getApps().find((app) => app.name === 'e2e-lifecycle-scenarios');
-  const app = existingApp
-    ?? initializeApp(
-      {
-        apiKey: 'demo-api-key',
-        authDomain: 'demo-courtmaster.firebaseapp.com',
-        projectId: 'demo-courtmaster',
-      },
-      'e2e-lifecycle-scenarios',
-    );
-
-  const auth = getAuth(app);
-  const db = getFirestore(app);
-
-  if (!emulatorConnectionsReady) {
-    connectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true });
-    connectFirestoreEmulator(db, 'localhost', 8080);
-    emulatorConnectionsReady = true;
+/** The lifecycle org, reset to its seeded profile (name, no sponsors) so the branding spec starts clean. */
+const ensureOrg = async (admin: string): Promise<OrgRecord> => {
+  const created = await request('POST', '/v1/orgs', admin, { name: ORG_NAME, slug: ORG_SLUG, contactEmail: 'lifecycle@courtmastr.local' }, idem());
+  let org: OrgRecord;
+  if (created.status === 200 || created.status === 201) {
+    org = created.body as OrgRecord;
+  } else {
+    const orgs = expectOk<{ items: OrgRecord[] }>('list orgs', await request('GET', '/v1/orgs?limit=100', admin), [200]);
+    const found = orgs.items.find((o) => o.slug === ORG_SLUG);
+    if (!found) throw new Error(`create org: HTTP ${created.status} ${JSON.stringify(created.body)}`);
+    org = expectOk<OrgRecord>('get org', await request('GET', `/v1/orgs/${found.id}`, admin), [200]);
   }
-
-  let adminId: string;
-  try {
-    const { user } = await signInWithEmailAndPassword(auth, 'admin@courtmastr.com', 'admin123');
-    adminId = user.uid;
-  } catch {
-    adminId = await createOrSignIn(auth, db, {
-      email: 'admin@courtmastr.com',
-      password: 'admin123',
-      displayName: 'Tournament Admin',
-      role: 'admin',
-    });
-    await signInWithEmailAndPassword(auth, 'admin@courtmastr.com', 'admin123');
+  for (const sponsor of org.sponsors ?? []) {
+    expectOk('remove sponsor', await request('DELETE', `/v1/orgs/${org.id}/sponsors/${sponsor.id}`, admin), [200, 204, 404]);
   }
-
-  seedClients = { auth, db, adminId };
-  return seedClients;
+  expectOk('reset org profile', await request('PATCH', `/v1/orgs/${org.id}`, admin, { name: ORG_NAME }), [200]);
+  // The admin's org pages (/org/profile) open the active org.
+  expectOk('admin active org', await request('PATCH', '/v1/me', admin, { activeOrgId: org.id }), [200]);
+  return { ...org, name: ORG_NAME };
 };
 
-const tsMinutes = (offsetMinutes: number): Timestamp =>
-  Timestamp.fromDate(new Date(BASE_DATE.getTime() + offsetMinutes * 60_000));
-
-const buildTeams = (): TeamSeed[] => {
-  const firstNames = [
-    'Aiden', 'Bryce', 'Caleb', 'Dev', 'Ethan', 'Faris', 'Gavin', 'Harsh',
-    'Ilan', 'Jared', 'Kiran', 'Logan', 'Milan', 'Nikhil', 'Owen', 'Pranav',
-    'Quinn', 'Rohan', 'Shiv', 'Taran', 'Uday', 'Varun', 'Wes', 'Xavier',
-    'Yash', 'Zane', 'Arjun', 'Bhavesh', 'Chris', 'Dhruv', 'Eli', 'Faiz',
-    'Grant', 'Hitesh', 'Ishaan', 'Jay', 'Kunal', 'Liam', 'Manav', 'Noah',
-    'Om', 'Parth', 'Rishi', 'Sahil', 'Tejas', 'Utkarsh', 'Vihaan', 'Wyatt',
-    'Yuvan', 'Zayd', 'Aarav', 'Bodhi', 'Cyrus', 'Daksh', 'Emil', 'Finn',
-  ];
-  const lastNames = [
-    'Patel', 'Shah', 'Rao', 'Gupta', 'Kumar', 'Menon', 'Iyer', 'Trivedi',
-    'Yadav', 'Patnaik', 'Reddy', 'Srinivasan', 'Mukku', 'Mishra', 'Singh', 'Joshi',
-    'Desai', 'Chaudhary', 'Nair', 'Prakash', 'Madan', 'Kapoor', 'Bhat', 'Narayan',
-    'Saxena', 'Verma', 'Jain', 'Sethi',
-  ];
-
-  return Array.from({ length: 28 }, (_, index) => {
-    const playerOneIndex = index * 2;
-    const playerTwoIndex = playerOneIndex + 1;
-    const padded = String(index + 1).padStart(2, '0');
-    const playerOneFirstName = firstNames[playerOneIndex];
-    const playerTwoFirstName = firstNames[playerTwoIndex];
-    const playerOneLastName = lastNames[index % lastNames.length];
-    const playerTwoLastName = lastNames[(index + 7) % lastNames.length];
-
-    return {
-      index,
-      registrationId: `life-reg-${padded}`,
-      participantId: String(index + 1),
-      teamName: `${playerOneFirstName} ${playerOneLastName} & ${playerTwoFirstName} ${playerTwoLastName}`,
-      playerOne: {
-        firstName: playerOneFirstName,
-        lastName: playerOneLastName,
-        email: `lifecycle.team${padded}.one@courtmastr.local`,
-        phone: `555-100${padded}`,
-      },
-      playerTwo: {
-        firstName: playerTwoFirstName,
-        lastName: playerTwoLastName,
-        email: `lifecycle.team${padded}.two@courtmastr.local`,
-        phone: `555-200${padded}`,
-      },
-    };
-  });
+const lowerIndexWins = (t: CreatedTournament, match: ApiMatch): Array<[number, number]> => {
+  const order = (id: string | null | undefined): number => t.registrationIds.indexOf(id ?? '');
+  return [order(match.participant1Id) < order(match.participant2Id) ? [21, 15] : [15, 21]];
 };
 
-const createRegistrationLookup = (teams: SeededTeam[]): Map<string, SeededTeam> => (
-  new Map(teams.map((team) => [team.registrationId, team]))
-);
+const isOpen = (m: ApiMatch): boolean => m.status !== 'completed' && m.status !== 'walkover';
 
-const writeParticipantDocs = (
-  batch: ReturnType<typeof writeBatch>,
-  db: Firestore,
-  basePath: string,
-  registrationIds: string[],
-): void => {
-  registrationIds.forEach((registrationId, index) => {
-    batch.set(doc(db, `${basePath}/participant/${index + 1}`), {
-      id: String(index + 1),
-      tournament_id: CATEGORY_ID,
-      name: registrationId,
-    });
-  });
-};
-
-const writePoolStructures = (
-  batch: ReturnType<typeof writeBatch>,
-  db: Firestore,
-): void => {
-  batch.set(doc(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/round/pool-round-1`), {
-    id: 'pool-round-1',
-    number: 1,
-    group_id: 1,
-  });
-
-  for (let groupNumber = 1; groupNumber <= 7; groupNumber += 1) {
-    batch.set(doc(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/group/${groupNumber}`), {
-      id: String(groupNumber),
-      number: groupNumber,
-    });
+/** Plays a level bracket round by round (later rounds fill as earlier ones finish), lower seed index winning. */
+const playLevel = async (t: CreatedTournament, levelId: string): Promise<ApiMatch[]> => {
+  const list = async (): Promise<ApiMatch[]> =>
+    (await t.client.get<{ items: ApiMatch[] }>(`/matches?limit=100&categoryId=${t.categoryId}&levelId=${levelId}`)).items;
+  for (let guard = 0; guard < 16; guard += 1) {
+    const playable = (await list()).filter((m) => isOpen(m) && m.participant1Id && m.participant2Id);
+    if (playable.length === 0) break;
+    for (const match of playable) await finishMatch(t, match.id, lowerIndexWins(t, match));
   }
-};
-
-const writePoolMatches = (
-  batch: ReturnType<typeof writeBatch>,
-  db: Firestore,
-  teams: SeededTeam[],
-): string[] => {
-  const completedMatches: string[] = [];
-  const poolPairings: Array<[number, number, number]> = [
-    [0, 1, 0],
-    [2, 3, 2],
-    [0, 2, 0],
-    [1, 3, 1],
-    [0, 3, 0],
-    [1, 2, 1],
-  ];
-
-  let matchNumber = 1;
-
-  for (let groupIndex = 0; groupIndex < 7; groupIndex += 1) {
-    const groupTeams = teams.slice(groupIndex * 4, groupIndex * 4 + 4);
-
-    poolPairings.forEach(([left, right, winner], pairIndex) => {
-      const participant1 = groupTeams[left];
-      const participant2 = groupTeams[right];
-      const winnerRegistrationId = groupTeams[winner].registrationId;
-      const matchId = `life-pool-g${groupIndex + 1}-m${pairIndex + 1}`;
-      const startedAt = tsMinutes((groupIndex * 60) + (pairIndex * 20));
-      const completedAt = tsMinutes((groupIndex * 60) + (pairIndex * 20) + 15);
-
-      batch.set(doc(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/match/${matchId}`), {
-        stage_id: '10',
-        round: 1,
-        bracket: 'winners',
-        group_id: String(groupIndex + 1),
-        number: matchNumber,
-        status: 4,
-        child_count: 0,
-        opponent1: {
-          id: participant1.participantId,
-          result: winnerRegistrationId === participant1.registrationId ? 'win' : 'loss',
-        },
-        opponent2: {
-          id: participant2.participantId,
-          result: winnerRegistrationId === participant2.registrationId ? 'win' : 'loss',
-        },
-      });
-
-      batch.set(doc(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/match_scores/${matchId}`), {
-        tournamentId: TOURNAMENT_ID,
-        categoryId: CATEGORY_ID,
-        participant1Id: participant1.registrationId,
-        participant2Id: participant2.registrationId,
-        winnerId: winnerRegistrationId,
-        status: 'completed',
-        scores: [
-          {
-            gameNumber: 1,
-            score1: winnerRegistrationId === participant1.registrationId ? 21 : 16,
-            score2: winnerRegistrationId === participant2.registrationId ? 21 : 16,
-            winnerId: winnerRegistrationId,
-            isComplete: true,
-          },
-        ],
-        scheduleStatus: 'published',
-        scheduleVersion: 1,
-        plannedStartAt: startedAt,
-        plannedEndAt: completedAt,
-        publishedAt: startedAt,
-        publishedBy: 'admin@courtmastr.com',
-        startedAt,
-        completedAt,
-        updatedAt: completedAt,
-      });
-
-      completedMatches.push(matchId);
-      matchNumber += 1;
-    });
-  }
-
-  return completedMatches;
-};
-
-const writeLevelMatches = (
-  batch: ReturnType<typeof writeBatch>,
-  db: Firestore,
-  registrationLookup: Map<string, SeededTeam>,
-): string[] => {
-  const completedMatches: string[] = [];
-
-  LEVELS.forEach((level, levelIndex) => {
-    const levelBasePath = `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/levels/${level.id}`;
-    batch.set(doc(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/levels/${level.id}`), {
-      id: level.id,
-      name: level.name,
-      order: level.order,
-      eliminationFormat: 'single_elimination',
-      participantCount: level.registrationIds.length,
-      stageId: String(20 + levelIndex),
-      createdAt: TOURNAMENT_START,
-      updatedAt: TOURNAMENT_END,
-    });
-    batch.set(doc(db, `${levelBasePath}/group/1`), {
-      id: '1',
-      number: 1,
-    });
-    batch.set(doc(db, `${levelBasePath}/round/semi`), {
-      id: 'semi',
-      number: 1,
-      group_id: 1,
-    });
-    batch.set(doc(db, `${levelBasePath}/round/final`), {
-      id: 'final',
-      number: 2,
-      group_id: 1,
-    });
-    writeParticipantDocs(batch, db, levelBasePath, level.registrationIds);
-
-    const registrations = level.registrationIds.map((registrationId) => {
-      const team = registrationLookup.get(registrationId);
-      if (!team) {
-        throw new Error(`Missing seeded team for registration ${registrationId}`);
-      }
-      return team;
-    });
-
-    const matches = [
-      {
-        id: `${level.id}-semi-1`,
-        round: 1,
-        number: 1,
-        opponent1: registrations[0],
-        opponent2: registrations[1],
-        winnerId: registrations[0].registrationId,
-        offsetMinutes: 480 + (levelIndex * 60),
-      },
-      {
-        id: `${level.id}-semi-2`,
-        round: 1,
-        number: 2,
-        opponent1: registrations[2],
-        opponent2: registrations[3],
-        winnerId: registrations[2].registrationId,
-        offsetMinutes: 500 + (levelIndex * 60),
-      },
-      {
-        id: `${level.id}-final`,
-        round: 2,
-        number: 3,
-        opponent1: registrations[0],
-        opponent2: registrations[2],
-        winnerId: levelChampionByLevelId[level.id],
-        offsetMinutes: 540 + (levelIndex * 60),
-      },
-    ];
-
-    matches.forEach((match) => {
-      const startedAt = tsMinutes(match.offsetMinutes);
-      const completedAt = tsMinutes(match.offsetMinutes + 18);
-      batch.set(doc(db, `${levelBasePath}/match/${match.id}`), {
-        stage_id: String(20 + levelIndex),
-        round: match.round,
-        bracket: 'winners',
-        number: match.number,
-        status: 4,
-        child_count: 0,
-        opponent1: {
-          id: String(level.registrationIds.indexOf(match.opponent1.registrationId) + 1),
-          result: match.winnerId === match.opponent1.registrationId ? 'win' : 'loss',
-        },
-        opponent2: {
-          id: String(level.registrationIds.indexOf(match.opponent2.registrationId) + 1),
-          result: match.winnerId === match.opponent2.registrationId ? 'win' : 'loss',
-        },
-      });
-
-      batch.set(doc(db, `${levelBasePath}/match_scores/${match.id}`), {
-        tournamentId: TOURNAMENT_ID,
-        categoryId: CATEGORY_ID,
-        levelId: level.id,
-        participant1Id: match.opponent1.registrationId,
-        participant2Id: match.opponent2.registrationId,
-        winnerId: match.winnerId,
-        status: 'completed',
-        scores: [
-          {
-            gameNumber: 1,
-            score1: match.winnerId === match.opponent1.registrationId ? 21 : 15,
-            score2: match.winnerId === match.opponent2.registrationId ? 21 : 15,
-            winnerId: match.winnerId,
-            isComplete: true,
-          },
-        ],
-        scheduleStatus: 'published',
-        scheduleVersion: 1,
-        plannedStartAt: startedAt,
-        plannedEndAt: completedAt,
-        publishedAt: startedAt,
-        publishedBy: 'admin@courtmastr.com',
-        startedAt,
-        completedAt,
-        updatedAt: completedAt,
-      });
-
-      completedMatches.push(match.id);
-    });
-  });
-
-  return completedMatches;
-};
-
-const upsertPlayerStats = async (
-  db: Firestore,
-  playerId: string,
-  stats: {
-    overallWins: number;
-    overallLosses: number;
-    gamesPlayed: number;
-    tournamentsPlayed: number;
-  },
-): Promise<void> => {
-  await updateDoc(doc(db, 'players', playerId), {
-    stats: {
-      overall: {
-        wins: stats.overallWins,
-        losses: stats.overallLosses,
-        gamesPlayed: stats.gamesPlayed,
-        tournamentsPlayed: stats.tournamentsPlayed,
-      },
-      badminton: {
-        doubles: {
-          wins: stats.overallWins,
-          losses: stats.overallLosses,
-          gamesPlayed: stats.gamesPlayed,
-          tournamentsPlayed: stats.tournamentsPlayed,
-        },
-      },
-    },
-    updatedAt: TOURNAMENT_END,
-  });
+  return list();
 };
 
 export const seedCompletedLifecycleScenario = async (): Promise<LifecycleScenario> => {
-  const { db, adminId } = await getLifecycleSeedClients();
-  const orgSlugSnap = await getDoc(doc(db, 'orgSlugIndex', ORG_SLUG));
-  const orgId = orgSlugSnap.exists() ? (orgSlugSnap.data().orgId as string) : `org-${ORG_SLUG}`;
+  const admin = await tokenFor('admin');
+  const org = await ensureOrg(admin);
 
-  const teams = buildTeams();
-  const emailIdCache = new Map<string, string>();
-  const seededTeams: SeededTeam[] = [];
-
-  for (const team of teams) {
-    const playerOneId = await seedGlobalPlayer(db, TOURNAMENT_ID, {
-      firstName: team.playerOne.firstName,
-      lastName: team.playerOne.lastName,
-      email: team.playerOne.email,
-      phone: team.playerOne.phone,
-      gender: 'male',
-      skillLevel: 4,
-    }, emailIdCache);
-    const playerTwoId = await seedGlobalPlayer(db, TOURNAMENT_ID, {
-      firstName: team.playerTwo.firstName,
-      lastName: team.playerTwo.lastName,
-      email: team.playerTwo.email,
-      phone: team.playerTwo.phone,
-      gender: 'male',
-      skillLevel: 4,
-    }, emailIdCache);
-
-    seededTeams.push({
-      ...team,
-      playerOneId,
-      playerTwoId,
-    });
-  }
-
-  const representativeTeam = seededTeams[0];
-  const finalistTeam = seededTeams[1];
-  const registrationLookup = createRegistrationLookup(seededTeams);
-  const batch = writeBatch(db);
-
-  batch.set(doc(db, 'orgSlugIndex', ORG_SLUG), {
-    orgId,
-    createdAt: TOURNAMENT_START,
-  });
-  batch.set(doc(db, 'organizations', orgId), {
-    id: orgId,
-    name: ORG_NAME,
-    slug: ORG_SLUG,
-    logoUrl: null,
-    bannerUrl: null,
-    contactEmail: 'hello@courtmastr-lifecycle.local',
-    timezone: 'America/Chicago',
-    about: 'CourtMastr lifecycle org used for deterministic E2E branding, tournament, and completion coverage.',
-    website: 'https://courtmastr.local/lifecycle',
-    city: 'Chicago, IL',
-    foundedYear: 2018,
-    socialLinks: {
-      instagram: '@courtmastr_lifecycle',
-      facebook: 'courtmastr.lifecycle',
-      youtube: '@courtmastrlifecycle',
-      twitter: '@courtmastrlife',
-    },
-    sponsors: [],
-    createdAt: TOURNAMENT_START,
-    updatedAt: TOURNAMENT_END,
-  });
-  batch.set(doc(db, `organizations/${orgId}/members/${adminId}`), {
-    uid: adminId,
-    role: 'admin',
-    joinedAt: TOURNAMENT_START,
-  });
-  batch.set(doc(db, 'users', adminId), {
-    email: 'admin@courtmastr.com',
-    displayName: 'Tournament Admin',
-    role: 'admin',
-    activeOrgId: orgId,
-    updatedAt: TOURNAMENT_END,
-  }, { merge: true });
-
-  batch.set(doc(db, 'tournaments', TOURNAMENT_ID), {
-    name: TOURNAMENT_NAME,
-    description: 'Deterministic tournament used to cover organization branding, completion flow, player profile updates, and public results.',
-    sport: 'badminton',
+  const teams = Array.from({ length: TEAM_COUNT }, (_, index) => ({
+    first: [FIRST[index * 2], FIRST[index * 2 + 1]],
+    last: [LAST[index % LAST.length], LAST[(index + 7) % LAST.length]],
+  }));
+  const t = await createTournament({
+    label: 'Lifecycle',
+    name: `${TOURNAMENT_NAME} ${Date.now().toString(36)}`,
+    orgId: org.id,
     format: 'pool_to_elimination',
-    status: 'completed',
-    state: 'COMPLETED',
-    location: 'Chicago Fieldhouse',
-    orgId,
-    createdBy: adminId,
-    organizerIds: [adminId],
-    startDate: TOURNAMENT_START,
-    endDate: TOURNAMENT_END,
-    settings: {
-      minRestTimeMinutes: 15,
-      matchDurationMinutes: 25,
-      bufferMinutes: 5,
-      allowSelfRegistration: false,
-      requireApproval: true,
-      autoAssignEnabled: true,
-      autoStartEnabled: false,
-      autoReadyLeadMinutes: 10,
-      autoAssignDueWindowMinutes: 10,
-      gamesPerMatch: 3,
-      pointsToWin: 21,
-      mustWinBy: 2,
-      maxPoints: 30,
-      rankingPresetDefault: 'courtmaster_default',
-      progressionModeDefault: 'carry_forward',
-    },
-    createdAt: TOURNAMENT_START,
-    updatedAt: TOURNAMENT_END,
-  });
-
-  batch.set(doc(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}`), {
-    tournamentId: TOURNAMENT_ID,
-    name: CATEGORY_NAME,
     type: 'doubles',
-    gender: 'men',
-    ageGroup: 'open',
-    format: 'pool_to_elimination',
-    status: 'completed',
-    seedingEnabled: true,
-    poolStageId: 10,
-    eliminationStageId: 20,
-    poolPhase: 'elimination',
-    poolGroupCount: 7,
-    poolQualifiersPerGroup: 2,
-    teamsPerPool: 4,
-    poolSeedingMethod: 'serpentine',
-    levelingEnabled: true,
-    levelingStatus: 'generated',
-    recommendedLevelMode: 'pool_position',
-    selectedLevelMode: 'pool_position',
-    levelCount: LEVELS.length,
-    levelsVersion: 1,
-    poolCompletedAt: tsMinutes(420),
-    poolQualifiedRegistrationIds: LEVELS.flatMap((level) => level.registrationIds),
-    checkInOpen: false,
-    checkInClosedAt: tsMinutes(-60),
-    createdAt: TOURNAMENT_START,
-    updatedAt: TOURNAMENT_END,
+    gamesPerMatch: 1,
+    courts: 6,
+    emailPrefix: 'lifecycle.team',
+    teams,
   });
+  const categoryName = "Men's Doubles";
+  await t.client.send('PATCH', `/categories/${t.categoryId}`, { name: categoryName }, {}, [200]);
 
-  COURT_IDS.forEach((courtId, index) => {
-    batch.set(doc(db, `tournaments/${TOURNAMENT_ID}/courts/${courtId}`), {
-      id: courtId,
-      name: `Court ${index + 1}`,
-      number: index + 1,
-      status: 'available',
-      currentMatchId: null,
-      assignedMatchId: null,
-      createdAt: TOURNAMENT_START,
-      updatedAt: TOURNAMENT_END,
-    });
-  });
+  const pools = await generateBracket(t, { poolGroupCount: POOL_COUNT });
+  for (const match of pools) await finishMatch(t, match.id, lowerIndexWins(t, match));
 
-  seededTeams.forEach((team) => {
-    batch.set(doc(db, `tournaments/${TOURNAMENT_ID}/registrations/${team.registrationId}`), {
-      tournamentId: TOURNAMENT_ID,
-      categoryId: CATEGORY_ID,
-      participantType: 'team',
-      playerId: team.playerOneId,
-      partnerPlayerId: team.playerTwoId,
-      teamName: team.teamName,
-      status: 'checked_in',
-      participantPresence: {
-        [team.playerOneId]: true,
-        [team.playerTwoId]: true,
-      },
-      seed: team.index + 1,
-      registeredBy: adminId,
-      registeredAt: TOURNAMENT_START,
-      approvedAt: TOURNAMENT_START,
-      checkedInAt: tsMinutes(-30),
-      createdAt: TOURNAMENT_START,
-      updatedAt: TOURNAMENT_END,
-    });
-  });
+  await t.client.send('POST', `/categories/${t.categoryId}/levels`, {
+    mode: 'global_bands',
+    levelCount: LEVEL_NAMES.length,
+    levelNames: LEVEL_NAMES,
+    globalBands: LEVEL_BANDS,
+  }, {}, [200]);
+  const levels = (await t.client.get<Array<{ id: string; name: string; order: number }>>(`/categories/${t.categoryId}/levels`))
+    .sort((a, b) => a.order - b.order);
+  if (levels.length !== LEVEL_NAMES.length) throw new Error(`expected ${LEVEL_NAMES.length} levels, got ${levels.length}`);
 
-  writeParticipantDocs(
-    batch,
-    db,
-    `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}`,
-    seededTeams.map((team) => team.registrationId),
-  );
-  writePoolStructures(batch, db);
-  const completedPoolMatches = writePoolMatches(batch, db, seededTeams);
-  const completedLevelMatches = writeLevelMatches(batch, db, registrationLookup);
-
-  await batch.commit();
-
-  await upsertPlayerStats(db, representativeTeam.playerOneId, {
-    overallWins: 5,
-    overallLosses: 0,
-    gamesPlayed: 5,
-    tournamentsPlayed: 1,
-  });
-  await upsertPlayerStats(db, representativeTeam.playerTwoId, {
-    overallWins: 5,
-    overallLosses: 0,
-    gamesPlayed: 5,
-    tournamentsPlayed: 1,
-  });
-  await upsertPlayerStats(db, finalistTeam.playerOneId, {
-    overallWins: 4,
-    overallLosses: 1,
-    gamesPlayed: 5,
-    tournamentsPlayed: 1,
-  });
-  await upsertPlayerStats(db, finalistTeam.playerTwoId, {
-    overallWins: 4,
-    overallLosses: 1,
-    gamesPlayed: 5,
-    tournamentsPlayed: 1,
-  });
-
-  return {
-    orgId,
-    orgSlug: ORG_SLUG,
-    orgName: ORG_NAME,
-    tournamentId: TOURNAMENT_ID,
-    tournamentName: TOURNAMENT_NAME,
-    categoryId: CATEGORY_ID,
-    categoryName: CATEGORY_NAME,
-    representativePlayerId: representativeTeam.playerOneId,
-    representativePlayerName: `${representativeTeam.playerOne.firstName} ${representativeTeam.playerOne.lastName}`,
-    representativeTeamName: representativeTeam.teamName,
-    finalistPlayerId: finalistTeam.playerOneId,
-    finalistPlayerName: `${finalistTeam.playerOne.firstName} ${finalistTeam.playerOne.lastName}`,
-    finalistTeamName: finalistTeam.teamName,
-    publicLeaderboardTeamName: representativeTeam.teamName,
-    expected: {
-      registrationCount: seededTeams.length,
-      tournamentPlayerCount: seededTeams.length * 2,
-      poolMatchCount: 42,
-      completedPoolMatchCount: completedPoolMatches.length,
-      levelCount: LEVELS.length,
-      completedLevelMatchCount: completedLevelMatches.length,
-      totalCompletedMatches: completedPoolMatches.length + completedLevelMatches.length,
-      checkedInRegistrations: seededTeams.length,
-    },
-  };
-};
-
-export const getLifecycleSnapshot = async (): Promise<LifecycleSnapshot> => {
-  const { db } = await getLifecycleSeedClients();
-  const orgSlugSnap = await getDoc(doc(db, 'orgSlugIndex', ORG_SLUG));
-  const orgId = orgSlugSnap.exists() ? (orgSlugSnap.data().orgId as string) : `org-${ORG_SLUG}`;
-
-  const [
-    orgSnap,
-    tournamentSnap,
-    categorySnap,
-    registrationSnap,
-    tournamentPlayersSnap,
-    globalPlayersSnap,
-    poolScoresSnap,
-    levelsSnap,
-  ] = await Promise.all([
-    getDoc(doc(db, 'organizations', orgId)),
-    getDoc(doc(db, 'tournaments', TOURNAMENT_ID)),
-    getDoc(doc(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}`)),
-    getDocs(collection(db, `tournaments/${TOURNAMENT_ID}/registrations`)),
-    getDocs(collection(db, `tournaments/${TOURNAMENT_ID}/players`)),
-    getDocs(query(collection(db, 'players'), where('email', '>=', 'lifecycle.team'), where('email', '<=', 'lifecycle.team\uffff'))),
-    getDocs(collection(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/match_scores`)),
-    getDocs(collection(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/levels`)),
-  ]);
-
-  const registrationData = registrationSnap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
-  const allRegistrationEmailsPresent = registrationData.every((registration) => {
-    const playerOne = tournamentPlayersSnap.docs.find((playerDoc) => playerDoc.id === registration.playerId);
-    const playerTwo = tournamentPlayersSnap.docs.find((playerDoc) => playerDoc.id === registration.partnerPlayerId);
-    return Boolean(playerOne?.data().email) && Boolean(playerTwo?.data().email);
-  });
-
-  const completedLevelMatchCounts = await Promise.all(
-    levelsSnap.docs.map(async (levelDoc) => {
-      const levelScores = await getDocs(
-        collection(db, `tournaments/${TOURNAMENT_ID}/categories/${CATEGORY_ID}/levels/${levelDoc.id}/match_scores`),
-      );
-      return levelScores.docs.filter((docSnap) => docSnap.data().status === 'completed').length;
-    }),
-  );
-
-  return {
-    orgId,
-    orgName: (orgSnap.data()?.name as string) ?? ORG_NAME,
-    orgSlug: (orgSnap.data()?.slug as string) ?? ORG_SLUG,
-    orgLogoUrl: (orgSnap.data()?.logoUrl as string | null | undefined) ?? null,
-    orgBannerUrl: (orgSnap.data()?.bannerUrl as string | null | undefined) ?? null,
-    sponsorCount: Array.isArray(orgSnap.data()?.sponsors) ? (orgSnap.data()?.sponsors as unknown[]).length : 0,
-    tournamentId: TOURNAMENT_ID,
-    tournamentName: (tournamentSnap.data()?.name as string) ?? TOURNAMENT_NAME,
-    tournamentStatus: tournamentSnap.data()?.status as string | undefined,
-    tournamentState: tournamentSnap.data()?.state as string | undefined,
-    categoryId: CATEGORY_ID,
-    categoryName: (categorySnap.data()?.name as string) ?? CATEGORY_NAME,
-    categoryStatus: categorySnap.data()?.status as string | undefined,
-    registrationCount: registrationSnap.size,
-    checkedInRegistrations: registrationData.filter((registration) => registration.status === 'checked_in').length,
-    tournamentPlayerCount: tournamentPlayersSnap.size,
-    globalPlayerCount: globalPlayersSnap.size,
-    allRegistrationEmailsPresent,
-    poolMatchCount: poolScoresSnap.size,
-    completedPoolMatchCount: poolScoresSnap.docs.filter((docSnap) => docSnap.data().status === 'completed').length,
-    levelCount: levelsSnap.size,
-    completedLevelMatchCount: completedLevelMatchCounts.reduce((total, count) => total + count, 0),
-  };
-};
-
-export const getLifecyclePlayerSnapshot = async (playerId: string): Promise<LifecyclePlayerSnapshot | null> => {
-  const { db } = await getLifecycleSeedClients();
-  const playerSnap = await getDoc(doc(db, 'players', playerId));
-
-  if (!playerSnap.exists()) {
-    return null;
+  const levelMatches: ApiMatch[][] = [];
+  for (const level of levels) {
+    await t.client.send('POST', `/categories/${t.categoryId}/levels/${level.id}/bracket`, {}, {}, [200, 201]);
+    levelMatches.push(await playLevel(t, level.id));
   }
 
-  const data = playerSnap.data();
-  const doublesStats = (data.stats?.badminton?.doubles ?? {}) as {
-    wins?: number;
-    losses?: number;
-    tournamentsPlayed?: number;
-  };
+  await t.client.send('PATCH', `/categories/${t.categoryId}`, { status: 'completed' }, {}, [200]);
+  // The lifecycle moves one step at a time; the shared start helper stops at REG_CLOSED. COMPLETED must succeed:
+  // it aggregates the players' stats (COR-12).
+  for (const to of ['SEEDING', 'BRACKET_GENERATED', 'BRACKET_LOCKED', 'LIVE']) await t.client.transition(to);
+  await t.client.send('POST', '/state-transitions', { to: 'COMPLETED', unlock: false }, {}, [200]);
 
+  // The Gold final: the latest round of the first level.
+  const gold = levelMatches[0].filter((m) => m.participant1Id && m.participant2Id);
+  const final = gold.reduce((latest, m) => (m.round > latest.round ? m : latest), gold[0]);
+  if (!final?.winnerId) throw new Error('the Gold Flight final has no winner');
+  const championIndex = t.registrationIds.indexOf(final.winnerId);
+  const finalistIndex = t.registrationIds.indexOf(final.participant1Id === final.winnerId ? final.participant2Id ?? '' : final.participant1Id ?? '');
+
+  const players = await t.client.get<{ items: Array<{ id: string; globalPlayerId?: string | null }> }>('/players?limit=100');
+  const globalIdOf = (tournamentPlayerId: string): string =>
+    players.items.find((p) => p.id === tournamentPlayerId)?.globalPlayerId ?? tournamentPlayerId;
+
+  const completedPool = pools.length;
+  // Every match record of the category, as the reports page counts them: level-bracket byes are walkovers.
+  const allMatches = await t.client.matches(t.categoryId);
+  const finishedRecords = allMatches.filter((m) => m.status === 'completed' || m.status === 'walkover').length;
+  const completedLevel = levelMatches.reduce((sum, list) => sum + list.filter((m) => m.status === 'completed').length, 0);
+  const scenario: LifecycleScenario = {
+    orgId: org.id,
+    orgSlug: ORG_SLUG,
+    orgName: org.name,
+    tournamentId: t.tournamentId,
+    tournamentName: (await t.client.get<{ name: string }>('')).name,
+    categoryId: t.categoryId,
+    categoryName,
+    representativePlayerId: globalIdOf(t.playerIds[championIndex][0]),
+    representativePlayerName: `${teams[championIndex].first[0]} ${teams[championIndex].last[0]}`,
+    representativeTeamName: t.teamNames[championIndex],
+    finalistPlayerId: globalIdOf(t.playerIds[finalistIndex][0]),
+    finalistPlayerName: `${teams[finalistIndex].first[0]} ${teams[finalistIndex].last[0]}`,
+    finalistTeamName: t.teamNames[finalistIndex],
+    publicLeaderboardTeamName: t.teamNames[championIndex],
+    expected: {
+      registrationCount: TEAM_COUNT,
+      tournamentPlayerCount: TEAM_COUNT * 2,
+      poolMatchCount: pools.length,
+      completedPoolMatchCount: completedPool,
+      levelCount: levels.length,
+      completedLevelMatchCount: completedLevel,
+      totalCompletedMatches: finishedRecords,
+      checkedInRegistrations: TEAM_COUNT,
+    },
+  };
+  lastSeeded = { scenario, levelIds: levels.map((l) => l.id) };
+  return scenario;
+};
+
+/** The seeded lifecycle as the API holds it now (read as the platform admin). */
+export const getLifecycleSnapshot = async (): Promise<LifecycleSnapshot> => {
+  if (!lastSeeded) throw new Error('seedCompletedLifecycleScenario() has not run');
+  const { scenario, levelIds } = lastSeeded;
+  const admin = await tokenFor('admin');
+  const client = new TournamentClient(scenario.tournamentId, admin);
+
+  const org = expectOk<OrgRecord>('get org', await request('GET', `/v1/orgs/${scenario.orgId}`, admin), [200]);
+  const tournament = await client.get<{ name: string; status?: string; state?: string }>('');
+  const category = await client.get<{ name: string; status?: string }>(`/categories/${scenario.categoryId}`);
+  const registrations = (await client.get<{ items: Array<{ status: string; playerId?: string; partnerPlayerId?: string | null }> }>('/registrations?limit=100')).items;
+  const players = (await client.get<{ items: Array<{ id: string; email?: string | null }> }>('/players?limit=100')).items;
+  // Level matches carry a levelId; pool matches have a group and no level.
+  const pool = (await client.matches(scenario.categoryId)).filter((m) => Boolean(m.groupId) && !m.levelId);
+  let completedLevelMatchCount = 0;
+  for (const levelId of levelIds) {
+    const page = await client.get<{ items: ApiMatch[] }>(`/matches?limit=100&categoryId=${scenario.categoryId}&levelId=${levelId}`);
+    completedLevelMatchCount += page.items.filter((m) => m.status === 'completed').length;
+  }
+  const levels = await client.get<unknown[]>(`/categories/${scenario.categoryId}/levels`);
+  const emailOf = (id: string | null | undefined): string | null | undefined => players.find((p) => p.id === id)?.email;
+
+  return {
+    orgId: org.id,
+    orgName: org.name,
+    orgSlug: org.slug,
+    orgLogoUrl: org.logoUrl ?? null,
+    orgBannerUrl: org.bannerUrl ?? null,
+    sponsorCount: org.sponsors?.length ?? 0,
+    tournamentId: scenario.tournamentId,
+    tournamentName: tournament.name,
+    tournamentStatus: tournament.status,
+    tournamentState: tournament.state,
+    categoryId: scenario.categoryId,
+    categoryName: category.name,
+    categoryStatus: category.status,
+    registrationCount: registrations.length,
+    checkedInRegistrations: registrations.filter((r) => r.status === 'checked_in').length,
+    tournamentPlayerCount: players.length,
+    allRegistrationEmailsPresent: registrations.every((r) => Boolean(emailOf(r.playerId)) && Boolean(emailOf(r.partnerPlayerId))),
+    poolMatchCount: pool.length,
+    completedPoolMatchCount: pool.filter((m) => m.status === 'completed').length,
+    levelCount: levels.length,
+    completedLevelMatchCount,
+  };
+};
+
+/** A global player's stats as GET /players/{id}/stats returns them (aggregated when the tournament completed). */
+export const getLifecyclePlayerSnapshot = async (playerId: string): Promise<LifecyclePlayerSnapshot | null> => {
+  const admin = await tokenFor('admin');
+  const player = await request('GET', `/v1/players/${playerId}`, admin);
+  if (player.status !== 200) return null;
+  const { firstName, lastName } = player.body as { firstName: string; lastName: string };
+  const result = await request('GET', `/v1/players/${playerId}/stats`, admin);
+  if (result.status !== 200) return null;
+  const { stats } = result.body as {
+    stats: { overall: { wins: number; losses: number; tournamentsPlayed: number }; badminton?: { doubles?: { wins: number; losses: number } } };
+  };
   return {
     playerId,
-    playerName: `${data.firstName as string} ${data.lastName as string}`,
-    overallWins: (data.stats?.overall?.wins as number | undefined) ?? 0,
-    overallLosses: (data.stats?.overall?.losses as number | undefined) ?? 0,
-    tournamentsPlayed: (data.stats?.overall?.tournamentsPlayed as number | undefined) ?? 0,
-    doublesWins: doublesStats.wins ?? 0,
-    doublesLosses: doublesStats.losses ?? 0,
+    playerName: `${firstName} ${lastName}`,
+    overallWins: stats.overall.wins,
+    overallLosses: stats.overall.losses,
+    tournamentsPlayed: stats.overall.tournamentsPlayed,
+    doublesWins: stats.badminton?.doubles?.wins ?? 0,
+    doublesLosses: stats.badminton?.doubles?.losses ?? 0,
   };
 };

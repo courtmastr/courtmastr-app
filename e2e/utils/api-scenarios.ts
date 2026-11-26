@@ -33,12 +33,13 @@ export type ApiMatch = {
   categoryId: string;
   groupId?: string | null;
   stageId?: string | null;
+  levelId?: string | null;
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One HTTP call. A 429 (the API's per-credential limits, e.g. 60 score writes a minute) waits and retries. */
-const request = async (method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}, attempt = 0): Promise<Result> => {
+export const request = async (method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}, attempt = 0): Promise<Result> => {
   const res = await fetch(`${API}${path}`, {
     method,
     headers: {
@@ -63,12 +64,12 @@ const request = async (method: string, path: string, token?: string, body?: unkn
   return { status: res.status, body: parsed };
 };
 
-const expectOk = <T>(label: string, result: Result, ok: readonly number[] = [200, 201]): T => {
+export const expectOk = <T>(label: string, result: Result, ok: readonly number[] = [200, 201]): T => {
   if (!ok.includes(result.status)) throw new Error(`${label}: HTTP ${result.status} ${JSON.stringify(result.body)}`);
   return result.body as T;
 };
 
-const idem = (): Record<string, string> => ({ 'idempotency-key': crypto.randomUUID() });
+export const idem = (): Record<string, string> => ({ 'idempotency-key': crypto.randomUUID() });
 
 const personaSubject = (email: string): string =>
   `dev-${email.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')}`.slice(0, 128);
@@ -88,7 +89,7 @@ export const tokenFor = async (persona: Persona): Promise<string> => {
   return issued.accessToken;
 };
 
-const userIdOf = async (persona: Persona): Promise<string> => {
+export const userIdOf = async (persona: Persona): Promise<string> => {
   const me = expectOk<{ user: { id: string } }>(`me ${persona}`, await request('GET', '/v1/me', await tokenFor(persona)), [200]);
   return me.user.id;
 };
@@ -164,6 +165,12 @@ export interface CreateTournamentOptions {
   readonly type?: 'singles' | 'doubles';
   readonly autoAssign?: boolean;
   readonly pointsToWin?: number;
+  /** An exact tournament name (default: the label and a timestamp). */
+  readonly name?: string;
+  /** The owning org (default: demo-club). */
+  readonly orgId?: string;
+  /** Player email prefix, so a scenario can find its players again (default: names, a stamp and the index). */
+  readonly emailPrefix?: string;
 }
 
 /**
@@ -172,7 +179,7 @@ export interface CreateTournamentOptions {
  */
 export const createTournament = async (options: CreateTournamentOptions): Promise<CreatedTournament> => {
   const admin = await tokenFor('admin');
-  const orgId = await demoOrgId(admin);
+  const orgId = options.orgId ?? (await demoOrgId(admin));
   const start = new Date();
   start.setUTCMinutes(0, 0, 0);
   const created = expectOk<{ id: string }>(
@@ -182,7 +189,7 @@ export const createTournament = async (options: CreateTournamentOptions): Promis
       '/v1/tournaments',
       admin,
       {
-        name: `${options.label} ${Date.now()}`,
+        name: options.name ?? `${options.label} ${Date.now()}`,
         description: 'Deterministic E2E scenario on the API stack',
         sport: 'badminton',
         format: options.format ?? 'single_elimination',
@@ -238,7 +245,9 @@ export const createTournament = async (options: CreateTournamentOptions): Promis
       const player = await client.send<{ id: string }>('POST', '/players', {
         firstName: team.first[p],
         lastName: team.last[p],
-        email: `${team.first[p]}.${team.last[p]}.${stamp}.${index}@e2e.local`.toLowerCase(),
+        email: (options.emailPrefix
+          ? `${options.emailPrefix}.${stamp}.${index}.${p + 1}@e2e.local`
+          : `${team.first[p]}.${team.last[p]}.${stamp}.${index}@e2e.local`).toLowerCase(),
         phone: `555-${String(1000 + index * 2 + p).slice(-4)}`,
         skillLevel: 5,
       });

@@ -5,8 +5,8 @@ const testDataFile = join(process.cwd(), 'e2e', '.test-data.json');
 
 export interface TestData {
   tournamentId: string;
-  /** Which stack seeded the data (E2E_BACKEND); absent in files written before the API stack existed. */
-  backend?: 'api' | 'firebase';
+  /** The stack that seeded the data: always the local API stack. */
+  backend?: 'api';
   orgId?: string;
   createdAt: string;
 }

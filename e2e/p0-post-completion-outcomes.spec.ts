@@ -6,6 +6,8 @@ import {
 
 test.describe('P0 - Post Completion Outcomes', () => {
   test('shows player profile stats, tournament reports, and public leaderboard results after completion', async ({ page }) => {
+    // The seed plays 28 teams through pools and three level brackets over the API.
+    test.setTimeout(180_000);
     const scenario = await seedCompletedLifecycleScenario();
 
     await expect.poll(async () => {
