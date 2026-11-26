@@ -196,6 +196,11 @@ const serveReadModel = async (res: ServerResponse, req: IncomingMessage, url: UR
   if (operationId === 'listPublicOrgTournaments') params.when ??= 'all';
   const key = objectKeyFor(operationId, params);
   if (!key) return problem(res, 404, 'NOT_FOUND', 'Not Found');
+  return serveObject(res, req, publicDir, key);
+};
+
+/** One projector-written object with its stored Cache-Control, a strong ETag and 304 on If-None-Match. */
+const serveObject = async (res: ServerResponse, req: IncomingMessage, publicDir: string, key: string): Promise<void> => {
   const store = new FileSystemPublicStore(publicDir);
   let body: Buffer;
   let meta: { cacheControl?: string; contentType?: string } = {};
@@ -311,6 +316,11 @@ export const createRequestListener =
         const result = await bootstrapOrg(options.deps, parsed);
         return sendJson(res, result.status, result.body);
       }
+
+      // The legacy id -> slug alias (public/tid/{tournamentId}.json, no spec route): CloudFront serves the object
+      // at /v1/public/tid/{tournamentId}.json, so old id-based public, overlay and OBS links keep working.
+      const alias = /^\/v1\/public\/tid\/([A-Za-z0-9_-]{1,64})\.json$/.exec(url.pathname);
+      if (alias && (method === 'GET' || method === 'HEAD') && options.publicDir) return await serveObject(res, req, options.publicDir, `public/tid/${alias[1]}.json`);
 
       if (url.pathname !== BASE_PATH && !url.pathname.startsWith(`${BASE_PATH}/`)) return problem(res, 404, 'ROUTE_NOT_FOUND', 'Not Found');
       const match = matchRoute(method === 'HEAD' ? 'GET' : method, url.pathname.slice(BASE_PATH.length) || '/');

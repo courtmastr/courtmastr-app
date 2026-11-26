@@ -321,3 +321,32 @@ export const mapMatch = (m: ApiMatch): Match => ({
   createdAt: toDate(m.createdAt) ?? new Date(),
   updatedAt: toDate(m.updatedAt) ?? new Date(),
 });
+
+/**
+ * Public tournament read model -> SPA Tournament, for the shared public shells (header, branding, sponsors). Only
+ * public fields are present: settings are display defaults and never drive behavior on a public page.
+ */
+export const mapPublicTournament = (t: Schema<'PublicTournament'>): Tournament => ({
+  ...mapPublicTournamentSummary({
+    id: t.id,
+    slug: t.slug,
+    name: t.name,
+    status: t.status,
+    startDate: t.startDate,
+    endDate: t.endDate,
+    location: t.location,
+    logoUrl: t.logoUrl ?? null,
+  }),
+  description: t.description,
+  sport: t.sport ?? undefined,
+  format: t.format ?? 'single_elimination',
+  sponsors: (t.sponsors ?? []).map((s, index) => ({
+    id: `sponsor-${index}`,
+    name: s.name,
+    logoUrl: s.logoUrl,
+    logoPath: '',
+    website: s.website,
+    displayOrder: s.displayOrder ?? index,
+  })),
+  updatedAt: toDate(t.lastPublishedAt) ?? new Date(0),
+});
