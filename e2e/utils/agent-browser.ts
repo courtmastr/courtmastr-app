@@ -105,6 +105,16 @@ export class AgentBrowser {
     this.exec(`wait ${selector} --timeout ${waitTime}`);
   }
 
+  /** Waits for the page's network to go idle (agent-browser `wait --load`), instead of a fixed wait (TO-08). */
+  async waitForLoad(state: 'load' | 'domcontentloaded' | 'networkidle' = 'networkidle'): Promise<void> {
+    this.exec(`wait --load ${state}`);
+  }
+
+  /** Waits until the URL matches a glob such as `**\/tournaments` (agent-browser `wait --url`). */
+  async waitForUrl(pattern: string): Promise<void> {
+    this.exec(`wait --url "${pattern}"`);
+  }
+
   async waitForText(text: string, timeout?: number): Promise<void> {
     const waitTime = timeout || this.timeout;
     this.exec(`wait --text "${text}" --timeout ${waitTime}`);
@@ -150,7 +160,7 @@ export class AgentBrowser {
 
   async loginAsAdmin(): Promise<void> {
     await this.open(`${this.baseUrl}/login`);
-    await this.waitForTimeout(1000);
+    await this.waitForSelector('input[type="password"]');
     
     const snapshot = await this.snapshot();
     if (!snapshot.success || !snapshot.data) {
@@ -164,12 +174,8 @@ export class AgentBrowser {
     if (emailInput) await this.fill(`@${emailInput.ref}`, 'admin@courtmastr.com');
     if (passwordInput) await this.fill(`@${passwordInput.ref}`, 'admin123');
     if (submitButton) await this.click(`@${submitButton.ref}`);
-    
-    await this.waitForTimeout(2000);
-  }
 
-  async waitForTimeout(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    await this.waitForUrl('**/{dashboard,tournaments}');
   }
 
   private findElementByRole(

@@ -38,7 +38,6 @@ test.describe('P0 - Search and Filter', () => {
       const firstToken = firstRowText.split(/\s+/).find((token) => token.length >= 3) || 'a';
 
       await searchInput.fill(firstToken);
-      await page.waitForTimeout(500);
       await expect(page.locator('tbody tr').first()).toContainText(new RegExp(firstToken, 'i'));
     });
   });

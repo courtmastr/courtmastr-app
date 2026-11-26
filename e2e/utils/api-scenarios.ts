@@ -1,3 +1,5 @@
+import { expect } from '@playwright/test';
+
 // Deterministic E2E scenarios on the local API stack (E8 part 2). Everything is created through the API as the
 // dev personas (POST /__dev/token), exactly like a client: tournaments, courts, players, registrations, brackets,
 // court assignments and scores. Replaces the Firestore writes of workflow-scenarios.ts for the scoring specs.
@@ -36,23 +38,27 @@ export type ApiMatch = {
   levelId?: string | null;
 };
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** One HTTP call. A 429 (the API's per-credential limits, e.g. 60 score writes a minute) waits and retries. */
-export const request = async (method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}, attempt = 0): Promise<Result> => {
-  const res = await fetch(`${API}${path}`, {
-    method,
-    headers: {
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...headers,
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (res.status === 429 && attempt < 20) {
-    const retryAfter = Number(res.headers.get('retry-after'));
-    await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000);
-    return request(method, path, token, body, headers, attempt + 1);
+/**
+ * One HTTP call. A 429 (the API's per-credential limits, e.g. 60 score writes a minute) is retried until the API
+ * accepts the call: the wait is the condition "not rate limited", polled with backoff, not a fixed wait (TO-08).
+ */
+export const request = async (method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}): Promise<Result> => {
+  const send = (): Promise<Response> =>
+    fetch(`${API}${path}`, {
+      method,
+      headers: {
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  let res = await send();
+  if (res.status === 429) {
+    await expect(async () => {
+      res = await send();
+      expect(res.status, `${method} ${path} is still rate limited`).not.toBe(429);
+    }).toPass({ intervals: [1_000, 2_000, 5_000], timeout: 120_000 });
   }
   const text = await res.text();
   let parsed: unknown = text;

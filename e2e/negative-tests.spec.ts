@@ -73,7 +73,6 @@ test.describe('Negative Test Cases', () => {
       await createPage.selectFormat('single_elimination');
       await createPage.selectCategories(["Men's Singles"]);
       await createPage.continueButton.click();
-      await page.waitForTimeout(500);
 
       const deleteCourtButton = page.locator('button:has(.mdi-delete)').first();
       await expect(deleteCourtButton).toBeVisible();

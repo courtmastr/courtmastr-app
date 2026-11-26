@@ -31,7 +31,6 @@ test.describe('P0 - Self Check-in Kiosk', () => {
     await openSelfCheckIn(page, tournamentId);
     const input = page.getByRole('textbox', { name: 'Type player name' });
     await input.fill('zzzzzz');
-    await page.waitForTimeout(300);
     await expect(page.getByText('No matching participants found.')).toBeVisible();
   });
 });

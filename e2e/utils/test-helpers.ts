@@ -69,7 +69,7 @@ export const commonFlows = {
     description: string
   ): Promise<void> {
     await browser.navigateToTournamentCreate();
-    await browser.waitForTimeout(1000);
+    await browser.waitForSelector('input');
     
     const snapshot = await browser.snapshot();
     if (!snapshot.success || !snapshot.data) {
@@ -85,8 +85,6 @@ export const commonFlows = {
     
     if (nameInput) await browser.fill(`@${nameInput[0]}`, name);
     if (descInput) await browser.fill(`@${descInput[0]}`, description);
-    
-    await browser.waitForTimeout(500);
   },
   
   async addPlayer(
@@ -104,7 +102,7 @@ export const commonFlows = {
     
     if (addButton) {
       await browser.click(`@${addButton[0]}`);
-      await browser.waitForTimeout(500);
+      await browser.waitForSelector('.v-dialog');
       
       const dialogSnapshot = await browser.snapshot();
       if (dialogSnapshot.success && dialogSnapshot.data) {

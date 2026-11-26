@@ -52,6 +52,20 @@ const tap = async (page: Page, side: 0 | 1): Promise<void> => {
   await page.locator('.score-card').nth(side).click();
 };
 
+/**
+ * Taps and waits until the device has taken the tap: its own side moved (optimistic point) or it toasted a refusal.
+ * A second tap while the first is still being saved is ignored by the per-tap guard, so taps are paced by this
+ * event instead of a fixed wait (TO-08).
+ */
+const tapTaken = async (page: Page, side: 0 | 1): Promise<void> => {
+  const shownBefore = (await shownScores(page))[side];
+  const droppedBefore = droppedReported(await toasts(page));
+  await tap(page, side);
+  await expect
+    .poll(async () => (await shownScores(page))[side] !== shownBefore || droppedReported(await toasts(page)) !== droppedBefore)
+    .toBe(true);
+};
+
 const openScorer = async (page: Page, tournamentId: string, matchId: string): Promise<void> => {
   await page.goto(`/tournaments/${tournamentId}/matches/${matchId}/score`);
   await expect(page.locator('.score-card').first()).toBeVisible({ timeout: 30_000 });
@@ -89,8 +103,8 @@ test('two devices on one match: no lost or duplicated points, refusals toasted, 
     // 1. Both devices tap at the same time: A for participant 1, B for participant 2.
     const taps = 4;
     await Promise.all([
-      (async () => { for (let i = 0; i < taps; i += 1) { await tap(a, 0); await a.waitForTimeout(150); } })(),
-      (async () => { for (let i = 0; i < taps; i += 1) { await tap(b, 1); await b.waitForTimeout(150); } })(),
+      (async () => { for (let i = 0; i < taps; i += 1) await tapTaken(a, 0); })(),
+      (async () => { for (let i = 0; i < taps; i += 1) await tapTaken(b, 1); })(),
     ]);
     let server = await converged([a, b], tournamentId, matchId);
     const droppedConcurrent = droppedReported(await toasts(a)) + droppedReported(await toasts(b));
@@ -104,7 +118,7 @@ test('two devices on one match: no lost or duplicated points, refusals toasted, 
     const before = server;
     await contextB.setOffline(true);
     await tap(b, 1);
-    await b.waitForTimeout(200);
+    await expect.poll(() => shownScores(b)).toEqual([before[0], before[1] + 1]);
     await tap(b, 1);
     await expect.poll(() => shownScores(b)).toEqual([before[0], before[1] + 2]);
     await expect.poll(async () => (await toasts(b)).some((t) => t.startsWith('Offline'))).toBe(true);
@@ -141,11 +155,13 @@ test('two devices on one match: no lost or duplicated points, refusals toasted, 
       }
       await route.continue();
     });
+    // The aborted answer never reaches the page, so the first response it sees is the retry's.
+    const retried = b.waitForResponse((r) => r.url().includes('/points') && r.request().method() === 'POST', { timeout: 30_000 });
     await tap(b, 1);
     // The retry (same key) follows the aborted answer after the outbox's backoff.
-    await expect.poll(() => keys.length, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+    await retried;
+    expect(keys.length).toBeGreaterThanOrEqual(2);
     expect(new Set(keys).size).toBe(1);
-    await b.waitForTimeout(1500);
     server = await converged([a, b], tournamentId, matchId);
     expect(server).toEqual([beforeLost[0], beforeLost[1] + 1]);
     await b.unroute('**/matches/*/points');
