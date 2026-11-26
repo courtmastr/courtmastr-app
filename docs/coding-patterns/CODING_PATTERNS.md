@@ -6703,6 +6703,34 @@ rg -n "winnerId === [a-zA-Z.]*(player[12]|Name)" src
 
 ---
 
+### CP-135: Small Text on a Tinted Dark Chip Uses the Light Tint, Not the Accent
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3 verification: on `/t/:slug` the pool, round and DONE chips (9-10px) used the 500-weight accent (`#3b82f6`, `#a78bfa`, `#4caf50`) on an 18% tint of itself over `#1e293b`: 3.09, 4.19 and 4.16 to 1, below WCAG AA 4.5. The pool leader rank (`var(--accent)`) and loss count (`#f87171`) failed the same way |
+| **Severity** | Medium (WCAG AA failure on the public page) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```css
+.badge--pool { background: rgba(56,139,253,0.18); color: #3b82f6; }
+```
+
+**Correct Pattern (✅):**
+```css
+.badge--pool { background: rgba(56,139,253,0.18); color: #93c5fd; } /* 6.3:1 */
+```
+
+**Rule:** Text under 18.66px bold / 24px regular needs 4.5:1. On the dark public cards use the 300-weight tint of a hue for text; keep the 500 accent for dots, borders and fills.
+
+**Detection:**
+```bash
+rg -n "color: #(3b82f6|8b5cf6|a78bfa|4caf50|f87171|ef4444)" src/features/public --glob '*.vue'
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

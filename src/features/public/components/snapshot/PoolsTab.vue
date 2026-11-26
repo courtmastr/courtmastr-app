@@ -289,7 +289,7 @@ const poolsWithMeta = computed(() =>
 /* Columns */
 .col-r { font-size: 11px; color: rgba(255,255,255,0.7); text-align: center; }
 .col-r--val { font-weight: 700; }
-.col-r--leader { color: var(--accent); }
+.col-r--leader { color: var(--text); }
 .col-n { font-size: 10px; color: rgba(255,255,255,0.7); }
 .col-n--val {
   font-size: 12px;
@@ -305,7 +305,7 @@ const poolsWithMeta = computed(() =>
 }
 .col-s { font-size: 10px; color: rgba(255,255,255,0.7); text-align: right; }
 .col-s--w  { font-size: 12px; color: #4ade80; font-weight: 700; text-align: right; }
-.col-s--l  { font-size: 12px; color: #f87171; font-weight: 700; text-align: right; }
+.col-s--l  { font-size: 12px; color: #fca5a5; font-weight: 700; text-align: right; }
 .col-s--pos { font-size: 12px; color: #4ade80; font-weight: 600; text-align: right; }
 .col-s--neg { font-size: 12px; color: #f87171; font-weight: 600; text-align: right; }
 

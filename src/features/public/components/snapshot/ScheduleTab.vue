@@ -401,8 +401,8 @@ const groupedByDate = computed(() => {
   display: flex;
   align-items: center;
 }
-.badge--pool    { background: rgba(56,139,253,0.18); color: #3b82f6; }
-.badge--round   { background: rgba(163,113,247,0.18); color: #a78bfa; }
+.badge--pool    { background: rgba(56,139,253,0.18); color: #93c5fd; }
+.badge--round   { background: rgba(163,113,247,0.18); color: #c4b5fd; }
 .badge--court   { background: rgba(255,255,255,0.07); color: rgba(255,255,255,0.7); }
 .badge--tbd     { background: rgba(245,158,11,0.2); color: #f59e0b; letter-spacing: 0.8px; }
 
@@ -424,7 +424,7 @@ const groupedByDate = computed(() => {
 }
 .status-pill--done {
   background: rgba(76,175,80,0.15);
-  color: #4caf50;
+  color: #81c784;
   border: 1px solid rgba(76,175,80,0.3);
 }
 
