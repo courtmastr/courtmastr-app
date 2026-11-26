@@ -16,8 +16,11 @@ export const CLIENT_VERSION_HEADER = 'X-CourtMastr-Client';
 
 const authMiddleware = (getToken: TokenProvider, clientVersion?: string): Middleware => ({
   async onRequest({ request }) {
-    const token = await getToken();
-    if (token) request.headers.set('Authorization', `Bearer ${token}`);
+    // A per-request Authorization header (e.g. a volunteer session token) wins over the provider's token.
+    if (!request.headers.has('Authorization')) {
+      const token = await getToken();
+      if (token) request.headers.set('Authorization', `Bearer ${token}`);
+    }
     if (clientVersion) request.headers.set(CLIENT_VERSION_HEADER, clientVersion);
     return request;
   },

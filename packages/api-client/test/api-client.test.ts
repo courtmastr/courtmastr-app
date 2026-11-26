@@ -37,4 +37,18 @@ describe('@courtmastr/api-client', () => {
     expect(requests[0].headers.has('Authorization')).toBe(false);
     expect(requests[0].headers.has(CLIENT_VERSION_HEADER)).toBe(false);
   });
+
+  it('keeps a per-request Authorization header instead of the provider token', async () => {
+    const { requests, fetch } = capture();
+    let asked = 0;
+    const client = createApiClient('https://api.example.test/v1', () => {
+      asked += 1;
+      return 'staff-jwt';
+    }, { fetch });
+
+    await client.GET('/volunteer-sessions/current', { headers: { Authorization: 'Bearer volunteer-tok' } });
+
+    expect(requests[0].headers.get('Authorization')).toBe('Bearer volunteer-tok');
+    expect(asked).toBe(0);
+  });
 });
