@@ -20,3 +20,13 @@ export * from './volunteer/pin';
 export { TOKEN_PREFIX, TOKEN_TTL_MS, REFRESH_WINDOW_MS, signVolunteerToken, verifyVolunteerTokenSignature, looksLikeVolunteerToken, InvalidVolunteerToken } from './volunteer/token';
 export type { VolunteerTokenPayload, VolunteerMode } from './volunteer/token';
 export * from './volunteer/sessions';
+// Shared with the realtime broadcaster and the public projector (E7).
+export { fromMatchStateItem, matchToApi, type MatchStateRecord } from './matches/match-state';
+export { computeStandings, phaseMatches, type StandingsInput } from './matches/standings';
+export { courtToApi } from './matches/courts';
+export { registrationName } from './workspace/stats';
+export { authenticate, bearerToken } from './middleware/authenticate';
+export { AuthzContext, authorize, resolveResource } from './middleware/authorize';
+export { LOCAL_WORKSPACE_CONFIG, liveTicketConfigFromEnv, type WorkspaceConfig } from './integrations';
+export * from './realtime/live-ticket';
+export * from './realtime/visibility';

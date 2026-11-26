@@ -6,6 +6,7 @@ import { connectDynamo } from './data/table';
 import { createDeps } from './deps';
 import type { ApiGatewayProxyEventV2, ApiGatewayProxyResultV2 } from './http/types';
 import { unavailableIdentityDirectory } from './identity/directory';
+import { LOCAL_WORKSPACE_CONFIG, liveTicketConfigFromEnv } from './integrations';
 import { routes } from './routes.gen';
 import { secretProviderFromEnv } from './secrets';
 
@@ -29,6 +30,7 @@ const coldStart = (): App => {
     // The Cognito directory client is not an approved dependency yet (src/identity/directory.ts): directory-backed
     // operations answer 503 / EMAIL_LOOKUP_UNAVAILABLE in AWS until it is.
     identity: unavailableIdentityDirectory,
+    config: { ...LOCAL_WORKSPACE_CONFIG, ...liveTicketConfigFromEnv(process.env) },
   });
   return createApp(deps, routes);
 };

@@ -26,6 +26,11 @@ const check = (kind: string, pattern: RegExp, value: string): string => {
 };
 
 export const id = (value: string): string => check('id', ID_PATTERN, value);
+/** WsChannel (spec): `tournament/{id}` or `match/{id}/{id}`. */
+export const WS_CHANNEL_PATTERN = /^(tournament\/[A-Za-z0-9_-]{1,64}|match\/[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64})$/;
+const wsChannel = (value: string): string => check('channel', WS_CHANNEL_PATTERN, value);
+/** API Gateway connection ids are base64-ish (`L0SM9cOFvHcCIhw=`); the local runner uses ID-shaped ids. */
+const wsConnectionId = (value: string): string => check('connection id', /^[A-Za-z0-9_=+-]{1,128}$/, value);
 const slug = (value: string): string => check('slug', SLUG_PATTERN, value);
 const sub = (value: string): string => check('sub', SUB_PATTERN, value);
 const segment = (value: string): string => check('segment', SEGMENT_PATTERN, value);
@@ -186,6 +191,13 @@ export const keys = {
   /** Platform-level audit entries (platform role and user administration). Low write volume. */
   platformAuditEntry: (at: string, entryId: string): TableKey => ({ PK: 'PLATFORM#LOG', SK: `AUDIT#${time(at)}#${id(entryId)}` }),
   platformCounters: { PK: 'PLATFORM', SK: 'COUNTERS' } as TableKey,
+
+  // ---- realtime (DDB section 7): connections, topic subscriptions and public ticket counters, all with TTL
+  wsConnection: (connectionId: string): TableKey => ({ PK: `WSCONN#${wsConnectionId(connectionId)}`, SK: 'META' }),
+  /** `channel` is a spec WsChannel (`tournament/{t}` or `match/{t}/{m}`). */
+  wsTopic: (channel: string, connectionId: string): TableKey => ({ PK: `TOPIC#${wsChannel(channel)}`, SK: `CONN#${wsConnectionId(connectionId)}` }),
+  wsTopicPartition: (channel: string): string => `TOPIC#${wsChannel(channel)}`,
+  wsTicket: (ticketId: string): TableKey => ({ PK: `WSTICKET#${id(ticketId)}`, SK: 'META' }),
 
   // ---- runtime records
   idempotency: (principal: string, key: string): TableKey => ({

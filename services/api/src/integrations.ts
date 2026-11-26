@@ -259,10 +259,22 @@ export interface WorkspaceConfig {
   readonly publicBaseUrl: string;
   /** CloudFront base URL of public branding assets (`<base>/<objectKey>`). */
   readonly assetBaseUrl: string;
+  /** Public WebSocket live tickets (ADR-001 O4): off by default; public viewers poll CloudFront read models. */
+  readonly publicWsEnabled: boolean;
+  /** The WebSocket API URL handed out with live tickets. */
+  readonly wsUrl: string;
 }
 
 export const LOCAL_WORKSPACE_CONFIG: WorkspaceConfig = {
   appOrigins: ['https://localhost:3002', 'http://localhost:3002', 'https://courtmastr.app'],
   publicBaseUrl: 'http://localhost:3010/v1/public',
   assetBaseUrl: 'http://localhost:3010/__dev/assets',
+  publicWsEnabled: false,
+  wsUrl: 'ws://localhost:3010/ws',
 };
+
+/** PUBLIC_WS_ENABLED=1|true turns live tickets on; WS_URL names the WebSocket API (wss://ws.courtmastr.app/v1). */
+export const liveTicketConfigFromEnv = (env: NodeJS.ProcessEnv): Pick<WorkspaceConfig, 'publicWsEnabled' | 'wsUrl'> => ({
+  publicWsEnabled: env.PUBLIC_WS_ENABLED === '1' || env.PUBLIC_WS_ENABLED === 'true',
+  wsUrl: env.WS_URL ?? LOCAL_WORKSPACE_CONFIG.wsUrl,
+});

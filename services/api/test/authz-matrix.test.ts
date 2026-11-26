@@ -279,6 +279,8 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     path: `/v1/tournaments/${f.tournamentId}/score-events`,
     body: { events: [{ eventId: uuid(), matchId: 'no-match', sequence: 1, type: 'start', occurredAt: '2026-12-05T10:00:00Z' }] },
   }),
+  // ---- E7: public live tickets (flag off by default: 404 for every caller, never 401/403)
+  createLiveTicket: async () => ({ method: 'POST', path: '/v1/public/tournaments/no-such-slug/live-tickets' }),
   // ---- Me: notifications (self-scoped; the ids do not exist)
   listMyNotifications: async () => ({ method: 'GET', path: '/v1/me/notifications' }),
   markNotificationRead: async () => ({ method: 'POST', path: '/v1/me/notifications/no-notification/read' }),
