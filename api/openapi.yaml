@@ -4438,6 +4438,8 @@ paths:
       tags:
       - Check-in
       description: Updates one day's presence with a nested conditional update; it never rebuilds presence from client state (COR-07).
+        The optional If-Match and the response ETag are the day's check-in version (dailyCheckIns[dateKey].version, 0 before the first
+        check-in of the day), not the registration version. The day defaults to today in the tournament timezone (O17).
       security:
       - cognitoJwt: []
       - volunteerSession: []
@@ -4458,6 +4460,7 @@ paths:
       - $ref: '#/components/parameters/TournamentId'
       - $ref: '#/components/parameters/RegistrationId'
       - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      - $ref: '#/components/parameters/IfMatchOptional'
       requestBody:
         required: false
         content:
@@ -4483,6 +4486,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -4507,6 +4512,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/TournamentId'
       - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      - $ref: '#/components/parameters/IfMatchOptional'
       - $ref: '#/components/parameters/RegistrationId'
       - $ref: '#/components/parameters/DateKeyQuery'
       responses:
@@ -4526,6 +4532,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -7760,7 +7768,7 @@ paths:
   /uploads:
     post:
       operationId: createUpload
-      summary: Get a presigned S3 POST for an upload
+      summary: Get a presigned S3 PUT for an upload
       tags:
       - Uploads
       security:
@@ -9977,6 +9985,12 @@ components:
         location:
           type: string
           maxLength: 200
+        timezone:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+          description: IANA timezone of the venue (e.g. America/Chicago). Sets the check-in day boundary (O17); null falls back to the org's timezone, then America/Chicago.
         maxParticipants:
           type: integer
           minimum: 1
@@ -10062,6 +10076,11 @@ components:
         location:
           type: string
           maxLength: 200
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: IANA timezone of the venue (O17). Validated server-side (422 INVALID_TIMEZONE).
         maxParticipants:
           type: integer
           minimum: 1
@@ -10108,6 +10127,13 @@ components:
           - string
           - 'null'
           maxLength: 200
+        timezone:
+          type:
+          - string
+          - 'null'
+          minLength: 1
+          maxLength: 64
+          description: IANA timezone of the venue (O17). Validated server-side (422 INVALID_TIMEZONE); null falls back to the org timezone.
         maxParticipants:
           type:
           - integer
@@ -11607,6 +11633,10 @@ components:
           additionalProperties:
             type: boolean
           description: 'Doubles: playerId -> present on this day.'
+        version:
+          type: integer
+          readOnly: true
+          description: Version of this day's check-in item. The check-in routes take it as If-Match and return it as ETag (COR-07).
       additionalProperties: false
     Registration:
       type: object
@@ -14458,6 +14488,44 @@ components:
       - volunteer_pin_disable
       - volunteer_sessions_revoke
       - volunteer_pin_lockout
+      - tournament_delete
+      - category_delete
+      - court_maintenance_set
+      - court_maintenance_clear
+      - registration_create
+      - registration_import
+      - registration_delete
+      - registration_withdraw
+      - registration_reinstate
+      - level_assignment_override
+      - player_contact_read
+      - merge_request_approve
+      - merge_request_reject
+      - merge_execute
+      - org_create
+      - org_slug_change
+      - org_suspend
+      - org_unsuspend
+      - review_moderate
+      - snapshot_publish
+      - bracket.deleted
+      - bracket.elimination_deleted
+      - bracket.elimination_generated
+      - bracket.level_deleted
+      - bracket.level_generated
+      - court.released
+      - levels.generated
+      - match.completed
+      - match.corrected
+      - match.court_assigned
+      - match.court_auto_assigned
+      - match.court_unassigned
+      - match.game_completed
+      - match.reset
+      - match.scores_replaced
+      - match.started
+      - match.walkover
+      - schedule.generated
     AuditEntityType:
       type: string
       enum:
@@ -14470,6 +14538,15 @@ components:
       - org_member
       - user
       - volunteer_access
+      - category
+      - level
+      - level_assignment
+      - player
+      - merge_request
+      - org
+      - review
+      - snapshot
+      - schedule
     AuditLog:
       type: object
       description: Written only by the server as a side effect of commands; there is no client write path.
@@ -14799,7 +14876,7 @@ components:
           type: integer
           minimum: 1
           maximum: 5242880
-          description: Bytes; max 5 MiB (enforced by the presigned POST policy).
+          description: Bytes; max 5 MiB. The presigned PUT signs Content-Length and Content-Type, and completeUpload re-checks the stored size.
         fileName:
           type: string
           maxLength: 200
@@ -14810,22 +14887,22 @@ components:
       - uploadId
       - method
       - url
-      - fields
+      - headers
       - expiresAt
       properties:
         uploadId:
           $ref: '#/components/schemas/Id'
         method:
           type: string
-          const: POST
+          const: PUT
         url:
           type: string
           format: uri
-        fields:
+        headers:
           type: object
           additionalProperties:
             type: string
-          description: Form fields of the S3 presigned POST (includes the content-length-range and Content-Type conditions).
+          description: Headers the PUT must send exactly as given (Content-Type and Content-Length are part of the signature, so a different type or size is rejected by S3).
         expiresAt:
           type: string
           format: date-time

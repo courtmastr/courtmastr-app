@@ -1309,7 +1309,7 @@ export interface paths {
         get?: never;
         /**
          * Check in a registration (staff or volunteer)
-         * @description Updates one day's presence with a nested conditional update; it never rebuilds presence from client state (COR-07).
+         * @description Updates one day's presence with a nested conditional update; it never rebuilds presence from client state (COR-07). The optional If-Match and the response ETag are the day's check-in version (dailyCheckIns[dateKey].version, 0 before the first check-in of the day), not the registration version. The day defaults to today in the tournament timezone (O17).
          */
         put: operations["checkInRegistration"];
         post?: never;
@@ -2236,7 +2236,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Get a presigned S3 POST for an upload */
+        /** Get a presigned S3 PUT for an upload */
         post: operations["createUpload"];
         delete?: never;
         options?: never;
@@ -2969,6 +2969,8 @@ export interface components {
             /** Format: date-time */
             registrationDeadline?: string;
             location?: string;
+            /** @description IANA timezone of the venue (e.g. America/Chicago). Sets the check-in day boundary (O17); null falls back to the org's timezone, then America/Chicago. */
+            timezone?: string | null;
             maxParticipants?: number;
             settings: components["schemas"]["TournamentSettings"];
             orgId: components["schemas"]["Id"];
@@ -3002,6 +3004,8 @@ export interface components {
             /** Format: date-time */
             registrationDeadline?: string;
             location?: string;
+            /** @description IANA timezone of the venue (O17). Validated server-side (422 INVALID_TIMEZONE). */
+            timezone?: string;
             maxParticipants?: number;
             settings?: components["schemas"]["TournamentSettingsUpdate"];
             orgId: components["schemas"]["Id"];
@@ -3020,6 +3024,8 @@ export interface components {
             /** Format: date-time */
             registrationDeadline?: string | null;
             location?: string | null;
+            /** @description IANA timezone of the venue (O17). Validated server-side (422 INVALID_TIMEZONE); null falls back to the org timezone. */
+            timezone?: string | null;
             maxParticipants?: number | null;
             slug?: components["schemas"]["Slug"];
         };
@@ -3543,6 +3549,8 @@ export interface components {
             presence?: {
                 [key: string]: boolean;
             };
+            /** @description Version of this day's check-in item. The check-in routes take it as If-Match and return it as ETag (COR-07). */
+            readonly version?: number;
         };
         /** @description The registration ID equals brackets-manager participant.name and must be preserved by the migration. */
         Registration: {
@@ -4575,9 +4583,9 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout";
+        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.generated";
         /** @enum {string} */
-        AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access";
+        AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access" | "category" | "level" | "level_assignment" | "player" | "merge_request" | "org" | "review" | "snapshot" | "schedule";
         /** @description Written only by the server as a side effect of commands; there is no client write path. */
         AuditLog: {
             id: components["schemas"]["Id"];
@@ -4712,18 +4720,18 @@ export interface components {
             tournamentId?: components["schemas"]["Id"];
             /** @enum {string} */
             contentType: "image/png" | "image/jpeg" | "image/webp" | "text/csv" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-            /** @description Bytes; max 5 MiB (enforced by the presigned POST policy). */
+            /** @description Bytes; max 5 MiB. The presigned PUT signs Content-Length and Content-Type, and completeUpload re-checks the stored size. */
             contentLength: number;
             fileName?: string;
         };
         UploadTicket: {
             uploadId: components["schemas"]["Id"];
             /** @constant */
-            method: "POST";
+            method: "PUT";
             /** Format: uri */
             url: string;
-            /** @description Form fields of the S3 presigned POST (includes the content-length-range and Content-Type conditions). */
-            fields: {
+            /** @description Headers the PUT must send exactly as given (Content-Type and Content-Length are part of the signature, so a different type or size is rejected by S3). */
+            headers: {
                 [key: string]: string;
             };
             /** Format: date-time */
@@ -8479,6 +8487,8 @@ export interface operations {
             header?: {
                 /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+                /** @description Optional optimistic-concurrency check against the resource version. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
             };
             path: {
                 tournamentId: components["parameters"]["TournamentId"];
@@ -8506,6 +8516,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["UnprocessableContent"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
@@ -8519,6 +8530,8 @@ export interface operations {
             header?: {
                 /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+                /** @description Optional optimistic-concurrency check against the resource version. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
             };
             path: {
                 tournamentId: components["parameters"]["TournamentId"];
@@ -8542,6 +8555,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
