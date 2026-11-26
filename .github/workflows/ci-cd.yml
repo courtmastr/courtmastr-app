@@ -223,14 +223,22 @@ jobs:
   ci:
     name: Lint, Test, Build
     # The gate: the deploy job needs this one, so it also waits on the integration, authz and e2e jobs.
+    # It runs (and fails) when one of them failed instead of being skipped: a skipped job reports success to a
+    # required status check, which would let a red integration, authz or e2e job merge.
     needs: [detect-changes, api-integration, authz-matrix, e2e-local]
     if: >-
-      always() &&
-      needs.detect-changes.outputs.should_ci == 'true' &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
+      !cancelled() &&
+      needs.detect-changes.outputs.should_ci == 'true'
     runs-on: ubuntu-latest
     steps:
+      - name: Require the integration, authz and e2e jobs
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        env:
+          RESULTS: api-integration=${{ needs.api-integration.result }} authz-matrix=${{ needs.authz-matrix.result }} e2e-local=${{ needs.e2e-local.result }}
+        run: |
+          echo "::error::A required job did not pass: ${RESULTS}"
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
