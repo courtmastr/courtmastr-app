@@ -185,77 +185,77 @@ function selectMatch(match: Match): void {
       </v-card>
 
       <!-- Match Selection List -->
+      <v-card
+        v-if="scorableMatches.length === 0"
+        class="text-center py-8 public-scoring__surface-card"
+      >
+        <v-icon
+          size="64"
+          color="grey-lighten-1"
+        >
+          mdi-badminton
+        </v-icon>
+        <p class="text-body-1 text-grey mt-4">
+          No matches ready to score
+        </p>
+        <p class="text-caption text-grey">
+          Matches will appear here when assigned to a court
+        </p>
+      </v-card>
+
+      <v-list
+        v-else
+        class="pa-0"
+      >
         <v-card
-          v-if="scorableMatches.length === 0"
-          class="text-center py-8 public-scoring__surface-card"
+          v-for="match in scorableMatches"
+          :key="`scorable-${match.id}`"
+          class="mb-3 public-scoring__surface-card"
+          :color="match.status === 'in_progress' ? 'success-lighten-5' : undefined"
+          @click="selectMatch(match)"
         >
-          <v-icon
-            size="64"
-            color="grey-lighten-1"
-          >
-            mdi-badminton
-          </v-icon>
-          <p class="text-body-1 text-grey mt-4">
-            No matches ready to score
-          </p>
-          <p class="text-caption text-grey">
-            Matches will appear here when assigned to a court
-          </p>
-        </v-card>
+          <v-card-item>
+            <template #prepend>
+              <v-avatar
+                :color="match.status === 'in_progress' ? 'success' : 'primary'"
+                size="48"
+              >
+                <v-icon v-if="match.status === 'in_progress'">
+                  mdi-play
+                </v-icon>
+                <v-icon v-else>
+                  mdi-badminton
+                </v-icon>
+              </v-avatar>
+            </template>
 
-        <v-list
-          v-else
-          class="pa-0"
-        >
-          <v-card
-            v-for="match in scorableMatches"
-            :key="`scorable-${match.id}`"
-            class="mb-3 public-scoring__surface-card"
-            :color="match.status === 'in_progress' ? 'success-lighten-5' : undefined"
-            @click="selectMatch(match)"
-          >
-            <v-card-item>
-              <template #prepend>
-                <v-avatar
-                  :color="match.status === 'in_progress' ? 'success' : 'primary'"
-                  size="48"
+            <v-card-title class="text-body-1">
+              {{ match.participant1Name }}
+              <span class="text-medium-emphasis mx-1">vs</span>
+              {{ match.participant2Name }}
+            </v-card-title>
+
+            <v-card-subtitle>
+              {{ getCategoryName(match.categoryId) }}
+              <template v-if="getMatchScopeLabel(match)">
+                | {{ getMatchScopeLabel(match) }}
+              </template>
+              | {{ getCourtName(match) }}
+            </v-card-subtitle>
+
+            <template #append>
+              <div class="text-right">
+                <v-chip
+                  :color="match.status === 'in_progress' ? 'success' : 'warning'"
+                  size="small"
                 >
-                  <v-icon v-if="match.status === 'in_progress'">
-                    mdi-play
-                  </v-icon>
-                  <v-icon v-else>
-                    mdi-badminton
-                  </v-icon>
-                </v-avatar>
-              </template>
-
-              <v-card-title class="text-body-1">
-                {{ match.participant1Name }}
-                <span class="text-medium-emphasis mx-1">vs</span>
-                {{ match.participant2Name }}
-              </v-card-title>
-
-              <v-card-subtitle>
-                {{ getCategoryName(match.categoryId) }}
-                <template v-if="getMatchScopeLabel(match)">
-                  | {{ getMatchScopeLabel(match) }}
-                </template>
-                | {{ getCourtName(match) }}
-              </v-card-subtitle>
-
-              <template #append>
-                <div class="text-right">
-                  <v-chip
-                    :color="match.status === 'in_progress' ? 'success' : 'warning'"
-                    size="small"
-                  >
-                    {{ match.status === 'in_progress' ? 'LIVE' : 'Ready' }}
-                  </v-chip>
-                </div>
-              </template>
-            </v-card-item>
-          </v-card>
-        </v-list>
+                  {{ match.status === 'in_progress' ? 'LIVE' : 'Ready' }}
+                </v-chip>
+              </div>
+            </template>
+          </v-card-item>
+        </v-card>
+      </v-list>
     </template>
   </TournamentPublicShell>
 </template>
