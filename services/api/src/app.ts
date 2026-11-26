@@ -9,6 +9,7 @@ import type { AppDeps, HandlerDefinition, RequestContext, RouteLoaders } from '.
 import { KeyPartError } from './data/keys';
 import { TransactionConflictError } from './data/transaction';
 import { toApiRequest, toProxyResult } from './http/adapter';
+import { IdentityDirectoryUnavailable } from './identity/directory';
 import { ApiError, errors, internalErrorResponse, isApiError, problemResponse } from './http/problem';
 import type { ApiGatewayProxyEventV2, ApiGatewayProxyResultV2, ApiResponse } from './http/types';
 import { authenticate } from './middleware/authenticate';
@@ -56,7 +57,7 @@ export const createApp = (deps: AppDeps, routes: RouteLoaders): App => {
     await validatePath(operationId, request);
     await validateRequest(operationId, request);
     // 4. resource, 5. authz (default deny)
-    ctx.authz = new AuthzContext(ctx.principal, resolveResource(operation.authz.resource, request), deps, request);
+    ctx.authz = new AuthzContext(ctx.principal, resolveResource(operation.authz.resource, request), deps, request, operation.authz.resource);
     await authorize(operation, ctx.authz);
     // 6. rate limit
     await enforceRateLimit(operationId, effectiveRateLimit(operationId, operation.rateLimit, deps), ctx.principal, request, deps);
@@ -126,6 +127,10 @@ export const mapError = (err: unknown, requestId: string, logger: RequestContext
   if (err instanceof TransactionConflictError) {
     logger.warn('transaction conflict', { reasons: err.reasons });
     return problemResponse(new ApiError(409, 'CONCURRENT_MODIFICATION', { detail: 'The resource changed concurrently; reload and retry.' }), requestId);
+  }
+  if (err instanceof IdentityDirectoryUnavailable) {
+    logger.error('identity directory unavailable', { error: err.message });
+    return problemResponse(new ApiError(503, 'IDENTITY_DIRECTORY_UNAVAILABLE', { detail: 'User directory operations are not available in this deployment yet.' }), requestId);
   }
   if (err instanceof KeyPartError) logger.error('invalid key part reached the data layer', { error: err.message });
   else logger.error('unhandled error', { error: err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : String(err) });

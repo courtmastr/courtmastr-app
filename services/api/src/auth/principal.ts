@@ -18,6 +18,8 @@ export interface VolunteerPrincipal {
   readonly mode: 'staff' | 'kiosk';
   readonly sessionId: string;
   readonly pinRevision: number;
+  /** Token expiry (epoch ms). */
+  readonly expiresAtMs: number;
 }
 
 export interface AnonymousPrincipal {

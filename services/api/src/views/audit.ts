@@ -1,20 +1,36 @@
-// Audit entries for membership commands. The AuditAction enum in the spec has no membership actions yet; these
-// internal action names are recorded for the audit trail and need a spec update before the audit-log route ships.
+// Audit entries for E3 commands, with the spec's AuditAction / AuditEntityType values. Tournament entries live in
+// TOURN#t#LOG; org membership entries in ORG#o#LOG; platform administration entries in PLATFORM#LOG.
+import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
-import type { AuditInput } from '../data/repositories/tournaments';
+import type { AuditInput, ScopedAuditInput } from '../data/repositories/tournaments';
 
-export const auditFor = (
-  ctx: RequestContext,
-  input: { tournamentId: string; actorId: string; action: string; entityId: string; description: string; metadata?: Record<string, unknown> },
-): AuditInput => ({
+type AuditAction = Schema<'AuditAction'>;
+type AuditEntityType = Schema<'AuditEntityType'>;
+
+interface AuditFields {
+  readonly actorId: string;
+  readonly action: AuditAction;
+  readonly entityType?: AuditEntityType;
+  readonly entityId: string;
+  readonly description: string;
+  readonly metadata?: Record<string, unknown>;
+}
+
+const scoped = (ctx: RequestContext, input: AuditFields): ScopedAuditInput => ({
   id: ctx.deps.ids.next(),
-  tournamentId: input.tournamentId,
   actorId: input.actorId,
   actorRole: ctx.authz.grantedBy ?? 'unknown',
   action: input.action,
-  entityType: 'tournament_member',
+  entityType: input.entityType ?? 'tournament_member',
   entityId: input.entityId,
   description: input.description,
   metadata: input.metadata,
   now: ctx.now.toISOString(),
 });
+
+export const auditFor = (ctx: RequestContext, input: AuditFields & { tournamentId: string }): AuditInput => ({
+  ...scoped(ctx, input),
+  tournamentId: input.tournamentId,
+});
+
+export const scopedAuditFor = (ctx: RequestContext, input: AuditFields & { entityType: AuditEntityType }): ScopedAuditInput => scoped(ctx, input);

@@ -51,7 +51,8 @@ export const enforceRateLimit = async (
   request: ApiRequest,
   deps: AppDeps,
 ): Promise<void> => {
-  if (!limit) return;
+  // `counts: failures`: the handler counts failed attempts itself (PIN exchange lockout buckets).
+  if (!limit || limit.counts === 'failures') return;
   const nowSeconds = Math.floor(deps.clock.now().getTime() / 1000);
   const windowStart = Math.floor(nowSeconds / limit.windowSeconds) * limit.windowSeconds;
   const windowEnd = windowStart + limit.windowSeconds;

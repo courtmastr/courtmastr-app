@@ -2,7 +2,7 @@
 // Default deny: an operation without an entry, an unknown term, or a resource that cannot be resolved grants nothing.
 // Authority comes only from server-owned items (membership items) and the Cognito `admin` group (SEC-01, SEC-02).
 import { AUTHZ_TERMS, type AuthzTerm, type OperationAuthz } from '@courtmastr/api-schema';
-import type { Principal, UserPrincipal } from '../auth/principal';
+import type { Principal, UserPrincipal, VolunteerPrincipal } from '../auth/principal';
 import type { AppDeps } from '../context';
 import { ID_PATTERN } from '../data/keys';
 import type { OrgMembership, TournamentMembership } from '../data/repositories';
@@ -16,6 +16,8 @@ export interface ResourceRef {
 }
 
 const TEMPLATE = /^([a-zA-Z-]+):\{([A-Za-z.]+)\}$/;
+const KIOSK_ROUTE = /^[A-Z]+ \/tournaments\/\{tournamentId\}\/kiosk\//;
+const SESSION_SCOPED_ROUTE = /^[A-Z]+ \/volunteer-sessions\//;
 
 /** Resolves `tournament:{tournamentId}` or `org:{body.orgId}` against validated path params and body. */
 export const resolveResource = (template: string | null, request: ApiRequest): ResourceRef | null => {
@@ -50,12 +52,23 @@ export class AuthzContext {
   private readonly orgMembershipPromises = new Map<string, Promise<OrgMembership | null>>();
   private tournamentOrgPromise?: Promise<string | null>;
 
+  /**
+   * @param resourceTemplate the operation's `resource` template. `null` (declared without one) lets the
+   *   session-scoped `/volunteer-sessions/*` routes take their scope from the volunteer token itself (spec notes).
+   */
   constructor(
     readonly principal: Principal,
     readonly resource: ResourceRef | null,
     private readonly deps: AppDeps,
     private readonly request: ApiRequest,
+    private readonly resourceTemplate?: string | null,
   ) {}
+
+  /** The volunteer token's tournament is the resource tournament, or the route is session-scoped (no resource). */
+  private volunteerInScope(principal: VolunteerPrincipal): boolean {
+    if (this.resource) return this.resource.kind === 'tournament' && principal.tournamentId === this.resource.id;
+    return this.resourceTemplate === null && SESSION_SCOPED_ROUTE.test(this.request.routeKey);
+  }
 
   get user(): UserPrincipal | null {
     return this.principal.kind === 'user' ? this.principal : null;
@@ -158,15 +171,17 @@ export class AuthzContext {
           principal.kind === 'volunteer' &&
           principal.mode === 'staff' &&
           principal.role === term.slice('volunteer:'.length) &&
-          principal.tournamentId === this.tournamentId
+          this.volunteerInScope(principal)
         );
       case 'volunteer:kiosk':
+        // SEC-08: a kiosk session works only on /kiosk/* (and on its own session routes), never on staff routes,
+        // even if a future operation listed volunteer:kiosk by mistake.
         return (
           principal.kind === 'volunteer' &&
           principal.mode === 'kiosk' &&
           principal.role === 'checkin' &&
-          principal.tournamentId === this.tournamentId &&
-          /^[A-Z]+ \/tournaments\/\{tournamentId\}\/kiosk\//.test(this.request.routeKey)
+          this.volunteerInScope(principal) &&
+          (KIOSK_ROUTE.test(this.request.routeKey) || SESSION_SCOPED_ROUTE.test(this.request.routeKey))
         );
       default:
         // public-ticket is a WebSocket-only credential; anything else is unknown. Default deny.

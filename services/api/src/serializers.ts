@@ -2,18 +2,23 @@
 // `archived`, PII from other items) are never copied implicitly.
 import type { Schema } from '@courtmastr/api-types';
 import type { UserPrincipal } from './auth/principal';
-import type { TournamentMembership, TournamentRecord, UserProfile } from './data/repositories';
+import type { OrgMembership, TournamentMembership, TournamentRecord, UserProfile, VolunteerSecretRecord } from './data/repositories';
 
 type User = Schema<'User'>;
 type Tournament = Schema<'Tournament'>;
 type TournamentMember = Schema<'TournamentMember'>;
+type OrganizationMember = Schema<'OrganizationMember'>;
+type VolunteerAccessEntry = Schema<'TournamentVolunteerAccessEntry'>;
 
 const defined = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 
-/** Display-only platform role (UserRole): `admin` from the Cognito group; everyone else is `viewer` (SEC-01). */
-export const platformRole = (principal: UserPrincipal | null): User['role'] => (principal?.isPlatformAdmin ? 'admin' : 'viewer');
+/** Who the user is in the directory: only the `admin` group matters for the role (R3). */
+export type UserDirectoryView = Pick<UserPrincipal, 'isPlatformAdmin' | 'email'>;
 
-export const userToApi = (profile: UserProfile, principal: UserPrincipal): User =>
+/** Display-only platform role (UserRole): `admin` from the Cognito group; everyone else is `viewer` (SEC-01). */
+export const platformRole = (principal: UserDirectoryView | null): User['role'] => (principal?.isPlatformAdmin ? 'admin' : 'viewer');
+
+export const userToApi = (profile: UserProfile, principal: UserDirectoryView): User =>
   defined<User>({
     id: profile.user.id,
     email: profile.contact?.email ?? principal.email ?? '',
@@ -60,3 +65,23 @@ export const memberToApi = (m: TournamentMembership, displayName?: string): Tour
     addedBy: m.addedBy,
     addedAt: m.addedAt,
   });
+
+export const orgMemberToApi = (m: OrgMembership, displayName?: string): OrganizationMember =>
+  defined<OrganizationMember>({ uid: m.userId, role: m.role, joinedAt: m.joinedAt ?? '', displayName });
+
+/**
+ * PIN status only (SEC-05): the hash, salt and any session data never leave the server. `lockedUntil` is shown only
+ * while the lock is in force.
+ */
+export const volunteerAccessToApi = (secret: VolunteerSecretRecord | null | undefined, now: Date): VolunteerAccessEntry => {
+  if (!secret) return { enabled: false, pinRevision: 0, lockedUntil: null };
+  const locked = secret.lockedUntil && Date.parse(secret.lockedUntil) > now.getTime() ? secret.lockedUntil : null;
+  return defined<VolunteerAccessEntry>({
+    enabled: secret.enabled,
+    pinRevision: secret.pinRevision,
+    pinSetAt: secret.pinSetAt,
+    updatedBy: secret.updatedBy,
+    updatedAt: secret.updatedAt,
+    lockedUntil: locked,
+  });
+};

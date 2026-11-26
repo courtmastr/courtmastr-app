@@ -3,6 +3,7 @@ import type { OperationAuthz, OperationId, RateLimit } from '@courtmastr/api-sch
 import type { AccessTokenVerifier, VolunteerTokenVerifier } from './auth/verifiers';
 import type { Principal } from './auth/principal';
 import type { Repositories } from './data/repositories';
+import type { IdentityDirectory } from './identity/directory';
 import type { Table } from './data/table';
 import type { ApiRequest, ApiResponse } from './http/types';
 import type { Clock, IdSource } from './ids';
@@ -10,6 +11,9 @@ import type { AppLogger } from './logging';
 import type { AuthzContext } from './middleware/authorize';
 import type { IdempotencyHandle } from './middleware/idempotency';
 import type { MembershipCache } from './middleware/membership-cache';
+import type { SecretProvider } from './secrets';
+import type { PinHasher } from './volunteer/pin';
+import type { VolunteerSessions } from './volunteer/sessions';
 
 export interface AppDeps {
   readonly table: Table;
@@ -20,6 +24,12 @@ export interface AppDeps {
   readonly accessTokens: AccessTokenVerifier;
   readonly volunteerTokens: VolunteerTokenVerifier;
   readonly membershipCache: MembershipCache;
+  /** The user directory (Cognito in AWS; in-memory locally). */
+  readonly identity: IdentityDirectory;
+  readonly secrets: SecretProvider;
+  readonly pins: PinHasher;
+  /** PIN exchange, refresh, sign-out and the real volunteer token verifier. */
+  readonly volunteerSessions: VolunteerSessions;
   /**
    * Per-operation rate-limit overrides (local runner and tests). `null` disables the spec limit.
    * Production uses exactly the spec's x-courtmastr-rate-limit values.

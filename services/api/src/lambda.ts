@@ -5,7 +5,9 @@ import { createCognitoAccessTokenVerifier } from './auth/verifiers';
 import { connectDynamo } from './data/table';
 import { createDeps } from './deps';
 import type { ApiGatewayProxyEventV2, ApiGatewayProxyResultV2 } from './http/types';
+import { unavailableIdentityDirectory } from './identity/directory';
 import { routes } from './routes.gen';
+import { secretProviderFromEnv } from './secrets';
 
 const required = (name: string): string => {
   const value = process.env[name];
@@ -22,6 +24,11 @@ const coldStart = (): App => {
     tableName: required('TABLE_NAME'),
     accessTokens: createCognitoAccessTokenVerifier({ userPoolId: required('COGNITO_USER_POOL_ID'), clientId: required('COGNITO_CLIENT_ID') }),
     ipHashSalt: required('IP_HASH_SALT'),
+    // PIN pepper and session key from SSM SecureString (VOLUNTEER_*_PARAM) or, failing that, the environment.
+    secrets: secretProviderFromEnv(process.env),
+    // The Cognito directory client is not an approved dependency yet (src/identity/directory.ts): directory-backed
+    // operations answer 503 / EMAIL_LOOKUP_UNAVAILABLE in AWS until it is.
+    identity: unavailableIdentityDirectory,
   });
   return createApp(deps, routes);
 };

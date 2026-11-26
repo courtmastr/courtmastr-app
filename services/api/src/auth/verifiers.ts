@@ -1,6 +1,6 @@
 // Credential verifiers. Production verifies Cognito access tokens with aws-jwt-verify; the local runner and the
 // tests use the same library pointed at the local token issuer's JWKS. Volunteer session tokens are opaque HMAC
-// tokens (ADR-001 4.4); their verifier is injectable and E3 provides the real one.
+// tokens (ADR-001 4.4); the real verifier is src/volunteer/verifier.ts (signature, expiry, VSESS item, pinRevision).
 import { CognitoJwtVerifier, JwtVerifier } from 'aws-jwt-verify';
 import type { JsonObject } from 'aws-jwt-verify/safe-json-parse';
 
@@ -23,6 +23,8 @@ export interface VolunteerSessionClaims {
   readonly mode: 'staff' | 'kiosk';
   readonly sessionId: string;
   readonly pinRevision: number;
+  /** Token expiry (epoch ms). */
+  readonly expiresAtMs: number;
 }
 
 export interface VolunteerTokenVerifier {
@@ -71,7 +73,7 @@ export const createJwksAccessTokenVerifier = (options: JwksVerifierOptions): Acc
   return { verify: async (token) => claimsFromPayload((await verifier.verify(token)) as unknown as JsonObject) };
 };
 
-/** Until E3 ships PIN sessions every volunteer token is rejected (401). */
+/** Rejects every volunteer token (401): for deployments or tests without volunteer sessions. */
 export const rejectingVolunteerVerifier: VolunteerTokenVerifier = {
   verify: () => Promise.reject(new Error('volunteer sessions are not available yet (E3)')),
 };

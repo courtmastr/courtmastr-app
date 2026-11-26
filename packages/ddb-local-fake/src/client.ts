@@ -24,6 +24,7 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  ScanCommand,
   TransactWriteCommand,
   UpdateCommand,
   type TransactWriteCommandInput,
@@ -48,6 +49,7 @@ export type SupportedCommand =
   | UpdateCommand
   | DeleteCommand
   | QueryCommand
+  | ScanCommand
   | TransactWriteCommand
   | BatchGetCommand
   | CreateTableCommand
@@ -110,6 +112,7 @@ export class FakeDocumentClient {
     if (command instanceof UpdateCommand) return this.update(command);
     if (command instanceof DeleteCommand) return this.delete(command);
     if (command instanceof QueryCommand) return this.query(command);
+    if (command instanceof ScanCommand) return this.scan(command);
     if (command instanceof TransactWriteCommand) return this.transactWrite(command.input);
     if (command instanceof BatchGetCommand) return this.batchGet(command);
     if (command instanceof CreateTableCommand) return this.createTable(command.input);
@@ -324,6 +327,16 @@ export class FakeDocumentClient {
       result.LastEvaluatedKey = clone(lastKey);
     }
     return result;
+  }
+
+  /** Full-table Scan in key order (tests use it to inspect everything that was written). No filters or segments. */
+  private scan(command: ScanCommand): { Items: Item[]; Count: number; ScannedCount: number } {
+    const input = command.input;
+    if (input.FilterExpression || input.ProjectionExpression || input.IndexName || input.Segment !== undefined || input.ExclusiveStartKey) {
+      throw validationError('FakeDocumentClient: Scan supports only a full-table scan');
+    }
+    const items = [...this.table(input.TableName).items.values()].map((item) => clone(item));
+    return { Items: items, Count: items.length, ScannedCount: items.length };
   }
 
   private project(table: TableState, index: IndexDef | undefined, item: Item): Item {

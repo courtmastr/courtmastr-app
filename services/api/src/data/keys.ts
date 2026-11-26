@@ -31,6 +31,12 @@ const sub = (value: string): string => check('sub', SUB_PATTERN, value);
 const segment = (value: string): string => check('segment', SEGMENT_PATTERN, value);
 const time = (value: string): string => check('timestamp', SORTABLE_TIME_PATTERN, value);
 
+export type VolunteerRoleKey = 'scorekeeper' | 'checkin';
+const volunteerRole = (value: string): VolunteerRoleKey => {
+  if (value !== 'scorekeeper' && value !== 'checkin') throw new KeyPartError('volunteer role', value);
+  return value;
+};
+
 export interface TableKey {
   readonly PK: string;
   readonly SK: string;
@@ -61,11 +67,25 @@ export const keys = {
   tournamentSlug: (s: string): TableKey => ({ PK: `TSLUG#${slug(s)}`, SK: 'CLAIM' }),
   tournamentLogPartition: (t: string): string => `TOURN#${id(t)}#LOG`,
   auditEntry: (t: string, at: string, entryId: string): TableKey => ({ PK: `TOURN#${id(t)}#LOG`, SK: `AUDIT#${time(at)}#${id(entryId)}` }),
+  alert: (t: string, at: string, alertId: string): TableKey => ({ PK: `TOURN#${id(t)}#LOG`, SK: `ALERT#${time(at)}#${id(alertId)}` }),
+  /** VolunteerSecret: PIN hash, revision and lockout of one volunteer role. Never projected by any read (SEC-05). */
+  volunteerSecret: (t: string, role: VolunteerRoleKey): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `PRIVATE#VOL#${volunteerRole(role)}` }),
+  /** VolunteerSession: id + revision only; the token itself is never stored (SEC-04). */
+  volunteerSession: (t: string, sessionId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `VSESS#${id(sessionId)}` }),
+  volunteerSessionPrefix: 'VSESS#',
 
   // ---- organizations (ORG#o partition)
   org: (o: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: 'PROFILE' }),
   orgMember: (o: string, u: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `MEMBER#${id(u)}` }),
   orgSlug: (s: string): TableKey => ({ PK: `OSLUG#${slug(s)}`, SK: 'CLAIM' }),
+  orgPartition: (o: string): string => `ORG#${id(o)}`,
+  /** Org-level audit entries (org membership changes); same shape as the tournament AuditEntry. */
+  orgAuditEntry: (o: string, at: string, entryId: string): TableKey => ({ PK: `ORG#${id(o)}#LOG`, SK: `AUDIT#${time(at)}#${id(entryId)}` }),
+
+  // ---- platform
+  /** Platform-level audit entries (platform role and user administration). Low write volume. */
+  platformAuditEntry: (at: string, entryId: string): TableKey => ({ PK: 'PLATFORM#LOG', SK: `AUDIT#${time(at)}#${id(entryId)}` }),
+  platformCounters: { PK: 'PLATFORM', SK: 'COUNTERS' } as TableKey,
 
   // ---- runtime records
   idempotency: (principal: string, key: string): TableKey => ({

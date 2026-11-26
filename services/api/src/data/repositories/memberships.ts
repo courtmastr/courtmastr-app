@@ -3,6 +3,7 @@
 import { errors } from '../../http/problem';
 import { ID_PATTERN, gsiKeys, keys, lastSegment } from '../keys';
 import type { Item, Table } from '../table';
+import { transaction } from '../transaction';
 
 export type TournamentMemberRole = 'organizer' | 'scorekeeper' | 'checkin';
 export type OrgMemberRole = 'admin' | 'organizer';
@@ -21,6 +22,8 @@ export interface OrgMembership {
   readonly orgId: string;
   readonly userId: string;
   readonly role: OrgMemberRole;
+  readonly joinedAt?: string;
+  readonly addedBy?: string;
 }
 
 export const toTournamentMembership = (item: Item): TournamentMembership => ({
@@ -33,7 +36,26 @@ export const toTournamentMembership = (item: Item): TournamentMembership => ({
   ver: (item.ver as number | undefined) ?? 1,
 });
 
-const toOrgMembership = (item: Item): OrgMembership => ({ orgId: item.orgId as string, userId: item.userId as string, role: item.role as OrgMemberRole });
+export const toOrgMembership = (item: Item): OrgMembership => ({
+  orgId: item.orgId as string,
+  userId: item.userId as string,
+  role: item.role as OrgMemberRole,
+  joinedAt: item.createdAt as string | undefined,
+  addedBy: item.addedBy as string | undefined,
+});
+
+export const orgMemberItem = (input: { orgId: string; userId: string; role: OrgMemberRole; addedBy: string; now: string }): Item => ({
+  ...keys.orgMember(input.orgId, input.userId),
+  ...gsiKeys.orgMemberByUser(input.userId, input.orgId),
+  type: 'OrgMember',
+  orgId: input.orgId,
+  userId: input.userId,
+  role: input.role,
+  addedBy: input.addedBy,
+  ver: 1,
+  createdAt: input.now,
+  updatedAt: input.now,
+});
 
 export const tournamentMemberItem = (input: {
   tournamentId: string;
@@ -77,9 +99,20 @@ export class MembershipRepository {
     return item ? toTournamentMembership(item) : null;
   }
 
-  async getOrgMember(orgId: string, userId: string): Promise<OrgMembership | null> {
-    const item = await this.table.get(keys.orgMember(orgId, userId));
+  async getOrgMember(orgId: string, userId: string, options: { consistent?: boolean } = {}): Promise<OrgMembership | null> {
+    const item = await this.table.get(keys.orgMember(orgId, userId), options);
     return item ? toOrgMembership(item) : null;
+  }
+
+  async listOrgMembers(orgId: string, page: { limit: number; cursor?: string }): Promise<{ items: OrgMembership[]; nextCursor: string | null }> {
+    const result = await this.table.query({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+      ExpressionAttributeValues: { ':pk': keys.orgPartition(orgId), ':prefix': keys.memberPrefix },
+      Limit: page.limit,
+      ExclusiveStartKey: page.cursor ? { PK: keys.orgPartition(orgId), SK: decodeCursor(page.cursor) } : undefined,
+      ConsistentRead: true,
+    });
+    return { items: result.items.map(toOrgMembership), nextCursor: result.lastKey ? encodeCursor(result.lastKey) : null };
   }
 
   async listTournamentMembers(
@@ -126,23 +159,26 @@ export class MembershipRepository {
     return items.map(toOrgMembership);
   }
 
-  /** Org membership write, used by fixtures and the seed until the org member routes land (E3). */
+  /**
+   * Bootstrap write of an org membership (the org's first admin, test fixtures, the dev org bootstrap), keeping the
+   * org's adminCount in step. An existing membership is left as it is. Everything else goes through the org member
+   * routes (addOrgMember and friends).
+   */
   async putOrgMember(input: { orgId: string; userId: string; role: OrgMemberRole; addedBy: string; now: string }): Promise<void> {
-    await this.table.put({
-      Item: {
-        ...keys.orgMember(input.orgId, input.userId),
-        ...gsiKeys.orgMemberByUser(input.userId, input.orgId),
-        type: 'OrgMember',
-        orgId: input.orgId,
-        userId: input.userId,
-        role: input.role,
-        addedBy: input.addedBy,
-        ver: 1,
-        createdAt: input.now,
-        updatedAt: input.now,
-      },
-    });
+    const tx = transaction(this.table).put(orgMemberItem(input), { condition: 'attribute_not_exists(PK)' }, () => new MemberExists());
+    if (input.role === 'admin') {
+      tx.update(keys.org(input.orgId), 'ADD adminCount :one', { condition: 'attribute_exists(PK)', values: { ':one': 1 } }, () =>
+        errors.notFound('ORG_NOT_FOUND', 'The org does not exist.'),
+      );
+    }
+    try {
+      await tx.commit();
+    } catch (err) {
+      if (!(err instanceof MemberExists)) throw err;
+    }
   }
 }
+
+class MemberExists extends Error {}
 
 export const memberUserId = (sk: string): string => lastSegment(sk);

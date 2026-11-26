@@ -1,5 +1,5 @@
 // Small helpers shared by handlers.
-import type { UserPrincipal } from './auth/principal';
+import type { UserPrincipal, VolunteerPrincipal } from './auth/principal';
 import type { RequestContext } from './context';
 import { errors } from './http/problem';
 import type { ApiResponse } from './http/types';
@@ -12,6 +12,11 @@ export const body = <T>(ctx: RequestContext): T => ctx.request.body as T;
 
 export const userPrincipal = (ctx: RequestContext): UserPrincipal => {
   if (ctx.principal.kind !== 'user') throw errors.unauthorized();
+  return ctx.principal;
+};
+
+export const volunteerPrincipal = (ctx: RequestContext): VolunteerPrincipal => {
+  if (ctx.principal.kind !== 'volunteer') throw errors.unauthorized();
   return ctx.principal;
 };
 

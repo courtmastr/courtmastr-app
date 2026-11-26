@@ -170,7 +170,7 @@ describe('authentication', () => {
       tableName: 'unit',
       accessTokens: rejectAll,
       logger: new MemoryLogger(),
-      volunteerTokens: staticVolunteerVerifier({ vtok: { tournamentId: 't1', role: 'scorekeeper', mode: 'staff', sessionId: 's1', pinRevision: 1 } }),
+      volunteerTokens: staticVolunteerVerifier({ vtok: { tournamentId: 't1', role: 'scorekeeper', mode: 'staff', sessionId: 's1', pinRevision: 1, expiresAtMs: 4102444800000 } }),
     });
     const op = OPERATIONS.scorePoint;
     const principal = await authenticate(op, request({ headers: { authorization: 'Bearer vtok' } }), deps, deps.logger);
@@ -197,7 +197,7 @@ describe('authorization', () => {
 
   it('applies volunteer terms only to the token tournament, in staff mode; kiosk only on /kiosk routes', async () => {
     const deps = await makeDeps();
-    const staff = { kind: 'volunteer' as const, tournamentId: 't1', role: 'checkin' as const, mode: 'staff' as const, sessionId: 's', pinRevision: 1 };
+    const staff = { kind: 'volunteer' as const, tournamentId: 't1', role: 'checkin' as const, mode: 'staff' as const, sessionId: 's', pinRevision: 1, expiresAtMs: 4102444800000 };
     const kiosk = { ...staff, mode: 'kiosk' as const };
     const tournament = { kind: 'tournament', id: 't1' };
     const other = { kind: 'tournament', id: 't2' };
@@ -225,7 +225,7 @@ describe('authorization', () => {
 
 describe('rate-limit subjects', () => {
   const user = { kind: 'user' as const, sub: 'sub1', userId: 'u1', groups: [], isPlatformAdmin: false };
-  const volunteer = { kind: 'volunteer' as const, tournamentId: 't1', role: 'scorekeeper' as const, mode: 'staff' as const, sessionId: 's9', pinRevision: 1 };
+  const volunteer = { kind: 'volunteer' as const, tournamentId: 't1', role: 'scorekeeper' as const, mode: 'staff' as const, sessionId: 's9', pinRevision: 1, expiresAtMs: 4102444800000 };
   it('follows the spec key kinds and never contains #', () => {
     const req = request({ pathParams: { tournamentId: 't1' } });
     expect(rateLimitSubject('sub', user, req, 'salt')).toBe('u1');

@@ -55,6 +55,7 @@ const storable = (response: ApiResponse): StoredResponse => {
 
 export class IdempotencyHandle {
   private completed = false;
+  private storedBody: { readonly value: unknown } | null = null;
 
   constructor(
     readonly key: TableKey,
@@ -67,15 +68,24 @@ export class IdempotencyHandle {
     return this.completed;
   }
 
+  /**
+   * Stores `body` instead of the real response body, for responses that carry a one-time secret (a generated
+   * volunteer PIN): the secret is never written to the table, and a replay returns the redacted body.
+   */
+  storeRedactedBody(body: unknown): void {
+    this.storedBody = { value: body };
+  }
+
   private completedItem(response: ApiResponse): Item {
     const nowSeconds = Math.floor(this.deps.clock.now().getTime() / 1000);
+    const recorded = this.storedBody ? { ...response, body: this.storedBody.value } : response;
     return {
       ...this.key,
       type: 'Idempotency',
       status: 'COMPLETED',
       requestHash: this.hash,
       token: this.token,
-      response: storable(response),
+      response: storable(recorded),
       expiresAt: nowSeconds + IDEMPOTENCY_TTL_SECONDS,
     };
   }

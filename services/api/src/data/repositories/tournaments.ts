@@ -7,7 +7,7 @@ import { errors } from '../../http/problem';
 import { gsiKeys, keys } from '../keys';
 import type { Item, Table } from '../table';
 import { transaction, type Transaction } from '../transaction';
-import { tournamentMemberItem, type TournamentMemberRole } from './memberships';
+import { tournamentMemberItem, type TournamentMemberRole, type TournamentMembership } from './memberships';
 import { buildUpdate } from './users';
 
 export type TournamentStatus = 'draft' | 'registration' | 'active' | 'completed' | 'cancelled';
@@ -82,6 +82,27 @@ export const auditItem = (input: AuditInput): Item => ({
   ...(input.metadata ? { metadata: input.metadata } : {}),
   createdAt: input.now,
 });
+
+/** Audit entries outside a tournament: org membership changes (ORG#o#LOG) and platform administration (PLATFORM#LOG). */
+export type ScopedAuditInput = Omit<AuditInput, 'tournamentId'>;
+
+const scopedAudit = (key: { PK: string; SK: string }, scope: Record<string, string>, input: ScopedAuditInput): Item => ({
+  ...key,
+  type: 'AuditEntry',
+  id: input.id,
+  ...scope,
+  actorId: input.actorId,
+  actorRole: input.actorRole,
+  action: input.action,
+  entityType: input.entityType,
+  entityId: input.entityId,
+  description: input.description,
+  ...(input.metadata ? { metadata: input.metadata } : {}),
+  createdAt: input.now,
+});
+
+export const orgAuditItem = (orgId: string, input: ScopedAuditInput): Item => scopedAudit(keys.orgAuditEntry(orgId, input.now, input.id), { orgId }, input);
+export const platformAuditItem = (input: ScopedAuditInput): Item => scopedAudit(keys.platformAuditEntry(input.now, input.id), { scope: 'platform' }, input);
 
 const toTournament = (item: Item): TournamentRecord => ({
   id: item.id as string,
@@ -236,6 +257,60 @@ export class TournamentRepository {
     decorate?.(tx);
     await tx.commit();
     return member;
+  }
+
+  /**
+   * updateTournamentMember: role and/or owner flag, conditioned on the membership that was read. META's organizer
+   * and owner counters move in the same transaction; a change that would leave no organizer or no owner is a 409.
+   */
+  async changeMember(
+    current: TournamentMembership,
+    next: { role: TournamentMemberRole; isOwner: boolean },
+    now: string,
+    audit: AuditInput,
+    decorate?: Decorate,
+  ): Promise<TournamentMembership> {
+    const isOwner = next.role === 'organizer' && next.isOwner;
+    const organizerDelta = (next.role === 'organizer' ? 1 : 0) - (current.role === 'organizer' ? 1 : 0);
+    const ownerDelta = (isOwner ? 1 : 0) - (current.isOwner ? 1 : 0);
+    const tx = transaction(this.table).update(
+      keys.tournamentMember(current.tournamentId, current.userId),
+      'SET #role = :role, isOwner = :owner, updatedAt = :now ADD ver :one',
+      {
+        condition: '#role = :currentRole AND isOwner = :currentOwner',
+        names: { '#role': 'role' },
+        values: { ':role': next.role, ':owner': isOwner, ':now': now, ':one': 1, ':currentRole': current.role, ':currentOwner': current.isOwner },
+      },
+      () => errors.conflict('MEMBER_CHANGED', 'The membership changed concurrently; reload and retry.'),
+    );
+    if (organizerDelta !== 0 || ownerDelta !== 0) {
+      const adds: string[] = [];
+      const conditions = ['attribute_exists(PK)'];
+      const names: Record<string, string> = {};
+      const values: Record<string, unknown> = {};
+      if (organizerDelta !== 0) {
+        adds.push('#oc :oc');
+        names['#oc'] = 'organizerCount';
+        values[':oc'] = organizerDelta;
+        if (organizerDelta < 0) conditions.push('#oc > :one');
+      }
+      if (ownerDelta !== 0) {
+        adds.push('#ow :ow');
+        names['#ow'] = 'ownerCount';
+        values[':ow'] = ownerDelta;
+        if (ownerDelta < 0) conditions.push('#ow > :one');
+      }
+      if (organizerDelta < 0 || ownerDelta < 0) values[':one'] = 1;
+      tx.update(keys.tournament(current.tournamentId), `ADD ${adds.join(', ')}`, { condition: conditions.join(' AND '), names, values }, () =>
+        ownerDelta < 0
+          ? errors.conflict('LAST_OWNER', 'The last owner of a tournament cannot be demoted. Make another organizer an owner first.')
+          : errors.conflict('LAST_ORGANIZER', 'The last organizer of a tournament cannot be demoted.'),
+      );
+    }
+    tx.put(auditItem(audit));
+    decorate?.(tx);
+    await tx.commit();
+    return { ...current, role: next.role, isOwner, ver: current.ver + 1 };
   }
 
   async removeMember(
