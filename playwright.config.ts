@@ -41,6 +41,10 @@ const apiStackServers = [
   },
 ];
 
+/**
+ * Every project's testMatch must match an existing file, and every e2e spec must belong to a project
+ * (TO-07). tests/unit/playwright-config.test.ts enforces both.
+ */
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -92,6 +96,7 @@ export default defineConfig({
         /p0-front-desk-checkin\.spec\.ts$/,
         /p0-self-checkin-kiosk\.spec\.ts$/,
         /volunteer-checkin\.spec\.ts$/,
+        /checkin-history-tab\.spec\.ts$/,
         /p0-search-and-filter\.spec\.ts$/,
         /p0-import-email-validation\.spec\.ts$/,
       ],
@@ -104,10 +109,6 @@ export default defineConfig({
       dependencies: ['setup'],
       testMatch: [
         /scorekeeper-flow\.spec\.ts$/,
-        /match-day-score-propagation\.spec\.ts$/,
-        /game-completion-warnings\.spec\.ts$/,
-        /scorekeeper-full-workflow\.spec\.ts$/,
-        /multi-game-match-scoring\.spec\.ts$/,
         /p0-match-control-scoring\.spec\.ts$/,
         /p0-score-correction\.spec\.ts$/,
         /concurrent-five-scorers\.spec\.ts$/,
