@@ -51,6 +51,11 @@ export const usePlayersStore = defineStore('players', () => {
     try {
       const authStore = useAuthStore();
       if (authStore.isAuthenticated) {
+        // GET /players answers 400 QUERY_REQUIRED without a name prefix or email: nothing to list yet.
+        if (!q?.trim()) {
+          players.value = [];
+          return;
+        }
         const items = await collectPages(
           (cursor) => call(api.GET('/players', { params: { query: { cursor, limit: 100, q: q || undefined } } }), { toast: false }),
           10,

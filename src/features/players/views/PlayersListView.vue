@@ -20,7 +20,9 @@ const { execute, loading } = useAsyncOperation();
 function load() {
   return execute(async () => {
     const activeOrgId = orgStore.currentOrg?.id ?? authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId;
-    if (activeOrgId && !authStore.isSuperAdmin) {
+    // The platform directory (GET /players) needs a search term, so browse the org in scope when there is one
+    // (platform admins included: they can read any org's players).
+    if (activeOrgId) {
       await playersStore.fetchOrgPlayers(activeOrgId);
     } else {
       await playersStore.fetchPlayers();
