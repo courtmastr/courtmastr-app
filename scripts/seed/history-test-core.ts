@@ -9,7 +9,7 @@ import {
 } from 'firebase/firestore';
 import { createSeedOrg, seedGlobalPlayer } from './helpers';
 import { BracketsManager } from 'brackets-manager';
-import { ClientFirestoreStorage } from '../../src/services/brackets-storage';
+import { ClientFirestoreStorage } from './brackets-storage';
 
 // Same MCIA setup
 const MENS_DOUBLES = [

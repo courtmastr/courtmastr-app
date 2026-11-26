@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   normalizeReferences,
   removeUndefinedDeep,
-} from '@/services/brackets-storage-utils';
+} from '../../scripts/seed/brackets-storage-utils';
 
 describe('brackets-storage-utils', () => {
   it('removes undefined keys deeply', () => {

@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore';
 import { seedGlobalPlayer } from './helpers';
 import { BracketsManager } from 'brackets-manager';
-import { ClientFirestoreStorage } from '../../src/services/brackets-storage';
+import { ClientFirestoreStorage } from './brackets-storage';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

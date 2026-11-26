@@ -1,8 +1,11 @@
+// Firestore storage adapter for brackets-manager, used only by the Firebase emulator seed scripts.
+// The SPA no longer runs brackets-manager (ARCH-02): brackets are generated on the server.
+
 import { CrudInterface, Table, OmitId, DataTypes } from 'brackets-manager';
 import { Firestore } from 'firebase/firestore';
 import { collection, doc, getDocs, setDoc, query, where, writeBatch, Query, DocumentData } from 'firebase/firestore';
 import { normalizeReferences, removeUndefinedDeep } from './brackets-storage-utils';
-import { logger } from '../utils/logger';
+import { logger } from '../../src/utils/logger';
 
 /**
  * ADAPTER CONSISTENCY:
