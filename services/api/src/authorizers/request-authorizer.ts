@@ -29,7 +29,7 @@ const KIOSK_PATH = /^\/tournaments\/\{tournamentId\}\/kiosk\//;
 const SESSION_PATH = /^\/volunteer-sessions\//;
 
 export interface AuthorizerRequest {
-  /** "METHOD /path/{param}" as API Gateway reports it. */
+  /** "METHOD /path/{param}" as API Gateway reports it, with or without the /v1 base path. */
   readonly routeKey: string;
   readonly authorization?: string;
   readonly pathParameters?: Readonly<Record<string, string | undefined>>;
@@ -46,7 +46,8 @@ const deny = (reason: string): AuthorizerDecision => ({ isAuthorized: false, rea
 
 /** Pure decision: no I/O beyond the injected verifiers. */
 export const decideAccess = async (input: AuthorizerRequest, deps: AppDeps): Promise<AuthorizerDecision> => {
-  const operation = BY_ROUTE_KEY.get(input.routeKey);
+  // Routes may be declared with the /v1 base path (the spec's server URL) or without it.
+  const operation = BY_ROUTE_KEY.get(input.routeKey.replace(/^([A-Z]+) \/v1(?=\/)/, '$1 '));
   if (!operation) return deny('unknown route');
   if (operation.security.length === 0) return { isAuthorized: true, context: { principal: 'anonymous' } };
 

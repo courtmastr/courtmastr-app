@@ -21,11 +21,14 @@ import { REFRESH_WINDOW_MS, TOKEN_TTL_MS, signVolunteerToken, verifyVolunteerTok
 export const PIN_FAILURE_WINDOW_SECONDS = 900;
 export const PIN_LOCK_SECONDS = 900;
 
-/** Failure buckets, DDB section 5.6 / spec issueVolunteerSession notes (R14). */
+/**
+ * Failure buckets, DDB section 5.6 / spec issueVolunteerSession notes (R14). The tournament bucket is per pinRevision,
+ * so setting a new PIN (which bumps the revision) starts a fresh count and really does unlock the role.
+ */
 export const PIN_BUCKETS = [
   { bucket: 'PINIPT', limit: 5, subject: (ip: string, t: string, role: string): string => `${ip}:t:${t}:${role}` },
   { bucket: 'PINIP', limit: 10, subject: (ip: string): string => ip },
-  { bucket: 'PIN', limit: 20, subject: (_ip: string, t: string, role: string): string => `t:${t}:${role}` },
+  { bucket: 'PIN', limit: 20, subject: (_ip: string, t: string, role: string, revision: number): string => `t:${t}:${role}:r${revision}` },
 ] as const;
 
 export interface IssueInput {
@@ -119,8 +122,8 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
     return Math.floor(nowSeconds / PIN_FAILURE_WINDOW_SECONDS) * PIN_FAILURE_WINDOW_SECONDS;
   }
 
-  private bucketKeys(input: IssueInput, windowStart: number) {
-    return PIN_BUCKETS.map((b) => ({ ...b, key: keys.rateCounter(b.bucket, b.subject(input.ipHash, input.tournamentId, input.role), windowStart) }));
+  private bucketKeys(input: IssueInput, windowStart: number, pinRevision: number) {
+    return PIN_BUCKETS.map((b) => ({ ...b, key: keys.rateCounter(b.bucket, b.subject(input.ipHash, input.tournamentId, input.role, pinRevision), windowStart) }));
   }
 
   async issue(input: IssueInput): Promise<IssuedSession> {
@@ -129,13 +132,11 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
     const nowSeconds = Math.floor(nowMs / 1000);
     const windowStart = this.windowStart(nowSeconds);
     const windowEnd = windowStart + PIN_FAILURE_WINDOW_SECONDS;
-    const buckets = this.bucketKeys(input, windowStart);
 
     // 1. Lockout checks before any PIN comparison: a locked role rejects even the right PIN.
-    const [counters, secret] = await Promise.all([
-      this.deps.table.batchGet(buckets.map((b) => b.key), { consistent: true }),
-      this.deps.repos.volunteer.getSecret(input.tournamentId, input.role, { consistent: true }),
-    ]);
+    const secret = await this.deps.repos.volunteer.getSecret(input.tournamentId, input.role, { consistent: true });
+    const buckets = this.bucketKeys(input, windowStart, secret?.pinRevision ?? 0);
+    const counters = await this.deps.table.batchGet(buckets.map((b) => b.key), { consistent: true });
     const countOf = (pk: string): number => (counters.find((c) => c.PK === pk)?.n as number | undefined) ?? 0;
     if (buckets.some((b) => countOf(b.key.PK) >= b.limit)) throw pinLocked(windowEnd - nowSeconds);
     if (secret?.lockedUntil && Date.parse(secret.lockedUntil) > nowMs) throw pinLocked((Date.parse(secret.lockedUntil) - nowMs) / 1000);

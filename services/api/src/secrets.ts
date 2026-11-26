@@ -21,7 +21,7 @@ const assertStrong = (name: SecretName, value: string | undefined): string => {
 
 /** Fixed values (tests, local runner). */
 export const staticSecretProvider = (values: Record<SecretName, string>): SecretProvider => ({
-  get: (name) => Promise.resolve(assertStrong(name, values[name])),
+  get: async (name) => assertStrong(name, values[name]),
 });
 
 export const SECRET_ENV: Record<SecretName, string> = {
@@ -31,7 +31,7 @@ export const SECRET_ENV: Record<SecretName, string> = {
 
 /** Plain environment variables (VOLUNTEER_PIN_PEPPER, VOLUNTEER_SESSION_SECRET). */
 export const envSecretProvider = (env: NodeJS.ProcessEnv = process.env): SecretProvider => ({
-  get: (name) => Promise.resolve(assertStrong(name, env[SECRET_ENV[name]])),
+  get: async (name) => assertStrong(name, env[SECRET_ENV[name]]),
 });
 
 /** The SSM GetParameter surface the provider needs (the real SSMClient, or a stub in tests). */
