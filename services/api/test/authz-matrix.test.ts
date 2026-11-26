@@ -8,7 +8,8 @@
 import { OPERATIONS, type AuthzTerm, type OperationAuthz, type OperationId } from '@courtmastr/api-schema';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IMPLEMENTED_OPERATIONS } from '../src/routes.gen';
-import { startHarness, type Harness, type TestUser } from './support/harness';
+import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
+import { createCourt, generate, workspace } from './support/workspace';
 
 type UserPersona =
   | 'stranger'
@@ -58,6 +59,11 @@ interface Fixture {
   readonly otherTournamentId: string;
   readonly orgId: string;
   readonly users: Record<UserPersona, TestUser>;
+  /** E6 resources on T: a two-player category with a generated bracket (one match), a court and a registration. */
+  readonly categoryId: string;
+  readonly matchId: string;
+  readonly courtId: string;
+  readonly registrationIds: string[];
 }
 
 interface PreparedRequest {
@@ -118,6 +124,70 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   getCurrentVolunteerSession: async () => ({ method: 'GET', path: '/v1/volunteer-sessions/current' }),
   endVolunteerSession: async () => ({ method: 'DELETE', path: '/v1/volunteer-sessions/current' }),
   refreshVolunteerSession: async () => ({ method: 'POST', path: '/v1/volunteer-sessions/current/refresh' }),
+  // ---- E6: categories, roster, courts
+  createCategory: async (f) => ({
+    method: 'POST',
+    path: `/v1/tournaments/${f.tournamentId}/categories`,
+    body: { name: 'Matrix MS', type: 'singles', gender: 'men', ageGroup: 'open', format: 'single_elimination' },
+  }),
+  listCategories: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories` }),
+  getCategory: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}` }),
+  createTournamentPlayer: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/players`, body: { firstName: 'Matrix', lastName: 'Player' } }),
+  createRegistration: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/registrations`, body: { categoryId: f.categoryId, participantType: 'player', playerId: 'no-such-player' } }),
+  listRegistrations: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/registrations` }),
+  createCourt: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/courts`, body: { name: 'Matrix court', number: 99 } }),
+  listCourts: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/courts` }),
+  getCourt: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}` }),
+  releaseCourt: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/release` }),
+  // ---- E6: brackets and levels (deleteBracket gets its own category per case; the rest share the fixture category)
+  generateBracket: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/bracket`, body: {} }),
+  getBracket: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/bracket` }),
+  deleteBracket: async (f, h) => {
+    const ws = await workspace(h, f.users.tournamentOwner, f.tournamentId, 2);
+    await generate(h, f.users.tournamentOwner, ws);
+    return { method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/categories/${ws.categoryId}/bracket` };
+  },
+  regeneratePools: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/bracket/pools/regenerate`, body: {} }),
+  previewPoolCut: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/pool-cut` }),
+  generateEliminationFromPool: async (f) => ({
+    method: 'POST',
+    path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/elimination`,
+    body: { qualifierCutMode: 'global_top_n', qualifierCount: 2 },
+  }),
+  deleteEliminationStage: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/elimination` }),
+  listLevels: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/levels` }),
+  generateLevels: async (f) => ({
+    method: 'POST',
+    path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/levels`,
+    body: { mode: 'global_bands', levelCount: 1, levelNames: ['Gold'], dryRun: true },
+  }),
+  generateLevelBracket: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/levels/no-level/bracket`, body: {} }),
+  getLevelBracket: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/levels/no-level/bracket` }),
+  deleteLevelBracket: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/levels/no-level/bracket` }),
+  // ---- E6: matches (one shared match; allowed callers may meet 404/409/412/422 after earlier cases changed it)
+  getMatch: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}` }),
+  listMatches: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches` }),
+  listCategoryMatches: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/matches` }),
+  listMatchCorrections: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/corrections` }),
+  assignMatchCourt: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/court-assignment`, body: { courtId: f.courtId } }),
+  unassignMatchCourt: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/court-assignment` }),
+  startMatch: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/start`, body: {} }),
+  scorePoint: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/points`, body: { seq: 1, side: 'participant1', delta: 1, gameNumber: 1 } }),
+  completeGame: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/games/complete`, body: { gameNumber: 1 } }),
+  replaceMatchScores: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/scores`, body: { scores: [{ gameNumber: 1, score1: 1, score2: 0 }] } }),
+  completeMatch: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/complete`, body: {} }),
+  recordWalkover: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/walkover`, body: { winnerId: f.registrationIds[0], reason: 'other' } }),
+  correctMatchScore: async (f) => ({
+    method: 'POST',
+    path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/corrections`,
+    body: { scores: [{ gameNumber: 1, score1: 21, score2: 0 }, { gameNumber: 2, score1: 21, score2: 0 }], reason: 'matrix check' },
+  }),
+  resetMatch: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/reset`, body: { reason: 'matrix check' } }),
+  generateSchedule: async (f) => ({
+    method: 'POST',
+    path: `/v1/tournaments/${f.tournamentId}/schedule`,
+    body: { categoryIds: [f.categoryId], courtIds: [f.courtId], startTime: '2026-12-05T09:00:00Z' },
+  }),
   issueVolunteerSession: async (f) => ({
     method: 'POST',
     path: '/v1/public/volunteer-sessions',
@@ -180,7 +250,10 @@ beforeAll(async () => {
   const otherOrg = await h.org(users.otherTournamentOrganizer);
   const t2 = await h.tournament(users.otherTournamentOrganizer, otherOrg);
   await h.setPin(users.otherTournamentOrganizer, t2.id, 'scorekeeper', PINS.other);
-  fixture = { tournamentId: t.id, otherTournamentId: t2.id, orgId, users };
+  const ws = await workspace(h, users.tournamentOwner, t.id, 2);
+  const bracket = await generate(h, users.tournamentOwner, ws);
+  const courtId = await createCourt(h, users.tournamentOwner, t.id, 1);
+  fixture = { tournamentId: t.id, otherTournamentId: t2.id, orgId, users, categoryId: ws.categoryId, matchId: bracket.matches[0].id, courtId, registrationIds: ws.registrationIds };
 });
 
 afterAll(async () => {
@@ -216,7 +289,11 @@ describe('authz matrix (generated from authz.gen.ts)', () => {
           if (!build) throw new Error(`no fixture for ${operationId}`);
           const request = await build(fixture, h);
           const token = await tokenFor(persona, index);
-          const res = await h.call(request.method, request.path, { token, body: request.body });
+          // Required command headers are sent on every case, so a denial is never masked by a 400 for a missing header.
+          const headers: Record<string, string> = {};
+          if (op.idempotency !== 'none') headers['idempotency-key'] = uuid();
+          if (op.ifMatch !== 'none') headers['if-match'] = '"1"';
+          const res = await h.call(request.method, request.path, { token, body: request.body, headers });
           if (decision === 'allow') expect([401, 403], `${persona} ${operationId}: ${JSON.stringify(res.body)}`).not.toContain(res.status);
           else expect(res.status, `${persona} ${operationId}: ${JSON.stringify(res.body)}`).toBe(decision);
         });

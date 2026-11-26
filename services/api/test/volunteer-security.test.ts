@@ -5,7 +5,8 @@
 //   role (20, which also locks the role, alerts organizers and is audited) in each 15-minute window.
 // - SEC-06: a scorekeeper (member or volunteer) of tournament A cannot act on tournament B.
 // - SEC-08: a kiosk token is accepted only on the kiosk routes and its own session routes.
-// Unimplemented operations answer 501 only after authentication and authorization, so a 501 means "allowed".
+// Unimplemented operations answer 501 only after authentication and authorization, so a 501 (or a handler's own
+// 200/404) means "allowed".
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PIN_FAILURE_WINDOW_SECONDS } from '../src/volunteer/sessions';
 import { startHarness, type Harness, type TestUser } from './support/harness';
@@ -232,10 +233,10 @@ describe('SEC-06: a scorekeeper of tournament A cannot act on tournament B', () 
 
   it('member and volunteer scorekeepers pass authz on A and are denied on B', async () => {
     for (const token of [memberScorekeeper.token, volunteerToken]) {
-      // getMatch and getCourt are not implemented yet: 501 means authorization passed.
-      expect((await h.call('GET', `/v1/tournaments/${a}/matches/m1`, { token })).status).toBe(501);
+      // The match and court do not exist: 404 from the handler means authorization passed.
+      expect((await h.call('GET', `/v1/tournaments/${a}/matches/m1`, { token })).status).toBe(404);
       expect((await h.call('GET', `/v1/tournaments/${b}/matches/m1`, { token })).status).toBe(403);
-      expect((await h.call('GET', `/v1/tournaments/${a}/courts/c1`, { token })).status).toBe(501);
+      expect((await h.call('GET', `/v1/tournaments/${a}/courts/c1`, { token })).status).toBe(404);
       expect((await h.call('GET', `/v1/tournaments/${b}/courts/c1`, { token })).status).toBe(403);
       expect((await h.call('GET', `/v1/tournaments/${b}/categories`, { token })).status).toBe(403);
     }
@@ -277,14 +278,15 @@ describe('SEC-08: a kiosk token works only on kiosk and its own session routes',
   });
 
   it('is rejected on staff check-in and read routes that a staff check-in session may use', async () => {
-    const staffRoutes: [string, string][] = [
-      ['DELETE', `/v1/tournaments/${tournamentId}/registrations/r1/check-in`],
-      ['GET', `/v1/tournaments/${tournamentId}/categories`],
-      ['GET', `/v1/tournaments/${tournamentId}/categories/c1`],
+    // Expected staff answers once authorization passed: 501 (not implemented yet), 200, or 404 for a missing id.
+    const staffRoutes: [string, string, number][] = [
+      ['DELETE', `/v1/tournaments/${tournamentId}/registrations/r1/check-in`, 501],
+      ['GET', `/v1/tournaments/${tournamentId}/categories`, 200],
+      ['GET', `/v1/tournaments/${tournamentId}/categories/c1`, 404],
     ];
-    for (const [method, path] of staffRoutes) {
+    for (const [method, path, staffStatus] of staffRoutes) {
       expect((await h.call(method, path, { token: kiosk })).status, `kiosk ${method} ${path}`).toBe(403);
-      expect((await h.call(method, path, { token: staffCheckin })).status, `staff ${method} ${path}`).toBe(501);
+      expect((await h.call(method, path, { token: staffCheckin })).status, `staff ${method} ${path}`).toBe(staffStatus);
     }
     // Scorekeeping and Cognito-only routes are closed to it as well.
     expect((await h.call('GET', `/v1/tournaments/${tournamentId}/matches/m1`, { token: kiosk })).status).toBe(403);
