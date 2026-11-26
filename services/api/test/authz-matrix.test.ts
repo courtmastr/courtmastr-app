@@ -365,6 +365,15 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   reorderAnnouncements: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/announcements/order`, body: { announcementIds: [] } }),
   getTournamentSummary: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/reports/summary` }),
   publishPublicSnapshot: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/public-snapshot` }),
+  // ---- E5: reviews and bug reports (platform-level; moderation and reading are admin only)
+  submitReview: async () => ({ method: 'POST', path: '/v1/reviews', body: { rating: 4, quote: 'Matrix review text.', displayName: 'Matrix' } }),
+  listReviews: async () => ({ method: 'GET', path: '/v1/reviews' }),
+  moderateReview: async () => ({ method: 'PATCH', path: '/v1/reviews/no-review', body: { status: 'approved' } }),
+  submitPublicReview: async () => ({ method: 'POST', path: '/v1/public/reviews', body: { rating: 4, quote: 'Matrix review text.', displayName: 'Matrix' } }),
+  listPublicReviews: async () => ({ method: 'GET', path: '/v1/public/reviews' }),
+  submitBugReport: async () => ({ method: 'POST', path: '/v1/bug-reports', body: { description: 'Matrix bug report text.' } }),
+  listBugReports: async () => ({ method: 'GET', path: '/v1/bug-reports' }),
+  getBugReport: async () => ({ method: 'GET', path: '/v1/bug-reports/no-bug-report' }),
   issueVolunteerSession: async (f) => ({
     method: 'POST',
     path: '/v1/public/volunteer-sessions',
@@ -411,8 +420,9 @@ let h: Harness;
 let fixture: Fixture;
 
 beforeAll(async () => {
-  // Fixtures create many global players through findOrCreatePlayer; its per-caller limit is covered in e5-players.
-  h = await startHarness({ rateLimitOverrides: { findOrCreatePlayer: null } });
+  // Fixtures create many global players through findOrCreatePlayer and submit reviews and bug reports from one IP; the
+  // limits themselves are covered in e5-players and e5-reviews-bugs.
+  h = await startHarness({ rateLimitOverrides: { findOrCreatePlayer: null, submitPublicReview: null, submitReview: null, submitBugReport: null } });
   const names: UserPersona[] = ['stranger', 'platformAdmin', 'orgAdmin', 'orgOrganizer', 'otherOrgAdmin', 'tournamentOwner', 'otherTournamentOrganizer', 'scorekeeper', 'checkin'];
   const users = {} as Fixture['users'];
   for (const name of names) users[name] = await h.user(name, name === 'platformAdmin' ? { groups: ['admin'] } : {});
