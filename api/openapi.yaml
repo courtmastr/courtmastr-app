@@ -2179,6 +2179,7 @@ paths:
         - volunteer:checkin
         - volunteer:scorekeeper
         - volunteer:kiosk
+        notes: Scope comes from the session token itself (one tournament, one VolunteerRole); there is no path tournamentId.
       responses:
         '200':
           description: OK
@@ -2206,6 +2207,7 @@ paths:
         - volunteer:checkin
         - volunteer:scorekeeper
         - volunteer:kiosk
+        notes: Scope comes from the session token itself (one tournament, one VolunteerRole); there is no path tournamentId.
       responses:
         '204':
           $ref: '#/components/responses/NoContent'
@@ -4503,6 +4505,7 @@ paths:
         audit: true
       parameters:
       - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/IdempotencyKeyOptional'
       - $ref: '#/components/parameters/RegistrationId'
       - $ref: '#/components/parameters/DateKeyQuery'
       responses:
@@ -6324,6 +6327,7 @@ paths:
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/IdempotencyKeyOptional'
       - $ref: '#/components/parameters/MatchId'
       - $ref: '#/components/parameters/IfMatch'
       responses:
@@ -7090,9 +7094,9 @@ paths:
           $ref: '#/components/schemas/Id'
       - name: actorId
         in: query
+        description: Internal userId, or the volunteer sessionId for volunteer actions (see AuditLog.actorId).
         schema:
-          type: string
-          maxLength: 128
+          $ref: '#/components/schemas/Id'
       - name: from
         in: query
         schema:
@@ -7992,10 +7996,11 @@ paths:
         cdn: cloudfront
         maxAgeSeconds: 60
         staleWhileRevalidateSeconds: 300
-        origin: s3-snapshot
+        origin: s3-readmodel
+        objectKey: public/t/{slug}/snapshot.json
         varyBy:
         - path
-        - query
+        notes: Written only by the projector Lambda when an organizer publishes (SEC-11). No Lambda or DynamoDB call on read.
       parameters:
       - $ref: '#/components/parameters/Slug'
       - $ref: '#/components/parameters/IfNoneMatch'
@@ -13297,6 +13302,7 @@ components:
           type: integer
         pointsDiff:
           type: integer
+      additionalProperties: false
     CategoryStanding:
       allOf:
       - $ref: '#/components/schemas/PlayerStanding'
@@ -13391,6 +13397,7 @@ components:
         isTbd:
           type: boolean
           const: true
+      additionalProperties: false
     PoolSnapshot:
       type: object
       required:
@@ -13654,6 +13661,7 @@ components:
           - string
           - 'null'
           description: Opaque cursor for the next page; null when there are no more items.
+      additionalProperties: false
     PublicMatch:
       allOf:
       - $ref: '#/components/schemas/MatchSnapshot'
@@ -13805,6 +13813,7 @@ components:
           - string
           - 'null'
           description: Opaque cursor for the next page; null when there are no more items.
+      additionalProperties: false
     PublicParticipantSchedule:
       type: object
       required:
@@ -14028,6 +14037,7 @@ components:
           - string
           - 'null'
           description: Opaque cursor for the next page; null when there are no more items.
+      additionalProperties: false
     PublicPlayerProfile:
       type: object
       required:
@@ -14288,6 +14298,7 @@ components:
           - string
           - 'null'
           description: Opaque cursor for the next page; null when there are no more items.
+      additionalProperties: false
     BugReportCreate:
       type: object
       description: Authenticated only (SEC-14).
@@ -14458,8 +14469,8 @@ components:
         tournamentId:
           $ref: '#/components/schemas/Id'
         actorId:
-          type: string
-          description: Cognito sub or volunteer:<role>:<sessionId>.
+          $ref: '#/components/schemas/Id'
+          description: Internal userId (never the Cognito sub, R1), or the volunteer sessionId when actorRole is volunteer:<VolunteerRole>.
         actorName:
           type: string
         actorRole:
@@ -14639,7 +14650,14 @@ components:
           maxLength: 1000
         details:
           type: object
-          additionalProperties: true
+          description: Flat key/value context for the alert (court name, matchId, counts).
+          additionalProperties:
+            type:
+            - string
+            - number
+            - boolean
+            - 'null'
+            maxLength: 500
           maxProperties: 20
       additionalProperties: false
     LiveOpsAlertUpdate:

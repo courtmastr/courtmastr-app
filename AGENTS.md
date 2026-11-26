@@ -69,6 +69,8 @@ npx playwright show-report             # View test report
 # Linting & Types
 npm run lint             # ESLint with auto-fix
 npm run type-check       # TypeScript check only
+npm run api:lint         # Spectral lint of api/openapi.yaml (rules in api/.spectral.yaml)
+npm run api:gen          # Regenerate packages/api-* from api/openapi.yaml; commit the output (CI checks drift)
 
 # Logging variants (use these)
 npm run dev:log

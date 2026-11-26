@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - master
+    # labeled/unlabeled re-run the API breaking-change gate when the `api-breaking` label changes.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches:
       - master
@@ -80,7 +82,7 @@ jobs:
 
           if [[ ( "$is_release_metadata_pr" == "true" || "$is_release_metadata_push" == "true" ) && "$metadata_files_only" == "true" ]]; then
             ci_mode="metadata"
-          elif printf '%s\n' "$changed_files" | grep -qE '^(src/|functions/|public/|tests/|index\.html$|vite\.config\.|vitest\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.)'; then
+          elif printf '%s\n' "$changed_files" | grep -qE '^(src/|functions/|public/|tests/|api/|packages/|scripts/api/|index\.html$|vite\.config\.|vitest\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.)'; then
             ci_mode="full"
           fi
 
@@ -222,6 +224,57 @@ jobs:
       - name: Lint
         if: needs.detect-changes.outputs.ci_mode == 'full'
         run: npm run lint:check
+
+      - name: API contract lint (Spectral)
+        if: needs.detect-changes.outputs.ci_mode == 'full'
+        run: npm run api:lint
+
+      - name: API codegen drift check
+        if: needs.detect-changes.outputs.ci_mode == 'full'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run api:gen
+          if ! git diff --exit-code -- api packages; then
+            echo "::error::Generated API packages are out of date. Run 'npm run api:gen' and commit the result."
+            exit 1
+          fi
+          untracked="$(git status --porcelain --untracked-files=all -- api packages)"
+          if [[ -n "$untracked" ]]; then
+            echo "::error::api:gen produced files that are not committed. Run 'npm run api:gen' and commit the result."
+            printf '%s\n' "$untracked"
+            exit 1
+          fi
+
+      - name: Setup Go (oasdiff)
+        if: needs.detect-changes.outputs.ci_mode == 'full' && github.event_name == 'pull_request'
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: API breaking-change gate (oasdiff)
+        if: needs.detect-changes.outputs.ci_mode == 'full' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ALLOW_BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking') }}
+          OASDIFF_VERSION: v1.37.0
+        run: |
+          set -euo pipefail
+          if ! git cat-file -e "${BASE_SHA}:api/openapi.yaml" 2>/dev/null; then
+            echo "Base branch has no api/openapi.yaml yet (first contract PR); skipping the breaking-change gate."
+            exit 0
+          fi
+          git show "${BASE_SHA}:api/openapi.yaml" > "${RUNNER_TEMP}/base-openapi.yaml"
+          GOBIN="${RUNNER_TEMP}/bin" go install "github.com/oasdiff/oasdiff@${OASDIFF_VERSION}"
+          oasdiff="${RUNNER_TEMP}/bin/oasdiff"
+          if [[ "${ALLOW_BREAKING}" == "true" ]]; then
+            echo "::notice::PR has the api-breaking label; reporting breaking changes without failing. Bump the client version."
+            "$oasdiff" breaking "${RUNNER_TEMP}/base-openapi.yaml" api/openapi.yaml
+          else
+            "$oasdiff" breaking "${RUNNER_TEMP}/base-openapi.yaml" api/openapi.yaml --fail-on ERR
+          fi
 
       - name: Unit tests (CI mode)
         if: needs.detect-changes.outputs.ci_mode == 'full'

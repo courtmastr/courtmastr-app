@@ -4,6 +4,9 @@
     { "path": "./tsconfig.app.json" },
     { "path": "./tsconfig.node.json" },
     { "path": "./tsconfig.vitest.json" },
-    { "path": "./functions" }
+    { "path": "./functions" },
+    { "path": "./packages/api-types" },
+    { "path": "./packages/api-schema" },
+    { "path": "./packages/api-client" }
   ]
 }
