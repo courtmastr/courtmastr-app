@@ -55,12 +55,36 @@ export default defineConfig({
           },
         ],
       },
+      // TO-01 / ADR-001 4.6: index.html is precached so the navigation fallback works offline and after install.
+      // Every route chunk (the scorer included) is precached with the JS glob. The API is never served from the
+      // precache; only GETs are runtime-cached (Workbox matches GET by default), so writes always hit the network.
       workbox: {
-        globPatterns: ['**/*.{js,css,ico,png,svg,woff2}'],
+        globPatterns: ['**/*.{html,js,css,ico,png,svg,woff2}'],
+        navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/v1\//, /^\/__dev\//, /^\/ws/],
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/firestore\.googleapis\.com\/.*/i,
+            // Auth and the caller's own records: always fresh.
+            urlPattern: ({ url }) => url.pathname.startsWith('/__dev/') || /^\/v1\/me(\/|$)/.test(url.pathname),
             handler: 'NetworkOnly',
+          },
+          {
+            // Live public models (live list, court board, one match) change every few seconds.
+            urlPattern: ({ url }) => /^\/v1\/public\/tournaments\/[^/]+\/(live|courts|matches\/[^/]+)$/.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: { cacheName: 'public-live', networkTimeoutSeconds: 3, expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 } },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/v1/public/'),
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'public-json', expiration: { maxEntries: 200, maxAgeSeconds: 24 * 60 * 60 } },
+          },
+          {
+            // The scorer's match: last known state when the court has no signal.
+            urlPattern: ({ url }) => /^\/v1\/tournaments\/[^/]+\/matches\/[^/]+$/.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: { cacheName: 'scorer-match', networkTimeoutSeconds: 3, expiration: { maxEntries: 50, maxAgeSeconds: 24 * 60 * 60 } },
           },
         ],
       },
@@ -86,7 +110,6 @@ export default defineConfig({
         manualChunks: {
           'vendor-vue': ['vue', 'vue-router', 'pinia'],
           'vendor-vuetify': ['vuetify'],
-          'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/functions'],
           'vendor-api': ['openapi-fetch'],
         },
       },
