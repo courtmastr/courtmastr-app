@@ -46,6 +46,8 @@ const mockPlayers: GlobalPlayer[] = [
 
 const mockDeps = vi.hoisted(() => {
   const fetchPlayers = vi.fn();
+  const fetchOrgPlayers = vi.fn();
+  const auth = { currentUser: { id: 'admin-1', activeOrgId: null as string | null }, orgMemberships: [] as { orgId: string }[] };
   const showToast = vi.fn();
   const routerPush = vi.fn();
   const routerBack = vi.fn();
@@ -54,6 +56,8 @@ const mockDeps = vi.hoisted(() => {
 
   return {
     fetchPlayers,
+    fetchOrgPlayers,
+    auth,
     showToast,
     routerPush,
     routerBack,
@@ -81,7 +85,17 @@ vi.mock('@/stores/players', () => ({
   usePlayersStore: () => ({
     players: mockPlayers,
     fetchPlayers: mockDeps.fetchPlayers,
+    fetchOrgPlayers: mockDeps.fetchOrgPlayers,
+    error: null,
   }),
+}));
+
+vi.mock('@/stores/organizations', () => ({
+  useOrganizationsStore: () => ({ currentOrg: null }),
+}));
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => mockDeps.auth,
 }));
 
 vi.mock('@/stores/notifications', () => ({
@@ -125,6 +139,8 @@ describe('PlayerMergeView', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mockDeps.fetchPlayers.mockReset().mockResolvedValue(undefined);
+    mockDeps.fetchOrgPlayers.mockReset().mockResolvedValue(undefined);
+    mockDeps.auth.currentUser.activeOrgId = null;
     mockDeps.showToast.mockReset();
     mockDeps.routerPush.mockReset().mockResolvedValue(undefined);
     mockDeps.routerBack.mockReset();
@@ -142,6 +158,14 @@ describe('PlayerMergeView', () => {
     mountView();
 
     expect(mockDeps.fetchPlayers).toHaveBeenCalledOnce();
+  });
+
+  it('lists the org roster when an org is in scope (GET /players needs a search term)', () => {
+    mockDeps.auth.currentUser.activeOrgId = 'org-1';
+    mountView();
+
+    expect(mockDeps.fetchOrgPlayers).toHaveBeenCalledWith('org-1');
+    expect(mockDeps.fetchPlayers).not.toHaveBeenCalled();
   });
 
   it('calls executeMerge and navigates back to the players list on success', async () => {

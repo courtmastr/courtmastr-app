@@ -5,6 +5,8 @@ import { PLAYER_IDENTITY_V2 } from '@/config/featureFlags';
 import { functions, httpsCallable } from '@/services/firebase';
 import { useNotificationStore } from '@/stores/notifications';
 import { usePlayersStore } from '@/stores/players';
+import { useOrganizationsStore } from '@/stores/organizations';
+import { useAuthStore } from '@/stores/auth';
 import type { GlobalPlayer } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -29,6 +31,8 @@ interface MergeOption {
 const route = useRoute();
 const router = useRouter();
 const playersStore = usePlayersStore();
+const orgStore = useOrganizationsStore();
+const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
 
 const sourcePlayerId = ref<string | null>(null);
@@ -75,7 +79,14 @@ const loadPlayers = async (): Promise<void> => {
 
   isLoadingPlayers.value = true;
   try {
-    await playersStore.fetchPlayers();
+    // GET /players needs a search term, so list the org in scope (as PlayersListView does).
+    const activeOrgId = orgStore.currentOrg?.id ?? authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId;
+    if (activeOrgId) {
+      await playersStore.fetchOrgPlayers(activeOrgId);
+    } else {
+      await playersStore.fetchPlayers();
+    }
+    if (playersStore.error) throw new Error(playersStore.error);
   } catch (err) {
     logger.error('Error loading players for merge:', err);
     notificationStore.showToast('error', 'Failed to load players');

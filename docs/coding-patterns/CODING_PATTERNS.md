@@ -6525,6 +6525,36 @@ rg -n "DynamoStreamEvent\): Promise<void>" services --glob '!**/node_modules/**'
 
 ---
 
+### CP-129: Browse Players by Org Scope, Never an Unfiltered `GET /players`
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 1: `PlayerMergeView` still called `playersStore.fetchPlayers()` with no term. On the API, `GET /players` needs a name prefix or email (400 QUERY_REQUIRED), so the store returns an empty list and the merge page offered no players. `PlayersListView` had been fixed the same way; the unit-test auth mock also lacked `orgMemberships`, which threw an unhandled rejection that failed the vitest run |
+| **Severity** | Medium (screen silently empty) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+await playersStore.fetchPlayers(); // no search term: nothing to list on the API
+```
+
+**Correct Pattern (✅):**
+```typescript
+const orgId = orgStore.currentOrg?.id ?? authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId;
+if (orgId) await playersStore.fetchOrgPlayers(orgId);
+else await playersStore.fetchPlayers();
+```
+
+**Rule:** A screen that browses players (not a search box) lists the org in scope with `fetchOrgPlayers`. `fetchPlayers(q)` is for search only. Test mocks of `useAuthStore` must include every field the view reads (`orgMemberships`).
+
+**Detection:**
+```bash
+rg -n "fetchPlayers\(\)" src --glob '*.vue' && echo "Check: unfiltered player browse (needs fetchOrgPlayers or a search term)"
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:
