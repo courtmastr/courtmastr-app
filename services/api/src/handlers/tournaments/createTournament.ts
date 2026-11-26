@@ -1,0 +1,53 @@
+// POST /tournaments. Requires platform:admin, org:admin or org:organizer on body.orgId (authz middleware).
+// One transaction writes META, the slug claim and the caller's owner membership (and the idempotency record).
+import type { Schema } from '@courtmastr/api-types';
+import { defineHandler } from '../../context';
+import { newTournamentRecord } from '../../data/repositories';
+import { body, callerUserId, json, nowIso, withIdempotency } from '../../handler-support';
+import { ApiError, errors } from '../../http/problem';
+import { etag } from '../../middleware/conditional';
+import { cacheKeys } from '../../middleware/membership-cache';
+import { tournamentToApi } from '../../serializers';
+import { DEFAULT_TOURNAMENT_SETTINGS, datesInOrder, slugSuffix, slugify } from '../../views/tournaments';
+
+export default defineHandler('createTournament', async (ctx) => {
+  const userId = callerUserId(ctx);
+  const input = body<Schema<'TournamentCreate'>>(ctx);
+  if (!datesInOrder(input.startDate, input.endDate)) throw errors.unprocessable('INVALID_DATE_RANGE', 'endDate must not be before startDate.');
+
+  const id = ctx.deps.ids.next();
+  const now = nowIso(ctx);
+  const baseSlug = input.slug ?? slugify(input.name);
+  for (let attempt = 0; ; attempt += 1) {
+    const slug = input.slug || attempt === 0 ? baseSlug : `${baseSlug}-${slugSuffix()}`;
+    const record = newTournamentRecord({
+      id,
+      name: input.name,
+      description: input.description,
+      sport: input.sport,
+      format: input.format,
+      status: 'draft',
+      state: 'DRAFT',
+      startDate: input.startDate,
+      endDate: input.endDate,
+      registrationDeadline: input.registrationDeadline,
+      location: input.location,
+      maxParticipants: input.maxParticipants,
+      settings: { ...DEFAULT_TOURNAMENT_SETTINGS, ...(input.settings ?? {}) },
+      orgId: input.orgId,
+      createdBy: userId,
+      slug,
+      createdAt: now,
+    });
+    const response = json(201, tournamentToApi(record), { etag: etag(record.ver), location: `/v1/tournaments/${id}` });
+    try {
+      await ctx.deps.repos.tournaments.create(record, withIdempotency(ctx, response));
+    } catch (err) {
+      // A generated slug may collide; retry with a suffix. A slug the caller chose is a 409.
+      if (err instanceof ApiError && err.code === 'SLUG_TAKEN' && !input.slug && attempt < 3) continue;
+      throw err;
+    }
+    ctx.deps.membershipCache.invalidate(cacheKeys.tournamentMember(id, userId));
+    return response;
+  }
+});
