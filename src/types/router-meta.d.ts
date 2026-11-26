@@ -8,6 +8,8 @@ declare module 'vue-router' {
     requiresAdmin?: boolean;
     requiresWebAdmin?: boolean;
     requiresScorekeeper?: boolean;
+    requiresCheckin?: boolean;
+    requiresTournamentStaff?: boolean;
     requiresVolunteerSession?: boolean;
     volunteerAccessPage?: boolean;
     volunteerLayout?: boolean;

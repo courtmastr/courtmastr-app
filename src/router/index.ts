@@ -299,7 +299,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId',
     name: 'tournament-dashboard',
     component: TournamentDashboard,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
   {
     path: '/tournaments/:tournamentId/settings',
@@ -627,6 +627,7 @@ router.beforeEach(async (to, _from, next) => {
   const requiresWebAdmin = to.meta.requiresWebAdmin === true;
   const requiresScorekeeper = to.meta.requiresScorekeeper === true;
   const requiresCheckin = to.meta.requiresCheckin === true;
+  const requiresTournamentStaff = to.meta.requiresTournamentStaff === true;
 
   // Redirect authenticated users away from guest-only pages
   if (guestOnly && authStore.isAuthenticated) {
@@ -662,6 +663,15 @@ router.beforeEach(async (to, _from, next) => {
     const permitted = tournamentId
       ? await hasTournamentAccess(tournamentId, 'score')
       : authStore.isScorekeeper;
+    if (!permitted) {
+      next({ name: 'dashboard' });
+      return;
+    }
+  }
+
+  // The tournament dashboard is a staff page: any staff membership on that tournament (or org admin / platform admin).
+  if (requiresTournamentStaff && tournamentId) {
+    const permitted = (await hasTournamentAccess(tournamentId, 'score')) || (await hasTournamentAccess(tournamentId, 'checkin'));
     if (!permitted) {
       next({ name: 'dashboard' });
       return;

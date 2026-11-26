@@ -235,6 +235,15 @@ describe('router auth guards', () => {
     expect(viewer.name).toBe('dashboard');
   });
 
+  it('lets tournament staff into the tournament dashboard and sends non-members away', async () => {
+    const staff = await runGuard('/tournaments/t1', { isAuthenticated: true, isScorekeeper: true, role: 'scorekeeper' });
+    expect(staff.type).toBe('allow');
+
+    const outsider = await runGuard('/tournaments/t1', { isAuthenticated: true, isScorekeeper: false, isAdmin: false, role: 'viewer' });
+    expect(outsider.type).toBe('redirect');
+    expect(outsider.name).toBe('dashboard');
+  });
+
   it('requires a matching volunteer session for kiosk routes', async () => {
     const allowed = await runGuard('/tournaments/t1/checkin-kiosk', { isAuthenticated: false }, true, 'checkin');
     expect(allowed.type).toBe('allow');

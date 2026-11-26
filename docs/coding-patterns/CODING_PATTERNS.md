@@ -6555,6 +6555,35 @@ rg -n "fetchPlayers\(\)" src --glob '*.vue' && echo "Check: unfiltered player br
 
 ---
 
+### CP-130: Every Tournament Staff Route Declares a Membership Guard
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 1: `/tournaments/:tournamentId` (the staff tournament dashboard) only had `requiresAuth`. With roles now coming from `GET /me`, an org organizer who is not a member of another org's tournament could open its dashboard: the API answered 403, but the page still rendered the "Draft — Configure your tournament" shell and its actions |
+| **Severity** | Medium (UI exposes staff actions to non-members; the API still refuses them) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+{ path: '/tournaments/:tournamentId', component: TournamentDashboard, meta: { requiresAuth: true } }
+```
+
+**Correct Pattern (✅):**
+```typescript
+{ path: '/tournaments/:tournamentId', component: TournamentDashboard, meta: { requiresAuth: true, requiresTournamentStaff: true } }
+// guard: hasTournamentAccess(id, 'score') || hasTournamentAccess(id, 'checkin'), else redirect to dashboard
+```
+
+**Rule:** A staff route under `/tournaments/:tournamentId` carries `requiresAdmin`, `requiresScorekeeper`, `requiresCheckin` or `requiresTournamentStaff`, so the router checks the `/me` membership for that tournament. Public pages set `requiresAuth: false` explicitly.
+
+**Detection:**
+```bash
+awk '/path: .\/tournaments\/:tournamentId/{p=$0} /meta:/{if(p){print p" | "$0; p=""}}' src/router/index.ts | grep "requiresAuth: true }"
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:
