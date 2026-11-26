@@ -12,8 +12,10 @@
 // credential (defence in depth; the per-tag Lambda never trusts this context alone).
 //
 // Caching: the gateway caches decisions by identity source, so configure the identity source as
-// ["$request.header.Authorization", "$context.routeKey"], or a decision for one route would be reused for another.
-// TTL 300 s (revocation then converges within 5 minutes across the gateway).
+// ["$request.header.Authorization", "$context.routeKey", "$context.path"]. Without the route key a decision for one
+// route is reused for another; without the concrete path an allow for tournament A's route template is reused for
+// tournament B (the SEC-06 check above runs on pathParameters, which the cache key would not see). TTL 300 s
+// (revocation then converges within 5 minutes across the gateway).
 import { OPERATIONS, type OperationAuthz, type OperationId } from '@courtmastr/api-schema';
 import type { Principal } from '../auth/principal';
 import type { AppDeps } from '../context';
