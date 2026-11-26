@@ -1,0 +1,323 @@
+// Local HTTP shim (ADR-001 4.7). Maps each request to an operation through the spec paths (authz.gen.ts), turns it
+// into an API Gateway HTTP API v2 event and runs the same app (middleware + handlers) in-process.
+// Also serves the local token issuer: POST /__dev/token {sub, groups?, email?, uid?} and GET /__dev/jwks.json.
+import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { OPERATIONS, type OperationAuthz, type OperationId, type RateLimit } from '@courtmastr/api-schema';
+import { createApp, type App } from '../src/app';
+import type { AppDeps } from '../src/context';
+import { connectDynamo, ensureTable, type DocumentSender } from '../src/data/table';
+import { createDeps } from '../src/deps';
+import type { ApiGatewayProxyEventV2 } from '../src/http/types';
+import type { AppLogger } from '../src/logging';
+import { routes } from '../src/routes.gen';
+import { createLocalTokenIssuer, type LocalTokenIssuer } from './auth-stub';
+
+export const DEFAULT_PORT = 3010;
+const BASE_PATH = '/v1';
+const MAX_BODY_BYTES = 1024 * 1024;
+
+interface CompiledRoute {
+  readonly operationId: OperationId;
+  readonly method: string;
+  readonly template: string;
+  readonly pattern: RegExp;
+  readonly params: readonly string[];
+  readonly literalSegments: number;
+}
+
+const compileRoutes = (): CompiledRoute[] => {
+  const operations = OPERATIONS as Record<OperationId, OperationAuthz>;
+  return (Object.keys(operations) as OperationId[])
+    .map((operationId) => {
+      const { method, path } = operations[operationId];
+      const params: string[] = [];
+      const segments = path.split('/').filter(Boolean);
+      const source = segments
+        .map((segment) => {
+          const param = /^\{([A-Za-z0-9_]+)\}$/.exec(segment);
+          if (param) {
+            params.push(param[1]);
+            return '([^/]+)';
+          }
+          return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        })
+        .join('/');
+      return {
+        operationId,
+        method,
+        template: path,
+        pattern: new RegExp(`^/${source}/?$`),
+        params,
+        literalSegments: segments.length - params.length,
+      };
+    })
+    // Literal segments win over parameters (e.g. /matches/consistency-check over /matches/{matchId}).
+    .sort((a, b) => b.literalSegments - a.literalSegments);
+};
+
+const ROUTES = compileRoutes();
+
+export interface RouteMatch {
+  readonly route: CompiledRoute;
+  readonly pathParameters: Record<string, string>;
+}
+
+/** Finds the operation for a method + path (without the /v1 stage prefix). `methodMismatch` when only the path matches. */
+export const matchRoute = (method: string, path: string): RouteMatch | 'not-found' | 'method-not-allowed' => {
+  let pathMatched = false;
+  for (const route of ROUTES) {
+    const m = route.pattern.exec(path);
+    if (!m) continue;
+    pathMatched = true;
+    if (route.method !== method) continue;
+    const pathParameters: Record<string, string> = {};
+    try {
+      route.params.forEach((name, i) => {
+        pathParameters[name] = decodeURIComponent(m[i + 1]);
+      });
+    } catch {
+      return 'not-found';
+    }
+    return { route, pathParameters };
+  }
+  return pathMatched ? 'method-not-allowed' : 'not-found';
+};
+
+const readBody = (req: IncomingMessage): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error('body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+
+const sendJson = (res: ServerResponse, status: number, body: unknown, contentType = 'application/json'): void => {
+  res.writeHead(status, { 'content-type': contentType });
+  res.end(JSON.stringify(body));
+};
+
+const problem = (res: ServerResponse, status: number, code: string, title: string): void =>
+  sendJson(res, status, { type: `https://api.courtmastr.app/problems/${code.toLowerCase().replace(/_/g, '-')}`, title, status, code }, 'application/problem+json');
+
+/** Builds the API Gateway HTTP API (payload 2.0) event, as the real gateway would for this route. */
+export const toEvent = (req: IncomingMessage, url: URL, match: RouteMatch, body: Buffer): ApiGatewayProxyEventV2 => {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value === undefined) continue;
+    headers[name.toLowerCase()] = Array.isArray(value) ? value.join(',') : value;
+  }
+  const query: Record<string, string> = {};
+  for (const [name, value] of url.searchParams) query[name] = name in query ? `${query[name]},${value}` : value;
+  const routeKey = `${match.route.method} ${match.route.template}`;
+  const now = Date.now();
+  return {
+    version: '2.0',
+    routeKey,
+    rawPath: url.pathname,
+    rawQueryString: url.search.replace(/^\?/, ''),
+    headers,
+    queryStringParameters: Object.keys(query).length > 0 ? query : undefined,
+    pathParameters: Object.keys(match.pathParameters).length > 0 ? match.pathParameters : undefined,
+    body: body.length > 0 ? body.toString('utf8') : undefined,
+    isBase64Encoded: false,
+    requestContext: {
+      requestId: randomUUID(),
+      routeKey,
+      stage: 'v1',
+      timeEpoch: now,
+      time: new Date(now).toISOString(),
+      http: {
+        method: match.route.method,
+        path: url.pathname,
+        protocol: `HTTP/${req.httpVersion}`,
+        sourceIp: req.socket.remoteAddress ?? '127.0.0.1',
+        userAgent: req.headers['user-agent'],
+      },
+    },
+  };
+};
+
+export interface DevServerOptions {
+  readonly app: App;
+  readonly issuer: LocalTokenIssuer;
+  readonly logger?: AppLogger;
+  /** Enables POST /__dev/orgs (org bootstrap for the seed until the org routes exist, E5). */
+  readonly deps?: AppDeps;
+}
+
+/**
+ * POST /__dev/orgs {id, name, slug, adminUserId}: writes an org and its first org admin membership directly.
+ * Dev-only stand-in for createOrg/addOrgMember (E5); the seed needs an org before it can create tournaments.
+ */
+const bootstrapOrg = async (deps: AppDeps, raw: unknown): Promise<{ status: number; body: unknown }> => {
+  const input = (raw ?? {}) as { id?: unknown; name?: unknown; slug?: unknown; adminUserId?: unknown };
+  const idOk = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+  if (!idOk(input.id) || !idOk(input.adminUserId) || typeof input.name !== 'string' || typeof input.slug !== 'string' || !/^[a-z0-9-]{1,64}$/.test(input.slug)) {
+    return { status: 400, body: { code: 'INVALID_ORG', title: 'Bad Request', status: 400 } };
+  }
+  const now = deps.clock.now().toISOString();
+  if (!(await deps.repos.orgs.get(input.id))) {
+    await deps.repos.orgs.create({ id: input.id, name: input.name, slug: input.slug, createdBy: input.adminUserId, now });
+  }
+  await deps.repos.memberships.putOrgMember({ orgId: input.id, userId: input.adminUserId, role: 'admin', addedBy: input.adminUserId, now });
+  deps.membershipCache.clear();
+  return { status: 201, body: { id: input.id, adminUserId: input.adminUserId } };
+};
+
+export const createRequestListener =
+  (options: DevServerOptions) =>
+  async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const method = (req.method ?? 'GET').toUpperCase();
+
+      if (url.pathname === '/__dev/jwks.json' && method === 'GET') return sendJson(res, 200, options.issuer.jwks);
+      if (url.pathname === '/__dev/token' && method === 'POST') {
+        let parsed: { sub?: unknown; groups?: unknown; email?: unknown; uid?: unknown };
+        try {
+          parsed = JSON.parse((await readBody(req)).toString('utf8') || '{}') as typeof parsed;
+        } catch {
+          return problem(res, 400, 'MALFORMED_JSON', 'Bad Request');
+        }
+        if (typeof parsed.sub !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(parsed.sub)) return problem(res, 400, 'INVALID_SUB', 'Bad Request');
+        const groups = Array.isArray(parsed.groups) ? parsed.groups.filter((g): g is string => typeof g === 'string') : [];
+        const token = options.issuer.issue({
+          sub: parsed.sub,
+          groups,
+          email: typeof parsed.email === 'string' ? parsed.email : undefined,
+          uid: typeof parsed.uid === 'string' ? parsed.uid : undefined,
+        });
+        return sendJson(res, 200, { accessToken: token, tokenType: 'Bearer', expiresIn: 3600 });
+      }
+
+      if (url.pathname === '/__dev/orgs' && method === 'POST' && options.deps) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        } catch {
+          return problem(res, 400, 'MALFORMED_JSON', 'Bad Request');
+        }
+        const result = await bootstrapOrg(options.deps, parsed);
+        return sendJson(res, result.status, result.body);
+      }
+
+      if (url.pathname !== BASE_PATH && !url.pathname.startsWith(`${BASE_PATH}/`)) return problem(res, 404, 'ROUTE_NOT_FOUND', 'Not Found');
+      const match = matchRoute(method, url.pathname.slice(BASE_PATH.length) || '/');
+      if (match === 'not-found') return problem(res, 404, 'ROUTE_NOT_FOUND', 'Not Found');
+      if (match === 'method-not-allowed') return problem(res, 405, 'METHOD_NOT_ALLOWED', 'Method Not Allowed');
+
+      let body: Buffer;
+      try {
+        body = await readBody(req);
+      } catch {
+        return problem(res, 413, 'PAYLOAD_TOO_LARGE', 'Payload Too Large');
+      }
+      const result = await options.app.handle(toEvent(req, url, match, body));
+      res.writeHead(result.statusCode, result.headers ?? {});
+      res.end(result.body === undefined ? undefined : result.isBase64Encoded ? Buffer.from(result.body, 'base64') : result.body);
+    } catch (err) {
+      options.logger?.error('dev server failure', { error: (err as Error).message });
+      if (!res.headersSent) problem(res, 500, 'INTERNAL_ERROR', 'Internal Server Error');
+      else res.end();
+    }
+  };
+
+export interface LocalRuntimeOptions {
+  /** DynamoDB Local endpoint (e.g. http://localhost:8000). Omitted: the in-process fake. */
+  readonly ddbEndpoint?: string;
+  readonly tableName?: string;
+  /** A ready client (tests inject the fake directly). Takes precedence over ddbEndpoint. */
+  readonly client?: DocumentSender;
+  readonly issuerUrl?: string;
+  readonly logger?: AppLogger;
+  readonly rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>;
+  readonly clock?: AppDeps['clock'];
+}
+
+export interface LocalRuntime {
+  readonly app: App;
+  readonly deps: AppDeps;
+  readonly issuer: LocalTokenIssuer;
+  readonly client: DocumentSender;
+  readonly tableName: string;
+  readonly storage: 'dynamodb-local' | 'in-process-fake';
+}
+
+/** Wires the app against DynamoDB Local or the fake, with the local issuer, and bootstraps the table. */
+export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Promise<LocalRuntime> => {
+  const tableName = options.tableName ?? 'courtmastr-dev';
+  let client = options.client;
+  let storage: LocalRuntime['storage'] = 'in-process-fake';
+  if (!client && options.ddbEndpoint) {
+    client = connectDynamo({ endpoint: options.ddbEndpoint }).client;
+    storage = 'dynamodb-local';
+  } else if (!client) {
+    const { createFakeDocumentClient } = await import('@courtmastr/ddb-local-fake');
+    client = createFakeDocumentClient();
+  } else if (options.ddbEndpoint) {
+    storage = 'dynamodb-local';
+  }
+  await ensureTable(client, tableName);
+  const issuer = createLocalTokenIssuer(options.issuerUrl ?? `http://localhost:${DEFAULT_PORT}/__dev`);
+  const deps = createDeps({
+    client,
+    tableName,
+    accessTokens: issuer.verifier(),
+    logger: options.logger,
+    rateLimitOverrides: options.rateLimitOverrides,
+    clock: options.clock,
+  });
+  return { app: createApp(deps, routes), deps, issuer, client, tableName, storage };
+};
+
+export interface RunningServer {
+  readonly server: Server;
+  readonly url: string;
+  close(): Promise<void>;
+}
+
+export const listen = (listener: ReturnType<typeof createRequestListener>, port = DEFAULT_PORT, host = '127.0.0.1'): Promise<RunningServer> =>
+  new Promise((resolve, reject) => {
+    const server = createServer((req, res) => {
+      void listener(req, res);
+    });
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      const address = server.address() as AddressInfo;
+      resolve({
+        server,
+        url: `http://${host}:${address.port}`,
+        close: () => new Promise((done, fail) => server.close((err) => (err ? fail(err) : done()))),
+      });
+    });
+  });
+
+/**
+ * Safety rails (ADR-001 4.7): refuse to run in production, against a non-local DynamoDB endpoint, or with AWS
+ * credentials for a real account in the environment.
+ */
+export const assertLocalEnvironment = (env: NodeJS.ProcessEnv): void => {
+  if (env.NODE_ENV === 'production') throw new Error('The local API runner refuses to start with NODE_ENV=production.');
+  const endpoint = env.DDB_ENDPOINT;
+  if (endpoint) {
+    const host = new URL(endpoint).hostname;
+    if (!['localhost', '127.0.0.1', '::1', '[::1]', 'dynamodb-local', 'ddb-local'].includes(host)) {
+      throw new Error(`DDB_ENDPOINT must point at DynamoDB Local (localhost), not ${host}.`);
+    }
+  }
+  const key = env.AWS_ACCESS_KEY_ID ?? '';
+  if (/^(AKIA|ASIA)/.test(key) || env.AWS_PROFILE || env.AWS_SESSION_TOKEN) {
+    throw new Error('Unset AWS credentials (AWS_ACCESS_KEY_ID/AWS_PROFILE/AWS_SESSION_TOKEN) before running the local API.');
+  }
+};
