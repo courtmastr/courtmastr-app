@@ -60,6 +60,8 @@ jobs:
           fi
 
           changed_files="$(git diff --name-only "$base_sha" "$head_sha")"
+          # Here-strings, not printf | grep -q: grep -q exits on the first match, and on a large diff printf then gets
+          # SIGPIPE, which pipefail turns into a false condition and silently skips CI.
           printf 'Changed files:\n%s\n' "$changed_files"
 
           metadata_only_pattern='^(package\.json|package-lock\.json|docs/deployment/LAST_DEPLOY\.md|docs/releases/.*|docs/testing/TEST_CATALOG\.md|docs/testing/TEST_CATALOG\.html|docs/testing/test-run-summary\.json)$'
@@ -76,13 +78,13 @@ jobs:
           fi
 
           metadata_files_only=true
-          if [[ -n "$changed_files" ]] && printf '%s\n' "$changed_files" | grep -qvE "$metadata_only_pattern"; then
+          if [[ -n "$changed_files" ]] && grep -qvE "$metadata_only_pattern" <<< "$changed_files"; then
             metadata_files_only=false
           fi
 
           if [[ ( "$is_release_metadata_pr" == "true" || "$is_release_metadata_push" == "true" ) && "$metadata_files_only" == "true" ]]; then
             ci_mode="metadata"
-          elif printf '%s\n' "$changed_files" | grep -qE '^(src/|functions/|public/|tests/|api/|packages/|services/|e2e/|scripts/api/|scripts/seed/|index\.html$|vite\.config\.|vitest\.config\.|playwright\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.|\.github/workflows/ci-cd\.yml$)'; then
+          elif grep -qE '^(src/|functions/|public/|tests/|api/|packages/|services/|e2e/|scripts/api/|scripts/seed/|index\.html$|vite\.config\.|vitest\.config\.|playwright\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.|\.github/workflows/ci-cd\.yml$)' <<< "$changed_files"; then
             ci_mode="full"
           fi
 
@@ -99,7 +101,7 @@ jobs:
             exit 0
           fi
 
-          if printf '%s\n' "$changed_files" | grep -qE '^(src/|functions/|public/|index\.html$|vite\.config\.|vitest\.config\.|tsconfig|package\.json$|package-lock\.json$|firebase\.json$|\.firebaserc$|firestore\.rules$|firestore\.indexes\.json$|storage\.rules$)'; then
+          if grep -qE '^(src/|functions/|public/|index\.html$|vite\.config\.|vitest\.config\.|tsconfig|package\.json$|package-lock\.json$|firebase\.json$|\.firebaserc$|firestore\.rules$|firestore\.indexes\.json$|storage\.rules$)' <<< "$changed_files"; then
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_deploy=false" >> "$GITHUB_OUTPUT"
