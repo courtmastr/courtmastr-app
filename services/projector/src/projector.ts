@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { TournamentRepository, type AppLogger, type Table } from '@courtmastr/services-api';
 import { buildReadModels, validateReadModels, type ValidationFailure } from './build';
+import { writeOrgEvents } from './org-events';
 import { loadTournamentSource } from './source';
 import type { PublicObjectStore } from './store';
 
@@ -12,6 +13,8 @@ import type { PublicObjectStore } from './store';
 export interface TableChange {
   /** The stream record's SequenceNumber (Lambda path): what a batch item failure names. */
   readonly sequenceNumber?: string;
+  /** When the change was written (the stream record's ApproximateCreationDateTime, ISO 8601). */
+  readonly createdAt?: string;
   readonly keys: Record<string, unknown>;
   readonly newImage?: Record<string, unknown>;
   readonly oldImage?: Record<string, unknown>;
@@ -155,6 +158,7 @@ export class Projector {
 
   /** Lambda path: one rebuild per tournament in the batch (the stream batching window does the coalescing). */
   async handleBatch(changes: readonly TableChange[]): Promise<RebuildResult[]> {
+    await writeOrgEvents(this.options.table, changes, this.now());
     const out: RebuildResult[] = [];
     for (const request of await this.requestsFor(changes)) out.push(await this.rebuild(request));
     return out;
@@ -165,6 +169,14 @@ export class Projector {
    * the batch; its changes come back in `failed` so the handler can report them as batch item failures.
    */
   async handleBatchIsolated(changes: readonly TableChange[]): Promise<{ results: RebuildResult[]; failed: TableChange[] }> {
+    // The org change feed (ARCH-09) comes first: if it cannot be written the whole batch is redelivered (its items
+    // are keyed by the stream record, so a retry rewrites the same events), and rebuilds are idempotent.
+    try {
+      await writeOrgEvents(this.options.table, changes, this.now());
+    } catch (err) {
+      this.options.logger?.error('org event write failed', { error: (err as Error).message });
+      return { results: [], failed: [...changes] };
+    }
     const results: RebuildResult[] = [];
     const failedTournaments = new Set<string>();
     const orgRequests = await this.orgRequests(changes, coalesceRequests(changes));
@@ -190,6 +202,11 @@ export class Projector {
 
   /** Local path: debounced, coalesced per tournament. */
   notify(changes: readonly TableChange[]): void {
+    const events: Promise<void> = writeOrgEvents(this.options.table, changes, this.now())
+      .then(() => undefined)
+      .catch((err: unknown) => this.options.logger?.error('org event write failed', { error: (err as Error).message }))
+      .finally(() => this.expanding.delete(events));
+    this.expanding.add(events);
     const requests = coalesceRequests(changes);
     for (const request of requests) this.schedule(request);
     if (!changes.some((c) => orgIdOf(c) !== null)) return;

@@ -1,13 +1,17 @@
-// API Gateway HTTP API Lambda REQUEST authorizer for the routes that accept a volunteer session (ADR-001 4.4):
-// HTTP APIs attach one authorizer per route, so the routes whose `security` lists volunteerSession use this one, and it
-// accepts Cognito access tokens (aws-jwt-verify) as well as volunteer and kiosk session tokens. JWT-only routes use the
-// built-in JWT authorizer instead.
+// API Gateway HTTP API Lambda REQUEST authorizer for the routes that accept a volunteer session or a partner API key
+// (ADR-001 4.4, INT-01): HTTP APIs attach one authorizer per route, so the routes whose `security` lists
+// volunteerSession or partnerKey use this one, and it accepts Cognito access tokens (aws-jwt-verify) as well as
+// volunteer and kiosk session tokens and partner keys. JWT-only routes use the built-in JWT authorizer instead, which
+// refuses a partner key at the gateway.
 //
 // It rejects before any handler compute runs (SEC-13):
 //   - missing, malformed, expired, revoked (pinRevision bump) or signed-out (no VSESS item) volunteer tokens;
 //   - a volunteer token whose tournament is not the path tournament (SEC-06);
 //   - a kiosk token on anything but /tournaments/{id}/kiosk/* and its own /volunteer-sessions/* routes (SEC-08);
-//   - a volunteer token whose role/mode matches none of the operation's volunteer:* terms.
+//   - a volunteer token whose role/mode matches none of the operation's volunteer:* terms;
+//   - an unknown, revoked, rotated-out or malformed partner key, and a partner key whose scope matches none of the
+//     operation's partner:* terms (a `read` key on a write route).
+// Whether a partner key's org owns the addressed tournament needs the table, like the membership terms.
 // Membership-based terms still need the table, so they are left to the authz middleware, which re-verifies the
 // credential (defence in depth; the per-tag Lambda never trusts this context alone).
 //
@@ -15,9 +19,11 @@
 // ["$request.header.Authorization", "$context.routeKey", "$context.path"]. Without the route key a decision for one
 // route is reused for another; without the concrete path an allow for tournament A's route template is reused for
 // tournament B (the SEC-06 check above runs on pathParameters, which the cache key would not see). TTL 300 s
-// (revocation then converges within 5 minutes across the gateway).
+// (revocation then converges within 5 minutes across the gateway). That window never reaches data: the API function
+// verifies the credential again on every request, so a revoked or rotated-out partner key (or volunteer session) is
+// answered 401 by the handler chain immediately, even while a cached gateway allow still exists.
 import { OPERATIONS, type OperationAuthz, type OperationId } from '@courtmastr/api-schema';
-import type { Principal } from '../auth/principal';
+import { isPartnerTerm, partnerScopeMeets, type Principal } from '../auth/principal';
 import type { AppDeps } from '../context';
 import { ID_PATTERN } from '../data/keys';
 import { isApiError } from '../http/problem';
@@ -84,6 +90,13 @@ export const decideAccess = async (input: AuthorizerRequest, deps: AppDeps): Pro
       },
     };
   }
+  if (principal.kind === 'partner') {
+    // The scope must fit a partner term of the operation; the org check is left to the authz middleware.
+    const terms = operation.authz.anyOf as readonly string[];
+    const fits = terms.some((term) => isPartnerTerm(term) && (term !== 'partner:read' || operation.method === 'GET') && partnerScopeMeets(principal.scope, term));
+    if (!fits) return deny('operation does not accept this partner scope');
+    return { isAuthorized: true, context: { principal: 'partner', credentialId: principal.credentialId, orgId: principal.orgId, scope: principal.scope } };
+  }
   if (principal.kind !== 'volunteer') return deny('no credential');
 
   const pathTournament = input.pathParameters?.tournamentId;
@@ -122,7 +135,11 @@ export interface HttpApiAuthorizerEvent {
   readonly requestContext?: { readonly requestId?: string; readonly http?: { readonly sourceIp?: string } };
 }
 
-/** Simple-response adapter (enableSimpleResponses: true). Never throws: an internal failure is a deny. */
+/**
+ * Simple-response adapter (enableSimpleResponses: true). A completed decision is returned (allow or deny, both cached
+ * by the gateway for the TTL). An internal failure (DynamoDB, SSM) is thrown instead (A-04): the gateway answers 500
+ * and caches nothing, so a blip never locks a scorer or a partner key out for the cache TTL.
+ */
 export const createRequestAuthorizer =
   (deps: AppDeps) =>
   async (event: HttpApiAuthorizerEvent): Promise<{ isAuthorized: boolean; context?: AuthorizerContext }> => {
@@ -141,6 +158,6 @@ export const createRequestAuthorizer =
       return { isAuthorized: false };
     } catch (err) {
       deps.logger.error('authorizer failure', { error: err instanceof Error ? err.message : String(err) });
-      return { isAuthorized: false };
+      throw err;
     }
   };

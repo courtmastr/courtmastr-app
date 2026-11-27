@@ -3,7 +3,9 @@
 //   ADD n :1  SET expiresAt = :windowEnd + 3600
 //   CONDITION attribute_not_exists(n) OR n < :limit
 // The bucket is the operationId; the subject follows the spec's `key` (sub, session, credential, credential+ip,
-// tournament, ip). Over the limit -> 429 with Retry-After.
+// tournament, ip, partner). Over the limit -> 429 with Retry-After.
+// Partner keys (INT-02, #232) additionally get one quota per credential across all operations (bucket `partnerKey`,
+// subject `partner:<credentialId>`), so one partner cannot starve the others; no other caller touches that counter.
 import { createHash } from 'node:crypto';
 import type { OperationId, RateLimit } from '@courtmastr/api-schema';
 import { principalScope, type Principal } from '../auth/principal';
@@ -30,6 +32,9 @@ export const rateLimitSubject = (key: string, principal: Principal, request: Api
       return credential === ip ? ip : `${credential}:${ip}`;
     case 'tournament':
       return request.pathParams.tournamentId ? `t:${request.pathParams.tournamentId}` : credential;
+    case 'partner':
+      // Per credential. Any other caller falls back to its own credential scope (never a shared subject).
+      return principal.kind === 'partner' ? `partner:${principal.credentialId}` : credential;
     case 'ip':
       return ip;
     default:
@@ -44,8 +49,48 @@ export const effectiveRateLimit = (operationId: OperationId, specLimit: RateLimi
   return specLimit;
 };
 
+/** Default quota of one partner credential: 600 requests per minute over all operations. */
+export const PARTNER_RATE_LIMIT: RateLimit = { key: 'partner', limit: 600, windowSeconds: 60 };
+/** The counter bucket of the per-credential partner quota (not an operationId, so it never collides with one). */
+export const PARTNER_RATE_BUCKET = 'partnerKey';
+
+/** Days a partner usage counter is kept (TTL). */
+export const PARTNER_USAGE_RETENTION_DAYS = 400;
+
+/**
+ * Counts one partner request on the credential's daily usage item (#232): `requests`, or `throttled` when the quota
+ * refused it. Best effort: a failed counter write is logged and never fails the request.
+ */
+export const recordPartnerUsage = async (credentialId: string, outcome: 'requests' | 'throttled', deps: AppDeps): Promise<void> => {
+  const now = deps.clock.now();
+  const day = now.toISOString().slice(0, 10);
+  try {
+    await deps.table.update({
+      Key: { ...keys.partnerUsage(credentialId, day) },
+      UpdateExpression: 'ADD #n :one SET #exp = if_not_exists(#exp, :exp), #type = :type, #day = :day',
+      ExpressionAttributeNames: { '#n': outcome, '#exp': 'expiresAt', '#type': 'type', '#day': 'day' },
+      ExpressionAttributeValues: { ':one': 1, ':exp': Math.floor(now.getTime() / 1000) + PARTNER_USAGE_RETENTION_DAYS * 86400, ':type': 'PartnerUsage', ':day': day },
+    });
+  } catch (err) {
+    deps.logger.warn('partner usage counter write failed', { credentialId, error: err instanceof Error ? err.message : String(err) });
+  }
+};
+
+/** The per-credential quota of a partner principal, and its daily usage counter; no-op for every other caller. */
+export const enforcePartnerQuota = async (principal: Principal, request: ApiRequest, deps: AppDeps): Promise<void> => {
+  if (principal.kind !== 'partner') return;
+  const limit = deps.partnerRateLimit === undefined ? PARTNER_RATE_LIMIT : deps.partnerRateLimit;
+  try {
+    await enforceRateLimit(PARTNER_RATE_BUCKET, limit, principal, request, deps);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 429) await recordPartnerUsage(principal.credentialId, 'throttled', deps);
+    throw err;
+  }
+  await recordPartnerUsage(principal.credentialId, 'requests', deps);
+};
+
 export const enforceRateLimit = async (
-  operationId: OperationId,
+  operationId: OperationId | typeof PARTNER_RATE_BUCKET,
   limit: RateLimit | null,
   principal: Principal,
   request: ApiRequest,

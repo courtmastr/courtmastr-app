@@ -62,9 +62,16 @@ export interface Harness {
   exchangePin(input: { tournamentId: string; role: 'scorekeeper' | 'checkin'; pin: string; mode?: 'staff' | 'kiosk'; ip?: string }): Promise<ApiResult>;
   /** A volunteer session token (201 expected). */
   volunteer(tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string, options?: { mode?: 'staff' | 'kiosk'; ip?: string }): Promise<string>;
+  /** A partner API key of `orgId`, created by its org admin through createPartnerCredential (201 expected). */
+  partnerKey(admin: TestUser, orgId: string, scope: 'read' | 'sync' | 'manage', name?: string): Promise<PartnerKey>;
   /** Every item in the table (in-process fake or DynamoDB Local). */
   scanTable(): Promise<Record<string, unknown>[]>;
   close(): Promise<void>;
+}
+
+export interface PartnerKey {
+  readonly id: string;
+  readonly token: string;
 }
 
 export interface TestUser {
@@ -74,7 +81,7 @@ export interface TestUser {
 }
 
 export const startHarness = async (
-  options: { rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>; realtime?: LocalRealtimeOptions } = {},
+  options: { rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>; partnerRateLimit?: RateLimit | null; realtime?: LocalRealtimeOptions } = {},
 ): Promise<Harness> => {
   const prefix = `t${randomUUID().slice(0, 8)}`;
   const clock = new TestClock();
@@ -91,6 +98,7 @@ export const startHarness = async (
     metrics,
     clock,
     rateLimitOverrides: options.rateLimitOverrides,
+    partnerRateLimit: options.partnerRateLimit,
     scryptCost: TEST_SCRYPT_COST,
     realtime: options.realtime,
   });
@@ -194,6 +202,12 @@ export const startHarness = async (
     return (res.body as { sessionToken: string }).sessionToken;
   };
 
+  const partnerKey = async (admin: TestUser, orgId: string, scope: 'read' | 'sync' | 'manage', name = `partner-${scope}`): Promise<PartnerKey> => {
+    const res = await call<{ credential: { id: string }; token: string }>('POST', `/v1/orgs/${orgId}/partner-credentials`, { token: admin.token, body: { name, scope } });
+    if (res.status !== 201) throw new Error(`partner credential: ${res.status} ${JSON.stringify(res.body)}`);
+    return { id: res.body.credential.id, token: res.body.token };
+  };
+
   const scanTable = async (): Promise<Record<string, unknown>[]> => {
     const items: Record<string, unknown>[] = [];
     let start: Record<string, unknown> | undefined;
@@ -214,7 +228,7 @@ export const startHarness = async (
     if (endpoint) await runtime.client.send(new DeleteTableCommand({ TableName: runtime.tableName }));
   };
 
-  return { runtime, server, clock, logger, metrics, prefix, call, token, user, org, tournament, addMember, refreshToken, setPin, exchangePin, volunteer, scanTable, close };
+  return { runtime, server, clock, logger, metrics, prefix, call, token, user, org, tournament, addMember, refreshToken, setPin, exchangePin, volunteer, partnerKey, scanTable, close };
 };
 
 export const uuid = (): string => randomUUID();

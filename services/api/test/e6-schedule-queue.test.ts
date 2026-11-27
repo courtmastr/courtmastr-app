@@ -95,6 +95,17 @@ describe('schedule', () => {
     const publishedPage = expectStatus(await h.call<{ items: MatchView[] }>('GET', `${base()}/schedule?categoryId=${ws.categoryId}&scheduleStatus=published&limit=100`, { token: owner.token }), 200).body;
     expect(publishedPage.items).toHaveLength(6);
     expect(publishedPage.items.every((m) => typeof m.publishedAt === 'string')).toBe(true);
+    // ARCH-10: the published schedule as coarse court blocks, one per court for back-to-back matches.
+    const blocks = expectStatus(
+      await h.call<{ items: { courtId: string; startAt: string; endAt: string; matchCount: number }[] }>('GET', `${base()}/court-blocks?padMinutes=10`, { token: owner.token }),
+      200,
+    ).body.items;
+    // The generator plans times, not courts, so every court of the tournament is held for the planned window.
+    expect([c1, c2].every((c) => blocks.some((b) => b.courtId === c))).toBe(true);
+    expect(blocks.filter((b) => b.courtId === c1).reduce((n, b) => n + b.matchCount, 0)).toBe(6);
+    expect(blocks.every((b) => b.startAt === new Date(Date.parse('2026-12-05T09:00:00Z') - 10 * 60_000).toISOString())).toBe(true);
+    const split = expectStatus(await h.call<{ items: unknown[] }>('GET', `${base()}/court-blocks?padMinutes=0&mergeGapMinutes=0`, { token: owner.token }), 200).body.items;
+    expect(split.length).toBeGreaterThanOrEqual(blocks.length);
     const nothingLeft = await h.call<Problem>('POST', `${base()}/schedule/publish`, { token: owner.token, body: { categoryIds: [ws.categoryId], scheduleVersion: generated.scheduleVersion }, headers: cmd() });
     expect(nothingLeft.body.code).toBe('NO_DRAFT_SCHEDULE');
 

@@ -7,6 +7,9 @@
 //   scopedPrefixes: term prefixes that are scoped to a resource; they need `resource`, or `notes` that say how scope is derived
 //   resourceKinds:  allowed `resource` kinds (the part before ':')
 //   volunteerPrefix / volunteerScheme / userScheme: security scheme coupling
+//   partnerPrefix / partnerScheme / partnerReadTerm / partnerWriteTerms / partnerResourceKinds / partnerForbiddenPaths:
+//                   partner API keys (INT-02): scheme coupling, read on GET only, write on writes only, an org or
+//                   tournament resource, and paths where no partner term may ever appear
 import {
   isObject,
   isPublicPath,
@@ -69,14 +72,41 @@ export default (operation, options, context) => {
   if (options.volunteerScheme && credentialed.some((t) => t.startsWith(volunteerPrefix)) && !schemes.has(options.volunteerScheme)) {
     report(`A ${volunteerPrefix}* term requires the "${options.volunteerScheme}" security scheme on this operation.`, [...context.path, 'security']);
   }
-  if (options.userScheme && credentialed.some((t) => !t.startsWith(volunteerPrefix)) && !schemes.has(options.userScheme)) {
+  const partnerPrefix = options.partnerPrefix ?? 'partner:';
+  const isPartnerTerm = (t) => t.startsWith(partnerPrefix);
+  const isUserTerm = (t) => !t.startsWith(volunteerPrefix) && !isPartnerTerm(t);
+  if (options.userScheme && credentialed.some(isUserTerm) && !schemes.has(options.userScheme)) {
     report(`A non-volunteer authz term requires the "${options.userScheme}" security scheme on this operation.`, [...context.path, 'security']);
+  }
+  const partnerTerms = credentialed.filter(isPartnerTerm);
+  if (options.partnerScheme) {
+    const { method } = operationLocation(context);
+    if (partnerTerms.length > 0 && !schemes.has(options.partnerScheme)) {
+      report(`A ${partnerPrefix}* term requires the "${options.partnerScheme}" security scheme on this operation.`, [...context.path, 'security']);
+    }
+    if (schemes.has(options.partnerScheme) && partnerTerms.length === 0) {
+      report(`Security scheme "${options.partnerScheme}" is accepted, but no ${partnerPrefix}* term authorizes it.`, [...context.path, 'security']);
+    }
+    if (partnerTerms.length > 0) {
+      const isRead = String(method).toLowerCase() === 'get';
+      if (partnerTerms.includes(options.partnerReadTerm) && !isRead) report(`"${options.partnerReadTerm}" is valid only on GET operations.`, [...at, 'anyOf']);
+      for (const term of options.partnerWriteTerms ?? []) {
+        if (partnerTerms.includes(term) && isRead) report(`"${term}" is valid only on write operations.`, [...at, 'anyOf']);
+      }
+      const kind = typeof authz.resource === 'string' ? authz.resource.split(':')[0] : null;
+      if (!(options.partnerResourceKinds ?? []).includes(kind)) {
+        report(`A ${partnerPrefix}* term needs a resource of kind ${(options.partnerResourceKinds ?? []).join(' or ')}.`, at);
+      }
+      const forbidden = (options.partnerForbiddenPaths ?? []).find((pattern) => new RegExp(pattern).test(path));
+      if (forbidden) report(`A ${partnerPrefix}* term is never allowed on ${path} (partner keys cannot reach ${forbidden}).`, [...at, 'anyOf']);
+      if (String(method).toLowerCase() === 'delete' && /^\/orgs\/\{[A-Za-z]+\}$/.test(path)) report('A partner key can never delete an organization.', [...at, 'anyOf']);
+    }
   }
   for (const scheme of schemes) {
     if (scheme === options.volunteerScheme && !credentialed.some((t) => t.startsWith(volunteerPrefix))) {
       report(`Security scheme "${scheme}" is accepted, but no ${volunteerPrefix}* term authorizes it.`, [...context.path, 'security']);
     }
-    if (scheme === options.userScheme && !credentialed.some((t) => !t.startsWith(volunteerPrefix))) {
+    if (scheme === options.userScheme && !credentialed.some(isUserTerm)) {
       report(`Security scheme "${scheme}" is accepted, but no user authz term authorizes it.`, [...context.path, 'security']);
     }
   }

@@ -64,7 +64,7 @@ export default defineConfig({
         // fails the whole service-worker install. scripts/aws/check-precache.mjs checks this after each AWS build.
         globIgnores: ['**/node_modules/**/*', 'bracket-test.html', 'generate-icons.html'],
         navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/^\/v1\//, /^\/__dev\//, /^\/ws/],
+        navigateFallbackDenylist: [/^\/v1\//, /^\/__dev\//, /^\/ws/, /^\/developers(\/|$)/],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
           {

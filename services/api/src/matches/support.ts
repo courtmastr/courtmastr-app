@@ -1,6 +1,7 @@
 // Shared pieces of the bracket and match commands: who the actor is, audit and activity items written inside the
 // command transaction (COR-08), match id resolution through MatchRef (AP28), and the scoring config of a match.
 import { resolveMatchScoringConfig, type CategoryScoringSource, type ScoringConfig } from '@courtmastr/domain';
+import { partnerActorId } from '../auth/principal';
 import type { RequestContext } from '../context';
 import { gsiKeys, keys } from '../data/keys';
 import { auditItem } from '../data/repositories/tournaments';
@@ -11,7 +12,10 @@ import { bracketKeys } from '../data/bracket/scope';
 import { activeBulkLease, bracketBusy, fromMatchStateItem, type MatchStateRecord } from './match-state';
 
 export interface Actor {
-  /** User id, or `vol:<sessionId>` for a volunteer scorekeeper (the same command path, ARCH-03). */
+  /**
+   * User id, `vol:<sessionId>` for a volunteer scorekeeper (the same command path, ARCH-03), or
+   * `partner-<credentialId>` for a partner API key (INT-02; `actorRole` is then the partner term that granted the call).
+   */
   readonly actorId: string;
   readonly actorRole: string;
 }
@@ -21,12 +25,20 @@ export const actorOf = (ctx: RequestContext): Actor => {
   const role = ctx.authz.grantedBy ?? 'unknown';
   if (principal.kind === 'user') return { actorId: principal.userId ?? `sub:${principal.sub}`, actorRole: role };
   if (principal.kind === 'volunteer') return { actorId: `vol:${principal.sessionId}`, actorRole: role };
+  if (principal.kind === 'partner') return { actorId: partnerActorId(principal.credentialId), actorRole: role };
   return { actorId: 'anonymous', actorRole: role };
 };
 
-/** Organizer-level grants (force overrides, corrections). Scorekeepers and volunteers are not. */
+/**
+ * Organizer-level grants (force overrides, corrections). Scorekeepers and volunteers are not; a partner key with
+ * scope `manage` is organizer-equivalent inside its org (INT-02, ARCH-02).
+ */
 export const isOrganizerLevel = (ctx: RequestContext): boolean =>
-  ctx.authz.grantedBy === 'platform:admin' || ctx.authz.grantedBy === 'org:admin' || ctx.authz.grantedBy === 'tournament:organizer';
+  ctx.authz.grantedBy === 'platform:admin' ||
+  ctx.authz.grantedBy === 'org:admin' ||
+  ctx.authz.grantedBy === 'tournament:organizer' ||
+  // A manage key is organizer-level on every route it reaches, including the ones a sync term grants.
+  (ctx.principal.kind === 'partner' && ctx.principal.scope === 'manage');
 
 export interface AuditDetails {
   readonly action: string;

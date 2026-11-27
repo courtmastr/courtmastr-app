@@ -1,6 +1,7 @@
 // Feed serializers (E5): activity entries (server-written only, SEC-12) and audit entries. Item kinds that the
 // public ActivityType enum does not name are mapped onto the closest member.
 import type { Schema } from '@courtmastr/api-types';
+import { PARTNER_ACTOR_PREFIX } from '../auth/principal';
 import type { RequestContext } from '../context';
 import { keys } from '../data/keys';
 import type { Item } from '../data/table';
@@ -87,13 +88,13 @@ const decodeLogCursor = (cursor: string, prefix: string): string => {
   throw errors.badRequest('INVALID_CURSOR', 'The cursor is not valid for this list.', [{ pointer: 'cursor', code: 'invalid' }]);
 };
 
-/** AuditLog view; actor names are resolved from the user profiles (volunteer sessions show as Volunteer). */
+/** AuditLog view; actor names are resolved from the user profiles (volunteer sessions show as Volunteer, partner keys as Partner integration). */
 export const auditPageToApi = async (ctx: RequestContext, items: readonly Item[]): Promise<Schema<'AuditLog'>[]> => {
-  const userIds = [...new Set(items.map((i) => String(i.actorId)).filter((a) => !a.startsWith('vol:') && !a.startsWith('sub:') && a !== 'anonymous'))];
+  const userIds = [...new Set(items.map((i) => String(i.actorId)).filter((a) => !a.startsWith('vol:') && !a.startsWith('sub:') && !a.startsWith(PARTNER_ACTOR_PREFIX) && a !== 'anonymous'))];
   const users = await ctx.deps.repos.users.getUsers(userIds);
   return items.map((i) => {
     const actorId = String(i.actorId);
-    const actorName = actorId.startsWith('vol:') ? 'Volunteer' : (users.get(actorId)?.displayName ?? 'Unknown');
+    const actorName = actorId.startsWith('vol:') ? 'Volunteer' : actorId.startsWith(PARTNER_ACTOR_PREFIX) ? 'Partner integration' : (users.get(actorId)?.displayName ?? 'Unknown');
     return {
       id: String(i.id),
       tournamentId: String(i.tournamentId),

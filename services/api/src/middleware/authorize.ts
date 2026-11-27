@@ -2,7 +2,7 @@
 // Default deny: an operation without an entry, an unknown term, or a resource that cannot be resolved grants nothing.
 // Authority comes only from server-owned items (membership items) and the Cognito `admin` group (SEC-01, SEC-02).
 import { AUTHZ_TERMS, type AuthzTerm, type OperationAuthz } from '@courtmastr/api-schema';
-import type { Principal, UserPrincipal, VolunteerPrincipal } from '../auth/principal';
+import { isPartnerTerm, partnerScopeMeets, type PartnerPrincipal, type PartnerTerm, type Principal, type UserPrincipal, type VolunteerPrincipal } from '../auth/principal';
 import type { AppDeps } from '../context';
 import { ID_PATTERN } from '../data/keys';
 import type { OrgMembership, TournamentMembership } from '../data/repositories';
@@ -30,6 +30,20 @@ const REGISTRATION_SELF_ROUTES: Record<string, 'registrant' | 'registrantOrPartn
   'GET /tournaments/{tournamentId}/registrations/{registrationId}': 'registrantOrPartner',
   'POST /tournaments/{tournamentId}/registrations/{registrationId}/withdraw': 'registrant',
 };
+
+/**
+ * Routes no partner key is ever granted on, whatever an operation's `anyOf` lists (INT-02, the same belt and braces
+ * as the kiosk rule below): memberships, partner credentials, volunteer PINs and sessions, kiosk routes, every
+ * platform-level or caller-owned collection, and deleting an organization.
+ */
+export const PARTNER_FORBIDDEN_ROUTES: readonly RegExp[] = [
+  /\/members(\/|$)/,
+  /\/partner-credentials(\/|$)/,
+  /\/volunteer-access(\/|$)/,
+  /\/kiosk\//,
+  /^[A-Z]+ \/(admin|users|me|volunteer-sessions|operations|merge-requests|reviews|bug-reports|uploads|players|public)(\/|$)/,
+  /^DELETE \/orgs\/\{orgId\}$/,
+];
 
 /** Resolves `tournament:{tournamentId}` or `org:{body.orgId}` against validated path params and body. */
 export const resolveResource = (template: string | null, request: ApiRequest): ResourceRef | null => {
@@ -82,6 +96,26 @@ export class AuthzContext {
   private volunteerInScope(principal: VolunteerPrincipal): boolean {
     if (this.resource) return this.resource.kind === 'tournament' && principal.tournamentId === this.resource.id;
     return this.resourceTemplate === null && SESSION_SCOPED_ROUTE.test(this.request.routeKey);
+  }
+
+  /**
+   * `partner:read` / `partner:sync` / `partner:manage` (INT-02, ARCH-02). Granted only when all of these hold:
+   *   - the term fits the method (`partner:read` on GET only) and the credential's scope (scopes are ordered
+   *     read < sync < manage, and a term is met by its own scope and every wider one);
+   *   - the route is not one of PARTNER_FORBIDDEN_ROUTES;
+   *   - the operation's resource is an org or a tournament, and the org that owns it is the credential's org.
+   * A tournament of another org, an unknown tournament and an operation without such a resource all grant nothing,
+   * so the caller gets the same 403 a user of another org gets.
+   */
+  private async partnerSatisfies(principal: PartnerPrincipal, term: PartnerTerm): Promise<boolean> {
+    const method = this.request.routeKey.split(' ')[0];
+    if (term === 'partner:read' && method !== 'GET') return false;
+    if (!partnerScopeMeets(principal.scope, term)) return false;
+    if (PARTNER_FORBIDDEN_ROUTES.some((route) => route.test(this.request.routeKey))) return false;
+    const kind = this.resource?.kind;
+    if (kind !== 'org' && kind !== 'tournament') return false;
+    const orgId = await this.resourceOrgId();
+    return orgId !== null && orgId === principal.orgId;
   }
 
   get user(): UserPrincipal | null {
@@ -221,6 +255,10 @@ export class AuthzContext {
 
   async satisfies(term: AuthzTerm): Promise<boolean> {
     const principal = this.principal;
+    // A partner key holds no user, membership or volunteer authority: only the partner terms can grant it anything.
+    if (principal.kind === 'partner') {
+      return isPartnerTerm(term) ? this.partnerSatisfies(principal, term) : false;
+    }
     switch (term) {
       case 'public':
         return true;
@@ -264,6 +302,11 @@ export class AuthzContext {
           this.volunteerInScope(principal) &&
           (KIOSK_ROUTE.test(this.request.routeKey) || SESSION_SCOPED_ROUTE.test(this.request.routeKey))
         );
+      case 'partner:read':
+      case 'partner:sync':
+      case 'partner:manage':
+        // Only a partner principal (handled above) can hold a partner term.
+        return false;
       default:
         // public-ticket is a WebSocket-only credential; anything else is unknown. Default deny.
         return false;

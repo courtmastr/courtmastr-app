@@ -9,6 +9,7 @@ import { IntegrationUnavailable, LOCAL_WORKSPACE_CONFIG, type BugReportForwarder
 import { createLogger, type AppLogger } from './logging';
 import { metricsFromEnv, type MetricsSink } from './metrics';
 import { MembershipCache } from './middleware/membership-cache';
+import { PartnerCredentials, type PartnerKeyVerifier } from './partner/credentials';
 import type { SecretProvider } from './secrets';
 import { DEFAULT_SCRYPT_COST, createPinHasher, type ScryptCost } from './volunteer/pin';
 import { VolunteerSessions } from './volunteer/sessions';
@@ -19,6 +20,9 @@ export interface DepsOptions {
   readonly accessTokens: AccessTokenVerifier;
   /** Overrides the real volunteer session verifier (unit tests only). */
   readonly volunteerTokens?: VolunteerTokenVerifier;
+  /** Overrides the table-backed partner key verifier (unit tests only). */
+  readonly partnerKeys?: PartnerKeyVerifier;
+  readonly partnerRateLimit?: AppDeps['partnerRateLimit'];
   readonly clock?: Clock;
   readonly ids?: IdSource;
   readonly logger?: AppLogger;
@@ -65,6 +69,7 @@ export const createDeps = (options: DepsOptions): AppDeps => {
   const secrets = options.secrets ?? unconfiguredSecrets;
   const pins = createPinHasher(() => secrets.get('volunteerPinPepper'), options.scryptCost ?? DEFAULT_SCRYPT_COST);
   const volunteerSessions = new VolunteerSessions({ table, repos, clock, ids, secrets, pins, cache: membershipCache, logger });
+  const partnerCredentials = new PartnerCredentials({ table, clock, ids });
   return {
     table,
     repos,
@@ -74,8 +79,11 @@ export const createDeps = (options: DepsOptions): AppDeps => {
     metrics: options.metrics ?? metricsFromEnv(process.env),
     accessTokens: options.accessTokens,
     volunteerTokens: options.volunteerTokens ?? volunteerSessions,
+    partnerKeys: options.partnerKeys ?? partnerCredentials,
+    partnerCredentials,
     membershipCache,
     rateLimitOverrides: options.rateLimitOverrides,
+    ...(options.partnerRateLimit !== undefined ? { partnerRateLimit: options.partnerRateLimit } : {}),
     ipHashSalt: options.ipHashSalt ?? 'courtmastr-local',
     identity: options.identity ?? unavailableIdentityDirectory,
     secrets,

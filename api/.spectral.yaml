@@ -55,6 +55,9 @@ rules:
           - volunteer:scorekeeper
           - volunteer:checkin
           - volunteer:kiosk
+          - partner:read
+          - partner:sync
+          - partner:manage
         httpOnlyPublic:
           - public
         wsOnly:
@@ -63,6 +66,7 @@ rules:
           - 'org:'
           - 'tournament:'
           - 'volunteer:'
+          - 'partner:'
         resourceKinds:
           - tournament
           - org
@@ -73,6 +77,23 @@ rules:
         volunteerPrefix: 'volunteer:'
         volunteerScheme: volunteerSession
         userScheme: cognitoJwt
+        # Partner API keys (INT-02): partner:read on GET only, partner:sync / partner:manage on writes only, always with an org or
+        # tournament resource, never on a forbidden path; the scheme and the terms come together or not at all.
+        partnerPrefix: 'partner:'
+        partnerScheme: partnerKey
+        partnerReadTerm: partner:read
+        partnerWriteTerms:
+          - partner:sync
+          - partner:manage
+        partnerResourceKinds:
+          - org
+          - tournament
+        partnerForbiddenPaths:
+          - '/members(/|$)'
+          - '/partner-credentials(/|$)'
+          - '/volunteer-access(/|$)'
+          - '/kiosk/'
+          - '^/(admin|users|me|volunteer-sessions|operations|merge-requests|reviews|bug-reports|uploads|players|public)(/|$)'
 
   courtmastr-idempotency-key:
     description: Every POST, PUT, PATCH or DELETE under matches, brackets or check-ins declares Idempotency-Key.
@@ -118,8 +139,9 @@ rules:
       function: courtmastrIdRef
       functionOptions:
         idRef: '#/components/schemas/Id'
-        # Opaque trace / echo tokens; never part of a DynamoDB key.
-        allow: [correlationId, requestId]
+        # Opaque trace / echo tokens; never part of a DynamoDB key. externalId and externalPaymentId are partner IDs (ExternalId
+        # pattern, never a `#`); keys.externalRef re-checks the pattern before one becomes part of a key (INT-03).
+        allow: [correlationId, requestId, externalId, externalPaymentId]
 
   courtmastr-operation-id-camel-case:
     description: operationId is camelCase.
