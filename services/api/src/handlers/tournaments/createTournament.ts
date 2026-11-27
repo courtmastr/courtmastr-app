@@ -1,6 +1,6 @@
 // POST /tournaments. Requires platform:admin, org:admin or org:organizer on body.orgId (authz middleware).
 // One transaction writes META, the slug claim and the caller's owner membership (and the idempotency record).
-// A partner API key (partner:write on body.orgId) creates the tournament without an owner membership.
+// A partner API key (partner:sync on body.orgId) creates the tournament without an owner membership.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { newTournamentRecord } from '../../data/repositories';

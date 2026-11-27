@@ -23,7 +23,8 @@ export const MAX_ACTIVE_PARTNER_CREDENTIALS = 20;
 /** A revoked credential's metadata is kept this long for the audit trail, then removed by the table TTL. */
 export const REVOKED_RETENTION_SECONDS = 400 * 24 * 3600;
 
-export type PartnerScope = 'read' | 'write';
+/** Ordered read < sync < manage (ARCH-02). `sync` is the partner default; `manage` is organizer-equivalent. */
+export type PartnerScope = 'read' | 'sync' | 'manage';
 export type PartnerCredentialStatus = 'active' | 'revoked';
 
 /** The listable metadata of a credential. It never carries the secret or its hash. */
@@ -85,13 +86,16 @@ const secretMatches = (secret: string, storedHash: string): boolean => {
 /** Compared against when the credential does not exist, so an unknown id costs the same as a wrong secret. */
 const NO_SUCH_HASH = hashPartnerSecret('no-such-partner-credential');
 
-const isScope = (value: unknown): value is PartnerScope => value === 'read' || value === 'write';
+const isScope = (value: unknown): value is PartnerScope => value === 'read' || value === 'sync' || value === 'manage';
+
+/** A stored scope; a credential issued before ARCH-02 with scope `write` keeps its organizer-equivalent grant. */
+export const storedScope = (value: unknown): PartnerScope | null => (value === 'write' ? 'manage' : isScope(value) ? value : null);
 
 const toRecord = (item: Item): PartnerCredentialRecord => ({
   id: item.id as string,
   orgId: item.orgId as string,
   name: item.name as string,
-  scope: item.scope as PartnerScope,
+  scope: storedScope(item.scope) ?? 'read',
   status: item.status === 'revoked' ? 'revoked' : 'active',
   createdBy: item.createdBy as string,
   createdAt: item.createdAt as string,
@@ -124,8 +128,9 @@ export class PartnerCredentials implements PartnerKeyVerifier {
     const matches = secretMatches(parsed.secret, storedHash ?? NO_SUCH_HASH);
     if (!item || !storedHash) throw new InvalidPartnerKey('unknown or revoked credential');
     if (!matches) throw new InvalidPartnerKey('wrong secret');
-    const { orgId, scope } = item;
-    if (typeof orgId !== 'string' || !ID_PATTERN.test(orgId) || !isScope(scope)) throw new InvalidPartnerKey('corrupt credential');
+    const { orgId } = item;
+    const scope = storedScope(item.scope);
+    if (typeof orgId !== 'string' || !ID_PATTERN.test(orgId) || scope === null) throw new InvalidPartnerKey('corrupt credential');
     return { credentialId: parsed.credentialId, orgId, scope };
   }
 

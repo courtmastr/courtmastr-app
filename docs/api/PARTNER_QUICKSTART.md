@@ -9,7 +9,7 @@ For facility and booking systems (CourtReserve first) that sync members and even
 
 ## 1. Get credentials
 
-**Sandbox.** We create a sandbox organization with demo data and send you a write key and a read key:
+**Sandbox.** We create a sandbox organization with demo data and send you a sync key and a read key:
 
 ```bash
 COURTMASTR_API_URL=https://api.staging.courtmastr.app \
@@ -21,9 +21,11 @@ The command prints the org id, the demo tournament, court and registration ids, 
 once. Use system name `sandbox` for external IDs in the sandbox.
 
 **Production.** The facility's CourtMastr org admin creates a key in the app (or with
-`POST /v1/orgs/{orgId}/partner-credentials`, body `{"name": "CourtReserve", "scope": "write"}`) and gives it to
-you. A key reaches that one organization only. `read` keys can call GET operations; `write` keys can do what an
-organizer can do inside the organization. Partner keys never see player email or phone.
+`POST /v1/orgs/{orgId}/partner-credentials`, body `{"name": "CourtReserve", "scope": "sync"}`) and gives it to
+you. A key reaches that one organization only. Scopes are ordered `read` < `sync` < `manage`. `read` keys call
+GET operations. `sync` keys (the default for facility software) also sync members and rosters and create or update
+tournaments, categories, courts, players and registrations. `manage` keys can do what an organizer can do,
+including deletes, brackets, scheduling and score corrections; ask for one only if you need it. Partner keys never see player email or phone.
 
 ## 2. First call
 

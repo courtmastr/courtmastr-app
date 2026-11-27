@@ -56,7 +56,8 @@ rules:
           - volunteer:checkin
           - volunteer:kiosk
           - partner:read
-          - partner:write
+          - partner:sync
+          - partner:manage
         httpOnlyPublic:
           - public
         wsOnly:
@@ -76,12 +77,14 @@ rules:
         volunteerPrefix: 'volunteer:'
         volunteerScheme: volunteerSession
         userScheme: cognitoJwt
-        # Partner API keys (INT-02): partner:read on GET only, partner:write on writes only, always with an org or
+        # Partner API keys (INT-02): partner:read on GET only, partner:sync / partner:manage on writes only, always with an org or
         # tournament resource, never on a forbidden path; the scheme and the terms come together or not at all.
         partnerPrefix: 'partner:'
         partnerScheme: partnerKey
         partnerReadTerm: partner:read
-        partnerWriteTerm: partner:write
+        partnerWriteTerms:
+          - partner:sync
+          - partner:manage
         partnerResourceKinds:
           - org
           - tournament

@@ -5,8 +5,8 @@
 // with the route registry. Allowed means "not 401/403" (the handler may still answer 404/409/422 on its own rules).
 // Volunteer personas get a fresh session through the real PIN exchange for every case, because some operations
 // (sign-out, PIN rotation, revocation) end the session they are called with.
-// Partner personas (INT-02) call with a partner API key: `partnerRead` and `partnerWrite` belong to the fixture org O,
-// `otherPartner` is a write key of another org. A partner key is 401 wherever `partnerKey` is not a listed scheme.
+// Partner personas (INT-02) call with a partner API key: `partnerRead`, `partnerSync` and `partnerManage` belong to the fixture
+// org O, `otherPartner` is a manage key of another org. A partner key is 401 wherever `partnerKey` is not a listed scheme.
 import { OPERATIONS, type AuthzTerm, type OperationAuthz, type OperationId } from '@courtmastr/api-schema';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IMPLEMENTED_OPERATIONS } from '../src/routes.gen';
@@ -27,7 +27,7 @@ type UserPersona =
   | 'scorekeeper'
   | 'checkin';
 type VolunteerPersona = 'volunteerScorekeeper' | 'volunteerCheckin' | 'volunteerKiosk' | 'otherVolunteer';
-type PartnerPersona = 'partnerRead' | 'partnerWrite' | 'otherPartner';
+type PartnerPersona = 'partnerRead' | 'partnerSync' | 'partnerManage' | 'otherPartner';
 type PersonaName = 'anonymous' | 'garbageToken' | UserPersona | VolunteerPersona | PartnerPersona;
 
 /** Terms each persona satisfies, relative to the fixture tournament T in org O. */
@@ -49,8 +49,9 @@ const PERSONA_TERMS: Record<PersonaName, readonly AuthzTerm[]> = {
   // A scorekeeper session of another tournament: nothing on T, but it owns its own session routes.
   otherVolunteer: [],
   partnerRead: ['partner:read'],
-  partnerWrite: ['partner:read', 'partner:write'],
-  // A write key of another org: nothing on O or T.
+  partnerSync: ['partner:read', 'partner:sync'],
+  partnerManage: ['partner:read', 'partner:sync', 'partner:manage'],
+  // A manage key of another org: nothing on O or T.
   otherPartner: [],
 };
 
@@ -61,7 +62,7 @@ const VOLUNTEER_PERSONAS: Record<VolunteerPersona, { role: 'scorekeeper' | 'chec
   otherVolunteer: { role: 'scorekeeper', mode: 'staff', own: 'volunteer:scorekeeper', other: true },
 };
 const isVolunteerPersona = (p: PersonaName): p is VolunteerPersona => p in VOLUNTEER_PERSONAS;
-const PARTNER_PERSONAS: readonly PartnerPersona[] = ['partnerRead', 'partnerWrite', 'otherPartner'];
+const PARTNER_PERSONAS: readonly PartnerPersona[] = ['partnerRead', 'partnerSync', 'partnerManage', 'otherPartner'];
 const isPartnerPersona = (p: PersonaName): p is PartnerPersona => (PARTNER_PERSONAS as readonly string[]).includes(p);
 
 const PINS = { scorekeeper: '480315', checkin: '729046', other: '615273' } as const;
@@ -513,8 +514,9 @@ beforeAll(async () => {
   const courtId = await createCourt(h, users.tournamentOwner, t.id, 1);
   const partnerKeys: Fixture['partnerKeys'] = {
     partnerRead: (await h.partnerKey(users.orgAdmin, orgId, 'read')).token,
-    partnerWrite: (await h.partnerKey(users.orgAdmin, orgId, 'write')).token,
-    otherPartner: (await h.partnerKey(users.otherTournamentOrganizer, otherOrg, 'write')).token,
+    partnerSync: (await h.partnerKey(users.orgAdmin, orgId, 'sync')).token,
+    partnerManage: (await h.partnerKey(users.orgAdmin, orgId, 'manage')).token,
+    otherPartner: (await h.partnerKey(users.otherTournamentOrganizer, otherOrg, 'manage')).token,
   };
   fixture = { tournamentId: t.id, otherTournamentId: t2.id, orgId, users, partnerKeys, categoryId: ws.categoryId, matchId: bracket.matches[0].id, courtId, registrationIds: ws.registrationIds };
 });

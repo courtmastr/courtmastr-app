@@ -26,9 +26,9 @@ beforeAll(async () => {
   orgA = await h.org(adminA);
   orgB = await h.org(adminB);
   tournamentA = (await h.tournament(adminA, orgA)).id;
-  writeA = await h.partnerKey(adminA, orgA, 'write', 'CourtReserve');
+  writeA = await h.partnerKey(adminA, orgA, 'sync', 'CourtReserve');
   readA = await h.partnerKey(adminA, orgA, 'read', 'CourtReserve read');
-  writeB = await h.partnerKey(adminB, orgB, 'write', 'Other facility');
+  writeB = await h.partnerKey(adminB, orgB, 'sync', 'Other facility');
 });
 
 afterAll(async () => {
@@ -88,7 +88,7 @@ describe('external IDs on tournaments and courts (INT-03)', () => {
 
   it('frees a ref when its record is deleted (lookup 404, the ref can be reused)', async () => {
     const court = await h.call<{ id: string }>('POST', `/v1/tournaments/${tournamentA}/courts`, { token: writeA.token, body: { name: 'Court 9', number: 9, externalRefs: [ref('court-9')] } });
-    expect((await h.call('DELETE', `/v1/tournaments/${tournamentA}/courts/${court.body.id}`, { token: writeA.token })).status).toBe(204);
+    expect((await h.call('DELETE', `/v1/tournaments/${tournamentA}/courts/${court.body.id}`, { token: adminA.token })).status).toBe(204);
     expect((await h.call('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-9?tournamentId=${tournamentA}`, { token: readA.token })).status).toBe(404);
     const reused = await h.call<{ id: string }>('POST', `/v1/tournaments/${tournamentA}/courts`, { token: writeA.token, body: { name: 'Court 9b', number: 10, externalRefs: [ref('court-9')] } });
     expect(reused.status).toBe(201);

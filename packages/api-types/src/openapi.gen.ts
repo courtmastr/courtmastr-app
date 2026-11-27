@@ -3103,10 +3103,10 @@ export interface components {
             role: components["schemas"]["OrgMemberRole"];
         } & (unknown | unknown);
         /**
-         * @description `read`: read operations on the organization's data. `write`: additionally organizer-equivalent writes inside the organization.
+         * @description `read`: read operations on the organization's data. `sync` (the partner default): additionally the writes a facility sync needs (members, rosters, tournaments, categories, courts, registrations). `manage`: additionally every organizer-equivalent write inside the organization (deletes, brackets, scheduling, score corrections); grant it only when the partner needs it.
          * @enum {string}
          */
-        PartnerCredentialScope: "read" | "write";
+        PartnerCredentialScope: "read" | "sync" | "manage";
         /** @enum {string} */
         PartnerCredentialStatus: "active" | "revoked";
         PartnerCredentialCreate: {
@@ -4937,7 +4937,7 @@ export interface components {
         AuditLog: {
             id: components["schemas"]["Id"];
             tournamentId: components["schemas"]["Id"];
-            /** @description Internal userId (never the Cognito sub, R1), the volunteer sessionId when actorRole is volunteer:<VolunteerRole>, or `partner-<credentialId>` when actorRole is partner:write. */
+            /** @description Internal userId (never the Cognito sub, R1), the volunteer sessionId when actorRole is volunteer:<VolunteerRole>, or `partner-<credentialId>` when actorRole is partner:sync or partner:manage. */
             actorId: components["schemas"]["Id"];
             actorName: string;
             /** @description UserRole, TournamentMemberRole or volunteer:<VolunteerRole>. */

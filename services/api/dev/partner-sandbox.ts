@@ -1,7 +1,7 @@
 // Partner sandbox (#232): builds a demo organization a new facility partner can build against, through the public
 // API only (no table access), so the same code seeds local, staging or any other stage:
 //   org -> tournament (with an external ID) -> category -> 4 courts -> 16 synced members -> event roster import
-//   -> one write key and one read key (shown once).
+//   -> one sync key and one read key (shown once).
 // The caller must be a platform admin (createOrganization); it becomes the sandbox org's admin.
 import { randomUUID } from 'node:crypto';
 
@@ -83,7 +83,7 @@ export const createPartnerSandbox = async (call: SandboxCall, options: { label?:
     'import roster',
     await call<{ registrationIds: string[] }>('POST', `/v1/tournaments/${tournament.id}/registrations/imports`, { rows: roster, mode: 'upsert' }),
   );
-  const write = expect2xx('create write key', await call<{ credential: { id: string }; token: string }>('POST', `/v1/orgs/${org.id}/partner-credentials`, { name: 'Sandbox write', scope: 'write' }));
+  const write = expect2xx('create sync key', await call<{ credential: { id: string }; token: string }>('POST', `/v1/orgs/${org.id}/partner-credentials`, { name: 'Sandbox sync', scope: 'sync' }));
   const read = expect2xx('create read key', await call<{ credential: { id: string }; token: string }>('POST', `/v1/orgs/${org.id}/partner-credentials`, { name: 'Sandbox read', scope: 'read' }));
   return {
     orgId: org.id,

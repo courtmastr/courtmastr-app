@@ -63,7 +63,7 @@ export interface Harness {
   /** A volunteer session token (201 expected). */
   volunteer(tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string, options?: { mode?: 'staff' | 'kiosk'; ip?: string }): Promise<string>;
   /** A partner API key of `orgId`, created by its org admin through createPartnerCredential (201 expected). */
-  partnerKey(admin: TestUser, orgId: string, scope: 'read' | 'write', name?: string): Promise<PartnerKey>;
+  partnerKey(admin: TestUser, orgId: string, scope: 'read' | 'sync' | 'manage', name?: string): Promise<PartnerKey>;
   /** Every item in the table (in-process fake or DynamoDB Local). */
   scanTable(): Promise<Record<string, unknown>[]>;
   close(): Promise<void>;
@@ -202,7 +202,7 @@ export const startHarness = async (
     return (res.body as { sessionToken: string }).sessionToken;
   };
 
-  const partnerKey = async (admin: TestUser, orgId: string, scope: 'read' | 'write', name = `partner-${scope}`): Promise<PartnerKey> => {
+  const partnerKey = async (admin: TestUser, orgId: string, scope: 'read' | 'sync' | 'manage', name = `partner-${scope}`): Promise<PartnerKey> => {
     const res = await call<{ credential: { id: string }; token: string }>('POST', `/v1/orgs/${orgId}/partner-credentials`, { token: admin.token, body: { name, scope } });
     if (res.status !== 201) throw new Error(`partner credential: ${res.status} ${JSON.stringify(res.body)}`);
     return { id: res.body.credential.id, token: res.body.token };

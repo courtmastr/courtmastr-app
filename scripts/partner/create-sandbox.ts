@@ -5,7 +5,7 @@
 //             npm run partner:sandbox -- --label acme
 //
 // The admin token is read from the environment only, never from an argument (AGENTS.md secrets rule). The caller
-// must be a platform admin; it becomes the sandbox org's admin. Hand the partner the write key and the org id.
+// must be a platform admin; it becomes the sandbox org's admin. Hand the partner the sync key and the org id.
 import { randomUUID } from 'node:crypto';
 import { createPartnerSandbox, type SandboxCall } from '../../services/api/dev/partner-sandbox';
 

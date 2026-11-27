@@ -28,13 +28,13 @@ export interface AnonymousPrincipal {
 
 /**
  * A partner system (facility software) calling with a hashed API key (`Authorization: Bearer cmk_...`, INT-01).
- * The credential belongs to exactly one organization; `scope` is read-only or organizer-equivalent write.
+ * The credential belongs to exactly one organization; `scope` is read, sync or manage (organizer-equivalent), ordered read < sync < manage.
  */
 export interface PartnerPrincipal {
   readonly kind: 'partner';
   readonly credentialId: string;
   readonly orgId: string;
-  readonly scope: 'read' | 'write';
+  readonly scope: 'read' | 'sync' | 'manage';
 }
 
 export type Principal = UserPrincipal | VolunteerPrincipal | PartnerPrincipal | AnonymousPrincipal;
@@ -60,3 +60,14 @@ export const principalScope = (principal: Principal): string | null => {
  */
 export const PARTNER_ACTOR_PREFIX = 'partner-';
 export const partnerActorId = (credentialId: string): string => `${PARTNER_ACTOR_PREFIX}${credentialId}`;
+
+/** The authz terms a partner key can hold (INT-02, ARCH-02). */
+export type PartnerTerm = 'partner:read' | 'partner:sync' | 'partner:manage';
+
+export const isPartnerTerm = (term: string): term is PartnerTerm => term === 'partner:read' || term === 'partner:sync' || term === 'partner:manage';
+
+const PARTNER_SCOPE_RANK: Readonly<Record<PartnerPrincipal['scope'], number>> = { read: 0, sync: 1, manage: 2 };
+
+/** Scopes are ordered read < sync < manage: a term is met by its own scope and every wider one. */
+export const partnerScopeMeets = (scope: PartnerPrincipal['scope'], term: PartnerTerm): boolean =>
+  PARTNER_SCOPE_RANK[scope] >= PARTNER_SCOPE_RANK[term.slice('partner:'.length) as PartnerPrincipal['scope']];

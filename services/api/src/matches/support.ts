@@ -14,7 +14,7 @@ import { activeBulkLease, bracketBusy, fromMatchStateItem, type MatchStateRecord
 export interface Actor {
   /**
    * User id, `vol:<sessionId>` for a volunteer scorekeeper (the same command path, ARCH-03), or
-   * `partner-<credentialId>` for a partner API key (INT-02; `actorRole` is then `partner:write`).
+   * `partner-<credentialId>` for a partner API key (INT-02; `actorRole` is then the partner term that granted the call).
    */
   readonly actorId: string;
   readonly actorRole: string;
@@ -31,13 +31,14 @@ export const actorOf = (ctx: RequestContext): Actor => {
 
 /**
  * Organizer-level grants (force overrides, corrections). Scorekeepers and volunteers are not; a partner key with
- * scope `write` is organizer-equivalent inside its org (INT-02).
+ * scope `manage` is organizer-equivalent inside its org (INT-02, ARCH-02).
  */
 export const isOrganizerLevel = (ctx: RequestContext): boolean =>
   ctx.authz.grantedBy === 'platform:admin' ||
   ctx.authz.grantedBy === 'org:admin' ||
   ctx.authz.grantedBy === 'tournament:organizer' ||
-  ctx.authz.grantedBy === 'partner:write';
+  // A manage key is organizer-level on every route it reaches, including the ones a sync term grants.
+  (ctx.principal.kind === 'partner' && ctx.principal.scope === 'manage');
 
 export interface AuditDetails {
   readonly action: string;

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Partner API keys (INT-01, INT-02, #232): credential lifecycle (create, list, rotate, revoke), authentication of
 // `Authorization: Bearer cmk_...` at the API function and at the gateway REQUEST authorizer, the partner allow-list
-// (own org only, read vs write scope, default deny), the audit actor, the per-credential quota, and the rule that a
+// (own org only, read < sync < manage scopes, default deny), the audit actor, the per-credential quota, and the rule that a
 // secret or its hash never appears in a read, an item other than the secret item, or a log line.
 import { createHash } from 'node:crypto';
 import { OPERATIONS, type OperationAuthz, type OperationId } from '@courtmastr/api-schema';
@@ -11,7 +11,7 @@ import { keys } from '../src/data/keys';
 import { PARTNER_FORBIDDEN_ROUTES } from '../src/middleware/authorize';
 import { PARTNER_RATE_LIMIT } from '../src/middleware/rate-limit';
 import { redactText } from '../src/logging';
-import { hashPartnerSecret, parsePartnerKey } from '../src/partner/credentials';
+import { hashPartnerSecret, parsePartnerKey, storedScope } from '../src/partner/credentials';
 import { startHarness, uuid, type Harness, type PartnerKey, type TestUser } from './support/harness';
 
 const operations = OPERATIONS as Record<OperationId, OperationAuthz>;
@@ -35,7 +35,7 @@ let w: World;
 /** Every plain key issued in this suite, to prove none of them is ever stored or logged. */
 const issuedTokens: string[] = [];
 
-const issue = async (admin: TestUser, orgId: string, scope: 'read' | 'write', name?: string): Promise<PartnerKey> => {
+const issue = async (admin: TestUser, orgId: string, scope: 'read' | 'sync' | 'manage', name?: string): Promise<PartnerKey> => {
   const key = await h.partnerKey(admin, orgId, scope, name);
   issuedTokens.push(key.token);
   return key;
@@ -69,8 +69,8 @@ beforeAll(async () => {
     tournamentA,
     tournamentB,
     readA: await issue(adminA, orgA, 'read', 'CourtReserve read'),
-    writeA: await issue(adminA, orgA, 'write', 'CourtReserve write'),
-    writeB: await issue(adminB, orgB, 'write', 'Other facility'),
+    writeA: await issue(adminA, orgA, 'manage', 'CourtReserve write'),
+    writeB: await issue(adminB, orgB, 'manage', 'Other facility'),
   };
 });
 
@@ -123,7 +123,7 @@ describe('partner credential management (org admins only)', () => {
 
   it('refuses everyone but an admin of that org', async () => {
     const path = `/v1/orgs/${w.orgA}/partner-credentials`;
-    const body = { name: 'Nope', scope: 'write' };
+    const body = { name: 'Nope', scope: 'manage' };
     for (const actor of [w.organizerA, w.adminB, w.platformAdmin]) {
       expect((await h.call('POST', path, { token: actor.token, body })).status).toBe(403);
       expect((await h.call('GET', path, { token: actor.token })).status).toBe(403);
@@ -212,7 +212,7 @@ describe('partner key authentication', () => {
   });
 
   it('answers 401 immediately for a revoked key, keeps the metadata, and deletes the hash', async () => {
-    const key = await issue(w.adminA, w.orgA, 'write', 'Revoked');
+    const key = await issue(w.adminA, w.orgA, 'manage', 'Revoked');
     const path = `/v1/tournaments/${w.tournamentA}/categories`;
     expect((await h.call('GET', path, { token: key.token })).status).toBe(200);
 
@@ -266,6 +266,26 @@ describe('partner authorization (allow-list, default deny)', () => {
     expect((await h.call('GET', `/v1/tournaments/${w.tournamentB}`, { token: w.writeB.token })).status).toBe(200);
   });
 
+  it('lets scope sync do facility sync writes but no organizer-only writes (ARCH-02)', async () => {
+    const sync = await issue(w.adminA, w.orgA, 'sync', 'CourtReserve sync');
+    const t = (await h.call<{ id: string }>('POST', '/v1/tournaments', {
+      token: sync.token,
+      body: { name: 'Synced event', format: 'single_elimination', startDate: '2026-12-10T09:00:00Z', endDate: '2026-12-11T18:00:00Z', orgId: w.orgA },
+    })).body.id;
+    const category = await h.call<{ id: string }>('POST', `/v1/tournaments/${t}/categories`, { token: sync.token, body: categoryBody });
+    expect(category.status).toBe(201);
+    expect((await h.call('POST', `/v1/tournaments/${t}/courts`, { token: sync.token, body: { name: 'C', number: 1 } })).status).toBe(201);
+    expect((await h.call('GET', `/v1/tournaments/${t}`, { token: sync.token })).status).toBe(200);
+    // Organizer-only: bracket generation and deletes need scope manage.
+    expect((await h.call('POST', `/v1/tournaments/${t}/categories/${category.body.id}/bracket`, { token: sync.token, body: {}, headers: { 'idempotency-key': uuid() } })).status).toBe(403);
+    expect((await h.call('DELETE', `/v1/tournaments/${t}/categories/${category.body.id}`, { token: sync.token, headers: { 'if-match': '"1"', 'idempotency-key': uuid() } })).status).toBe(403);
+    expect((await h.call('DELETE', `/v1/tournaments/${t}`, { token: sync.token, headers: { 'if-match': '"1"' } })).status).toBe(403);
+  });
+
+  it('reads a credential stored with the pre-ARCH-02 scope write as manage', () => {
+    expect([storedScope('write'), storedScope('read'), storedScope('sync'), storedScope('manage'), storedScope('admin')]).toEqual(['manage', 'read', 'sync', 'manage', null]);
+  });
+
   it('refuses writes with scope read', async () => {
     const t = w.tournamentA;
     expect((await h.call('POST', `/v1/tournaments/${t}/categories`, { token: w.readA.token, body: categoryBody })).status).toBe(403);
@@ -279,7 +299,7 @@ describe('partner authorization (allow-list, default deny)', () => {
     expect(create.status).toBe(403);
   });
 
-  it('refuses member, credential, volunteer, platform and org-admin operations even with scope write', async () => {
+  it('refuses member, credential, volunteer, platform and org-admin operations even with scope manage', async () => {
     const t = w.tournamentA;
     const key = w.writeA.token;
     const target = await h.user(`target-${uuid().slice(0, 8)}`);
@@ -294,7 +314,7 @@ describe('partner authorization (allow-list, default deny)', () => {
       ['DELETE', `/v1/tournaments/${t}/members/${w.adminA.id}`],
       // partner credentials
       ['GET', `/v1/orgs/${w.orgA}/partner-credentials`],
-      ['POST', `/v1/orgs/${w.orgA}/partner-credentials`, { name: 'Self issued', scope: 'write' }],
+      ['POST', `/v1/orgs/${w.orgA}/partner-credentials`, { name: 'Self issued', scope: 'manage' }],
       ['POST', `/v1/orgs/${w.orgA}/partner-credentials/${w.readA.id}/rotate`],
       ['DELETE', `/v1/orgs/${w.orgA}/partner-credentials/${w.readA.id}`],
       // volunteer PINs and sessions
@@ -325,7 +345,7 @@ describe('partner authorization (allow-list, default deny)', () => {
     expect(list.body.items.map((c) => c.name)).not.toContain('Self issued');
   });
 
-  it('lets scope write make organizer-equivalent writes in its org and records the credential as actor', async () => {
+  it('lets scope manage make organizer-equivalent writes in its org and records the credential as actor', async () => {
     const t = w.tournamentA;
     const key = w.writeA.token;
     const actor = `partner-${w.writeA.id}`;
@@ -362,11 +382,11 @@ describe('partner authorization (allow-list, default deny)', () => {
     expect(audit.status).toBe(200);
     const byPartner = audit.body.items.filter((e) => e.actorId === actor);
     expect(byPartner.map((e) => e.action)).toEqual(expect.arrayContaining(['registration_create']));
-    expect(byPartner.every((e) => e.actorRole === 'partner:write' && e.actorName === 'Partner integration')).toBe(true);
+    expect(byPartner.every((e) => (e.actorRole === 'partner:sync' || e.actorRole === 'partner:manage') && e.actorName === 'Partner integration')).toBe(true);
     const stored = await h.runtime.deps.table.queryAll({ KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': keys.tournamentLogPartition(t) } });
     const partnerEntries = stored.filter((i) => i.actorId === actor);
     expect(partnerEntries.length).toBeGreaterThanOrEqual(3);
-    expect(partnerEntries.every((i) => i.actorRole === 'partner:write')).toBe(true);
+    expect(partnerEntries.every((i) => (i.actorRole === 'partner:sync' || i.actorRole === 'partner:manage'))).toBe(true);
   });
 
   it('creates a tournament in its org without an owner membership', async () => {
@@ -406,23 +426,30 @@ describe('the partner allow-list in the contract', () => {
     // INT-03
     'resolveExternalRef',
   ];
-  const WRITE: OperationId[] = [
-    'announceMatch', 'approveRegistration', 'assignMatchCourt', 'checkInRegistration', 'clearCourtMaintenance', 'clearSchedule', 'completeGame', 'completeMatch',
-    'correctMatchScore', 'createCategory', 'createCourt', 'createRegistration', 'createTbdScheduleEntry', 'createTournament', 'createTournamentPlayer', 'delayMatch',
-    'deleteBracket', 'deleteCategory', 'deleteCourt', 'deleteEliminationStage', 'deleteLevelBracket', 'deleteRegistration', 'deleteTbdScheduleEntry',
-    'deleteTournament', 'deleteTournamentPlayer', 'generateBracket', 'generateEliminationFromPool', 'generateLevelBracket', 'generateLevels', 'generateSchedule',
-    'markMatchReady', 'markNoShow', 'overrideLevelAssignment', 'publishSchedule', 'recordWalkover', 'regeneratePools', 'reinstateRegistration', 'rejectRegistration',
-    'releaseCourt', 'reorderQueue', 'replaceMatchScores', 'resetMatch', 'resetQueue', 'scorePoint', 'setCategoryCheckInWindow', 'setCategorySeeds',
-    'setCourtMaintenance', 'startMatch', 'submitScoreEvents', 'transitionTournamentState', 'unassignMatchCourt', 'undoCheckIn', 'undoNoShow', 'unscheduleMatch',
-    'updateCategory', 'updateCourt', 'updateMatchSchedule', 'updateRegistration', 'updateTbdScheduleEntry', 'updateTournament', 'updateTournamentPlayer',
-    'updateTournamentSettings', 'withdrawRegistration',
+  // ARCH-02: what a facility sync needs. Everything else a partner may write is `manage` (opt-in, organizer-equivalent).
+  const SYNC: OperationId[] = [
+    'approveRegistration', 'clearCourtMaintenance', 'createCategory', 'createCourt', 'createRegistration', 'createTournament', 'createTournamentPlayer',
+    'reinstateRegistration', 'rejectRegistration', 'setCourtMaintenance', 'updateCategory', 'updateCourt', 'updateRegistration', 'updateTournament',
+    'updateTournamentPlayer', 'withdrawRegistration',
     // INT-05
     'importRegistrations', 'upsertOrgPlayers',
   ];
+  const MANAGE: OperationId[] = [
+    'announceMatch', 'assignMatchCourt', 'checkInRegistration', 'clearSchedule', 'completeGame', 'completeMatch', 'correctMatchScore', 'createTbdScheduleEntry',
+    'delayMatch', 'deleteBracket', 'deleteCategory', 'deleteCourt', 'deleteEliminationStage', 'deleteLevelBracket', 'deleteRegistration', 'deleteTbdScheduleEntry',
+    'deleteTournament', 'deleteTournamentPlayer', 'generateBracket', 'generateEliminationFromPool', 'generateLevelBracket', 'generateLevels', 'generateSchedule',
+    'markMatchReady', 'markNoShow', 'overrideLevelAssignment', 'publishSchedule', 'recordWalkover', 'regeneratePools', 'releaseCourt', 'reorderQueue',
+    'replaceMatchScores', 'resetMatch', 'resetQueue', 'scorePoint', 'setCategoryCheckInWindow', 'setCategorySeeds', 'startMatch', 'submitScoreEvents',
+    'transitionTournamentState', 'unassignMatchCourt', 'undoCheckIn', 'undoNoShow', 'unscheduleMatch', 'updateMatchSchedule', 'updateTbdScheduleEntry',
+    'updateTournamentSettings',
+  ];
+  const WRITE: OperationId[] = [...SYNC, ...MANAGE];
 
   it('lists partner terms on exactly the allow-listed operations', () => {
     expect(withTerm('partner:read')).toEqual([...READ].sort());
-    expect(withTerm('partner:write')).toEqual([...WRITE].sort());
+    expect(withTerm('partner:sync')).toEqual([...SYNC].sort());
+    expect(withTerm('partner:manage')).toEqual([...MANAGE].sort());
+    expect(withTerm('partner:write')).toEqual([]);
   });
 
   it('keeps every other operation closed to partner keys, and the allowed ones scoped to an org or tournament', () => {

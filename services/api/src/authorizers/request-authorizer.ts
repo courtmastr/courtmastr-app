@@ -23,7 +23,7 @@
 // verifies the credential again on every request, so a revoked or rotated-out partner key (or volunteer session) is
 // answered 401 by the handler chain immediately, even while a cached gateway allow still exists.
 import { OPERATIONS, type OperationAuthz, type OperationId } from '@courtmastr/api-schema';
-import type { Principal } from '../auth/principal';
+import { isPartnerTerm, partnerScopeMeets, type Principal } from '../auth/principal';
 import type { AppDeps } from '../context';
 import { ID_PATTERN } from '../data/keys';
 import { isApiError } from '../http/problem';
@@ -93,7 +93,7 @@ export const decideAccess = async (input: AuthorizerRequest, deps: AppDeps): Pro
   if (principal.kind === 'partner') {
     // The scope must fit a partner term of the operation; the org check is left to the authz middleware.
     const terms = operation.authz.anyOf as readonly string[];
-    const fits = (operation.method === 'GET' && terms.includes('partner:read')) || (principal.scope === 'write' && terms.includes('partner:write'));
+    const fits = terms.some((term) => isPartnerTerm(term) && (term !== 'partner:read' || operation.method === 'GET') && partnerScopeMeets(principal.scope, term));
     if (!fits) return deny('operation does not accept this partner scope');
     return { isAuthorized: true, context: { principal: 'partner', credentialId: principal.credentialId, orgId: principal.orgId, scope: principal.scope } };
   }

@@ -36,7 +36,7 @@ info:
       - `tournament:organizer`, `tournament:scorekeeper`, `tournament:checkin`: server-owned TournamentMembership item (PK TOURN#id, SK MEMBER#<internal userId>; the Cognito sub is mapped to the internal userId first). organizer implies the other two. An organizer membership may carry `isOwner`; only owners (or org:admin / platform:admin) can add, change or remove other organizers.
       - `volunteer:scorekeeper`, `volunteer:checkin`: volunteerSession in `staff` mode whose tournament claim equals the path tournamentId and whose pinRevision is current.
       - `volunteer:kiosk`: a check-in volunteerSession started in `kiosk` mode. It is accepted only by the `/kiosk/*` routes, so an unattended kiosk device cannot use staff check-in or undo routes (SEC-08).
-      - `partner:read`, `partner:write`: a `partnerKey` credential whose organization owns the resource (the org itself, or the tournament's org). `partner:read` (GET operations) is met by both scopes; `partner:write` needs scope `write` and is organizer-equivalent inside that organization. A partner key satisfies no other term, so an operation that does not list a partner term refuses it (default deny). No partner term may appear on membership, partner-credential, volunteer-access, kiosk, platform or caller-owned (`/me`, `/users`, `/players`, `/uploads`, ...) routes.
+      - `partner:read`, `partner:sync`, `partner:manage`: a `partnerKey` credential whose organization owns the resource (the org itself, or the tournament's org). Scopes are ordered read < sync < manage, and a term is met by its scope and every wider one. `partner:read` (GET operations) is met by every scope. `partner:sync` covers what a facility sync needs (member upsert, roster import, creating and updating tournaments, categories, courts, players and registrations, registration status including withdrawal, court maintenance). `partner:manage` is organizer-equivalent inside that organization (deletes, brackets, scheduling, score corrections) and is opt-in. A partner key satisfies no other term, so an operation that does not list a partner term refuses it (default deny). No partner term may appear on membership, partner-credential, volunteer-access, kiosk, platform or caller-owned (`/me`, `/users`, `/players`, `/uploads`, ...) routes.
       - `audit: true` means the command writes an AuditLog entry in the same transaction.
     - `x-courtmastr-rate-limit` declares per-key throttles enforced with a DynamoDB TTL counter, on top of API Gateway stage and route throttling. No WAF by default (fixed monthly cost; optional owner decision). `counts: failures` means only failed attempts count (the handler keeps the counters, for example the PIN exchange lockout buckets); the default counts every request.
     - `x-courtmastr-cache` declares CloudFront caching for public read models. `origin: s3-readmodel` means CloudFront serves the projector-written S3 object named in `objectKey` (a CloudFront Function rewrites the path) and no Lambda or DynamoDB call happens; query strings are not part of the cache key and filtering happens in the client. `origin: lambda` is used only where the handler does not read tournament partitions (health, global player search and profile).
@@ -1526,7 +1526,7 @@ paths:
         anyOf:
         - platform:admin
         - org:admin
-        - partner:write
+        - partner:sync
         resource: org:{orgId}
         audit: true
       parameters:
@@ -1744,7 +1744,7 @@ paths:
         - platform:admin
         - org:admin
         - org:organizer
-        - partner:write
+        - partner:sync
         resource: org:{body.orgId}
       parameters:
       - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1838,7 +1838,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -1888,7 +1888,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -1927,7 +1927,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -1975,7 +1975,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -2670,7 +2670,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2766,7 +2766,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2817,7 +2817,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -2860,7 +2860,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:checkin
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2908,7 +2908,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3000,7 +3000,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -3134,7 +3134,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -3227,7 +3227,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3319,7 +3319,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3371,7 +3371,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3407,7 +3407,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -3456,7 +3456,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -3499,7 +3499,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -3631,7 +3631,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3679,7 +3679,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3725,7 +3725,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4379,7 +4379,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4483,7 +4483,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4578,7 +4578,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4630,7 +4630,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4667,7 +4667,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4714,7 +4714,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4768,7 +4768,7 @@ paths:
         - org:admin
         - tournament:organizer
         - self
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
         audit: true
         notes: self = the registrant.
@@ -4822,7 +4822,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:sync
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4875,7 +4875,7 @@ paths:
         - tournament:organizer
         - tournament:checkin
         - volunteer:checkin
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       x-courtmastr-rate-limit:
@@ -4934,7 +4934,7 @@ paths:
         - tournament:organizer
         - tournament:checkin
         - volunteer:checkin
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4981,7 +4981,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:checkin
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5025,7 +5025,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:checkin
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5225,7 +5225,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5277,7 +5277,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5328,7 +5328,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5428,7 +5428,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5479,7 +5479,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5562,7 +5562,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5614,7 +5614,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5946,7 +5946,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6004,7 +6004,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6057,7 +6057,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6109,7 +6109,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6160,7 +6160,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6220,7 +6220,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       x-courtmastr-rate-limit:
@@ -6290,7 +6290,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       x-courtmastr-rate-limit:
         key: credential
@@ -6356,7 +6356,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
         notes: Audited when the match completes.
@@ -6422,7 +6422,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       x-courtmastr-rate-limit:
@@ -6489,7 +6489,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6548,7 +6548,7 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6606,7 +6606,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6702,7 +6702,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6760,7 +6760,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6816,7 +6816,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6871,7 +6871,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       x-courtmastr-rate-limit:
         key: credential
@@ -6923,7 +6923,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6971,7 +6971,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -7113,7 +7113,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -7163,7 +7163,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -7208,7 +7208,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -7297,7 +7297,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -7345,7 +7345,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -7390,7 +7390,7 @@ paths:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:write
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -10491,9 +10491,11 @@ components:
       type: string
       enum:
       - read
-      - write
-      description: '`read`: read operations on the organization''s data. `write`: additionally organizer-equivalent writes inside the
-        organization.'
+      - sync
+      - manage
+      description: '`read`: read operations on the organization''s data. `sync` (the partner default): additionally the writes a facility
+        sync needs (members, rosters, tournaments, categories, courts, registrations). `manage`: additionally every organizer-equivalent
+        write inside the organization (deletes, brackets, scheduling, score corrections); grant it only when the partner needs it.'
     PartnerCredentialStatus:
       type: string
       enum:
@@ -15641,7 +15643,7 @@ components:
           $ref: '#/components/schemas/Id'
         actorId:
           $ref: '#/components/schemas/Id'
-          description: Internal userId (never the Cognito sub, R1), the volunteer sessionId when actorRole is volunteer:<VolunteerRole>, or `partner-<credentialId>` when actorRole is partner:write.
+          description: Internal userId (never the Cognito sub, R1), the volunteer sessionId when actorRole is volunteer:<VolunteerRole>, or `partner-<credentialId>` when actorRole is partner:sync or partner:manage.
         actorName:
           type: string
         actorRole:
