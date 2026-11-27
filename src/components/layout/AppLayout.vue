@@ -739,18 +739,14 @@ async function submitBugReport() {
 .app-bar {
   border-bottom: 1px solid $border-light;
   box-shadow: $shadow-sm;
-  background: linear-gradient(180deg, rgba($white, 0.98) 0%, rgba($white, 0.94) 100%) !important;
-  backdrop-filter: saturate(120%) blur(4px);
+  background: rgb(var(--v-theme-surface)) !important;
 }
 
 .app-main {
   display: flex;
   flex-direction: column;
   min-height: calc(100vh - 64px);
-  background:
-    radial-gradient(circle at 2% 0%, rgba($primary-base, 0.05), transparent 22%),
-    radial-gradient(circle at 98% 0%, rgba($secondary-base, 0.05), transparent 20%),
-    $background;
+  background: $background;
 }
 
 .app-main__content {

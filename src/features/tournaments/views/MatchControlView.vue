@@ -2267,27 +2267,8 @@ async function confirmCompleteTournament(): Promise<void> {
 .stat-card {
   height: 100%;
   border: 1px solid rgba($border, 0.5);
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
   overflow: hidden;
-  
-  &:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.1);
-    border-color: rgba($primary-base, 0.3);
-  }
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 80px;
-    height: 80px;
-    background: linear-gradient(135deg, rgba($white, 0.1), rgba($white, 0));
-    border-radius: 0 0 0 100%;
-    z-index: 0;
-  }
 
   .stat-icon-wrapper {
     width: 48px;

@@ -1250,20 +1250,7 @@ const goBack = (): void => {
 .scoring-shell {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(168deg, rgba(var(--v-theme-primary), 0.07) 0%, rgba(var(--v-theme-surface), 0.95) 43%, rgba(var(--v-theme-secondary), 0.06) 100%);
-}
-
-.scoring-shell::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 10% 7%, rgba(var(--v-theme-primary), 0.2), transparent 36%),
-    radial-gradient(circle at 88% 14%, rgba(var(--v-theme-info), 0.15), transparent 36%),
-    radial-gradient(circle at 52% 96%, rgba(var(--v-theme-secondary), 0.11), transparent 42%);
-  z-index: 0;
+  background: rgb(var(--v-theme-background));
 }
 
 .scoring-shell__row {

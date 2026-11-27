@@ -480,7 +480,6 @@ function formatDate(date: Date): string {
 .registration-closed {
   border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
   border-radius: 20px;
-  background:
-    linear-gradient(136deg, rgba(var(--v-theme-surface), 0.96) 0%, rgba(247, 251, 255, 0.95) 54%, rgba(246, 252, 246, 0.94) 100%);
+  background: rgb(var(--v-theme-surface));
 }
 </style>

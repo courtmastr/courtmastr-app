@@ -409,8 +409,7 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
   flex: 0 0 440px;
   border-radius: 18px;
   border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
-  background: linear-gradient(165deg, rgba(var(--v-theme-surface), 0.97) 0%, rgba(var(--v-theme-surface), 0.92) 100%);
-  box-shadow: 0 16px 28px rgba(15, 23, 42, 0.07);
+  background: rgb(var(--v-theme-surface));
 }
 
 .rapid-checkin-panel__lists {
