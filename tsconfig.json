@@ -15,6 +15,7 @@
     { "path": "./services/cognito-triggers" },
     { "path": "./services/projector" },
     { "path": "./services/migrate" },
-    { "path": "./services/realtime" }
+    { "path": "./services/realtime" },
+    { "path": "./apps/mobile" }
   ]
 }

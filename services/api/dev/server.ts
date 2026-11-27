@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { OPERATIONS, READ_MODEL_ROUTES, type OperationAuthz, type OperationId, type RateLimit, type ReadModelOperationId } from '@courtmastr/api-schema';
 import type { FakeDocumentClient } from '@courtmastr/ddb-local-fake';
 import { FileSystemPublicStore, objectKeyFor, Projector } from '@courtmastr/services-projector';
-import { Broadcaster, ConnectionStore, RealtimeGateway } from '@courtmastr/services-realtime';
+import { Broadcaster, ConnectionStore, PushConsumer, RealtimeGateway, RecordingPushSender } from '@courtmastr/services-realtime';
 import { createApp, type App } from '../src/app';
 import type { AppDeps } from '../src/context';
 import { connectDynamo, ensureTable, type DocumentSender } from '../src/data/table';
@@ -388,6 +388,9 @@ export interface LocalRealtime {
   readonly publicDir: string;
   readonly projector: Projector;
   readonly broadcaster: Broadcaster;
+  /** The push consumer, sending to a recording sender (no SNS locally). */
+  readonly push: PushConsumer;
+  readonly pushSender: RecordingPushSender;
   readonly connections: ConnectionStore;
   readonly gateway: RealtimeGateway;
   readonly ws: LocalWebSocketServer;
@@ -442,10 +445,13 @@ const createLocalRealtime = (deps: AppDeps, client: DocumentSender, tableName: s
   });
   ws.attach(gateway);
   const broadcaster = new Broadcaster({ deps, store: connections, poster: ws, logger });
+  const pushSender = new RecordingPushSender();
+  const push = new PushConsumer({ deps, sender: pushSender, logger: logger ?? deps.logger });
   const pump = new StreamPump({
     source: client.changeFeed(tableName),
     consumers: [
       { name: 'broadcaster', handle: (changes) => broadcaster.handle(changes) },
+      { name: 'push', handle: (changes) => push.handle(changes) },
       {
         name: 'projector',
         handle: async (changes) => {
@@ -460,6 +466,8 @@ const createLocalRealtime = (deps: AppDeps, client: DocumentSender, tableName: s
     publicDir,
     projector,
     broadcaster,
+    push,
+    pushSender,
     connections,
     gateway,
     ws,

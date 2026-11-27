@@ -44,4 +44,6 @@ export { profileItem as globalPlayerItem, type GlobalPlayerRecord } from './work
 export { mergeRequestItem, type MergeRequestRecord } from './workspace/merge-requests';
 export { reviewItem, type ReviewRecord } from './workspace/reviews';
 export type { CheckInRecord } from './workspace/registrations';
+export { buildNotificationItem, usersOfRegistrations, type NotificationRecord } from './workspace/notifications';
+export { listDevices, loadPreferences, pushAllowed, DEVICE_TTL_DAYS, MAX_DEVICES, type DeviceRecord, type NotificationPreferencesRecord } from './workspace/devices';
 export type { OrgProfileRecord } from './workspace/orgs';

@@ -1,7 +1,8 @@
 // AWS Lambda entries: the WebSocket API routes ($connect, $disconnect, $default for client messages) and the
 // DynamoDB Streams broadcaster (NEW_AND_OLD_IMAGES, batching window 1 s, event filter on BROADCAST_TYPES). The
 // stream mapping must set FunctionResponseTypes [ReportBatchItemFailures], bisect-on-error, 3 retries and the SQS
-// on-failure destination (ADR-001 4.5); a poison change is reported, not thrown (CP-128).
+// on-failure destination (ADR-001 4.5); a poison change is reported, not thrown (CP-128). The push consumer
+// (pushHandler) is a third stream entry: Notification, Device, MatchState and Category changes to SNS mobile push.
 import { batchItemFailures, changesOf, type DynamoStreamEvent, type StreamBatchResponse } from '@courtmastr/services-projector';
 import {
   connectDynamo,
@@ -18,6 +19,8 @@ import { Broadcaster } from './broadcaster';
 import { ConnectionStore } from './connections';
 import { RealtimeGateway } from './gateway';
 import { ApiGatewayPoster } from './post';
+import { PushConsumer } from './push';
+import { pushApplicationsFromEnv, SnsPushSender } from './sns';
 
 /** The parts of an API Gateway WebSocket event the routes read. */
 export interface WebSocketEvent {
@@ -82,5 +85,23 @@ export const streamHandler = async (event: DynamoStreamEvent, context?: Invocati
   beginInvocation(context);
   runtime ??= coldStart();
   const { failed } = await new Broadcaster({ ...runtime, logger: runtime.deps.logger }).handle(changesOf(event));
+  return batchItemFailures(failed);
+};
+
+let pushRuntime: { deps: AppDeps; sender: SnsPushSender } | undefined;
+
+export const pushHandler = async (event: DynamoStreamEvent, context?: InvocationContext): Promise<StreamBatchResponse> => {
+  beginInvocation(context);
+  pushRuntime ??= {
+    deps: createDeps({
+      client: connectDynamo({ region: process.env.AWS_REGION }).client,
+      tableName: required('TABLE_NAME'),
+      // The push consumer never authenticates a caller.
+      accessTokens: { verify: () => Promise.reject(new Error('The push consumer verifies no tokens')) },
+      logger: createLogger({ serviceName: 'courtmastr-push' }),
+    }),
+    sender: new SnsPushSender(pushApplicationsFromEnv(process.env), undefined, process.env.AWS_REGION),
+  };
+  const { failed } = await new PushConsumer({ deps: pushRuntime.deps, sender: pushRuntime.sender, logger: pushRuntime.deps.logger }).handle(changesOf(event));
   return batchItemFailures(failed);
 };

@@ -15,7 +15,7 @@ import { commitMatchWrites, planCourtAssignment, putMatchState, releaseCourtItem
 import { listMatchStates } from './match-list';
 import { fromMatchStateItem, isFinal, isQueued, matchToApi, refreshQueue, type MatchStateRecord } from './match-state';
 import { activityItem, commandAudit, loadMatchState, loadTournament } from './support';
-import { notificationItem } from '../workspace/notifications';
+import { notificationItem, usersOfRegistrations } from '../workspace/notifications';
 
 /** Leave room in each transaction for the audit and idempotency items. */
 const CHUNK = 95;
@@ -51,13 +51,8 @@ export const markMatchReady = async (ctx: RequestContext, tournamentId: string, 
 // ------------------------------------------------------------------ POST /announce
 
 /** The users linked to the players of the match's two registrations (TournamentPlayer.userId). */
-const linkedUsers = async (ctx: RequestContext, tournamentId: string, ms: MatchStateRecord): Promise<string[]> => {
-  const registrationIds = [ms.participant1Id, ms.participant2Id].filter((r): r is string => Boolean(r));
-  const registrations = (await Promise.all(registrationIds.map((r) => ctx.deps.repos.registrations.get(tournamentId, r)))).filter((r) => r !== null);
-  const playerIds = registrations.flatMap((r) => [r.playerId, r.partnerPlayerId]).filter((p): p is string => Boolean(p));
-  const players = await Promise.all([...new Set(playerIds)].map((p) => ctx.deps.repos.players.get(tournamentId, p)));
-  return [...new Set(players.map((p) => p?.userId).filter((u): u is string => typeof u === 'string' && u.length > 0))];
-};
+const linkedUsers = (ctx: RequestContext, tournamentId: string, ms: MatchStateRecord): Promise<string[]> =>
+  usersOfRegistrations(ctx.deps.repos, tournamentId, [ms.participant1Id, ms.participant2Id]);
 
 /** Calls the players to the court: sets calledAt and notifies every linked user (match_ready), in one transaction. */
 export const announceMatch = async (ctx: RequestContext, tournamentId: string, matchId: string): Promise<ApiResponse> => {

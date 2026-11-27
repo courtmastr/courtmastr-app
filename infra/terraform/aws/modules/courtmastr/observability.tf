@@ -9,6 +9,7 @@ locals {
       "realtime-ws" = module.realtime_ws.function_name
       "broadcaster" = module.broadcaster.function_name
       "projector"   = module.projector.function_name
+      "push"        = module.push.function_name
     },
     { for key, fn in module.trigger : "cognito-${replace(key, "_", "-")}" => fn.function_name },
   )
@@ -32,7 +33,7 @@ locals {
   # alarm_profile = all: every function, with a p95 ceiling of half its timeout unless the critical set has one.
   function_timeouts = merge(
     { for tag, _ in module.api : "api-${tag}" => 28 },
-    { "authorizer" = 10, "realtime-ws" = 10, "broadcaster" = 60, "projector" = 120 },
+    { "authorizer" = 10, "realtime-ws" = 10, "broadcaster" = 60, "projector" = 120, "push" = 60 },
     { for key, _ in module.trigger : "cognito-${replace(key, "_", "-")}" => 5 },
   )
 
@@ -56,7 +57,7 @@ locals {
 check "alarmed_functions_exist" {
   assert {
     condition     = alltrue([for key in concat(keys(local.critical_alarms), var.tracing_functions) : contains(keys(local.function_names), key)])
-    error_message = "critical_alarms or tracing_functions names a function the environment does not have (short names: api-<tag>, authorizer, realtime-ws, broadcaster, projector, cognito-<trigger>)."
+    error_message = "critical_alarms or tracing_functions names a function the environment does not have (short names: api-<tag>, authorizer, realtime-ws, broadcaster, projector, push, cognito-<trigger>)."
   }
 }
 
@@ -69,10 +70,14 @@ module "observability" {
   alarm_profile       = var.alarm_profile == "minimal" ? "minimal" : "full"
   functions           = local.function_alarms
   dashboard_functions = sort(values(local.function_names))
-  stream_consumers = {
-    projector   = { function_name = module.projector.function_name, dlq_name = module.projector_stream.dlq_name, dlq_alarm_when_minimal = true }
-    broadcaster = { function_name = module.broadcaster.function_name, dlq_name = module.broadcaster_stream.dlq_name }
-  }
+  # The push consumer is alarmed outside `minimal` only, so minimal stays inside the 10 free alarms.
+  stream_consumers = merge(
+    {
+      projector   = { function_name = module.projector.function_name, dlq_name = module.projector_stream.dlq_name, dlq_alarm_when_minimal = true }
+      broadcaster = { function_name = module.broadcaster.function_name, dlq_name = module.broadcaster_stream.dlq_name }
+    },
+    var.alarm_profile == "minimal" ? {} : { push = { function_name = module.push.function_name, dlq_name = module.push_stream.dlq_name } },
+  )
   http_api                   = { api_id = module.http_api.api_id, stage = module.http_api.stage_name }
   websocket_api              = { api_id = module.websocket.api_id, stage = module.websocket.stage_name }
   table_name                 = module.table.name

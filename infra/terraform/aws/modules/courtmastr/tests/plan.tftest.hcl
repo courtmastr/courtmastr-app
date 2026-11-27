@@ -83,6 +83,32 @@ run "staging_defaults" {
 }
 
 # Local zips (npm run bundle:lambdas first): the plan hashes each zip for source_code_hash.
+run "push_off_until_credentials" {
+  command = plan
+
+  assert {
+    condition     = length(aws_sns_platform_application.push) == 0 && module.push.function_name == "courtmastr-staging-push"
+    error_message = "Without push credentials no SNS platform application exists; the push consumer still runs (in-app alerts)."
+  }
+}
+
+run "push_with_credentials" {
+  command = plan
+
+  variables {
+    push_apns_signing_key         = "-----BEGIN PRIVATE KEY-----test-----END PRIVATE KEY-----"
+    push_apns_key_id              = "ABC123DEFG"
+    push_apns_team_id             = "TEAM123456"
+    push_apns_bundle_id           = "app.courtmastr.mobile"
+    push_fcm_service_account_json = "{\"type\":\"service_account\"}"
+  }
+
+  assert {
+    condition     = toset(keys(aws_sns_platform_application.push)) == toset(["apns", "apns_sandbox", "fcm"]) && aws_sns_platform_application.push["fcm"].platform == "GCM"
+    error_message = "APNs (production and sandbox) and FCM platform applications when their credentials are set."
+  }
+}
+
 run "local_artifacts" {
   command = plan
 
@@ -127,8 +153,8 @@ run "observability_defaults" {
   }
 
   assert {
-    condition     = length(module.observability.alarm_names) == 29
-    error_message = "Critical set: 10 error, 1 throttle and 6 duration alarms, plus 12 environment alarms (account Lambda, API, WebSocket, DynamoDB, streams, DLQs, CloudFront)."
+    condition     = length(module.observability.alarm_names) == 31 && contains(module.observability.alarm_names, "courtmastr-staging-dlq-depth-push")
+    error_message = "Critical set: 10 error, 1 throttle and 6 duration alarms, plus 14 environment alarms (account Lambda, API, WebSocket, DynamoDB, three stream consumers' lag and DLQs, CloudFront)."
   }
 
   assert {
@@ -169,7 +195,7 @@ run "observability_all_functions" {
   }
 
   assert {
-    condition     = length(module.observability.function_alarms.errors) == length(module.api) + 8
+    condition     = length(module.observability.function_alarms.errors) == length(module.api) + 9
     error_message = "alarm_profile = all alarms on every function."
   }
 

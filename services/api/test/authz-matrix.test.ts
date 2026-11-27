@@ -314,6 +314,16 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   markNotificationRead: async () => ({ method: 'POST', path: '/v1/me/notifications/no-notification/read' }),
   markAllNotificationsRead: async () => ({ method: 'POST', path: '/v1/me/notifications/read-all' }),
   deleteNotification: async () => ({ method: 'DELETE', path: '/v1/me/notifications/no-notification' }),
+  // ---- Me: mobile (self-scoped; no path ID belongs to anyone else)
+  listMyMatches: async () => ({ method: 'GET', path: '/v1/me/matches?status=all' }),
+  putMyDevice: async () => ({ method: 'PUT', path: `/v1/me/devices/matrix-${uuid().slice(0, 8)}`, body: { platform: 'android', pushToken: 'matrix-token-0001' } }),
+  deleteMyDevice: async () => ({ method: 'DELETE', path: '/v1/me/devices/no-device' }),
+  getMyNotificationPreferences: async () => ({ method: 'GET', path: '/v1/me/notification-preferences' }),
+  updateMyNotificationPreferences: async () => ({ method: 'PATCH', path: '/v1/me/notification-preferences', body: { types: { announcement: false } } }),
+  // ---- Mobile app links (stateless codes; the public resolve answers 404 LINK_INVALID to everyone)
+  createVenueCheckInCode: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/venue-check-in-codes`, body: {} }),
+  createCourtScorerLink: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/scorer-links`, body: {} }),
+  resolveAppLink: async () => ({ method: 'POST', path: '/v1/public/app-link-resolutions', body: { code: 'cml1.bWF0cml4LW5vdC1hLWNvZGU.bWF0cml4LXNpZ25hdHVyZQ' } }),
   // ---- E5: tournament META commands (all on T; allowed callers may meet 404/409/412/422)
   deleteTournament: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}` }),
   updateTournamentSettings: async (f) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/settings`, body: { bufferMinutes: 3 } }),
@@ -380,6 +390,8 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   undoNoShow: async (f, h) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/registrations/${await matrixRegistration(f, h)}/no-show` }),
   searchSelfCheckInCandidates: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/kiosk/check-in-candidates?q=matrix` }),
   submitSelfCheckIn: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/kiosk/self-check-ins`, body: { registrationId: f.registrationIds[1], participants: ['player'] } }),
+  // The registration's player is linked to no persona, so `self` never holds: 403 for everyone.
+  selfCheckIn: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/registrations/${f.registrationIds[1]}/self-check-in`, body: { venueCode: 'cml1.bWF0cml4LW5vdC1hLWNvZGU.bWF0cml4LXNpZ25hdHVyZQ' } }),
   // ---- E5: operations (created by a fresh user; the platform route is self-scoped, the handler answers 404)
   getOperation: async (f, h) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/operations/${await foreignOperation(h, f.tournamentId)}` }),
   getPlatformOperation: async (_f, h) => ({ method: 'GET', path: `/v1/operations/${await foreignOperation(h)}` }),

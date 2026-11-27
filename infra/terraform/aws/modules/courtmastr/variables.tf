@@ -146,7 +146,7 @@ variable "tracing" {
 }
 
 variable "tracing_functions" {
-  description = "X-Ray active tracing on these functions only, by short name: api-<tag>, authorizer, realtime-ws, broadcaster, projector, cognito-<trigger>."
+  description = "X-Ray active tracing on these functions only, by short name: api-<tag>, authorizer, realtime-ws, broadcaster, projector, push, cognito-<trigger>."
   type        = list(string)
   default     = []
 }
@@ -196,4 +196,38 @@ variable "cloudfront_price_class" {
   description = "CloudFront price class."
   type        = string
   default     = "PriceClass_100"
+}
+
+# ------------------------------------------------------------------ mobile push (SNS platform applications)
+
+variable "push_apns_signing_key" {
+  description = "APNs token-auth signing key (.p8 contents) for SNS mobile push. Empty: iOS push off. Set TF_VAR_push_apns_signing_key."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "push_apns_key_id" {
+  description = "APNs signing key id (10 characters)."
+  type        = string
+  default     = ""
+}
+
+variable "push_apns_team_id" {
+  description = "Apple developer team id."
+  type        = string
+  default     = ""
+}
+
+variable "push_apns_bundle_id" {
+  description = "iOS app bundle id (for example app.courtmastr.mobile)."
+  type        = string
+  default     = ""
+}
+
+variable "push_fcm_service_account_json" {
+  description = "Firebase Cloud Messaging HTTP v1 service account JSON for SNS mobile push. Empty: Android push off. Set TF_VAR_push_fcm_service_account_json."
+  type        = string
+  default     = ""
+  sensitive   = true
 }

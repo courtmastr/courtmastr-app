@@ -114,6 +114,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the caller's matches across tournaments (mobile Today and My matches)
+         * @description Matches of every registration linked to the caller: the roster entries linked to the caller (USER#u / TPLAYER#), then their registrations (AP7), then each tournament's MatchStates for those registrations. Singles and doubles entries both count; the caller may be the player or the partner.
+         *     - `upcoming` (default): scheduled and ready matches with both participants known, soonest first (`estimatedStartAt`, then `plannedStartAt`).
+         *     - `live`: in-progress matches.
+         *     - `completed`: completed and walkover matches, newest first.
+         *     - `all`: every match, including cancelled ones, upcoming and live first, then the rest newest first.
+         *     `upcoming` and `live` read only tournaments in `registration` or `active` status. `queuePosition` and `estimatedStartAt` are computed at read time from the tournament's court queue (GSI2), the number of usable courts and the recent average match length (see MyMatch).
+         */
+        get: operations["listMyMatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/devices/{deviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Register or refresh this device's push token
+         * @description Idempotent upsert of USER#u / DEVICE#<deviceId>. The app calls it after sign-in, on every launch and whenever the OS rotates the push token. `deviceId` is an app-generated install ID (stable per install, never a hardware ID). The push token is stored server-side only and is never returned. The push consumer creates the SNS platform endpoint lazily on the first alert, and replaces it when the token changes. A device not refreshed for 180 days expires (TTL). A user keeps at most 10 devices; registering an 11th removes the least recently refreshed one.
+         */
+        put: operations["putMyDevice"];
+        post?: never;
+        /**
+         * Remove this device (sign-out)
+         * @description Deletes USER#u / DEVICE#<deviceId>; the push consumer then deletes the SNS endpoint. Idempotent (204 when it was already gone).
+         */
+        delete: operations["deleteMyDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/notification-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the caller's push alert preferences
+         * @description Defaults (every type on, push on) until the first PATCH. Preferences gate push alerts only; the in-app inbox (GET /me/notifications) still lists every notification.
+         */
+        get: operations["getMyNotificationPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Mute or unmute push alerts, all or per type
+         * @description Merges the given fields into USER#u / NOTIFPREFS. `push = false` mutes every push alert; `types.<type> = false` mutes one type.
+         */
+        patch: operations["updateMyNotificationPreferences"];
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -1089,6 +1162,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/courts/{courtId}/scorer-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create the court QR link that opens Scorer mode on this court
+         * @description A signed, expiring link (no table write) for the sticker on the court. Scanning it opens the app in Scorer mode on this court. The link is not a credential; the scorer still signs in or enters the scorekeeper PIN, then reads GET /courts/{courtId}/matches.
+         */
+        post: operations["createCourtScorerLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tournaments/{tournamentId}/players": {
         parameters: {
             query?: never;
@@ -1536,6 +1629,46 @@ export interface paths {
          * @description Only approved registrations in categories with checkInOpen. Source recorded as kiosk.
          */
         post: operations["submitSelfCheckIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/registrations/{registrationId}/self-check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mobile: a signed-in player checks themselves in with the venue QR code
+         * @description The caller must be a player of the registration (the registrant or the partner, through the linked roster entry) and must hold a current venue code from the QR poster at the desk (POST /venue-check-in-codes). That proves the player is at the venue. Only approved registrations in categories with check-in open (`checkInOpen`). Only the caller's own player is marked present; a doubles partner checks in on their own phone or at the desk. Source recorded as `self`. Replaying the same check-in returns the same result.
+         */
+        post: operations["selfCheckIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-check-in-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create the venue check-in QR code for the desk poster
+         * @description A signed, expiring code (no table write) that players scan to check themselves in from the app. It names only the tournament. Print or show a fresh one each day; it cannot be revoked before it expires, so keep `validHours` short.
+         */
+        post: operations["createVenueCheckInCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2726,6 +2859,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/app-link-resolutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a scanned venue or court QR code
+         * @description The app posts the code from any scanned CourtMastr QR (the last path segment of an AppLink `url`). Answers what it opens, with public names only. A bad signature, an expired code and an unknown or hidden tournament all return the same 404 LINK_INVALID.
+         */
+        post: operations["resolveAppLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/volunteer-sessions": {
         parameters: {
             query?: never;
@@ -3910,7 +4063,7 @@ export interface components {
         /** @enum {string} */
         PaymentStatus: "unpaid" | "paid" | "partial" | "refunded";
         /** @enum {string} */
-        CheckInSource: "admin" | "kiosk" | "volunteer";
+        CheckInSource: "admin" | "kiosk" | "volunteer" | "self";
         DailyCheckIn: {
             /** Format: date-time */
             checkedInAt?: string;
@@ -4099,6 +4252,150 @@ export interface components {
                 present: boolean;
             }[];
             checkedIn: boolean;
+        };
+        MyMatchTournament: {
+            id: components["schemas"]["Id"];
+            name: string;
+            slug: components["schemas"]["Slug"];
+            status: components["schemas"]["TournamentStatus"];
+            /** @description IANA timezone of the venue. */
+            timezone?: string | null;
+            location?: string | null;
+        };
+        /** @description One of the caller's matches, for the mobile Today card and My matches list. */
+        MyMatch: {
+            /** @description The match, with participant names, category name and court name filled in. */
+            match: components["schemas"]["Match"];
+            tournament: components["schemas"]["MyMatchTournament"];
+            /** @description The caller's registration in this match. */
+            registrationId: components["schemas"]["Id"];
+            /**
+             * @description Which participant slot is the caller's (participant1 or participant2).
+             * @enum {integer}
+             */
+            side: 1 | 2;
+            opponentName?: string | null;
+            /** @description 1-based place in the tournament's waiting queue (1 = gets the next free court). Null unless the match is waiting for a court. This is a rank; `match.queuePosition` is the raw queue order key. */
+            queuePosition: number | null;
+            /**
+             * Format: date-time
+             * @description Best guess of when the match starts. Null for live and final matches, and when nothing is known.
+             *     - ready (on its court): now.
+             *     - waiting in the queue: with F free usable courts and C usable courts (not in maintenance, at least 1), a match at queue rank r <= F starts now; otherwise it starts after ceil((r - F) / C) rounds, the first one half an average match away: now + (ceil((r - F) / C) - 0.5) x average. The average is the mean length (startedAt to completedAt) of the tournament's last 20 completed matches, or the tournament's matchDurationMinutes setting (default 30) before any.
+             *     - a published `plannedStartAt` later than that estimate wins.
+             *     - scheduled but not yet in the queue (a participant is still unknown): `plannedStartAt` when published, else null.
+             */
+            estimatedStartAt: string | null;
+        };
+        /** @description Cursor page of MyMatch. */
+        MyMatchPage: {
+            items: components["schemas"]["MyMatch"][];
+            /** @description Opaque cursor for the next page; null when there are no more items. */
+            nextCursor: string | null;
+        };
+        /** @enum {string} */
+        DevicePlatform: "ios" | "android";
+        DeviceRegistration: {
+            platform: components["schemas"]["DevicePlatform"];
+            /** @description APNs device token (hex) on iOS, FCM registration token on Android. Write-only; never returned. */
+            pushToken: string;
+            /**
+             * @description iOS development builds register against the APNs sandbox.
+             * @default false
+             */
+            apnsSandbox: boolean;
+            appVersion?: string;
+            /** @description BCP 47 language tag; alert text uses it when a translation exists (en, es). */
+            locale?: string;
+        };
+        Device: {
+            deviceId: components["schemas"]["Id"];
+            platform: components["schemas"]["DevicePlatform"];
+            apnsSandbox?: boolean;
+            appVersion?: string | null;
+            locale?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * Format: date-time
+             * @description The registration lapses then unless the app refreshes it.
+             */
+            expiresAt: string;
+        };
+        /** @description One switch per NotificationType; true = push alerts on. */
+        NotificationTypeToggles: {
+            match_ready?: boolean;
+            match_next_up?: boolean;
+            match_completed?: boolean;
+            schedule_change?: boolean;
+            check_in_open?: boolean;
+            registration_approved?: boolean;
+            announcement?: boolean;
+        };
+        /** @description Every NotificationType with its push switch. */
+        NotificationTypeSettings: {
+            match_ready: boolean;
+            match_next_up: boolean;
+            match_completed: boolean;
+            schedule_change: boolean;
+            check_in_open: boolean;
+            registration_approved: boolean;
+            announcement: boolean;
+        };
+        NotificationPreferences: {
+            /** @description Master switch for push alerts. */
+            push: boolean;
+            types: components["schemas"]["NotificationTypeSettings"];
+            /**
+             * Format: date-time
+             * @description Null while the defaults apply.
+             */
+            updatedAt: string | null;
+        };
+        NotificationPreferencesUpdate: {
+            push?: boolean;
+            types?: components["schemas"]["NotificationTypeToggles"];
+        };
+        /** @description Signed, expiring QR code payload. Opaque to clients. */
+        AppLinkCode: string;
+        /** @enum {string} */
+        AppLinkKind: "venue_check_in" | "court_scorer";
+        AppLinkCreate: {
+            /** @description How long the code works. Default: 12 for venue check-in codes (at most 72), 24 for court scorer links. */
+            validHours?: number;
+        };
+        AppLink: {
+            kind: components["schemas"]["AppLinkKind"];
+            code: components["schemas"]["AppLinkCode"];
+            /**
+             * Format: uri
+             * @description `<app origin>/l/<code>`: the URL to put in the QR code. It opens the mobile app (universal link / app link) or the web app.
+             */
+            url: string;
+            tournamentId: components["schemas"]["Id"];
+            courtId: components["schemas"]["Id"] | null;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        AppLinkResolveRequest: {
+            code: components["schemas"]["AppLinkCode"];
+        };
+        PublicAppLink: {
+            kind: components["schemas"]["AppLinkKind"];
+            tournamentId: components["schemas"]["Id"];
+            slug: components["schemas"]["Slug"];
+            tournamentName: string;
+            courtId: components["schemas"]["Id"] | null;
+            courtName: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        PlayerSelfCheckInRequest: {
+            venueCode: components["schemas"]["AppLinkCode"];
+            /** @description Must be today in the tournament timezone when given (the app may send it to guard against a stale screen). */
+            dateKey?: components["schemas"]["DateKey"];
         };
         SelfCheckInRequest: {
             registrationId: components["schemas"]["Id"];
@@ -5038,7 +5335,7 @@ export interface components {
             githubIssueNumber?: number | null;
         };
         /** @enum {string} */
-        NotificationType: "match_ready" | "match_completed" | "schedule_change" | "registration_approved" | "announcement";
+        NotificationType: "match_ready" | "match_next_up" | "check_in_open" | "match_completed" | "schedule_change" | "registration_approved" | "announcement";
         Notification: {
             id: components["schemas"]["Id"];
             userId: components["schemas"]["Id"];
@@ -5575,6 +5872,8 @@ export interface components {
         MergeRequestId: components["schemas"]["Id"];
         ReviewId: components["schemas"]["Id"];
         BugReportId: components["schemas"]["Id"];
+        /** @description App-generated install ID (stable per install; never a hardware identifier). */
+        DeviceId: components["schemas"]["Id"];
         NotificationId: components["schemas"]["Id"];
         OperationId: components["schemas"]["Id"];
         UploadId: components["schemas"]["Id"];
@@ -5822,6 +6121,151 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegistrationPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listMyMatches: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "upcoming" | "live" | "completed" | "all";
+                /** @description Only this tournament's matches. */
+                tournamentId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyMatchPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    putMyDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description App-generated install ID (stable per install; never a hardware identifier). */
+                deviceId: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceRegistration"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteMyDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description App-generated install ID (stable per install; never a hardware identifier). */
+                deviceId: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getMyNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateMyNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -8267,6 +8711,39 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createCourtScorerLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                courtId: components["parameters"]["CourtId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AppLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppLink"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     listTournamentPlayers: {
         parameters: {
             query?: {
@@ -9442,6 +9919,76 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    selfCheckIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                registrationId: components["parameters"]["RegistrationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerSelfCheckInRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfCheckInResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createVenueCheckInCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AppLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppLink"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
@@ -12263,6 +12810,34 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    resolveAppLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppLinkResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicAppLink"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
