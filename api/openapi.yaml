@@ -1560,6 +1560,63 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /orgs/{orgId}/events:
+    get:
+      operationId: listOrgEvents
+      summary: Poll an organization's change feed
+      description: The org change feed (ARCH-09). One event per change to a tournament, category, court, registration, match or
+        schedule entry of the organization's tournaments, including deletes, oldest first, kept 30 days. Poll with the
+        `nextCursor` of the previous page as `after`; an empty page still returns a cursor to keep. Events appear a few seconds
+        after the change (the feed only hands out settled events, so a cursor never skips a late write). An event names the
+        record; read the record for its current state. The same change can appear twice; dedupe on `id`.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - org:organizer
+        - partner:read
+        resource: org:{orgId}
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - name: after
+        in: query
+        description: The `nextCursor` of the previous page. Omitted, the feed starts at its oldest event.
+        schema:
+          $ref: '#/components/schemas/Cursor'
+      - name: entityType
+        in: query
+        schema:
+          type: string
+          enum:
+          - tournament
+          - category
+          - court
+          - registration
+          - match
+          - schedule
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrgEventPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /orgs/{orgId}/players/upserts:
     post:
       operationId: upsertOrgPlayers
@@ -9859,6 +9916,46 @@ components:
           type: string
           description: API path of the record. Absent for a player (`/players` is not a partner route); use the player's
             registrations instead.
+      additionalProperties: false
+    OrgEvent:
+      type: object
+      required:
+      - id
+      - type
+      - entityType
+      - entityId
+      - tournamentId
+      - at
+      properties:
+        id:
+          type: string
+          description: Unique and ordered within the feed.
+        type:
+          type: string
+          description: '`<entityType>.<created|updated|deleted>`, for example `registration.updated`.'
+        entityType:
+          type: string
+        entityId:
+          $ref: '#/components/schemas/Id'
+        tournamentId:
+          $ref: '#/components/schemas/Id'
+        at:
+          type: string
+          format: date-time
+      additionalProperties: false
+    OrgEventPage:
+      type: object
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrgEvent'
+        nextCursor:
+          type: string
+          description: Pass as `after` on the next poll. Never null.
       additionalProperties: false
     ExternalRefTargetPage:
       type: object

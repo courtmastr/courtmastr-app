@@ -121,6 +121,7 @@ export const requestValidators = {
   listMyNotifications: () => import('./validators/listMyNotifications.gen.js'),
   listMyRegistrations: () => import('./validators/listMyRegistrations.gen.js'),
   listOrganizations: () => import('./validators/listOrganizations.gen.js'),
+  listOrgEvents: () => import('./validators/listOrgEvents.gen.js'),
   listOrgMembers: () => import('./validators/listOrgMembers.gen.js'),
   listOrgPlayers: () => import('./validators/listOrgPlayers.gen.js'),
   listOrgTournaments: () => import('./validators/listOrgTournaments.gen.js'),

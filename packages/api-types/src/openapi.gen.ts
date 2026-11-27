@@ -486,6 +486,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{orgId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Poll an organization's change feed
+         * @description The org change feed (ARCH-09). One event per change to a tournament, category, court, registration, match or schedule entry of the organization's tournaments, including deletes, oldest first, kept 30 days. Poll with the `nextCursor` of the previous page as `after`; an empty page still returns a cursor to keep. Events appear a few seconds after the change (the feed only hands out settled events, so a cursor never skips a late write). An event names the record; read the record for its current state. The same change can appear twice; dedupe on `id`.
+         */
+        get: operations["listOrgEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{orgId}/players/upserts": {
         parameters: {
             query?: never;
@@ -2862,6 +2882,22 @@ export interface components {
             tournamentId?: components["schemas"]["Id"];
             /** @description API path of the record. Absent for a player (`/players` is not a partner route); use the player's registrations instead. */
             href?: string;
+        };
+        OrgEvent: {
+            /** @description Unique and ordered within the feed. */
+            id: string;
+            /** @description `<entityType>.<created|updated|deleted>`, for example `registration.updated`. */
+            type: string;
+            entityType: string;
+            entityId: components["schemas"]["Id"];
+            tournamentId: components["schemas"]["Id"];
+            /** Format: date-time */
+            at: string;
+        };
+        OrgEventPage: {
+            items: components["schemas"]["OrgEvent"][];
+            /** @description Pass as `after` on the next poll. Never null. */
+            nextCursor: string;
         };
         /** @description Cursor page of ExternalRefTarget. */
         ExternalRefTargetPage: {
@@ -6639,6 +6675,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExternalRefTargetPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listOrgEvents: {
+        parameters: {
+            query?: {
+                /** @description The `nextCursor` of the previous page. Omitted, the feed starts at its oldest event. */
+                after?: components["schemas"]["Cursor"];
+                entityType?: "tournament" | "category" | "court" | "registration" | "match" | "schedule";
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgEventPage"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -68,7 +68,7 @@
     },
     "organizations": {
       "tag": "Organizations",
-      "operations": 27,
+      "operations": 29,
       "volunteerSession": false
     },
     "platform-admin": {
@@ -374,6 +374,18 @@
       "operationId": "getOrgDashboard",
       "function": "organizations",
       "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /orgs/{orgId}/events": {
+      "operationId": "listOrgEvents",
+      "function": "organizations",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /orgs/{orgId}/external-refs": {
+      "operationId": "listExternalRefs",
+      "function": "organizations",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "GET /orgs/{orgId}/external-refs/{entityType}/{system}/{externalId}": {

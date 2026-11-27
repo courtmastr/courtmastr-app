@@ -237,6 +237,8 @@ export const keys = {
     SK: `rev#${externalEntity(entityType)}#${id(entityId)}#${externalSystem(system)}`,
   }),
   externalRefPartition: (o: string): string => `ORG#${id(o)}#XREF`,
+  /** OrgEvent (ARCH-09): the org change feed, `ORG#o#EVT / <at ISO>#<stream sequence>`, written by the projector, TTL 30 days. */
+  orgEvents: (o: string): string => `ORG#${id(o)}#EVT`,
   externalRefReversePrefix: (entityType: ExternalEntityKey, entityId: string): string => `rev#${externalEntity(entityType)}#${id(entityId)}#`,
 
   // ---- platform

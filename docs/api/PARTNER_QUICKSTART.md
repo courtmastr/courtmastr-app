@@ -110,7 +110,17 @@ A record has at most one ID per system. Players have no `href`: partner keys rea
 
 ## Keeping in sync without webhooks
 
-CourtMastr webhooks are not available yet. Poll instead:
+CourtMastr webhooks are not available yet. Poll the org change feed instead: one call returns every change to the
+organization's tournaments, categories, courts, registrations, matches and schedule, deletes included, oldest
+first. Keep `nextCursor` and pass it as `after` next time; dedupe on `id`. Events are kept 30 days and appear a few
+seconds after the change.
+
+```bash
+curl -s "$CM/orgs/$ORG/events?after=$CURSOR&limit=100" -H "Authorization: Bearer $KEY"
+# {"items":[{"id":"...","type":"registration.updated","entityType":"registration","entityId":"01J...","tournamentId":"01J...","at":"..."}],"nextCursor":"..."}
+```
+
+Then read only what changed. Without the feed:
 
 - Members: run the member sync on your own change feed, or nightly with the full list.
 - Event rosters: re-run the roster import when a registration changes, or every few minutes while registration is
