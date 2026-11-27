@@ -1,8 +1,10 @@
 // In-app notifications (DDB section 1): USER#u / NOTIF#<createdAt>#<id>, newest first (AP15), expired by TTL after 90
-// days (Q7 default). Only server commands create them (announceMatch); the owner reads, marks read and deletes.
+// days (Q7 default). Only the server creates them: commands (announceMatch) and the push consumer's derived alerts
+// (next up, schedule change, check-in open). The owner reads, marks read and deletes.
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { gsiKeys, keys } from '../data/keys';
+import type { Repositories } from '../data/repositories';
 import type { Item } from '../data/table';
 import { errors } from '../http/problem';
 import { withoutKeys } from './common';
@@ -33,9 +35,12 @@ export interface NotificationInput {
 }
 
 /** The item of a new notification, for a Put inside the command's transaction. */
-export const notificationItem = (ctx: RequestContext, userId: string, input: NotificationInput): Item => {
-  const createdAt = ctx.now.toISOString();
-  const notificationId = ctx.deps.ids.next();
+export const notificationItem = (ctx: RequestContext, userId: string, input: NotificationInput): Item =>
+  buildNotificationItem(ctx.now, ctx.deps.ids.next(), userId, input);
+
+/** The same item without a request (stream consumers that derive alerts, e.g. next up). */
+export const buildNotificationItem = (now: Date, notificationId: string, userId: string, input: NotificationInput): Item => {
+  const createdAt = now.toISOString();
   const record: NotificationRecord = {
     id: notificationId,
     userId,
@@ -45,7 +50,7 @@ export const notificationItem = (ctx: RequestContext, userId: string, input: Not
     ...(input.data ? { data: input.data } : {}),
     read: false,
     createdAt,
-    expiresAt: Math.floor(ctx.now.getTime() / 1000) + NOTIFICATION_TTL_DAYS * 86_400,
+    expiresAt: Math.floor(now.getTime() / 1000) + NOTIFICATION_TTL_DAYS * 86_400,
   };
   return { ...keys.notification(userId, createdAt, notificationId), type: 'Notification', ...record };
 };
@@ -103,4 +108,13 @@ export const markAllNotificationsRead = async (ctx: RequestContext, userId: stri
 export const deleteNotification = async (ctx: RequestContext, userId: string, notificationId: string): Promise<void> => {
   const row = await findNotification(ctx, userId, notificationId);
   await ctx.deps.table.delete({ Key: row.key });
+};
+
+/** The users linked to the players of these registrations (TournamentPlayer.userId), de-duplicated. */
+export const usersOfRegistrations = async (repos: Repositories, tournamentId: string, registrationIds: readonly (string | null | undefined)[]): Promise<string[]> => {
+  const ids = [...new Set(registrationIds.filter((r): r is string => Boolean(r)))];
+  const registrations = (await Promise.all(ids.map((r) => repos.registrations.get(tournamentId, r)))).filter((r) => r !== null);
+  const playerIds = registrations.flatMap((r) => [r.playerId, r.partnerPlayerId]).filter((p): p is string => Boolean(p));
+  const players = await Promise.all([...new Set(playerIds)].map((p) => repos.players.get(tournamentId, p)));
+  return [...new Set(players.map((p) => p?.userId).filter((u): u is string => typeof u === 'string' && u.length > 0))];
 };

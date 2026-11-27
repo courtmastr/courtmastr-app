@@ -23,12 +23,12 @@
     },
     "check-in": {
       "tag": "Check-in",
-      "operations": 6,
+      "operations": 8,
       "volunteerSession": true
     },
     "courts": {
       "tag": "Courts",
-      "operations": 8,
+      "operations": 9,
       "volunteerSession": true
     },
     "feeds": {
@@ -53,7 +53,7 @@
     },
     "me": {
       "tag": "Me",
-      "operations": 8,
+      "operations": 13,
       "volunteerSession": false
     },
     "merge-requests": {
@@ -88,7 +88,7 @@
     },
     "public": {
       "tag": "Public",
-      "operations": 8,
+      "operations": 9,
       "volunteerSession": false
     },
     "public-pages-admin": {
@@ -148,6 +148,12 @@
     }
   },
   "routes": {
+    "DELETE /me/devices/{deviceId}": {
+      "operationId": "deleteMyDevice",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "DELETE /me/notifications/{notificationId}": {
       "operationId": "deleteNotification",
       "function": "me",
@@ -312,6 +318,18 @@
     },
     "GET /me": {
       "operationId": "getMe",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /me/matches": {
+      "operationId": "listMyMatches",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /me/notification-preferences": {
+      "operationId": "getMyNotificationPreferences",
       "function": "me",
       "authorizer": "jwt",
       "publicWrite": false
@@ -682,6 +700,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "PATCH /me/notification-preferences": {
+      "operationId": "updateMyNotificationPreferences",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "PATCH /orgs/{orgId}": {
       "operationId": "updateOrganization",
       "function": "organizations",
@@ -868,6 +892,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /public/app-link-resolutions": {
+      "operationId": "resolveAppLink",
+      "function": "public",
+      "authorizer": "none",
+      "publicWrite": true
+    },
     "POST /public/client-errors": {
       "operationId": "reportClientErrors",
       "function": "public",
@@ -960,6 +990,12 @@
     },
     "POST /tournaments/{tournamentId}/courts/{courtId}/release": {
       "operationId": "releaseCourt",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/courts/{courtId}/scorer-links": {
+      "operationId": "createCourtScorerLink",
       "function": "courts",
       "authorizer": "jwt",
       "publicWrite": false
@@ -1090,6 +1126,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /tournaments/{tournamentId}/registrations/{registrationId}/self-check-in": {
+      "operationId": "selfCheckIn",
+      "function": "check-in",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "POST /tournaments/{tournamentId}/registrations/{registrationId}/withdraw": {
       "operationId": "withdrawRegistration",
       "function": "registrations",
@@ -1138,6 +1180,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /tournaments/{tournamentId}/venue-check-in-codes": {
+      "operationId": "createVenueCheckInCode",
+      "function": "check-in",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "POST /uploads": {
       "operationId": "createUpload",
       "function": "uploads",
@@ -1154,6 +1202,12 @@
       "operationId": "refreshVolunteerSession",
       "function": "volunteer-access",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "PUT /me/devices/{deviceId}": {
+      "operationId": "putMyDevice",
+      "function": "me",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "PUT /orgs/{orgId}/branding": {

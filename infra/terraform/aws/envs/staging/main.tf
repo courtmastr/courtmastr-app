@@ -31,6 +31,12 @@ module "courtmastr" {
   firebase_web_api_key         = var.firebase_web_api_key
   github_bug_report_repository = var.github_bug_report_repository
 
+  push_apns_signing_key         = var.push_apns_signing_key
+  push_apns_key_id              = var.push_apns_key_id
+  push_apns_team_id             = var.push_apns_team_id
+  push_apns_bundle_id           = var.push_apns_bundle_id
+  push_fcm_service_account_json = var.push_fcm_service_account_json
+
   alert_emails             = var.alert_emails
   monthly_budget_usd       = var.monthly_budget_usd
   forecast_alert_usd       = var.forecast_alert_usd

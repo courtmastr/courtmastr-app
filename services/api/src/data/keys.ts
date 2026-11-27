@@ -174,6 +174,16 @@ export const keys = {
   userTournamentPlayerPrefix: 'TPLAYER#',
   notification: (u: string, at: string, n: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `NOTIF#${time(at)}#${id(n)}` }),
   notificationPrefix: 'NOTIF#',
+  /** USER#u / DEVICE#d: a push device of the user (putMyDevice); the push consumer keeps its SNS endpoint on it. */
+  device: (u: string, d: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `DEVICE#${id(d)}` }),
+  devicePrefix: 'DEVICE#',
+  /** USER#u / NOTIFPREFS: push alert preferences (absent = defaults). */
+  notificationPreferences: (u: string): TableKey => ({ PK: `USER#${id(u)}`, SK: 'NOTIFPREFS' }),
+  /**
+   * TOURN#t#ALERT / <kind>#<subject>: once-only marker of a derived alert (next up, schedule change, check-in open), so a
+   * redelivered stream batch never notifies twice. TTL 7 days.
+   */
+  alertMarker: (t: string, kind: string, subject: string): TableKey => ({ PK: `TOURN#${id(t)}#ALERT`, SK: `${segment(kind)}#${segment(subject)}` }),
   mergeRequest: (m: string): TableKey => ({ PK: `MERGEREQ#${id(m)}`, SK: 'META' }),
   /** USER#u / MERGEREQ#<createdAt>#m: the merge requests a user created (listMergeRequests for non-admins). */
   userMergeRequest: (u: string, createdAt: string, m: string): TableKey => ({ PK: `USER#${id(u)}`, SK: `MERGEREQ#${time(createdAt)}#${id(m)}` }),

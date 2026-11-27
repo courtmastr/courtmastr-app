@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { tableDefinition, TTL_ATTRIBUTE } from '@courtmastr/services-api';
 import { PROJECTED_TYPES } from '@courtmastr/services-projector';
-import { BROADCAST_TYPES } from '@courtmastr/services-realtime';
+import { BROADCAST_TYPES, PUSH_TYPES } from '@courtmastr/services-realtime';
 import { describe, expect, it } from 'vitest';
 
 const MODULES = path.resolve(__dirname, '..', '..', 'infra', 'terraform', 'aws', 'modules');
@@ -21,7 +21,7 @@ interface SchemaJson {
 }
 
 const schema = JSON.parse(readFileSync(path.join(MODULES, 'dynamodb-table', 'schema.json'), 'utf8')) as SchemaJson;
-const filters = JSON.parse(readFileSync(path.join(MODULES, 'courtmastr', 'stream-filters.json'), 'utf8')) as { projector: string[]; broadcaster: string[] };
+const filters = JSON.parse(readFileSync(path.join(MODULES, 'courtmastr', 'stream-filters.json'), 'utf8')) as { projector: string[]; broadcaster: string[]; push: string[] };
 
 describe('DynamoDB table: Terraform schema.json = tableDefinition', () => {
   const local = tableDefinition('t');
@@ -60,5 +60,9 @@ describe('Stream event filters: Terraform stream-filters.json = the consumers', 
 
   it('broadcaster filter is BROADCAST_TYPES', () => {
     expect([...filters.broadcaster].sort()).toEqual([...BROADCAST_TYPES].sort());
+  });
+
+  it('push filter is PUSH_TYPES', () => {
+    expect([...filters.push].sort()).toEqual([...PUSH_TYPES].sort());
   });
 });
