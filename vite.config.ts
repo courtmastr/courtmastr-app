@@ -61,7 +61,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{html,js,css,ico,png,svg,woff2}'],
         navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/^\/v1\//, /^\/__dev\//, /^\/ws/],
+        navigateFallbackDenylist: [/^\/v1\//, /^\/__dev\//, /^\/ws/, /^\/developers(\/|$)/],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
           {

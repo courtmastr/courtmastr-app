@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: CourtMastr API
-  version: 1.0.0-draft
+  version: 1.0.0
   summary: Contract for the CourtMastr AWS backend (API Gateway HTTP API + Lambda + DynamoDB).
   description: |-
     This spec is the source of truth. Lambda handlers, request validation, the authorization middleware and the TypeScript client are generated or validated from it.
@@ -16,6 +16,12 @@ info:
     - Match mutations require `If-Match: "<version>"` (optimistic concurrency; 412 on conflict, 428 if missing). Exception: `scorePoint` uses per-match `seq` ordering plus the Idempotency-Key, because an offline outbox cannot know the latest version; `If-Match` is optional there.
     - Match IDs are opaque API IDs, unique across the platform, never the brackets-manager numeric id (which repeats across categories and levels). The server resolves them to the bracket scope through a server-owned match reference item, so no route needs a categoryId or levelId to address a match.
     - Request bodies are closed (`additionalProperties: false`); unknown fields are rejected.
+
+    ## Versioning and compatibility
+    - `/v1` is stable. Within v1 a change is additive only: new operations, new optional request fields, new response fields and new enum values. Clients must ignore response fields and enum values they do not know.
+    - A breaking change ships under a new major path (`/v2`) or, only when unavoidable for security, after a deprecation notice: the operation answers with `Deprecation` and `Sunset` headers at least 180 days before removal, and the change is listed in the changelog.
+    - The spec's `info.version` follows semantic versioning. CI refuses a breaking change to this file unless the pull request is labelled `api-breaking` (oasdiff gate).
+    - Full policy: `docs/api/COMPATIBILITY.md`. Partner reference: `/developers/` on the web app host.
 
     ## Security model
     - `cognitoJwt`: Cognito user pool JWT. The only platform group that grants authority is `admin` (platform:admin).

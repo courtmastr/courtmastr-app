@@ -144,4 +144,10 @@ describe('CloudFront SPA fallback (modules/cdn/spa-fallback.js)', () => {
     expect(uriFor('/manifest.webmanifest')).toBe('/manifest.webmanifest');
     expect(uriFor('/v1.2/route')).toBe('/index.html');
   });
+
+  it('serves the static partner API reference at /developers/', () => {
+    expect(uriFor('/developers')).toBe('/developers/index.html');
+    expect(uriFor('/developers/')).toBe('/developers/index.html');
+    expect(uriFor('/developers/openapi.yaml')).toBe('/developers/openapi.yaml');
+  });
 });

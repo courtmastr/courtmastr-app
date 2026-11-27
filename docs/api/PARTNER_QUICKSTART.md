@@ -1,0 +1,105 @@
+# Partner quickstart
+
+For facility and booking systems (CourtReserve first) that sync members and event rosters into CourtMastr.
+
+- Reference: `https://<web app host>/developers/` (operations a partner key can call, generated from the spec)
+- Machine-readable spec: `https://<web app host>/developers/openapi.yaml`
+- Base URL: `https://api.courtmastr.app/v1` (production), `https://api.staging.courtmastr.app/v1` (staging)
+- Compatibility promise: [COMPATIBILITY.md](COMPATIBILITY.md)
+
+## 1. Get credentials
+
+**Sandbox.** We create a sandbox organization with demo data and send you a write key and a read key:
+
+```bash
+COURTMASTR_API_URL=https://api.staging.courtmastr.app \
+COURTMASTR_ADMIN_TOKEN=<platform admin access token> \
+npm run partner:sandbox -- --label <partner-name>
+```
+
+The command prints the org id, the demo tournament, court and registration ids, and both keys. Keys are shown
+once. Use system name `sandbox` for external IDs in the sandbox.
+
+**Production.** The facility's CourtMastr org admin creates a key in the app (or with
+`POST /v1/orgs/{orgId}/partner-credentials`, body `{"name": "CourtReserve", "scope": "write"}`) and gives it to
+you. A key reaches that one organization only. `read` keys can call GET operations; `write` keys can do what an
+organizer can do inside the organization. Partner keys never see player email or phone.
+
+## 2. First call
+
+```bash
+export CM=https://api.staging.courtmastr.app/v1
+export KEY='cmk_<credentialId>.<secret>'
+curl -s "$CM/orgs/$ORG/tournaments" -H "Authorization: Bearer $KEY"
+```
+
+`401` means the key is wrong, rotated or revoked. `403` means the key is valid but not for this organization or
+scope. `429` means the key used its quota of 600 requests per minute; wait for `Retry-After` seconds.
+
+## 3. Sync members
+
+Send up to 500 members per call, keyed by your member ID. The call is safe to repeat: the second run of the same
+batch creates nothing.
+
+```bash
+curl -s -X POST "$CM/orgs/$ORG/players/upserts" -H "Authorization: Bearer $KEY" \
+  -H 'content-type: application/json' -d '{
+  "players": [
+    { "externalRef": { "system": "courtreserve", "externalId": "m-1001" },
+      "firstName": "Ana", "lastName": "Lee", "email": "ana@example.com", "skillLevel": 6 }
+  ] }'
+```
+
+Each row comes back as `created`, `linked` (a CourtMastr player with that email already existed), `updated`,
+`unchanged` or `failed` with a `code`. Add `"dryRun": true` to preview. Email is the player's identity: a sync
+does not change it, and a player who has claimed their own profile keeps their own name.
+
+## 4. Import an event roster
+
+Create the event once with your event ID, then import registrations with `mode: upsert` as often as you like:
+
+```bash
+curl -s -X POST "$CM/tournaments" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'content-type: application/json' -d '{ "name": "Winter Open", "format": "single_elimination",
+  "startDate": "2027-01-16T14:00:00Z", "endDate": "2027-01-17T23:00:00Z", "orgId": "'$ORG'",
+  "externalRefs": [{ "system": "courtreserve", "externalId": "evt-77" }] }'
+
+curl -s -X POST "$CM/tournaments/$T/registrations/imports" -H "Authorization: Bearer $KEY" \
+  -H "Idempotency-Key: $(uuidgen)" -H 'content-type: application/json' -d '{
+  "mode": "upsert",
+  "rows": [
+    { "categoryName": "Open Singles", "firstName": "Ana", "lastName": "Lee", "email": "ana@example.com",
+      "externalRef": { "system": "courtreserve", "externalId": "reg-5001" },
+      "paymentStatus": "paid",
+      "payment": { "amountMinor": 2500, "currency": "USD", "externalPaymentId": "ch_123" } }
+  ] }'
+```
+
+In `upsert` mode a row whose `externalRef` already names a registration updates its team name and payment
+fields; everything else is created. Rows are reported one by one in `errors`; one bad row never stops the import.
+
+## 5. Find records by your IDs
+
+```bash
+curl -s "$CM/orgs/$ORG/external-refs/tournament/courtreserve/evt-77" -H "Authorization: Bearer $KEY"
+# {"entityType":"tournament","entityId":"01J...","href":"/v1/tournaments/01J...", ...}
+```
+
+Entity types: `tournament`, `court`, `registration`, `player`. External IDs are unique per organization, entity
+type and system. Courts and tournaments take `externalRefs` when you create them.
+
+## Keeping in sync without webhooks
+
+CourtMastr webhooks are not available yet. Poll instead:
+
+- Members: run the member sync on your own change feed, or nightly with the full list.
+- Event rosters: re-run the roster import when a registration changes, or every few minutes while registration is
+  open. Stop once the draw is made.
+- Results: poll `GET /tournaments/{tournamentId}/matches` (and the standings routes) at most once a minute while
+  the event runs.
+
+## Good citizenship
+
+- Send `Idempotency-Key` (a UUID) on writes and reuse it when you retry the same request.
+- Back off on `429` and `5xx` with exponential delay and jitter.
+- Use `dryRun` while you build. Use the sandbox organization, never a facility's live org, for testing.

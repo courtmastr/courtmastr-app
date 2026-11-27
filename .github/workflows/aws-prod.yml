@@ -136,6 +136,8 @@ jobs:
           terraform -chdir="$TF_ROOT" output -json spa_build_env | jq -r 'to_entries[] | "\(.key)=\(.value)"' > .env.production.local
           # Type checks run in CI-CD; vue-tsc -b would also need the legacy functions/ dependencies.
           npx vite build --mode production
+          # Partner API reference (#233): dist/developers/{index.html,openapi.yaml,openapi.json}.
+          npm run api:docs
           # TO-15: debug pages stay out of the bucket.
           rm -f dist/bracket-test.html dist/generate-icons.html
 
