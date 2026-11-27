@@ -81,6 +81,15 @@ export const liveClaim = async (
   return (await targetExists(ctx, claim)) ? { entityType: claim.entityType, entityId: claim.entityId, ...(claim.tournamentId ? { tournamentId: claim.tournamentId } : {}) } : null;
 };
 
+/** The live member record of a player ref (member sync, ARCH-07): the player id, or null when there is none. */
+export const liveMember = async (ctx: RequestContext, orgId: string, ref: ExternalRef): Promise<string | null> => {
+  const claim = await liveClaim(ctx, orgId, 'player', ref);
+  if (!claim) return null;
+  // A merged player resolves to its survivor, like the member sync does.
+  const player = await ctx.deps.table.get(keys.globalPlayer(claim.entityId), { consistent: true });
+  return typeof player?.mergedIntoPlayerId === 'string' ? player.mergedIntoPlayerId : claim.entityId;
+};
+
 /**
  * Prepares the claim puts for a new record's refs: 409 EXTERNAL_REF_TAKEN when a live record holds one. Returns a
  * decorator that adds the puts to the record's create transaction (a concurrent claim fails that transaction).

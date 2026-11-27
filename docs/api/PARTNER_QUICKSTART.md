@@ -80,8 +80,12 @@ curl -s -X POST "$CM/tournaments/$T/registrations/imports" -H "Authorization: Be
   ] }'
 ```
 
-Send at most 100 rows per call (`422 TOO_MANY_ROWS` above that). In `upsert` mode a row whose `externalRef` already names a registration updates its team name and payment
-fields; everything else is created. Rows are reported one by one in `errors`; one bad row never stops the import.
+Send at most 100 rows per call (`422 TOO_MANY_ROWS` above that). Name the player by your member ID with
+`"player": { "externalRef": {...} }` (and `"partner"` for doubles): the registration then uses that member's
+CourtMastr player, so family members who share an email stay separate (`MEMBER_NOT_FOUND` until the member sync has
+seen them). In `upsert` mode a row whose `externalRef` already names a registration updates its team name and
+payment fields, and `"status": "withdrawn"` withdraws it when the booking is cancelled or refunded. Everything else
+is created. `results` has one entry per row with its `registrationId`; one bad row never stops the import.
 
 ## 5. Find records by your IDs
 

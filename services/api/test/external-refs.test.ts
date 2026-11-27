@@ -289,6 +289,52 @@ describe('partner roster import with upsert (INT-05)', () => {
     expect(lookup.body.entityId).toBe(manual.body.registrationIds[0]);
   });
 
+  it('registers synced members by member ID, withdraws cancelled bookings, and maps every row (ARCH-07)', async () => {
+    const t = (await h.tournament(adminA, orgA)).id;
+    const cat = await h.call<{ id: string }>('POST', `/v1/tournaments/${t}/categories`, {
+      token: writeA.token,
+      body: { name: 'Junior Singles', type: 'singles', gender: 'mixed', ageGroup: 'open', format: 'single_elimination' },
+    });
+    const sync = await h.call<{ results: { playerId: string }[] }>('POST', `/v1/orgs/${orgA}/players/upserts`, {
+      token: writeA.token,
+      body: { players: [{ externalRef: ref('jr-1'), firstName: 'Ada', lastName: 'Junior', email: 'shared@facility.test' }, { externalRef: ref('jr-2'), firstName: 'Ben', lastName: 'Junior', email: 'shared@facility.test' }] },
+    });
+    const path = `/v1/tournaments/${t}/registrations/imports`;
+    const rows = [
+      { categoryId: cat.body.id, firstName: 'Ada', lastName: 'Junior', player: { externalRef: ref('jr-1') }, externalRef: ref('jreg-1') },
+      { categoryId: cat.body.id, firstName: 'Ben', lastName: 'Junior', player: { externalRef: ref('jr-2') }, externalRef: ref('jreg-2') },
+      { categoryId: cat.body.id, firstName: 'Who', lastName: 'Ever', player: { externalRef: ref('jr-unknown') }, externalRef: ref('jreg-3') },
+    ];
+    const first = await h.call<{ created: number; results: { row: number; status: string; registrationId?: string; externalId?: string; code?: string }[] }>('POST', path, {
+      token: writeA.token,
+      headers: cmd(),
+      body: { rows, mode: 'upsert' },
+    });
+    expect(first.status).toBe(200);
+    expect(first.body.created).toBe(2);
+    expect(first.body.results.map((r) => [r.row, r.status, r.externalId, r.code])).toEqual([
+      [1, 'created', 'jreg-1', undefined],
+      [2, 'created', 'jreg-2', undefined],
+      [3, 'failed', 'jreg-3', 'MEMBER_NOT_FOUND'],
+    ]);
+    // Two juniors on one family email are two players and two registrations.
+    const regs = await h.call<{ items: { id: string; playerId: string }[] }>('GET', `/v1/tournaments/${t}/registrations`, { token: readA.token });
+    expect(regs.body.items).toHaveLength(2);
+    const roster = await h.call<{ items: { id: string; globalPlayerId?: string | null }[] }>('GET', `/v1/tournaments/${t}/players`, { token: adminA.token });
+    expect(roster.body.items.map((p) => p.globalPlayerId).sort()).toEqual(sync.body.results.map((r) => r.playerId).sort());
+
+    const cancel = await h.call<{ updated: number; results: { status: string; registrationId?: string }[] }>('POST', path, {
+      token: writeA.token,
+      headers: cmd(),
+      body: { rows: [{ ...rows[1], status: 'withdrawn' }, { ...rows[1], externalRef: ref('jreg-never'), status: 'withdrawn' }], mode: 'upsert' },
+    });
+    expect(cancel.body.results.map((r) => r.status)).toEqual(['updated', 'skipped']);
+    const withdrawn = await h.call<{ status: string }>('GET', `/v1/tournaments/${t}/registrations/${cancel.body.results[0].registrationId}`, { token: readA.token });
+    expect(withdrawn.body.status).toBe('withdrawn');
+    const createMode = await h.call<{ errors: { code: string }[] }>('POST', path, { token: writeA.token, headers: cmd(), body: { rows: [{ ...rows[0], status: 'withdrawn' }] } });
+    expect(createMode.body.errors[0].code).toBe('STATUS_NEEDS_UPSERT');
+  });
+
   it('refuses more than 100 rows from a partner key', async () => {
     const rows = Array.from({ length: 101 }, (_, i) => ({ categoryName: 'Open', firstName: `R${i}`, lastName: 'Big', email: `big${i}@facility.test` }));
     const res = await h.call<{ code: string }>('POST', `/v1/tournaments/${tournamentA}/registrations/imports`, { token: writeA.token, headers: cmd(), body: { rows, dryRun: true } });

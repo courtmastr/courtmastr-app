@@ -7,9 +7,9 @@ import type { CategoryRecord, RegistrationRecord, TournamentPlayerRecord } from 
 import type { TournamentRecord } from '../data/repositories/tournaments';
 import { keys } from '../data/keys';
 import { transaction } from '../data/transaction';
-import { errors } from '../http/problem';
+import { ApiError, errors } from '../http/problem';
 import { normalizeEmailAddress, searchText, versionedUpdate } from './common';
-import { liveClaim, prepareClaims } from './external-refs';
+import { liveClaim, liveMember, prepareClaims } from './external-refs';
 import { findOrCreateGlobalPlayer } from './global-players';
 import { tournamentContacts } from './tournament-players';
 
@@ -30,6 +30,11 @@ export interface Row {
   readonly paymentStatus?: Schema<'PaymentStatus'>;
   readonly payment?: Schema<'RegistrationPayment'>;
   readonly externalRef?: Schema<'ExternalRef'>;
+  /** The member sync's ID of the player and partner (ARCH-07): the registration uses that member's player. */
+  readonly player?: { readonly externalRef: Schema<'ExternalRef'> };
+  readonly partner?: { readonly externalRef: Schema<'ExternalRef'> };
+  /** Mode upsert: `withdrawn` withdraws the claimed registration (a cancelled booking). */
+  readonly status?: 'withdrawn';
 }
 type Result = Schema<'RegistrationImportResult'>;
 
@@ -70,15 +75,24 @@ export const importRows = async (
     emails: new Map([...contacts].filter(([, c]) => c.email).map(([playerId, c]) => [c.email as string, playerId])),
   };
   const registrations = await ctx.deps.repos.registrations.list(tournament.id);
-  const result: Result = { dryRun: options.dryRun, created: 0, updated: 0, skipped: 0, playersCreated: 0, playersLinked: 0, registrationIds: [], errors: [] };
+  const result: Result = { dryRun: options.dryRun, created: 0, updated: 0, skipped: 0, playersCreated: 0, playersLinked: 0, registrationIds: [], errors: [], results: [] };
+  type RowStatus = 'created' | 'updated' | 'skipped' | 'failed';
   const seenRefs = new Set<string>();
 
-  const ensurePlayer = async (first: string, last: string, email: string | undefined, phone: string | undefined, skillLevel: number | undefined): Promise<string> => {
-    const existing = findPlayer(roster, first, last, email);
+  const ensurePlayer = async (
+    first: string,
+    last: string,
+    email: string | undefined,
+    phone: string | undefined,
+    skillLevel: number | undefined,
+    memberPlayerId?: string,
+  ): Promise<string> => {
+    // A member ref names the global player directly; the roster player linked to it is reused.
+    const existing = memberPlayerId ? roster.players.find((p) => p.globalPlayerId === memberPlayerId) : findPlayer(roster, first, last, email);
     if (existing) return existing.id;
     const now = ctx.now.toISOString();
-    let globalPlayerId: string | null = null;
-    if (email && !options.dryRun) {
+    let globalPlayerId: string | null = memberPlayerId ?? null;
+    if (!memberPlayerId && email && !options.dryRun) {
       globalPlayerId = (await findOrCreateGlobalPlayer(ctx, { firstName: first, lastName: last, email, phone, skillLevel }, options.actorId)).player.id;
       result.playersLinked = (result.playersLinked ?? 0) + 1;
     }
@@ -102,8 +116,17 @@ export const importRows = async (
 
   for (const [index, row] of rows.entries()) {
     const rowNumber = options.rowNumbers?.[index] ?? index + 1;
-    const fail = (code: string, detail: string): void => void result.errors.push({ row: rowNumber, code, detail });
     const ref = row.externalRef;
+    const note = (status: RowStatus, registrationId?: string, code?: string): void =>
+      void result.results!.push({ row: rowNumber, status, ...(registrationId ? { registrationId } : {}), ...(ref ? { externalId: ref.externalId } : {}), ...(code ? { code } : {}) });
+    const fail = (code: string, detail: string): void => {
+      result.errors.push({ row: rowNumber, code, detail });
+      note('failed', undefined, code);
+    };
+    if (row.status !== undefined && (options.mode !== 'upsert' || !ref)) {
+      fail('STATUS_NEEDS_UPSERT', 'status is accepted only in mode upsert, on a row with an externalRef.');
+      continue;
+    }
     if (ref) {
       if (!tournament.orgId) {
         fail('ORG_REQUIRED', 'External IDs need a tournament that belongs to an organization.');
@@ -126,8 +149,24 @@ export const importRows = async (
           fail('EXTERNAL_REF_TAKEN', `External ID ${ref.system}:${ref.externalId} already names registration ${existing.id}; use mode upsert to update it.`);
           continue;
         }
-        if (await upsertRegistration(ctx, existing, row, options.dryRun)) result.updated = (result.updated ?? 0) + 1;
-        else result.skipped += 1;
+        try {
+          if (await upsertRegistration(ctx, existing, row, options.dryRun)) {
+            result.updated = (result.updated ?? 0) + 1;
+            note('updated', existing.id);
+          } else {
+            result.skipped += 1;
+            note('skipped', existing.id);
+          }
+        } catch (err) {
+          if (!(err instanceof ApiError)) throw err;
+          fail(err.code, err.detail ?? err.message);
+        }
+        continue;
+      }
+      if (row.status === 'withdrawn') {
+        // Nothing to withdraw: the facility cancelled a booking CourtMastr never had.
+        result.skipped += 1;
+        note('skipped');
         continue;
       }
     }
@@ -146,8 +185,22 @@ export const importRows = async (
       fail('PARTNER_NOT_ALLOWED', `${category.name} is a singles category.`);
       continue;
     }
-    const playerId = await ensurePlayer(row.firstName.trim(), row.lastName.trim(), row.email, row.phone, row.skillLevel);
-    const partnerId = hasPartner ? await ensurePlayer(row.partnerFirstName!.trim(), row.partnerLastName!.trim(), row.partnerEmail, undefined, undefined) : undefined;
+    let memberIds: { player?: string; partner?: string } = {};
+    if (row.player || row.partner) {
+      if (!tournament.orgId) {
+        fail('ORG_REQUIRED', 'Member refs need a tournament that belongs to an organization.');
+        continue;
+      }
+      const player = row.player ? await liveMember(ctx, tournament.orgId, row.player.externalRef) : undefined;
+      const partner = row.partner ? await liveMember(ctx, tournament.orgId, row.partner.externalRef) : undefined;
+      if (player === null || partner === null) {
+        fail('MEMBER_NOT_FOUND', 'The member sync has no member with this externalRef; sync the member first.');
+        continue;
+      }
+      memberIds = { ...(player ? { player } : {}), ...(partner ? { partner } : {}) };
+    }
+    const playerId = await ensurePlayer(row.firstName.trim(), row.lastName.trim(), row.email, row.phone, row.skillLevel, memberIds.player);
+    const partnerId = hasPartner ? await ensurePlayer(row.partnerFirstName!.trim(), row.partnerLastName!.trim(), row.partnerEmail, undefined, undefined, memberIds.partner) : undefined;
     if (partnerId === playerId) {
       fail('SAME_PLAYER', 'A player cannot partner themselves.');
       continue;
@@ -164,9 +217,11 @@ export const importRows = async (
         if (!options.dryRun) await attachRef(ctx, tournament.orgId, match, ref);
         await upsertRegistration(ctx, match, row, options.dryRun);
         result.updated = (result.updated ?? 0) + 1;
+        note('updated', match.id);
         continue;
       }
       result.skipped += 1;
+      note('skipped', match?.id);
       continue;
     }
     const now = ctx.now.toISOString();
@@ -196,14 +251,28 @@ export const importRows = async (
     registrations.push(record);
     result.created += 1;
     result.registrationIds!.push(record.id);
+    note('created', options.dryRun ? undefined : record.id);
   }
   if (options.dryRun) result.registrationIds = [];
   return result;
 };
 
-/** Upsert of a claimed registration: team name and payment fields only. False when nothing changes. */
+/** Statuses a sync may withdraw from (the withdraw route's rule). */
+const WITHDRAWABLE = new Set(['pending', 'approved', 'no_show']);
+
+/**
+ * Upsert of a claimed registration: team name, payment fields, and `status: withdrawn` (ARCH-07). False when nothing
+ * changes; 409 INVALID_REGISTRATION_STATUS for a registration that can no longer be withdrawn.
+ */
 const upsertRegistration = async (ctx: RequestContext, current: RegistrationRecord, row: Row, dryRun: boolean): Promise<boolean> => {
   const changes: Record<string, unknown> = {};
+  const extra: { extraCondition?: string; extraNames?: Record<string, string>; extraValues?: Record<string, unknown> } = {};
+  if (row.status === 'withdrawn' && current.status !== 'withdrawn') {
+    if (!WITHDRAWABLE.has(current.status)) throw errors.conflict('INVALID_REGISTRATION_STATUS', `A ${current.status} registration cannot be moved to withdrawn.`);
+    changes.status = 'withdrawn';
+    if (current.status === 'pending') Object.assign(changes, { GSI2PK: null, GSI2SK: null });
+    Object.assign(extra, { extraCondition: '#status = :fromStatus', extraNames: { '#status': 'status' }, extraValues: { ':fromStatus': current.status } });
+  }
   if (row.teamName !== undefined && row.teamName !== current.teamName) changes.teamName = row.teamName;
   if (row.paymentStatus !== undefined && row.paymentStatus !== current.paymentStatus) changes.paymentStatus = row.paymentStatus;
   if (row.payment !== undefined && JSON.stringify(row.payment) !== JSON.stringify(current.payment ?? null)) changes.payment = row.payment;
@@ -211,10 +280,12 @@ const upsertRegistration = async (ctx: RequestContext, current: RegistrationReco
   if (!dryRun) {
     const tx = transaction(ctx.deps.table);
     versionedUpdate(tx, keys.registration(current.tournamentId, current.id), current.ver, changes, ctx.now.toISOString(), {
+      ...extra,
       onConflict: () => errors.conflict('VERSION_CONFLICT', 'The registration changed during the import; retry.'),
     });
     await tx.commit();
-    Object.assign(current, changes, { ver: current.ver + 1 });
+    const { GSI2PK: _pk, GSI2SK: _sk, ...recordChanges } = changes;
+    Object.assign(current, recordChanges, { ver: current.ver + 1 });
   }
   return true;
 };

@@ -3963,6 +3963,13 @@ export interface components {
             paymentStatus?: components["schemas"]["PaymentStatus"];
             externalRef?: components["schemas"]["ExternalRef"];
             payment?: components["schemas"]["RegistrationPayment"];
+            player?: components["schemas"]["RegistrationImportMemberRef"];
+            partner?: components["schemas"]["RegistrationImportMemberRef"];
+            /**
+             * @description Mode upsert only. `withdrawn` withdraws the registration this row's `externalRef` names (a cancelled or refunded booking); a checked-in or finished registration is reported as INVALID_REGISTRATION_STATUS.
+             * @enum {string}
+             */
+            status?: "withdrawn";
         } | unknown | unknown;
         RegistrationImportRequest: {
             rows?: components["schemas"]["RegistrationImportRow"][];
@@ -3979,6 +3986,10 @@ export interface components {
              */
             mode: "create" | "upsert";
         } & (unknown | unknown);
+        /** @description The member this row registers, by the member sync's ID (ARCH-07). The registration uses the member's CourtMastr player instead of matching by name and email; MEMBER_NOT_FOUND when the sync has not seen the member. */
+        RegistrationImportMemberRef: {
+            externalRef: components["schemas"]["ExternalRef"];
+        };
         RegistrationImportResult: {
             dryRun: boolean;
             created: number;
@@ -3993,6 +4004,15 @@ export interface components {
             }[];
             /** @description Rows that updated an existing registration (mode upsert). */
             updated?: number;
+            /** @description One entry per row, in request order, mapping the row to its registration. */
+            results?: {
+                row: number;
+                /** @enum {string} */
+                status: "created" | "updated" | "skipped" | "failed";
+                registrationId?: components["schemas"]["Id"];
+                externalId?: components["schemas"]["ExternalId"];
+                code?: string;
+            }[];
         };
         /** @description Minimal kiosk projection: no player IDs, contact details or other registrations (SEC-08). */
         SelfCheckInCandidate: {
