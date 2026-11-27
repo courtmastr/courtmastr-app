@@ -32,3 +32,16 @@ export { AuthzContext, authorize, resolveResource } from './middleware/authorize
 export { LOCAL_WORKSPACE_CONFIG, liveTicketConfigFromEnv, workspaceConfigFromEnv, type WorkspaceConfig } from './integrations';
 export * from './realtime/live-ticket';
 export * from './realtime/visibility';
+// Item builders the Firestore ETL (services/migrate, E11) reuses, so migrated items have exactly the API's shape.
+export { orgMemberItem, tournamentMemberItem } from './data/repositories/memberships';
+export { auditItem, tournamentIndexKeys } from './data/repositories/tournaments';
+export { CATEGORY_TYPE_ATTRIBUTE, categoryItem, rosterItem } from './data/repositories/workspace';
+export { BRACKET_TABLES, bracketKeys, bracketTournamentId, parseScope, scopeOf, type BracketTable } from './data/bracket/scope';
+export { canonicalRecord, persistedRecord, type BracketRecord } from './data/bracket/uow-storage';
+export { isQueued, matchRefItem, toMatchStateItem, type MatchStatus } from './matches/match-state';
+export { bracketSideFor, orderMatchRecords } from './matches/bracket-sync';
+export { profileItem as globalPlayerItem, type GlobalPlayerRecord } from './workspace/global-players';
+export { mergeRequestItem, type MergeRequestRecord } from './workspace/merge-requests';
+export { reviewItem, type ReviewRecord } from './workspace/reviews';
+export type { CheckInRecord } from './workspace/registrations';
+export type { OrgProfileRecord } from './workspace/orgs';

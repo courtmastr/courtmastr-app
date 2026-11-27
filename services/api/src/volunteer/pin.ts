@@ -3,7 +3,7 @@
 //   input:   HMAC-SHA256(pepper, pin): the pepper lives in SSM, never in the table, so a table dump alone cannot be
 //            brute-forced offline even though 6-8 digit PINs have a small keyspace.
 // There is no masked PIN and no ciphertext (owner decision O8: hash-only, no reveal).
-import { createHmac, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, scrypt as scryptCallback, scryptSync, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 
 export const PIN_PATTERN = /^\d{6,8}$/;
 export const GENERATED_PIN_LENGTH = 6;
@@ -30,6 +30,20 @@ const scrypt = (password: Buffer, salt: Buffer, cost: ScryptCost): Promise<Buffe
 
 const peppered = (pin: string, pepper: string): Buffer => createHmac('sha256', pepper).update(pin, 'utf8').digest();
 
+const formatHash = (cost: ScryptCost, salt: Buffer, key: Buffer): string =>
+  ['scrypt', cost.N, cost.r, cost.p, salt.toString('base64url'), key.toString('base64url')].join('$');
+
+/**
+ * The stored hash with a caller-chosen 16-byte salt, synchronously. Only the Firestore ETL (E11) uses it: it derives
+ * the salt from the pepper and the item, so a rerun writes byte-identical VolunteerSecret items (DDB 10.2 step 10).
+ */
+export const hashPinWithSalt = (pin: string, pepper: string, salt: Buffer, cost: ScryptCost = DEFAULT_SCRYPT_COST): string => {
+  if (!PIN_PATTERN.test(pin)) throw new Error('PIN must be 6 to 8 digits');
+  if (salt.length !== SALT_BYTES) throw new Error(`salt must be ${SALT_BYTES} bytes`);
+  const options: ScryptOptions = { N: cost.N, r: cost.r, p: cost.p, maxmem: 128 * cost.N * cost.r * 2 + 1024 * 1024 };
+  return formatHash(cost, salt, scryptSync(peppered(pin, pepper), salt, KEY_LENGTH, options));
+};
+
 export interface PinHasher {
   hash(pin: string): Promise<string>;
   /** Constant-time comparison. A malformed stored hash verifies as false. */
@@ -43,7 +57,7 @@ export const createPinHasher = (getPepper: () => Promise<string>, cost: ScryptCo
     if (!PIN_PATTERN.test(pin)) throw new Error('PIN must be 6 to 8 digits');
     const salt = randomBytes(SALT_BYTES);
     const key = await scrypt(peppered(pin, await getPepper()), salt, cost);
-    return ['scrypt', cost.N, cost.r, cost.p, salt.toString('base64url'), key.toString('base64url')].join('$');
+    return formatHash(cost, salt, key);
   };
 
   const verify = async (pin: string, stored: string): Promise<boolean> => {

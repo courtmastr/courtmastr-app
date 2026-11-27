@@ -2,7 +2,7 @@
 // command transaction (COR-08), match id resolution through MatchRef (AP28), and the scoring config of a match.
 import { resolveMatchScoringConfig, type CategoryScoringSource, type ScoringConfig } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
-import { keys } from '../data/keys';
+import { gsiKeys, keys } from '../data/keys';
 import { auditItem } from '../data/repositories/tournaments';
 import type { CategoryRecord, TournamentRecord } from '../data/repositories';
 import type { Item, Table } from '../data/table';
@@ -47,8 +47,7 @@ export const activityItem = (ctx: RequestContext, tournamentId: string, kind: st
   const activityId = ctx.deps.ids.next();
   return {
     ...keys.activity(tournamentId, now, activityId),
-    GSI2PK: `ACTDAY#${now.slice(0, 10)}`,
-    GSI2SK: `${now}#${tournamentId}#${activityId}`,
+    ...gsiKeys.activityDay(now, tournamentId, activityId),
     type: 'Activity',
     id: activityId,
     tournamentId,

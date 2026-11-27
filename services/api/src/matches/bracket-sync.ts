@@ -30,18 +30,23 @@ export interface SyncResult {
 export const registrationIdsByParticipant = (session: BracketSession): Map<string, string> =>
   new Map(session.store.records('participant').map((p) => [String(p.id), String(p.name)]));
 
-/** Matches of the scope in play order: stage, group, round, match number. */
-export const orderedMatches = (session: BracketSession): BracketRecord[] => {
-  const stages = new Map(session.store.records('stage').map((s) => [String(s.id), num(s.number)]));
-  const groups = new Map(session.store.records('group').map((g) => [String(g.id), num(g.number)]));
-  const rounds = new Map(session.store.records('round').map((r) => [String(r.id), num(r.number)]));
+/** Matches in play order: stage, round, group, match number (pure; shared with the ETL). */
+export const orderMatchRecords = (tables: {
+  readonly stage: readonly BracketRecord[];
+  readonly group: readonly BracketRecord[];
+  readonly round: readonly BracketRecord[];
+  readonly match: readonly BracketRecord[];
+}): BracketRecord[] => {
+  const stages = new Map(tables.stage.map((s) => [String(s.id), num(s.number)]));
+  const groups = new Map(tables.group.map((g) => [String(g.id), num(g.number)]));
+  const rounds = new Map(tables.round.map((r) => [String(r.id), num(r.number)]));
   const key = (m: BracketRecord): number[] => [
     stages.get(String(m.stage_id)) ?? 0,
     rounds.get(String(m.round_id)) ?? 0,
     groups.get(String(m.group_id)) ?? 0,
     num(m.number),
   ];
-  return [...session.store.records('match')].sort((a, b) => {
+  return [...tables.match].sort((a, b) => {
     const ka = key(a);
     const kb = key(b);
     for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
@@ -49,14 +54,27 @@ export const orderedMatches = (session: BracketSession): BracketRecord[] => {
   });
 };
 
-const bracketSideOf = (session: BracketSession, match: BracketRecord): BracketSide => {
-  const stage = session.store.records('stage').find((s) => String(s.id) === String(match.stage_id));
-  const group = session.store.records('group').find((g) => String(g.id) === String(match.group_id));
+/** Matches of the scope in play order: stage, group, round, match number. */
+export const orderedMatches = (session: BracketSession): BracketRecord[] =>
+  orderMatchRecords({
+    stage: session.store.records('stage'),
+    group: session.store.records('group'),
+    round: session.store.records('round'),
+    match: session.store.records('match'),
+  });
+
+/** The bracket side of a match from its stage type and group number (pure; the ETL derives migrated MatchStates with it). */
+export const bracketSideFor = (stages: readonly BracketRecord[], groups: readonly BracketRecord[], match: BracketRecord): BracketSide => {
+  const stage = stages.find((s) => String(s.id) === String(match.stage_id));
+  const group = groups.find((g) => String(g.id) === String(match.group_id));
   const number = num(group?.number);
   if (stage?.type === 'double_elimination') return number === 1 ? 'winners' : number === 2 ? 'losers' : 'finals';
   if (stage?.type === 'single_elimination' && number === 2) return 'finals';
   return 'winners';
 };
+
+const bracketSideOf = (session: BracketSession, match: BracketRecord): BracketSide =>
+  bracketSideFor(session.store.records('stage'), session.store.records('group'), match);
 
 export const syncMatchStates = (session: BracketSession, input: { now: string; ids: IdSource }): SyncResult => {
   const { now, ids } = input;

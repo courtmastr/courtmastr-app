@@ -96,7 +96,7 @@ export const levelsLeaseFree = {
  */
 export const CATEGORY_TYPE_ATTRIBUTE = 'categoryType';
 
-const categoryItem = (record: CategoryRecord): Item => {
+export const categoryItem = (record: CategoryRecord): Item => {
   const { type, ...rest } = strip(record) as Record<string, unknown>;
   return { ...rest, [CATEGORY_TYPE_ATTRIBUTE]: type, type: 'Category' };
 };

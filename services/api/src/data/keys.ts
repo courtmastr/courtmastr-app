@@ -143,6 +143,11 @@ export const keys = {
   bracketPartition: (t: string): string => `TOURN#${id(t)}#BRKT`,
   /** Immutable API match id -> {scope, bracketMatchId} (AP28). */
   matchRef: (t: string, matchId: string): TableKey => ({ PK: `TOURN#${id(t)}#BRKT`, SK: `MREF#${id(matchId)}` }),
+  /**
+   * A legacy tournament-root `match_scores` doc the ETL could not merge into a category scope (DDB 10.1, O14, Q6).
+   * Archived under the legacy scope `S#_#_` with its own type, so no MatchState read ever returns it.
+   */
+  legacyMatchScore: (t: string, matchId: string): TableKey => ({ PK: `TOURN#${id(t)}#BRKT`, SK: `S#_#_#LEGACY_MS#${id(matchId)}` }),
   activity: (t: string, at: string, activityId: string): TableKey => ({ PK: `TOURN#${id(t)}#LOG`, SK: `ACT#${time(at)}#${id(activityId)}` }),
   /** Immutable score correction (SEC-15: organizer-only read). `scope` is a bracket scope token. */
   correction: (t: string, scope: string, matchId: string, at: string, correctionId: string): TableKey => ({
@@ -259,6 +264,11 @@ export const gsiKeys = {
   }),
   /** Roster entries linked to a global player (executeMerge repoints them): on the TournamentPlayer item. */
   rosterByGlobalPlayer: (g: string, t: string, p: string): { GSI1PK: string; GSI1SK: string } => ({ GSI1PK: `GPLAYER#${id(g)}`, GSI1SK: `TPLAYER#${id(t)}#${id(p)}` }),
+  /** AP14: the admin "latest activity" feed across tournaments, bucketed by UTC day. */
+  activityDay: (at: string, t: string, activityId: string): { GSI2PK: string; GSI2SK: string } => ({
+    GSI2PK: `ACTDAY#${time(at).slice(0, 10)}`,
+    GSI2SK: `${time(at)}#${id(t)}#${id(activityId)}`,
+  }),
   /** AP19: merge requests by status (sparse per status). */
   mergeRequestByStatus: (status: string, createdAt: string, m: string): { GSI2PK: string; GSI2SK: string } => ({
     GSI2PK: `MERGEREQ#${id(status)}`,
