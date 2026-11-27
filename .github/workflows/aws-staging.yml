@@ -213,3 +213,86 @@ jobs:
             echo "- SPA release: \`${RELEASE}\`"
             echo "- App URL: $(terraform -chdir="$TF_ROOT" output -raw app_url 2>/dev/null || echo 'see terraform output')"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Demo data for people trying staging: a club with a completed, a live and an open tournament
+  # (scripts/seed/demo-api.ts, through the public API). Runs on a same-repo PR with the `seed-staging-demo` label.
+  # Signs in as two Cognito users it creates (demo.admin@example.com in the admin group, demo.organizer@example.com);
+  # each run sets fresh passwords and stores them as SecureStrings under /courtmastr/staging/demo/. Nothing is printed.
+  seed-demo:
+    name: Seed demo data (staging)
+    needs: [deploy]
+    if: >-
+      always() && vars.AWS_PLAN_ROLE_ARN_STAGING != '' && github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'seed-staging-demo') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'seed-staging-demo')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    concurrency:
+      group: aws-staging-apply
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      - name: AWS credentials (deploy role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: courtmastr-seed-${{ github.run_id }}
+
+      - name: terraform init
+        run: terraform -chdir="$TF_ROOT" init -backend-config=backend.s3.tfbackend -lockfile=readonly
+
+      - name: Demo users and tokens
+        id: users
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$(terraform -chdir="$TF_ROOT" output -json)"
+          pool="$(jq -r '.user_pool_id.value' <<< "$out")"
+          client="$(jq -r '.spa_build_env.value.VITE_COGNITO_CLIENT_ID' <<< "$out")"
+          echo "app_url=$(jq -r '.app_url.value' <<< "$out")" >> "$GITHUB_OUTPUT"
+          for role in admin organizer; do
+            email="demo.${role}@example.com"
+            password="Demo-$(openssl rand -hex 12)"
+            echo "::add-mask::${password}"
+            if ! aws cognito-idp admin-get-user --user-pool-id "$pool" --username "$email" >/dev/null 2>&1; then
+              aws cognito-idp admin-create-user --user-pool-id "$pool" --username "$email" --message-action SUPPRESS \
+                --user-attributes Name=email,Value="$email" Name=email_verified,Value=true >/dev/null
+            fi
+            aws cognito-idp admin-set-user-password --user-pool-id "$pool" --username "$email" --password "$password" --permanent
+            aws ssm put-parameter --overwrite --type SecureString --name "/courtmastr/staging/demo/${role}-password" --value "$password" >/dev/null
+            [[ "$role" == admin ]] && aws cognito-idp admin-add-user-to-group --user-pool-id "$pool" --username "$email" --group-name admin
+            token="$(aws cognito-idp initiate-auth --auth-flow USER_PASSWORD_AUTH --client-id "$client" \
+              --auth-parameters USERNAME="$email",PASSWORD="$password" --query AuthenticationResult.AccessToken --output text)"
+            echo "::add-mask::${token}"
+            echo "${role}_token=${token}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Seed through the staging API
+        env:
+          API_URL: ${{ steps.users.outputs.app_url }}
+          DEMO_ADMIN_TOKEN: ${{ steps.users.outputs.admin_token }}
+          DEMO_ORGANIZER_TOKEN: ${{ steps.users.outputs.organizer_token }}
+        run: npx tsx scripts/seed/demo-api.ts
