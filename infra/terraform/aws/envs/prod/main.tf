@@ -7,7 +7,8 @@ locals {
     s3_bucket = var.artifact_bucket
     version   = var.artifact_version
     } : {
-    local_dir = var.lambda_artifacts_dir != "" ? var.lambda_artifacts_dir : abspath("${path.root}/../../../../../build/lambda")
+    # Relative, not abspath: the path is stored in state, so an absolute one differs between CI and laptops.
+    local_dir = var.lambda_artifacts_dir != "" ? var.lambda_artifacts_dir : "${path.root}/../../../../../build/lambda"
     s3_bucket = null
     version   = null
   }
