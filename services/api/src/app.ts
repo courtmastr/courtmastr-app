@@ -11,6 +11,7 @@ import { TransactionConflictError } from './data/transaction';
 import { toApiRequest, toProxyResult } from './http/adapter';
 import { IdentityDirectoryUnavailable } from './identity/directory';
 import { IntegrationUnavailable } from './integrations';
+import { operationDimensions, requestMetrics } from './metrics';
 import { ApiError, errors, internalErrorResponse, isApiError, problemResponse } from './http/problem';
 import type { ApiGatewayProxyEventV2, ApiGatewayProxyResultV2, ApiResponse } from './http/types';
 import { authenticate } from './middleware/authenticate';
@@ -30,6 +31,15 @@ export const ROUTE_KEYS: ReadonlyMap<string, OperationId> = new Map(
 export interface App {
   handle(event: ApiGatewayProxyEventV2): Promise<ApiGatewayProxyResultV2>;
 }
+
+export type RequestOutcome = 'ok' | 'replay' | 'client_error' | 'server_error';
+
+/** The `outcome` log field: success, idempotent replay, the caller's fault (4xx) or ours (5xx). */
+export const requestOutcome = (response: ApiResponse): RequestOutcome => {
+  if (response.status >= 500) return 'server_error';
+  if (response.status >= 400) return 'client_error';
+  return response.headers?.['idempotent-replayed'] === 'true' ? 'replay' : 'ok';
+};
 
 const ANONYMOUS: AnonymousPrincipal = { kind: 'anonymous' };
 
@@ -89,7 +99,14 @@ export const createApp = (deps: AppDeps, routes: RouteLoaders): App => {
     const started = Date.now();
     const requestId = event.requestContext?.requestId || randomUUID();
     const operationId = ROUTE_KEYS.get(event.routeKey);
-    const logger = deps.logger.child({ requestId, operationId: operationId ?? null, routeKey: event.routeKey });
+    // requestId is the API Gateway request id: the x-request-id header and the correlationId of a problem response.
+    const logger = deps.logger.child({
+      requestId,
+      operationId: operationId ?? null,
+      routeKey: event.routeKey,
+      tournamentId: event.pathParameters?.tournamentId ?? null,
+      matchId: event.pathParameters?.matchId ?? null,
+    });
     let response: ApiResponse;
     let principalKind = 'anonymous';
     try {
@@ -115,7 +132,8 @@ export const createApp = (deps: AppDeps, routes: RouteLoaders): App => {
     } catch (err) {
       response = mapError(err, requestId, logger);
     }
-    logger.info('request completed', { status: response.status, latencyMs: Date.now() - started, principal: principalKind });
+    logger.info('request completed', { status: response.status, outcome: requestOutcome(response), latencyMs: Date.now() - started, principalKind });
+    deps.metrics.count(requestMetrics(operationId ? operations[operationId] : undefined, response), operationDimensions(operationId));
     return toProxyResult(response, requestId);
   };
 

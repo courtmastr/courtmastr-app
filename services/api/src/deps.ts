@@ -7,6 +7,7 @@ import { unavailableIdentityDirectory, type IdentityDirectory } from './identity
 import { systemClock, ulidSource, type Clock, type IdSource } from './ids';
 import { IntegrationUnavailable, LOCAL_WORKSPACE_CONFIG, type BugReportForwarder, type ObjectStore, type SnapshotPublisher, type WorkspaceConfig } from './integrations';
 import { createLogger, type AppLogger } from './logging';
+import { metricsFromEnv, type MetricsSink } from './metrics';
 import { MembershipCache } from './middleware/membership-cache';
 import type { SecretProvider } from './secrets';
 import { DEFAULT_SCRYPT_COST, createPinHasher, type ScryptCost } from './volunteer/pin';
@@ -21,6 +22,8 @@ export interface DepsOptions {
   readonly clock?: Clock;
   readonly ids?: IdSource;
   readonly logger?: AppLogger;
+  /** EMF custom metrics. Default: EMF when COURTMASTR_ENV is set (a deployed function), otherwise none. */
+  readonly metrics?: MetricsSink;
   readonly membershipCacheTtlMs?: number;
   readonly rateLimitOverrides?: AppDeps['rateLimitOverrides'];
   readonly ipHashSalt?: string;
@@ -68,6 +71,7 @@ export const createDeps = (options: DepsOptions): AppDeps => {
     clock,
     ids,
     logger,
+    metrics: options.metrics ?? metricsFromEnv(process.env),
     accessTokens: options.accessTokens,
     volunteerTokens: options.volunteerTokens ?? volunteerSessions,
     membershipCache,

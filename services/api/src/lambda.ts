@@ -7,6 +7,7 @@ import { createDeps } from './deps';
 import type { ApiGatewayProxyEventV2, ApiGatewayProxyResultV2 } from './http/types';
 import { CognitoIdentityDirectory } from './identity/cognito-directory';
 import { githubBugReportForwarder, s3ObjectStore, workspaceConfigFromEnv } from './integrations';
+import { beginInvocation } from './logging';
 import { routes } from './routes.gen';
 import { secretProviderFromEnv } from './secrets';
 
@@ -39,7 +40,8 @@ const coldStart = (): App => {
   return createApp(deps, routes);
 };
 
-export const handler = async (event: ApiGatewayProxyEventV2): Promise<ApiGatewayProxyResultV2> => {
+export const handler = async (event: ApiGatewayProxyEventV2, context?: { readonly awsRequestId?: string }): Promise<ApiGatewayProxyResultV2> => {
+  beginInvocation(context);
   app ??= coldStart();
   return app.handle(event);
 };

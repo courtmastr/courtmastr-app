@@ -9,6 +9,7 @@ import type { Table } from './data/table';
 import type { ApiRequest, ApiResponse } from './http/types';
 import type { Clock, IdSource } from './ids';
 import type { AppLogger } from './logging';
+import type { MetricsSink } from './metrics';
 import type { AuthzContext } from './middleware/authorize';
 import type { IdempotencyHandle } from './middleware/idempotency';
 import type { MembershipCache } from './middleware/membership-cache';
@@ -22,6 +23,8 @@ export interface AppDeps {
   readonly clock: Clock;
   readonly ids: IdSource;
   readonly logger: AppLogger;
+  /** EMF custom metrics (ADR-001 4.9). */
+  readonly metrics: MetricsSink;
   readonly accessTokens: AccessTokenVerifier;
   readonly volunteerTokens: VolunteerTokenVerifier;
   readonly membershipCache: MembershipCache;

@@ -8,6 +8,7 @@ import type { OperationId, RateLimit } from '@courtmastr/api-schema';
 import { createLocalRuntime, createRequestListener, listen, type LocalRealtimeOptions, type LocalRuntime, type RunningServer } from '../../dev/server';
 import type { Clock } from '../../src/ids';
 import { MemoryLogger } from '../../src/logging';
+import { MemoryMetrics } from '../../src/metrics';
 import { TEST_SCRYPT_COST } from '../../src/volunteer/pin';
 
 export class TestClock implements Clock {
@@ -41,6 +42,8 @@ export interface Harness {
   readonly server: RunningServer;
   readonly clock: TestClock;
   readonly logger: MemoryLogger;
+  /** The EMF custom metrics the app emitted. */
+  readonly metrics: MemoryMetrics;
   /** Unique per suite, so suites can share one DynamoDB Local instance. */
   readonly prefix: string;
   call<T = Record<string, unknown>>(method: string, path: string, options?: CallOptions): Promise<ApiResult<T>>;
@@ -76,6 +79,7 @@ export const startHarness = async (
   const prefix = `t${randomUUID().slice(0, 8)}`;
   const clock = new TestClock();
   const logger = new MemoryLogger();
+  const metrics = new MemoryMetrics();
   // The realtime wiring (stream pump, projector, broadcaster) reads the in-process fake's change feed; DynamoDB Local's
   // stream has no poller here yet, so realtime suites stay on the fake even when DDB_ENDPOINT is set.
   const endpoint = options.realtime ? undefined : process.env.DDB_ENDPOINT;
@@ -84,6 +88,7 @@ export const startHarness = async (
     tableName: endpoint ? `courtmastr-test-${prefix}` : 'courtmastr-test',
     issuerUrl: 'http://localhost/__dev',
     logger,
+    metrics,
     clock,
     rateLimitOverrides: options.rateLimitOverrides,
     scryptCost: TEST_SCRYPT_COST,
@@ -209,7 +214,7 @@ export const startHarness = async (
     if (endpoint) await runtime.client.send(new DeleteTableCommand({ TableName: runtime.tableName }));
   };
 
-  return { runtime, server, clock, logger, prefix, call, token, user, org, tournament, addMember, refreshToken, setPin, exchangePin, volunteer, scanTable, close };
+  return { runtime, server, clock, logger, metrics, prefix, call, token, user, org, tournament, addMember, refreshToken, setPin, exchangePin, volunteer, scanTable, close };
 };
 
 export const uuid = (): string => randomUUID();

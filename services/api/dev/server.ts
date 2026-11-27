@@ -356,6 +356,8 @@ export interface LocalRuntimeOptions {
   readonly client?: DocumentSender;
   readonly issuerUrl?: string;
   readonly logger?: AppLogger;
+  /** EMF custom metrics (tests pass a MemoryMetrics). Default: none locally. */
+  readonly metrics?: AppDeps['metrics'];
   readonly rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>;
   readonly clock?: AppDeps['clock'];
   /** scrypt cost for PIN hashes (tests use a cheap one). Default: the production cost. */
@@ -520,6 +522,7 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
     tableName,
     accessTokens: issuer.verifier(),
     logger: options.logger,
+    metrics: options.metrics,
     rateLimitOverrides: options.rateLimitOverrides,
     clock: options.clock,
     identity,

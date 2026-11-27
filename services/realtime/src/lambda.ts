@@ -7,6 +7,7 @@ import {
   connectDynamo,
   createCognitoAccessTokenVerifier,
   createDeps,
+  beginInvocation,
   createLogger,
   liveTicketConfigFromEnv,
   secretProviderFromEnv,
@@ -20,7 +21,7 @@ import { ApiGatewayPoster } from './post';
 
 /** The parts of an API Gateway WebSocket event the routes read. */
 export interface WebSocketEvent {
-  readonly requestContext: { readonly routeKey: string; readonly connectionId: string };
+  readonly requestContext: { readonly routeKey: string; readonly connectionId: string; readonly requestId?: string };
   readonly queryStringParameters?: Record<string, string | undefined> | null;
   readonly body?: string | null;
 }
@@ -44,7 +45,13 @@ const coldStart = (): NonNullable<typeof runtime> => {
   return { deps, store: new ConnectionStore(deps.table), poster: new ApiGatewayPoster(required('WS_MANAGEMENT_ENDPOINT')) };
 };
 
-export const websocketHandler = async (event: WebSocketEvent): Promise<{ statusCode: number; body?: string }> => {
+/** The Lambda context fields the entries log (awsRequestId on every log line). */
+export interface InvocationContext {
+  readonly awsRequestId?: string;
+}
+
+export const websocketHandler = async (event: WebSocketEvent, context?: InvocationContext): Promise<{ statusCode: number; body?: string }> => {
+  beginInvocation(context, event.requestContext.requestId);
   runtime ??= coldStart();
   const gateway = new RealtimeGateway({
     ...runtime,
@@ -71,7 +78,8 @@ export const websocketHandler = async (event: WebSocketEvent): Promise<{ statusC
   return { statusCode: 200 };
 };
 
-export const streamHandler = async (event: DynamoStreamEvent): Promise<StreamBatchResponse> => {
+export const streamHandler = async (event: DynamoStreamEvent, context?: InvocationContext): Promise<StreamBatchResponse> => {
+  beginInvocation(context);
   runtime ??= coldStart();
   const { failed } = await new Broadcaster({ ...runtime, logger: runtime.deps.logger }).handle(changesOf(event));
   return batchItemFailures(failed);

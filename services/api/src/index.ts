@@ -1,4 +1,4 @@
-export { createApp, mapError, ROUTE_KEYS, type App } from './app';
+export { createApp, mapError, requestOutcome, ROUTE_KEYS, type App, type RequestOutcome } from './app';
 export { createDeps, type DepsOptions } from './deps';
 export { routes, IMPLEMENTED_OPERATIONS, MISSING_HANDLER_COUNT, OPERATION_COUNT } from './routes.gen';
 export * from './context';
@@ -14,6 +14,7 @@ export * from './http/adapter';
 export type * from './http/types';
 export * from './ids';
 export * from './logging';
+export * from './metrics';
 export * from './identity/directory';
 export * from './identity/cognito-directory';
 export * from './secrets';

@@ -119,7 +119,7 @@ export interface HttpApiAuthorizerEvent {
   readonly routeKey: string;
   readonly headers?: Readonly<Record<string, string | undefined>>;
   readonly pathParameters?: Readonly<Record<string, string | undefined>>;
-  readonly requestContext?: { readonly http?: { readonly sourceIp?: string } };
+  readonly requestContext?: { readonly requestId?: string; readonly http?: { readonly sourceIp?: string } };
 }
 
 /** Simple-response adapter (enableSimpleResponses: true). Never throws: an internal failure is a deny. */

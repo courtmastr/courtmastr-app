@@ -2,6 +2,7 @@
 import { createCognitoAccessTokenVerifier } from '../auth/verifiers';
 import { connectDynamo } from '../data/table';
 import { createDeps } from '../deps';
+import { beginInvocation } from '../logging';
 import { secretProviderFromEnv } from '../secrets';
 import { createRequestAuthorizer, type HttpApiAuthorizerEvent } from './request-authorizer';
 
@@ -13,7 +14,12 @@ const required = (name: string): string => {
 
 let authorize: ReturnType<typeof createRequestAuthorizer> | undefined;
 
-export const handler = async (event: HttpApiAuthorizerEvent): Promise<{ isAuthorized: boolean; context?: Record<string, string | number | boolean> }> => {
+export const handler = async (
+  event: HttpApiAuthorizerEvent,
+  context?: { readonly awsRequestId?: string },
+): Promise<{ isAuthorized: boolean; context?: Record<string, string | number | boolean> }> => {
+  // correlationId: the API Gateway request id, which the API function logs as requestId for the same request.
+  beginInvocation(context, event.requestContext?.requestId);
   authorize ??= createRequestAuthorizer(
     createDeps({
       client: connectDynamo({ region: process.env.AWS_REGION }).client,

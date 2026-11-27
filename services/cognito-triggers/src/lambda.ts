@@ -1,6 +1,7 @@
 // AWS Lambda entry points, one per trigger (E1 Terraform attaches them to the user pool). Dependencies are built once
 // per warm container.
 import {
+  beginInvocation,
   connectDynamo,
   createLogger,
   createRepositories,
@@ -16,6 +17,11 @@ import { createPostConfirmationHandler } from './post-confirmation';
 import { createPreSignUpHandler } from './pre-signup';
 import { preTokenGeneration } from './pre-token-generation';
 
+/** The Lambda context fields the triggers log (awsRequestId on every log line). */
+interface InvocationContext {
+  readonly awsRequestId?: string;
+}
+
 const required = (name: string): string => {
   const value = process.env[name];
   if (!value) throw new Error(`Missing environment variable ${name}`);
@@ -27,7 +33,8 @@ let postConfirmation: ReturnType<typeof createPostConfirmationHandler> | undefin
 let migrateUser: ReturnType<typeof createMigrateUserHandler> | undefined;
 
 /** Pre Sign-up: links a federated sign-in to the existing native user with the same verified email. */
-export const preSignUpHandler = (event: PreSignUpEvent): Promise<PreSignUpEvent> => {
+export const preSignUpHandler = (event: PreSignUpEvent, context?: InvocationContext): Promise<PreSignUpEvent> => {
+  beginInvocation(context);
   preSignUp ??= createPreSignUpHandler({
     identity: new CognitoIdentityDirectory({ userPoolId: event.userPoolId, region: process.env.AWS_REGION }),
     logger: createLogger(),
@@ -35,7 +42,8 @@ export const preSignUpHandler = (event: PreSignUpEvent): Promise<PreSignUpEvent>
   return preSignUp(event);
 };
 
-export const postConfirmationHandler = (event: PostConfirmationEvent): Promise<PostConfirmationEvent> => {
+export const postConfirmationHandler = (event: PostConfirmationEvent, context?: InvocationContext): Promise<PostConfirmationEvent> => {
+  beginInvocation(context);
   postConfirmation ??= createPostConfirmationHandler({
     users: createRepositories(new Table(connectDynamo({ region: process.env.AWS_REGION }).client, required('TABLE_NAME'))).users,
     ids: ulidSource(systemClock),
@@ -45,7 +53,8 @@ export const postConfirmationHandler = (event: PostConfirmationEvent): Promise<P
   return postConfirmation(event);
 };
 
-export const migrateUserHandler = (event: UserMigrationEvent): Promise<UserMigrationEvent> => {
+export const migrateUserHandler = (event: UserMigrationEvent, context?: InvocationContext): Promise<UserMigrationEvent> => {
+  beginInvocation(context);
   migrateUser ??= createMigrateUserHandler({ firebase: new RestFirebaseAuthVerifier(required('FIREBASE_WEB_API_KEY')), logger: createLogger() });
   return migrateUser(event);
 };
