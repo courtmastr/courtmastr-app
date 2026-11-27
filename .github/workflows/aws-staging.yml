@@ -84,14 +84,19 @@ jobs:
           # The account id is the fifth field of the role ARN, so the plan needs no extra variable.
           export TF_VAR_aws_account_id="$(cut -d: -f5 <<< "$PLAN_ROLE_ARN")"
           # Keep the deployed SPA release, so the plan does not show a rollback to "initial".
-          release="$(terraform -chdir="$TF_ROOT" output -raw spa_release 2>/dev/null || echo initial)"
-          terraform -chdir="$TF_ROOT" plan -lock=false -no-color -var "spa_release=${release}" -out=staging.tfplan | tee plan.txt
+          # `output -raw` prints a warning to stdout (exit 0) when the state has no outputs, so read the JSON.
+          release="$(terraform -chdir="$TF_ROOT" output -json | jq -r '.spa_release.value // "initial"')"
+          echo "Planning with spa_release=${release}"
+          status=0
+          terraform -chdir="$TF_ROOT" plan -lock=false -no-color -var "spa_release=${release}" > plan.txt 2>&1 || status=$?
+          cat plan.txt
           {
             echo '### Terraform plan (staging)'
             echo '```'
-            grep -E '^(Plan:|No changes\.)' plan.txt || echo 'See the job log.'
+            grep -E '^(Plan:|No changes\.|Error:)' plan.txt || echo 'See the job log.'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
   deploy:
     name: Apply and publish (staging)
@@ -164,7 +169,8 @@ jobs:
           TF_VAR_google_client_secret: ${{ secrets.TF_VAR_google_client_secret }}
         run: |
           set -euo pipefail
-          if terraform -chdir="$TF_ROOT" output -raw spa_bucket >/dev/null 2>&1; then
+          # `output -raw` exits 0 with a warning when the state is empty, so test the JSON instead.
+          if terraform -chdir="$TF_ROOT" output -json | jq -e '.spa_bucket.value' >/dev/null; then
             echo 'Stack exists; skipping the bootstrap apply.'
           else
             terraform -chdir="$TF_ROOT" apply -auto-approve -no-color
