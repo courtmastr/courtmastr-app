@@ -1,7 +1,8 @@
 // Reverse delta for the 72 h rollback (O10, DDB 10.3): every item changed after cutover becomes a Firestore write
 // in the legacy shape, so Firebase can take traffic again without losing what happened on AWS. Only the
 // operational state an event day changes is carried back: tournaments, categories, registrations (and their
-// check-ins), courts, match state, and the bracket records of a scope that changed. Each write has an updateMask,
+// check-ins), tournament players, courts, match state, and the bracket records of a scope that changed. A
+// registration or player created on AWS after the cutover (a walk-in) is written in full. Each write has an updateMask,
 // so legacy fields the API never owned stay untouched.
 //
 // Limits (documented in the runbook): deletions cannot be seen in an item set and are not replayed; items created
@@ -42,6 +43,9 @@ const scopeRoot = (t: string, scope: string): string => {
 const TOURNAMENT_FIELDS = ['name', 'description', 'status', 'state', 'startDate', 'endDate', 'location', 'settings', 'slug', 'archived', 'updatedAt'];
 const CATEGORY_FIELDS = ['name', 'status', 'format', 'checkInOpen', 'checkInOpensAt', 'checkInClosesAt', 'seedingEnabled', 'updatedAt'];
 const REGISTRATION_FIELDS = ['status', 'seed', 'bibNumber', 'paymentStatus', 'paymentNote', 'approvedAt', 'approvedBy', 'updatedAt'];
+/** Fields a document created on AWS after the cutover needs on top of the update fields (a walk-in). */
+const REGISTRATION_CREATE_FIELDS = ['categoryId', 'participantType', 'playerId', 'partnerPlayerId', 'teamName', 'registeredBy', 'registeredAt', 'createdAt'];
+const PLAYER_FIELDS = ['firstName', 'lastName', 'skillLevel', 'userId', 'globalPlayerId', 'updatedAt'];
 const MATCH_FIELDS = ['status', 'winnerId', 'scores', 'courtId', 'participant1Id', 'participant2Id', 'startedAt', 'completedAt', 'calledAt', 'plannedStartAt', 'plannedEndAt', 'queuedAt', 'walkoverReason', 'corrected', 'correctionCount', 'updatedAt'];
 
 const changedAt = (item: Item): string | undefined => (typeof item.updatedAt === 'string' ? item.updatedAt : typeof item.createdAt === 'string' ? item.createdAt : undefined);
@@ -54,7 +58,16 @@ export const buildReverseDelta = (items: readonly Item[], cutoverAt: string): De
   const changedScopes = new Set<string>();
   const refs = new Map<string, string>();
   // MatchRef: TOURN#<t>#BRKT / MREF#<apiMatchId> -> bracketMatchId (the court's legacy currentMatchId).
-  for (const item of items) if (item.type === 'MatchRef') refs.set(`${String(item.PK).replace(/^TOURN#/, '').replace(/#BRKT$/, '')}|${String(item.SK).replace(/^MREF#/, '')}`, String(item.bracketMatchId));
+  // Registrations with a CheckIn item: the legacy status fast path is 'checked_in' (the transform stored 'approved').
+  const checkedIn = new Set<string>();
+  // TournamentPlayerContact items carry no timestamps; they go back with their player.
+  const contacts = new Map<string, Item>();
+  for (const item of items) {
+    if (item.type === 'MatchRef') refs.set(`${String(item.PK).replace(/^TOURN#/, '').replace(/#BRKT$/, '')}|${String(item.SK).replace(/^MREF#/, '')}`, String(item.bracketMatchId));
+    else if (item.type === 'CheckIn') checkedIn.add(`${String(item.tournamentId)}|${String(item.registrationId)}`);
+    else if (item.type === 'TournamentPlayerContact') contacts.set(`${String(item.PK)}|${String(item.SK).replace(/^PII#PLAYER#/, '')}`, item);
+  }
+  const isNew = (item: Item): boolean => typeof item.createdAt === 'string' && Date.parse(item.createdAt) > cut;
 
   for (const item of items) {
     const at = changedAt(item);
@@ -68,9 +81,20 @@ export const buildReverseDelta = (items: readonly Item[], cutoverAt: string): De
       case 'Category':
         writes.push({ path: `tournaments/${t}/categories/${String(item.id)}`, data: pick(item, CATEGORY_FIELDS), mask: CATEGORY_FIELDS, source });
         break;
-      case 'Registration':
-        writes.push({ path: `tournaments/${t}/registrations/${String(item.id)}`, data: pick(item, REGISTRATION_FIELDS), mask: REGISTRATION_FIELDS, source });
+      case 'Registration': {
+        const fields = isNew(item) ? [...REGISTRATION_FIELDS, ...REGISTRATION_CREATE_FIELDS] : REGISTRATION_FIELDS;
+        const data = pick(item, fields);
+        if (data.status === 'approved' && checkedIn.has(`${t}|${String(item.id)}`)) data.status = 'checked_in';
+        writes.push({ path: `tournaments/${t}/registrations/${String(item.id)}`, data, mask: fields, source });
         break;
+      }
+      case 'TournamentPlayer': {
+        const contact = contacts.get(`${String(item.PK)}|${String(item.id)}`);
+        const fields = [...PLAYER_FIELDS, 'email', 'phone', ...(isNew(item) ? ['createdAt'] : [])];
+        const data = { ...pick(item, fields), email: contact?.email ?? null, phone: contact?.phone ?? null };
+        writes.push({ path: `tournaments/${t}/players/${String(item.id)}`, data, mask: fields, source });
+        break;
+      }
       case 'CheckIn': {
         const day = String(item.dateKey);
         const entry = { checkedInAt: item.checkedInAt ?? null, presence: item.presence ?? {}, source: item.source ?? 'admin' };

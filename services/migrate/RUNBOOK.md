@@ -127,8 +127,10 @@ delta.
 
 - Deletions cannot be seen in an item set, so they are not replayed. Withdrawals and status changes are replayed,
   because they are updates.
-- Only operational state goes back: tournaments, categories, registrations and their check-ins, courts, match
-  state, and the bracket records of scopes that changed.
+- Only operational state goes back: tournaments, categories, registrations and their check-ins, tournament players
+  (with their contact fields), courts, match state, and the bracket records of scopes that changed. A registration
+  or player created after `T0` (a walk-in) is written with all its fields. A checked-in registration goes back as
+  `checked_in`, the legacy status fast path.
 - Items that have no legacy counterpart are not carried back: notifications, uploads, volunteer sessions and audit
   entries. The plan counts them under `skipped`.
 - Users created on AWS after `T0` exist only in Cognito. List them from the pool if a rollback happens.

@@ -251,6 +251,24 @@ describe('reverse delta (O10)', () => {
     expect(plan.skipped).toEqual({ Notification: 1 });
   });
 
+  it('writes walk-ins created after the cutover in full and keeps the legacy checked_in status', () => {
+    const extra: Item[] = [
+      { ...keys.registration('t1', 'r9'), type: 'Registration', id: 'r9', tournamentId: 't1', categoryId: 'c1', participantType: 'player', playerId: 'p9', status: 'pending', registeredBy: 'sub:u1', registeredAt: after, createdAt: after },
+      { ...keys.registration('t1', 'r3'), type: 'Registration', id: 'r3', tournamentId: 't1', categoryId: 'c1', playerId: 'p3', status: 'approved', paymentStatus: 'paid', createdAt: '2026-05-01T00:00:00.000Z', updatedAt: after },
+      { ...keys.checkIn('t1', '2026-05-01', 'r3'), type: 'CheckIn', tournamentId: 't1', registrationId: 'r3', dateKey: '2026-05-01', checkedInAt: '2026-05-01T10:00:00.000Z' },
+      { ...keys.player('t1', 'p9'), type: 'TournamentPlayer', id: 'p9', tournamentId: 't1', firstName: 'Walk', lastName: 'Ín', createdAt: after, updatedAt: after },
+      { ...keys.playerContact('t1', 'p9'), type: 'TournamentPlayerContact', email: 'walk.in@example.test' },
+    ];
+    const byPath = new Map(buildReverseDelta(extra, cut).writes.map((w) => [w.path, w]));
+    const walkIn = byPath.get('tournaments/t1/registrations/r9');
+    expect(walkIn?.data).toMatchObject({ categoryId: 'c1', participantType: 'player', playerId: 'p9', status: 'pending', registeredAt: after, createdAt: after });
+    expect(walkIn?.mask).toEqual(expect.arrayContaining(['categoryId', 'playerId', 'createdAt']));
+    const updated = byPath.get('tournaments/t1/registrations/r3');
+    expect(updated?.data).toMatchObject({ status: 'checked_in', paymentStatus: 'paid' });
+    expect(updated?.mask).not.toContain('categoryId');
+    expect(byPath.get('tournaments/t1/players/p9')?.data).toMatchObject({ firstName: 'Walk', lastName: 'Ín', email: 'walk.in@example.test', phone: null, createdAt: after });
+  });
+
   it('builds commit batches with update masks', () => {
     const batches = toCommitBatches(plan.writes, (p) => `projects/x/databases/(default)/documents/${p}`, 4);
     expect(batches.map((b) => b.length)).toEqual([4, 4, 1]);
