@@ -179,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           terraform -chdir="$TF_ROOT" output -json spa_build_env | jq -r 'to_entries[] | "\(.key)=\(.value)"' > .env.staging.local
-          npx vue-tsc -b
+          # Type checks run in CI-CD; vue-tsc -b would also need the legacy functions/ dependencies.
           npx vite build --mode staging
           # TO-15: debug pages stay out of the bucket.
           rm -f dist/bracket-test.html dist/generate-icons.html
