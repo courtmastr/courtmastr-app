@@ -453,6 +453,10 @@ export const generateEliminationFromPool = async (
     const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
     const poolStageId = poolStageOf(category);
     if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'The elimination stage already exists. Delete it first.');
+    // Elimination play lives either in the category scope or in level scopes, never both (CP-032).
+    if ((await ctx.deps.repos.levels.list(input.tournamentId, input.categoryId)).some((l) => l.stageId)) {
+      throw errors.conflict('LEVEL_BRACKETS_EXIST', 'Delete the level brackets before generating a category elimination stage.');
+    }
     const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
     session.assertReady(now);
     const ranking = await rankPoolStage(ctx, session, poolStageId);
@@ -553,7 +557,8 @@ export const generateLevelBracket = async (
   const now = ctx.now.toISOString();
   const { levels } = ctx.deps.repos;
   return withScopeRetry(async () => {
-    await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'Delete the category elimination stage before generating level brackets.');
     const level = await levels.get(input.tournamentId, input.categoryId, input.levelId);
     if (!level) throw errors.notFound('LEVEL_NOT_FOUND', 'Level not found.');
     const assignments = (await levels.assignments(input.tournamentId, input.categoryId))

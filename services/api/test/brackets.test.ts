@@ -267,6 +267,29 @@ describe('levels and a category elimination stage are exclusive (CP-032)', () =>
     expect((await h.call('DELETE', eliminationPath, { token: owner.token, headers: cmd() })).status).toBe(204);
     expectStatus(await h.call('POST', levelsPath, { token: owner.token, body: levelsBody, headers: cmd() }), 200);
   });
+
+  it('refuses the reverse: no category elimination while a level has a bracket, no level bracket while the category has elimination', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
+    await generate(h, owner, ws, { poolGroupCount: 2 });
+    await playOut(ws.categoryId);
+    const eliminationPath = `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`;
+    const levelsPath = `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/levels`;
+    const eliminationBody = { qualifierCutMode: 'top_n_per_pool', qualifiersPerPool: 2 };
+    const plan = expectStatus(await h.call<{ levels: { id: string }[] }>('POST', levelsPath, { token: owner.token, body: { mode: 'global_bands', levelCount: 2, levelNames: ['Gold', 'Silver'] }, headers: cmd() }), 200);
+    const levelBracketPath = `${levelsPath}/${plan.body.levels[0]!.id}/bracket`;
+
+    // Levels without brackets do not block elimination (levels cannot be deleted, so this must stay possible).
+    expectStatus(await h.call('POST', eliminationPath, { token: owner.token, body: eliminationBody, headers: cmd() }), 201);
+    const levelRefused = await h.call('POST', levelBracketPath, { token: owner.token, body: {}, headers: cmd() });
+    expect(levelRefused.status).toBe(409);
+    expect((levelRefused.body as { code: string }).code).toBe('ELIMINATION_EXISTS');
+
+    expect((await h.call('DELETE', eliminationPath, { token: owner.token, headers: cmd() })).status).toBe(204);
+    expectStatus(await h.call('POST', levelBracketPath, { token: owner.token, body: {}, headers: cmd() }), 201);
+    const eliminationRefused = await h.call('POST', eliminationPath, { token: owner.token, body: eliminationBody, headers: cmd() });
+    expect(eliminationRefused.status).toBe(409);
+    expect((eliminationRefused.body as { code: string }).code).toBe('LEVEL_BRACKETS_EXIST');
+  });
 });
 
 describe('limits', () => {

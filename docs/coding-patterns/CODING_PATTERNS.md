@@ -2135,7 +2135,7 @@ const shown = matches.filter((m) => (hasLevels ? m.levelId : !m.levelId));
 if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'Delete the elimination stage before generating levels.');
 ```
 
-**Rule:** The server keeps the two kinds of elimination apart; clients do not filter scopes to work around a category that has both. Enforced today: levels cannot be generated while the category has an elimination stage (409 `ELIMINATION_EXISTS`, test in `services/api/test/brackets.test.ts`). Not yet enforced: the reverse direction (a category elimination stage on a category that already has levels), because levels cannot be deleted through the API yet; see issue #156.
+**Rule:** The server keeps the two kinds of elimination apart; clients do not filter scopes to work around a category that has both. Enforced in the API (tests in `services/api/test/brackets.test.ts`): levels and level brackets cannot be generated while the category has an elimination stage (409 `ELIMINATION_EXISTS`), and a category elimination stage cannot be generated while any level has a bracket (409 `LEVEL_BRACKETS_EXIST`). Levels without brackets do not block, because levels cannot be deleted through the API.
 
 **Detection:**
 ```bash
