@@ -56,7 +56,8 @@ Each row comes back as `created`, `updated`, `unchanged` or `failed` with a `cod
 are your organization's member record. CourtMastr players are shared across clubs, so the first sync links the
 member to the player who holds that email, or creates one, and says `created` either way. Your sync changes the
 player's own profile only for a player it created who has not claimed a login. Add `"dryRun": true` to preview;
-a dry run returns no player IDs. Email is the player's identity, and a sync never changes it.
+a dry run returns no player IDs. Email is optional and not unique: your member ID is the key. Members who share
+an email (a parent and juniors on one family account) each get their own player, and a sync never changes an email.
 
 ## 4. Import an event roster
 
@@ -92,6 +93,16 @@ curl -s "$CM/orgs/$ORG/external-refs/tournament/courtreserve/evt-77" -H "Authori
 Entity types: `tournament`, `court`, `registration`, `player`. External IDs are unique per organization, entity
 type and system. Court IDs are unique per tournament, so every event can use your facility's court IDs; look a
 court up with `?tournamentId=$T`. Courts and tournaments take `externalRefs` when you create them.
+
+List your IDs, or go from a CourtMastr ID back to yours (for example a match participant's registration, or a
+player returned by the member sync):
+
+```bash
+curl -s "$CM/orgs/$ORG/external-refs?entityType=player&system=courtreserve&limit=100" -H "Authorization: Bearer $KEY"
+curl -s "$CM/orgs/$ORG/external-refs?entityType=registration&entityId=$REG" -H "Authorization: Bearer $KEY"
+```
+
+A record has at most one ID per system. Players have no `href`: partner keys read players through registrations.
 
 ## Keeping in sync without webhooks
 

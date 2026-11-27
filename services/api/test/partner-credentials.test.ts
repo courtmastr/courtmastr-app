@@ -423,8 +423,8 @@ describe('the partner allow-list in the contract', () => {
     'getBracket', 'getCategory', 'getCategoryStandings', 'getCourt', 'getLeaderboard', 'getLevelBracket', 'getLevelConfig', 'getMatch', 'getOrganization',
     'getRegistration', 'getSchedule', 'getTournament', 'listCategories', 'listCategoryMatches', 'listCourtMatches', 'listCourts', 'listLevelAssignments',
     'listLevels', 'listMatches', 'listOrgPlayers', 'listOrgTournaments', 'listRegistrations', 'listTbdSchedule', 'listTournamentPlayers',
-    // INT-03
-    'resolveExternalRef',
+    // INT-03, ARCH-08
+    'listExternalRefs', 'resolveExternalRef',
   ];
   // ARCH-02: what a facility sync needs. Everything else a partner may write is `manage` (opt-in, organizer-equivalent).
   const SYNC: OperationId[] = [

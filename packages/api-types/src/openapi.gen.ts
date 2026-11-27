@@ -466,6 +466,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{orgId}/external-refs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an organization's external IDs, or the IDs of one CourtMastr record
+         * @description Lists the external IDs of one entity type in this organization (ARCH-08), optionally of one `system`. With `entityId` it answers the reverse question, the partner IDs of one CourtMastr record (at most one per system), so a participant's registration or player ID maps back to the facility's own ID. One page is one DynamoDB query.
+         */
+        get: operations["listExternalRefs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{orgId}/players/upserts": {
         parameters: {
             query?: never;
@@ -2840,8 +2860,14 @@ export interface components {
             entityId: components["schemas"]["Id"];
             /** @description Set for courts and registrations. */
             tournamentId?: components["schemas"]["Id"];
-            /** @description API path of the record (a player resolves to `/v1/players/{id}`). */
-            href: string;
+            /** @description API path of the record. Absent for a player (`/players` is not a partner route); use the player's registrations instead. */
+            href?: string;
+        };
+        /** @description Cursor page of ExternalRefTarget. */
+        ExternalRefTargetPage: {
+            items: components["schemas"]["ExternalRefTarget"][];
+            /** @description Opaque cursor for the next page; null when there are no more items. */
+            nextCursor: string | null;
         };
         /** @description Payment taken by the partner system. Written only by an import; shown on reads. */
         RegistrationPayment: {
@@ -2854,8 +2880,11 @@ export interface components {
             externalRef: components["schemas"]["ExternalRef"];
             firstName: string;
             lastName: string;
-            /** Format: email */
-            email: string;
+            /**
+             * Format: email
+             * @description Optional and not unique. The member is keyed by `externalRef`; members who share an email (family accounts) each get their own player.
+             */
+            email?: string;
             phone?: string;
             skillLevel?: number;
         };
@@ -6561,6 +6590,40 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listExternalRefs: {
+        parameters: {
+            query: {
+                entityType: components["schemas"]["ExternalRefEntityType"];
+                system?: components["schemas"]["ExternalSystem"];
+                /** @description The CourtMastr record whose partner IDs to list. */
+                entityId?: components["schemas"]["Id"];
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRefTargetPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

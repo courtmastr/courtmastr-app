@@ -111,6 +111,7 @@ export const requestValidators = {
   listCategoryMatches: () => import('./validators/listCategoryMatches.gen.js'),
   listCourtMatches: () => import('./validators/listCourtMatches.gen.js'),
   listCourts: () => import('./validators/listCourts.gen.js'),
+  listExternalRefs: () => import('./validators/listExternalRefs.gen.js'),
   listLevelAssignments: () => import('./validators/listLevelAssignments.gen.js'),
   listLevels: () => import('./validators/listLevels.gen.js'),
   listMatchCorrections: () => import('./validators/listMatchCorrections.gen.js'),

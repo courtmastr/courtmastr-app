@@ -241,6 +241,47 @@ export const findOrCreateGlobalPlayer = async (
   throw errors.conflict('EMAIL_CLAIM_CONTENDED', 'The email is being claimed concurrently; retry.');
 };
 
+/**
+ * Creates a player that holds no EMAIL# claim (ARCH-05): a facility member with no email, or one whose email already
+ * names another member of this org's sync (family accounts). The contact keeps the email for organizers.
+ */
+export const createUnclaimedGlobalPlayer = async (
+  ctx: RequestContext,
+  input: Omit<NewGlobalPlayer, 'email' | 'userId'> & { readonly email?: string },
+  createdBy: string,
+  decorate: (tx: Transaction, playerId: string) => void,
+): Promise<GlobalPlayerRecord> => {
+  const now = ctx.now.toISOString();
+  const record: GlobalPlayerRecord = {
+    id: ctx.deps.ids.next(),
+    firstName: input.firstName.trim(),
+    lastName: input.lastName.trim(),
+    ...(input.skillLevel !== undefined ? { skillLevel: input.skillLevel } : {}),
+    userId: null,
+    isActive: true,
+    isVerified: false,
+    identityStatus: 'active',
+    createdBy,
+    ...(input.sourceOrgId ? { sourceOrgId: input.sourceOrgId } : {}),
+    ver: 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const tx = transaction(ctx.deps.table).put(profileItem(record), { condition: 'attribute_not_exists(PK)' });
+  if (input.email || input.phone) {
+    tx.put({
+      ...keys.globalPlayerContact(record.id),
+      type: 'GlobalPlayerContact',
+      playerId: record.id,
+      ...(input.email ? { email: normalizeEmailAddress(input.email) } : {}),
+      ...(input.phone ? { phone: input.phone } : {}),
+    });
+  }
+  decorate(tx, record.id);
+  await tx.commit();
+  return record;
+};
+
 /** Directory search on GSI3 (AP16): only the projected names and identity flags can come back (SEC-09). */
 export const searchDirectory = async (
   ctx: RequestContext,

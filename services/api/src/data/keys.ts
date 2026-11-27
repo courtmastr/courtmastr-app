@@ -228,6 +228,17 @@ export const keys = {
     SK: `${externalEntity(entityType)}#${tournamentId !== undefined ? `${id(tournamentId)}#` : ''}${externalSystem(system)}#${externalIdPart(externalId)}`,
   }),
 
+  /**
+   * ExternalRefReverse (ARCH-05, ARCH-08): the external ID one record has in one system, next to the claims, so a
+   * CourtMastr id resolves back to the partner's id and a record holds at most one ID per system in this org.
+   */
+  externalRefReverse: (o: string, entityType: ExternalEntityKey, entityId: string, system: string): TableKey => ({
+    PK: `ORG#${id(o)}#XREF`,
+    SK: `rev#${externalEntity(entityType)}#${id(entityId)}#${externalSystem(system)}`,
+  }),
+  externalRefPartition: (o: string): string => `ORG#${id(o)}#XREF`,
+  externalRefReversePrefix: (entityType: ExternalEntityKey, entityId: string): string => `rev#${externalEntity(entityType)}#${id(entityId)}#`,
+
   // ---- platform
   /** Platform-level audit entries (platform role and user administration). Low write volume. */
   platformAuditEntry: (at: string, entryId: string): TableKey => ({ PK: 'PLATFORM#LOG', SK: `AUDIT#${time(at)}#${id(entryId)}` }),

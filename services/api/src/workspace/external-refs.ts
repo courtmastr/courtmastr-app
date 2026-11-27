@@ -26,6 +26,16 @@ interface ClaimItem extends ExternalRefTargetRecord {
 const refTaken = (ref: ExternalRef): Error =>
   errors.conflict('EXTERNAL_REF_TAKEN', `External ID ${ref.system}:${ref.externalId} already names another record in this organization.`);
 
+/** The record already has another ID in this system (a record has at most one ID per system in an org). */
+export class RecordRefTaken extends Error {
+  constructor(readonly ref: ExternalRef) {
+    super(`The record already has another ${ref.system} external ID in this organization.`);
+  }
+}
+
+const recordRefTaken = (ref: ExternalRef): Error =>
+  errors.conflict('RECORD_HAS_EXTERNAL_ID', `The record already has another ${ref.system} external ID in this organization.`);
+
 /** Rejects two refs of one record that share a system (a record has at most one ID per partner system). */
 export const assertDistinctSystems = (refs: readonly ExternalRef[] | undefined): void => {
   if (!refs) return;
@@ -107,6 +117,8 @@ export const addClaimPut = (
   previous: string | null,
   /** Org-private fields kept on the claim (the member sync stores the facility's view of the member here). */
   extra: Item = {},
+  /** `throw-class` lets a caller catch RecordRefTaken and fall back (the member sync creates the member's own player). */
+  onRecordTaken: 'problem' | 'throw-class' = 'problem',
 ): void => {
   const item: Item = {
     ...extra,
@@ -122,9 +134,25 @@ export const addClaimPut = (
   };
   if (previous === null) tx.put(item, { condition: 'attribute_not_exists(PK)' }, () => refTaken(ref));
   else tx.put(item, { condition: 'entityId = :previous', values: { ':previous': previous } }, () => refTaken(ref));
+  // The reverse item: written once per (record, system); a second external ID of the same system fails the transaction.
+  tx.put(
+    {
+      ...keys.externalRefReverse(orgId, target.entityType, target.entityId, ref.system),
+      type: 'ExternalRefReverse',
+      orgId,
+      entityType: target.entityType,
+      entityId: target.entityId,
+      system: ref.system,
+      externalId: ref.externalId,
+      ...(target.tournamentId ? { tournamentId: target.tournamentId } : {}),
+    },
+    { condition: 'attribute_not_exists(PK) OR externalId = :externalId', values: { ':externalId': ref.externalId } },
+    () => (onRecordTaken === 'throw-class' ? new RecordRefTaken(ref) : recordRefTaken(ref)),
+  );
 };
 
-export const hrefOf = (target: ExternalRefTargetRecord): string => {
+/** API path of a record; none for a player (`/players` is not a partner route, ARCH-08). */
+export const hrefOf = (target: ExternalRefTargetRecord): string | undefined => {
   switch (target.entityType) {
     case 'tournament':
       return `/v1/tournaments/${target.entityId}`;
@@ -133,6 +161,17 @@ export const hrefOf = (target: ExternalRefTargetRecord): string => {
     case 'registration':
       return `/v1/tournaments/${target.tournamentId}/registrations/${target.entityId}`;
     default:
-      return `/v1/players/${target.entityId}`;
+      return undefined;
   }
+};
+
+/** The API view of a claim or reverse item. */
+export const refTargetToApi = (item: Item): Schema<'ExternalRefTarget'> => {
+  const target: ExternalRefTargetRecord = {
+    entityType: item.entityType as ExternalEntityType,
+    entityId: String(item.entityId),
+    ...(typeof item.tournamentId === 'string' ? { tournamentId: item.tournamentId } : {}),
+  };
+  const href = hrefOf(target);
+  return { entityType: target.entityType, system: String(item.system), externalId: String(item.externalId), entityId: target.entityId, ...(target.tournamentId ? { tournamentId: target.tournamentId } : {}), ...(href ? { href } : {}) };
 };

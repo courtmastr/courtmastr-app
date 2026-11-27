@@ -1506,6 +1506,60 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /orgs/{orgId}/external-refs:
+    get:
+      operationId: listExternalRefs
+      summary: List an organization's external IDs, or the IDs of one CourtMastr record
+      description: Lists the external IDs of one entity type in this organization (ARCH-08), optionally of one `system`. With
+        `entityId` it answers the reverse question, the partner IDs of one CourtMastr record (at most one per system), so a
+        participant's registration or player ID maps back to the facility's own ID. One page is one DynamoDB query.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - org:organizer
+        - partner:read
+        resource: org:{orgId}
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - name: entityType
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/ExternalRefEntityType'
+      - name: system
+        in: query
+        schema:
+          $ref: '#/components/schemas/ExternalSystem'
+      - name: entityId
+        in: query
+        description: The CourtMastr record whose partner IDs to list.
+        schema:
+          $ref: '#/components/schemas/Id'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalRefTargetPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /orgs/{orgId}/players/upserts:
     post:
       operationId: upsertOrgPlayers
@@ -9789,7 +9843,6 @@ components:
       - system
       - externalId
       - entityId
-      - href
       properties:
         entityType:
           $ref: '#/components/schemas/ExternalRefEntityType'
@@ -9804,7 +9857,25 @@ components:
           description: Set for courts and registrations.
         href:
           type: string
-          description: API path of the record (a player resolves to `/v1/players/{id}`).
+          description: API path of the record. Absent for a player (`/players` is not a partner route); use the player's
+            registrations instead.
+      additionalProperties: false
+    ExternalRefTargetPage:
+      type: object
+      description: Cursor page of ExternalRefTarget.
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExternalRefTarget'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor for the next page; null when there are no more items.
       additionalProperties: false
     RegistrationPayment:
       type: object
@@ -9826,7 +9897,6 @@ components:
       - externalRef
       - firstName
       - lastName
-      - email
       properties:
         externalRef:
           $ref: '#/components/schemas/ExternalRef'
@@ -9841,6 +9911,8 @@ components:
         email:
           type: string
           format: email
+          description: Optional and not unique. The member is keyed by `externalRef`; members who share an email (family
+            accounts) each get their own player.
         phone:
           type: string
           maxLength: 32

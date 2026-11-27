@@ -141,7 +141,19 @@ describe('member sync (INT-05)', () => {
 
     const lookup = await h.call<{ entityId: string; href: string }>('GET', `/v1/orgs/${orgA}/external-refs/player/courtreserve/m-0`, { token: readA.token });
     expect(lookup.body.entityId).toBe(firstIds[0]);
-    expect(lookup.body.href).toBe(`/v1/players/${lookup.body.entityId}`);
+    // `/players` is not a partner route, so a player has no href (ARCH-08).
+    expect(lookup.body.href).toBeUndefined();
+    // Reverse lookup: the member ID of a CourtMastr player, and the org's player IDs of one system.
+    const reverse = await h.call<{ items: { externalId: string }[] }>('GET', `/v1/orgs/${orgA}/external-refs?entityType=player&entityId=${firstIds[0]}`, { token: readA.token });
+    expect(reverse.body.items).toEqual([expect.objectContaining({ system: 'courtreserve', externalId: 'm-0', entityId: firstIds[0] })]);
+    const listed: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const pageRes: { body: { items: { externalId: string }[]; nextCursor: string | null } } = await h.call('GET', `/v1/orgs/${orgA}/external-refs?entityType=player&system=courtreserve&limit=100${cursor ? `&cursor=${cursor}` : ''}`, { token: readA.token });
+      listed.push(...pageRes.body.items.map((i) => i.externalId));
+      cursor = pageRes.body.nextCursor;
+    } while (cursor);
+    expect(listed.filter((id) => id.startsWith('m-')).length).toBeGreaterThanOrEqual(300);
   });
 
   it('refuses more than 100 rows in one call', async () => {
@@ -168,6 +180,28 @@ describe('member sync (INT-05)', () => {
     // A player this org's sync created follows the sync's names.
     const renamed = await h.call<{ firstName: string }>('GET', `/v1/players/${res.body.results[0].playerId}`, { token: adminA.token });
     expect(renamed.body.firstName).toBe('Renamed');
+  });
+
+  it('gives each member of a family account its own player, and syncs members with no email (ARCH-05)', async () => {
+    const path = `/v1/orgs/${orgA}/players/upserts`;
+    const family = [
+      { externalRef: ref('fam-parent'), firstName: 'Pat', lastName: 'Family', email: 'family@facility.test' },
+      { externalRef: ref('fam-junior-1'), firstName: 'Jo', lastName: 'Family', email: 'family@facility.test' },
+      { externalRef: ref('fam-junior-2'), firstName: 'Kim', lastName: 'Family', email: 'family@facility.test' },
+      { externalRef: ref('no-email'), firstName: 'Nomail', lastName: 'Member' },
+    ];
+    const first = await h.call<{ results: { status: string; playerId: string }[] }>('POST', path, { token: writeA.token, body: { players: family } });
+    expect(first.status).toBe(200);
+    expect(first.body.results.map((r) => r.status)).toEqual(['created', 'created', 'created', 'created']);
+    expect(new Set(first.body.results.map((r) => r.playerId)).size).toBe(4);
+    const second = await h.call<{ results: { status: string; playerId: string }[] }>('POST', path, { token: writeA.token, body: { players: family } });
+    expect(second.body.results.map((r) => r.status)).toEqual(['unchanged', 'unchanged', 'unchanged', 'unchanged']);
+    expect(second.body.results.map((r) => r.playerId)).toEqual(first.body.results.map((r) => r.playerId));
+    // A later sync of another sibling with the same email also gets its own player.
+    const later = await h.call<{ results: { playerId: string }[] }>('POST', path, { token: writeA.token, body: { players: [{ externalRef: ref('fam-junior-3'), firstName: 'Lee', lastName: 'Family', email: 'family@facility.test' }] } });
+    expect(first.body.results.map((r) => r.playerId)).not.toContain(later.body.results[0].playerId);
+    const names = await Promise.all(first.body.results.map((r) => h.call<{ firstName: string }>('GET', `/v1/players/${r.playerId}`, { token: adminA.token })));
+    expect(names.map((n) => n.body.firstName)).toEqual(['Pat', 'Jo', 'Kim', 'Nomail']);
   });
 
   it('never reveals or changes a player another organization knows (ARCH-01)', async () => {

@@ -13,13 +13,14 @@ export default defineHandler('resolveExternalRef', async (ctx) => {
   if (entityType === 'court' && !tournamentId) throw errors.unprocessable('TOURNAMENT_REQUIRED', 'A court external ID is unique per tournament; pass tournamentId.');
   const target = await liveClaim(ctx, orgId, entityType as ExternalEntityType, { system, externalId }, tournamentId);
   if (!target) throw errors.notFound('EXTERNAL_REF_NOT_FOUND', 'No record has this external ID in this organization.');
-  const result: Schema<'ExternalRefTarget'> = {
+  const result: { -readonly [K in keyof Schema<'ExternalRefTarget'>]: Schema<'ExternalRefTarget'>[K] } = {
     entityType: target.entityType,
     system,
     externalId,
     entityId: target.entityId,
     ...(target.tournamentId ? { tournamentId: target.tournamentId } : {}),
-    href: hrefOf(target),
   };
+  const href = hrefOf(target);
+  if (href) result.href = href;
   return json(200, result);
 });

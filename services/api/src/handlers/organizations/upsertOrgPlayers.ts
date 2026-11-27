@@ -3,8 +3,10 @@
 // and keeps the facility's view of the member (names, skill), which only this org can see.
 //   - Players are global, so a sync never changes a player another org or the player owns: the global names follow
 //     the sync only for a player this org's sync created (sourceOrgId) who has not claimed a login (ARCH-01).
-//   - No claim: the player holding the email claim is linked silently, or a new global player is created. Either way
-//     the row reports `created` (the member record), so a key cannot learn whether an email is known elsewhere.
+//   - No claim: the player holding the email claim is linked silently, unless another member of the same system in
+//     this org already names that player (family accounts share an email, ARCH-05); otherwise, or with no email, the
+//     member gets a player of its own. Either way the row reports `created` (the member record), so a key cannot
+//     learn whether an email is known elsewhere.
 //   - dryRun reads only this org's claims: it never looks emails up and returns no player IDs.
 // Reads are batched up front, a new player and its claim are one transaction, and rows run with bounded concurrency.
 // Rows are independent (duplicate refs are refused before any write); one row's failure never stops the batch.
@@ -13,12 +15,12 @@ import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { isClaimableEmail, keys } from '../../data/keys';
 import type { Item } from '../../data/table';
-import { transaction } from '../../data/transaction';
+import { transaction, type Transaction } from '../../data/transaction';
 import { body, callerActorId, json } from '../../handler-support';
 import { ApiError } from '../../http/problem';
 import { normalizeEmailAddress, orgAudit, withoutKeys } from '../../workspace/common';
-import { addClaimPut } from '../../workspace/external-refs';
-import { claimableEmail, findOrCreateGlobalPlayer, getGlobalPlayer, playerIdByEmail, profileItem, type GlobalPlayerRecord } from '../../workspace/global-players';
+import { addClaimPut, RecordRefTaken } from '../../workspace/external-refs';
+import { claimableEmail, createUnclaimedGlobalPlayer, findOrCreateGlobalPlayer, getGlobalPlayer, playerIdByEmail, profileItem, type GlobalPlayerRecord } from '../../workspace/global-players';
 
 type Row = Schema<'OrgPlayerUpsertRow'>;
 type RowResult = Schema<'OrgPlayerUpsertRowResult'>;
@@ -89,7 +91,9 @@ export default defineHandler('upsertOrgPlayers', async (ctx) => {
     for (const i of firstIndex.values()) {
       const claimed = claims.get(refKey(rows[i].externalRef));
       if (claimed && players.has(claimed.entityId)) continue;
-      const email = normalizeEmailAddress(rows[i].email);
+      const raw = rows[i].email;
+      if (raw === undefined) continue;
+      const email = normalizeEmailAddress(raw);
       if (isClaimableEmail(email)) emailOwners.set(email, null);
     }
     const ownerItems = await ctx.deps.table.batchGet([...emailOwners.keys()].map((e) => keys.emailClaim(e)), { consistent: true });
@@ -98,6 +102,16 @@ export default defineHandler('upsertOrgPlayers', async (ctx) => {
     }
   }
   const ownerOf = async (email: string): Promise<string | null> => (emailOwners.has(email) ? (emailOwners.get(email) ?? null) : playerIdByEmail(ctx, email));
+  // The external ID each email owner already has in each system of this batch (a second member never links to it).
+  const ownerRefs = new Map<string, string>();
+  const ownerRefKeys = new Map<string, { playerId: string; system: string }>();
+  for (const i of firstIndex.values()) {
+    const raw = rows[i].email;
+    const owner = raw === undefined ? null : (emailOwners.get(normalizeEmailAddress(raw)) ?? null);
+    if (owner) ownerRefKeys.set(`${owner}#${rows[i].externalRef.system}`, { playerId: owner, system: rows[i].externalRef.system });
+  }
+  const reverseItems = await ctx.deps.table.batchGet([...ownerRefKeys.values()].map((k) => keys.externalRefReverse(orgId, 'player', k.playerId, k.system)), { consistent: true });
+  for (const item of reverseItems) ownerRefs.set(`${String(item.entityId)}#${String(item.system)}`, String(item.externalId));
 
   const runRow = async (row: Row, index: number): Promise<RowResult> => {
     const ref = row.externalRef;
@@ -131,23 +145,43 @@ export default defineHandler('upsertOrgPlayers', async (ctx) => {
       return { ...base, status: 'updated', playerId: player.id };
     }
 
-    const email = claimableEmail(row.email);
+    const email = row.email === undefined ? undefined : claimableEmail(row.email);
     if (dryRun) return { ...base, status: 'created' };
     const member: Item = { firstName, lastName, ...(row.skillLevel !== undefined ? { skillLevel: row.skillLevel } : {}) };
     // A stale claim (its player is gone) is taken over on the condition that it still names that player.
     const previous = claim?.entityId ?? null;
+    const target = (playerId: string) => ({ entityType: 'player' as const, entityId: playerId });
+    const claimFor = (playerId: string, mode: 'problem' | 'throw-class' = 'problem') => (tx: Transaction) => addClaimPut(ctx, tx, orgId, target(playerId), ref, previous, member, mode);
+    const ownPlayer = async (): Promise<RowResult> => {
+      const created = await createUnclaimedGlobalPlayer(
+        ctx,
+        { firstName, lastName, ...(email ? { email } : {}), phone: row.phone, skillLevel: row.skillLevel, sourceOrgId: orgId },
+        actorId,
+        (tx, playerId) => claimFor(playerId)(tx),
+      );
+      return { ...base, status: 'created', playerId: created.id };
+    };
+    if (!email) return ownPlayer();
+
     const ownerId = await ownerOf(email);
+    const ownerRef = ownerId ? ownerRefs.get(`${ownerId}#${ref.system}`) : undefined;
+    if (ownerId && ownerRef !== undefined && ownerRef !== ref.externalId) return ownPlayer();
     const found = await findOrCreateGlobalPlayer(
       ctx,
       { firstName, lastName, email, phone: row.phone, skillLevel: row.skillLevel, sourceOrgId: orgId },
       actorId,
-      ownerId ? undefined : (tx, playerId) => addClaimPut(ctx, tx, orgId, { entityType: 'player', entityId: playerId }, ref, previous, member),
+      ownerId ? undefined : (tx, playerId) => claimFor(playerId)(tx),
     );
-    if (!found.created) {
-      // Linked silently to the player holding the email: the claim is the only write.
+    if (found.created) return { ...base, status: 'created', playerId: found.player.id };
+    // Linked silently to the player holding the email: the claim is the only write. If another member of this system
+    // won that player meanwhile (two family members in one batch), this member gets a player of its own.
+    try {
       const tx = transaction(ctx.deps.table).conditionCheck(keys.globalPlayer(found.player.id), { condition: 'attribute_exists(PK)' });
-      addClaimPut(ctx, tx, orgId, { entityType: 'player', entityId: found.player.id }, ref, previous, member);
+      claimFor(found.player.id, 'throw-class')(tx);
       await tx.commit();
+    } catch (err) {
+      if (err instanceof RecordRefTaken) return ownPlayer();
+      throw err;
     }
     return { ...base, status: 'created', playerId: found.player.id };
   };
