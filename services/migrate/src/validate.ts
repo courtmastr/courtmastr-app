@@ -2,7 +2,7 @@
 // blocking finding fails the dry run (exit code 2); warnings are printed in the report and need a human decision.
 import { bracketKeys, keys, type Item } from '@courtmastr/services-api';
 import type { SourceDoc } from './snapshot';
-import { BLOCKING_REJECTS } from './transform/common';
+import { BLOCKING_REJECTS, isValidId, shownId } from './transform/common';
 import type { TransformResult } from './transform';
 
 export interface ValidationFinding {
@@ -55,6 +55,8 @@ export const validate = (result: TransformResult, docs: readonly SourceDoc[]): V
     byKey.set(key, item);
   }
   const has = (k: { PK: string; SK: string }): boolean => byKey.has(`${k.PK}|${k.SK}`);
+  // A legacy participant can hold a display name instead of a registration id; that is a missing registration, not a crash.
+  const hasRegistration = (t: string, r: string): boolean => isValidId(r) && has(keys.registration(t, r));
 
   // Every source document has exactly one outcome: nothing is dropped silently.
   for (const doc of docs) if (!result.outcomes.has(doc.path)) out.hit('document_without_outcome', true, doc.path);
@@ -80,13 +82,13 @@ export const validate = (result: TransformResult, docs: readonly SourceDoc[]): V
       const scope = String(item.scope);
       if (!has(bracketKeys.record(t, scope, 'match', String(item.bracketMatchId)))) out.hit('match_state_without_bracket_match', true, key);
       for (const p of [item.participant1Id, item.participant2Id, item.winnerId]) {
-        if (typeof p === 'string' && p !== '' && !has(keys.registration(t, p))) out.hit('match_participant_without_registration', true, `${key} -> ${p}`);
+        if (typeof p === 'string' && p !== '' && !hasRegistration(t, p)) out.hit('match_participant_without_registration', true, `${key} -> ${shownId(p)}`);
       }
     } else if (item.type === 'BracketRecord' && item.table === 'participant') {
       const data = item.data as { name?: unknown } | undefined;
       const name = typeof data?.name === 'string' ? data.name : undefined;
       // AGENTS.md section 6: participant.name is the registration id.
-      if (name && !has(keys.registration(t, name))) out.hit('bracket_participant_without_registration', false, `${key} -> ${name}`);
+      if (name && !hasRegistration(t, name)) out.hit('bracket_participant_without_registration', false, `${key} -> ${shownId(name)}`);
     } else if (item.type === 'RegLink') {
       if (typeof item.playerId === 'string' && !has(keys.player(t, item.playerId))) out.hit('reglink_without_player', true, key);
     } else if (item.type === 'Registration') {

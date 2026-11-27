@@ -89,6 +89,9 @@ export class TransformState {
 
 export const isValidId = (value: unknown): value is string => typeof value === 'string' && ID_PATTERN.test(value);
 
+/** A value for a report: an id as it is, anything else (a display name is PII) only as a placeholder. */
+export const shownId = (value: unknown): string => (isValidId(value) ? value : '(not an id)');
+
 /** Any Firestore-ish time value -> ISO-8601 UTC with milliseconds; undefined when absent or unreadable. */
 export const iso = (value: unknown): string | undefined => {
   if (value === null || value === undefined || value === '') return undefined;

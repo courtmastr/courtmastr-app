@@ -207,6 +207,21 @@ describe('brackets and match state', () => {
   });
 });
 
+describe('participant names that are not registration ids (AGENTS.md section 6)', () => {
+  it('blocks without crashing and keeps the display name out of the report', () => {
+    const snap = fixtureSnapshot();
+    const docs = snap.docs.map((d) => (d.path === 'tournaments/t1/categories/c1/participant/0' && d.data ? { ...d, data: { ...d.data, name: 'Ada Display Name' } } : d));
+    expect(docs.some((d) => d.data?.name === 'Ada Display Name')).toBe(true);
+    const r = transform({ ...snap, docs }, OPTIONS);
+    const v = validate(r, docs);
+    expect(v.ok).toBe(false);
+    expect(v.findings.find((f) => f.check === 'match_participant_without_registration')?.blocking).toBe(true);
+    const report = JSON.stringify(buildReport(r, docs, v, RUN_AT));
+    expect(report).not.toContain('Ada Display Name');
+    expect(report).toContain('(not an id)');
+  });
+});
+
 describe('roles only in Firebase custom claims (O6)', () => {
   it('lists claim roles in the role report, also for Auth accounts without a users doc', () => {
     const snap = fixtureSnapshot();

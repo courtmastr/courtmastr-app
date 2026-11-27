@@ -25,7 +25,7 @@ import {
   type MatchStatus,
 } from '@courtmastr/services-api';
 import type { SourceData, SourceDoc } from '../snapshot';
-import { createdAtOf, dataOf, defined, isValidId, iso, num, plain, record, str, type TransformState } from './common';
+import { createdAtOf, dataOf, defined, isValidId, iso, num, plain, record, shownId, str, type TransformState } from './common';
 import type { BracketSource, TournamentSource } from './source-index';
 
 const MATCH_STATUSES = new Set<MatchStatus>(['scheduled', 'ready', 'in_progress', 'completed', 'walkover', 'cancelled']);
@@ -164,7 +164,7 @@ export const deriveMatchState = (
   } else if (isBye) bye = true;
   if (FINAL.has(status) && status !== 'cancelled' && !winnerId) state.warn('final_without_winner', `match ${bracketMatchId} in ${ctx.scope} is ${status} without a winner`, sourcePath);
   for (const p of [p1, p2, winnerId]) {
-    if (p && !ctx.registrations.has(p)) state.reject(sourcePath, 'MatchState', 'unknown_registration', `${p} in match ${bracketMatchId} (${ctx.scope}) is not a registration of the tournament`);
+    if (p && !ctx.registrations.has(p)) state.reject(sourcePath, 'MatchState', 'unknown_registration', `${shownId(p)} in match ${bracketMatchId} (${ctx.scope}) is not a registration of the tournament`);
   }
 
   const courtId = isValidId(s.courtId) ? s.courtId : undefined;
@@ -282,7 +282,7 @@ export const transformBrackets = (t: TournamentSource, registrations: ReadonlySe
         state.add(recordItem(t.id, scope, table, rec), path);
         state.mark(path, 'mapped');
         if (table === 'participant' && !registrations.has(String(rec.name))) {
-          state.reject(path, 'BracketRecord', 'unknown_registration', `participant ${String(rec.id)} names ${String(rec.name)}, which is not a registration (AGENTS.md section 6)`);
+          state.reject(path, 'BracketRecord', 'unknown_registration', `participant ${String(rec.id)} names ${shownId(rec.name)}, which is not a registration (AGENTS.md section 6)`);
         }
       }
     }
