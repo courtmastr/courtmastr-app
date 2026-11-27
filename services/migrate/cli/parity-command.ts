@@ -6,6 +6,8 @@ import { resolveSecret } from './secrets';
 import { readSnapshot } from '../src/snapshot';
 import { checkParity, httpApiReader } from '../src/parity';
 
+const PII_CHECKS = new Set(['player_name']);
+
 const devToken = async (api: string): Promise<string> => {
   // The issuer sits at the origin (/__dev/token); --api is the versioned base (http://127.0.0.1:3010/v1).
   const res = await fetch(`${new URL(api).origin}/__dev/token`, {
@@ -31,6 +33,10 @@ export const runParity = async (args: ParsedArgs): Promise<number> => {
   const byCheck: Record<string, number> = {};
   for (const m of result.mismatches) byCheck[m.check] = (byCheck[m.check] ?? 0) + 1;
   console.log(`parity ${result.ok ? 'PASS' : 'FAIL'}: ${result.tournaments} tournaments, ${result.checks} checks ${JSON.stringify(result.checksByName)}, ${result.mismatches.length} mismatches ${JSON.stringify(byCheck)}`);
-  for (const m of result.mismatches.slice(0, 20)) console.log(`  ${m.tournamentId} ${m.check} ${m.key}: expected ${JSON.stringify(m.expected)} got ${JSON.stringify(m.actual)}`);
+  // Player names are PII: the console shows only the key, the values go to the --out file.
+  for (const m of result.mismatches.slice(0, 20)) {
+    const values = PII_CHECKS.has(m.check) ? '(values in --out)' : `expected ${JSON.stringify(m.expected)} got ${JSON.stringify(m.actual)}`;
+    console.log(`  ${m.tournamentId} ${m.check} ${m.key}: ${values}`);
+  }
   return result.ok ? 0 : 4;
 };

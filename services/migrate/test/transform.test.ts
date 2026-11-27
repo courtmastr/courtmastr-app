@@ -6,7 +6,7 @@ import { bracketKeys, keys, createPinHasher, migratedMatchId, scopeOf, type Item
 import { transform, type TransformResult } from '../src/transform';
 import { generateSlug } from '../src/transform/tournaments';
 import { mergeLegacyMatchScore } from '../src/transform/brackets';
-import { TransformState, iso, maskEmail, plain, idString } from '../src/transform/common';
+import { TransformState, iso, maskEmail, maskKey, plain, idString } from '../src/transform/common';
 import { decryptLegacyPin, transformVolunteerAccess } from '../src/transform/volunteer';
 import { validate } from '../src/validate';
 import { buildReport, renderMarkdown } from '../src/report';
@@ -292,6 +292,8 @@ describe('determinism, platform counters and helpers', () => {
     expect(iso({ seconds: 1, nanoseconds: 0 })).toBe('1970-01-01T00:00:01.000Z');
     expect(maskEmail('someone@example.test')).toBe('s***@example.test');
     expect(maskEmail(undefined)).toBeUndefined();
+    expect(maskKey('EMAIL#someone@example.test|CLAIM')).toBe('EMAIL#s***@example.test|CLAIM');
+    expect(maskKey('TOURN#t1|REG#r1')).toBe('TOURN#t1|REG#r1');
     expect(plain([1, { a: null }])).toEqual([1, { a: null }]);
     expect(idString(7)).toBe('7');
     expect(idString('x')).toBe('x');

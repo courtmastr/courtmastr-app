@@ -141,6 +141,9 @@ export const plain = (value: SourceValue): unknown => {
   return value;
 };
 
+/** A table key for logs and reports: the email inside an EMAIL# claim key is masked. */
+export const maskKey = (key: string): string => key.replace(/EMAIL#([^|]+)/g, (_, e: string) => `EMAIL#${maskEmail(e) ?? ''}`);
+
 /** Masks an email for reports that may be shared (`a***@example.com`). */
 export const maskEmail = (email: string | undefined): string | undefined => {
   if (!email) return undefined;

@@ -8,13 +8,14 @@ import { flagBool, flagString, requireFlag, type ParsedArgs } from './args';
 import { readAll } from '../src/snapshot';
 import { importParts } from '../src/ddb-json';
 import { loadItems, readCheckpoint, writeCheckpoint, type LoadSummary } from '../src/load';
+import { maskKey } from '../src/transform/common';
 
 export const printLoadSummary = (summary: LoadSummary): void => {
   console.log(
     `${summary.dryRun ? 'DRY RUN (pass --execute to write)' : 'loaded'}: ${summary.total} items, written ${summary.written}, unchanged ${summary.unchanged}, conflicts ${summary.conflicts.length}, failed ${summary.failed.length}, resumed from ${summary.resumedFrom}`,
   );
-  for (const c of summary.conflicts.slice(0, 20)) console.log(`  conflict ${c.key}: ${c.fields.join(', ')}`);
-  for (const f of summary.failed.slice(0, 20)) console.log(`  failed ${f.key}: ${f.error}`);
+  for (const c of summary.conflicts.slice(0, 20)) console.log(`  conflict ${maskKey(c.key)}: ${c.fields.join(', ')}`);
+  for (const f of summary.failed.slice(0, 20)) console.log(`  failed ${maskKey(f.key)}: ${maskKey(f.error)}`);
 };
 
 /** Loads items into a table; `client` is the in-process fake when no endpoint is given and --fake is passed. */

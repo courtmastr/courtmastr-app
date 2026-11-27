@@ -2,7 +2,7 @@
 // blocking finding fails the dry run (exit code 2); warnings are printed in the report and need a human decision.
 import { bracketKeys, keys, type Item } from '@courtmastr/services-api';
 import type { SourceDoc } from './snapshot';
-import { BLOCKING_REJECTS, isValidId, shownId } from './transform/common';
+import { BLOCKING_REJECTS, isValidId, maskKey, shownId } from './transform/common';
 import type { TransformResult } from './transform';
 
 export interface ValidationFinding {
@@ -34,7 +34,7 @@ class Collector {
   hit(check: string, blocking: boolean, example: string): void {
     const entry = this.found.get(check) ?? { blocking, count: 0, examples: [] };
     entry.count += 1;
-    if (entry.examples.length < 10) entry.examples.push(example);
+    if (entry.examples.length < 10) entry.examples.push(maskKey(example));
     this.found.set(check, entry);
   }
 
