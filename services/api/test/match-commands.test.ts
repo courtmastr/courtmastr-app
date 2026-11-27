@@ -432,6 +432,60 @@ describe('corrections and resets (COR-08, COR-09)', () => {
     expect((res.body as Problem).code).toBe('POOL_LOCKED');
   });
 
+  it('#121: corrects a winner inside a level bracket and propagates it within the level scope only', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
+    const pools = await generate(h, owner, ws, { poolGroupCount: 2 });
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
+    const levelsPath = `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/levels`;
+    expectStatus(await h.call('POST', levelsPath, { token: owner.token, body: { mode: 'global_bands', levelCount: 2, levelNames: ['Gold', 'Silver'] }, headers: cmd() }), 200);
+    const gold = expectStatus(await h.call<{ id: string }[]>('GET', levelsPath, { token: owner.token }), 200).body[0].id;
+    const level = expectStatus(await h.call<BracketView>('POST', `${levelsPath}/${gold}/bracket`, { token: owner.token, body: {}, headers: cmd() }), 201).body;
+    const [semi1, semi2] = level.matches.filter((m) => m.round === 1);
+    const final = level.matches.find((m) => m.round === 2) as MatchView;
+    expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200);
+    expectStatus(await completeWith(h, owner, tournamentId, semi2, 'participant1', 5), 200);
+    const finalReady = await getMatch(h, owner, tournamentId, final.id);
+    expect([finalReady.participant1Id, finalReady.participant2Id]).toContain(semi1.participant1Id);
+    // The level final is under way. (A cascade over a completed final is refused with BRACKET_LOCKED in every scope
+    // today: brackets-manager archives the last match of a stage when it completes. Tracked separately.)
+    const c = await newCourt();
+    expectStatus(await assign(owner, final.id, c), 200);
+    expectStatus(await point(scorekeeper, final.id, { seq: 1, side: 'participant1' }), 200);
+    const poolsBefore = await Promise.all(pools.matches.map((m) => getMatch(h, owner, tournamentId, m.id)));
+
+    const flipped = { scores: [{ gameNumber: 1, score1: 1, score2: 5 }, { gameNumber: 2, score1: 2, score2: 5 }], reason: 'level semi scores were swapped' };
+    const semiNow = await getMatch(h, owner, tournamentId, semi1.id);
+    const blocked = await h.call('POST', matchPath(semi1.id, '/corrections'), { token: owner.token, body: flipped, headers: cmd(semiNow.version) });
+    expect(blocked.status).toBe(409);
+    expect((blocked.body as Problem).code).toBe('DOWNSTREAM_STARTED');
+    expect((blocked.body as Problem).matchIds).toEqual([final.id]);
+
+    const corrected = await h.call<{ match: MatchView; correction: { affectedMatchIds: string[] } }>('POST', matchPath(semi1.id, '/corrections'), {
+      token: owner.token,
+      body: { ...flipped, cascade: true },
+      headers: cmd(semiNow.version),
+    });
+    expectStatus(corrected, 200);
+    expect(corrected.body.match.winnerId).toBe(semi1.participant2Id);
+    expect(corrected.body.match.levelId).toBe(gold);
+    expect(corrected.body.correction.affectedMatchIds).toContain(final.id);
+    // The level final is reset and now holds the corrected winner, not the old one.
+    const finalAfter = await getMatch(h, owner, tournamentId, final.id);
+    expect(finalAfter.levelId).toBe(gold);
+    expect(finalAfter.status).toBe('scheduled');
+    expect(finalAfter.winnerId ?? null).toBeNull();
+    expect([finalAfter.participant1Id, finalAfter.participant2Id]).toContain(semi1.participant2Id);
+    expect([finalAfter.participant1Id, finalAfter.participant2Id]).not.toContain(semi1.participant1Id);
+    expect((await court(c)).status).toBe('available');
+    // The other semi and the pool scope are untouched.
+    expect((await getMatch(h, owner, tournamentId, semi2.id)).winnerId).toBe(semi2.participant1Id);
+    const poolsAfter = await Promise.all(pools.matches.map((m) => getMatch(h, owner, tournamentId, m.id)));
+    expect(poolsAfter.map((m) => [m.id, m.winnerId, m.version])).toEqual(poolsBefore.map((m) => [m.id, m.winnerId, m.version]));
+    // The corrected final can be played again inside the level.
+    expectStatus(await completeWith(h, owner, tournamentId, finalAfter, 'participant1', 5), 200);
+    expect((await getMatch(h, owner, tournamentId, final.id)).status).toBe('completed');
+  });
+
   it('resets a completed match (bracket reverted, winner removed downstream) and refuses with a started downstream match', async () => {
     const { semi1, semi2, final } = await semis();
     expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200);

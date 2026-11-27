@@ -77,6 +77,8 @@ export const displayName = (index: ProjectionIndex, registrationId: string | nul
 const publicStatus = (ms: MatchStateRecord): PublicMatch['status'] =>
   ms.status === 'in_progress' ? 'in_progress' : ms.status === 'completed' || ms.status === 'walkover' ? 'completed' : 'upcoming';
 
+const BRACKET_ORDER: Record<MatchStateRecord['bracket'], number> = { winners: 0, losers: 1, finals: 2 };
+
 const roundLabel = (ms: MatchStateRecord): string => (ms.bracket === 'losers' ? `Losers round ${ms.round}` : ms.bracket === 'finals' ? 'Grand final' : `Round ${ms.round}`);
 
 /** Only a published planned time is public; a draft schedule stays private until publishSchedule. */
@@ -327,7 +329,7 @@ const scopeMatches = (index: ProjectionIndex, scope: Scope): MatchStateRecord[] 
 export const toPublicBracket = (index: ProjectionIndex, scope: Scope): Schema<'PublicBracket'> => {
   const matches = scopeMatches(index, scope);
   const pools = new Map<string, MatchSnapshot[]>();
-  const rounds = new Map<string, MatchSnapshot[]>();
+  const rounds = new Map<string, { bracket: MatchStateRecord['bracket']; round: number; matches: MatchSnapshot[] }>();
   for (const ms of matches) {
     const snapshot = toMatchSnapshot(toPublicMatch(index, ms));
     if (isPoolMatch(scope.category, ms)) {
@@ -335,14 +337,19 @@ export const toPublicBracket = (index: ProjectionIndex, scope: Scope): Schema<'P
       pools.set(label, [...(pools.get(label) ?? []), snapshot]);
     } else {
       const label = roundLabel(ms);
-      rounds.set(label, [...(rounds.get(label) ?? []), snapshot]);
+      const entry = rounds.get(label) ?? { bracket: ms.bracket, round: ms.round, matches: [] };
+      rounds.set(label, { ...entry, round: Math.min(entry.round, ms.round), matches: [...entry.matches, snapshot] });
     }
   }
+  // Explicit order (#122): winners, then losers, then finals, then round number; never the match sort's interleaving.
+  const orderedRounds = [...rounds.entries()].sort(
+    ([la, a], [lb, b]) => BRACKET_ORDER[a.bracket] - BRACKET_ORDER[b.bracket] || a.round - b.round || la.localeCompare(lb),
+  );
   return {
     categoryId: scope.category.id,
     levelId: scope.levelId,
     pools: [...pools.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([label, list]) => ({ label, matches: list })),
-    bracket: rounds.size > 0 ? { rounds: [...rounds.entries()].map(([label, list]) => ({ label, matches: list })) } : null,
+    bracket: rounds.size > 0 ? { rounds: orderedRounds.map(([label, entry]) => ({ label, matches: entry.matches })) } : null,
   };
 };
 

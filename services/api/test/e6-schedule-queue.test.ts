@@ -136,6 +136,40 @@ describe('schedule', () => {
 
     expect((await h.call('POST', `${base()}/schedule/publish`, { token: scorekeeper.token, body: { scheduleVersion: 1 }, headers: cmd() })).status).toBe(403);
   });
+
+  it('#141: generates, publishes and clears a schedule of more than one 95-match transaction chunk', async () => {
+    // 15 players round robin = 105 matches: two chunks (95 + 10) for every bulk schedule write. Own tournament, so
+    // the 105 matches stay out of the shared tournament's queue.
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
+    const ws = await workspace(h, owner, t, 15, { category: { format: 'round_robin' } });
+    await generate(h, owner, ws);
+    const court = await newCourt(t);
+    const states = async (): Promise<Record<string, unknown>[]> => (await h.scanTable()).filter((i) => i.type === 'MatchState' && i.categoryId === ws.categoryId && i.bye !== true);
+    expect(await states()).toHaveLength(105);
+
+    const generated = expectStatus(
+      await h.call<{ scheduleVersion: number }>('POST', `${base(t)}/schedule`, {
+        token: owner.token,
+        body: { categoryIds: [ws.categoryId], courtIds: [court], startTime: '2026-12-06T09:00:00Z', matchDurationMinutes: 20, bufferMinutes: 0, minRestTimeMinutes: 0 },
+        headers: cmd(),
+      }),
+      200,
+    ).body;
+    const drafted = await states();
+    expect(drafted.every((s) => typeof s.plannedStartAt === 'string' && s.scheduleStatus === 'draft' && s.scheduleVersion === generated.scheduleVersion)).toBe(true);
+
+    const published = expectStatus(
+      await h.call<{ publishedCount: number }>('POST', `${base(t)}/schedule/publish`, { token: owner.token, body: { categoryIds: [ws.categoryId], scheduleVersion: generated.scheduleVersion }, headers: cmd() }),
+      200,
+    ).body;
+    expect(published.publishedCount).toBe(105);
+    expect((await states()).every((s) => s.scheduleStatus === 'published' && typeof s.publishedAt === 'string')).toBe(true);
+
+    expectStatus(await h.call('DELETE', `${base(t)}/schedule?categoryId=${ws.categoryId}&includePublished=true`, { token: owner.token, headers: cmd() }), 204);
+    const cleared = await states();
+    expect(cleared).toHaveLength(105);
+    expect(cleared.filter((s) => s.plannedStartAt !== undefined || s.scheduleStatus !== undefined || s.publishedAt !== undefined)).toEqual([]);
+  });
 });
 
 describe('queue: ready, announce, delay, reorder, reset', () => {

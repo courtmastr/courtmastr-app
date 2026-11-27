@@ -6887,3 +6887,52 @@ const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u
 **Correct pattern:** a `cachedResponseWillBeUsed` plugin marks cached answers (`x-cm-from-cache: 1`) and returns `null` for `request.cache === 'no-store'`. The store records the flag. Before the first command, and always after a 412, it re-reads with `fetchMatch(..., { fresh: true })`. If that fails it keeps the held copy and queues offline as before.
 
 **Detection:** `grep -rn "isStaleVersion(err)" -A2 src/stores | grep "fetchMatch(" | grep -v "fresh: true"`
+
+### CP-151: Every State-Changing Staff or Kiosk Action Writes an Audit Row With a Human Label
+
+**Source bug:** #196. Staff check-in, check-in undo and kiosk self check-in wrote no audit row, and the no-show rows read `Marked no-show for 01J...` (the raw registration id).
+
+**Anti-pattern:** a state change committed without an audit put, or a description built from an id.
+```typescript
+const checkIn = await writePresence(ctx, { tournament, registration, day, playerIds, present: true, source: sourceOf(ctx) });
+// ...
+describe: (r) => `Marked no-show for ${r.id}`,
+```
+
+**Correct pattern:** put the audit row in the same transaction as the state change (`decorate` on `writePresence`, `tx.put(...)` before `commit()`, or `transitionRegistration`'s audit). Name the subject with `registrationLabel(ctx, tournamentId, reg)` (team name, else player names, the id only when nothing resolves). The actor comes from `actorOf(ctx)` (a kiosk is its volunteer session, `vol:<sessionId>`), never from the body.
+```typescript
+const label = await registrationLabel(ctx, tournamentId, registration);
+await writePresence(ctx, {
+  tournament, registration, day, playerIds, present: true, source,
+  decorate: (tx) => tx.put(tournamentAudit(ctx, tournamentId, { action: 'check_in', entityType: 'registration', entityId: registration.id, description: `Checked in ${label}`, metadata: { dateKey: day, playerIds, source } })),
+});
+```
+
+**Detection:**
+```bash
+# Handlers that write state but never reference an audit helper (review each hit; reads are false positives).
+grep -rLE "tournamentAudit|commandAudit|orgAudit|platformAudit|transitionRegistration" services/api/src/handlers --include=*.ts | xargs grep -lE "tx\.(put|update|delete)\(|writePresence\(|\.commit\(\)"
+# Audit descriptions built from a raw id.
+grep -rnE "describe: \(r\) => .*\\\$\{r\.id\}|description: .*\\\$\{[a-zA-Z.]*\.id\}" services/api/src
+```
+
+### CP-152: Serializers Sort Explicitly, Never by Storage or Insertion Order
+
+**Source bug:** #122. `toPublicBracket` grouped rounds into a `Map` in the order of a match sort keyed on round number only, so a double-elimination bracket came out as `Round 1, Grand final, Losers round 1, Round 2, ...`.
+
+**Anti-pattern:** emitting `[...map.entries()]` (or query results) as-is, relying on whatever order the items arrived in.
+```typescript
+bracket: { rounds: [...rounds.entries()].map(([label, list]) => ({ label, matches: list })) },
+```
+
+**Correct pattern:** carry the sort keys with each group and sort on fields that exist on the data (here `bracket` winners, losers, finals, then `round`, then label as a tiebreak). Test with the input fed in a scrambled order.
+```typescript
+const BRACKET_ORDER: Record<MatchStateRecord['bracket'], number> = { winners: 0, losers: 1, finals: 2 };
+[...rounds.entries()].sort(([la, a], [lb, b]) => BRACKET_ORDER[a.bracket] - BRACKET_ORDER[b.bracket] || a.round - b.round || la.localeCompare(lb));
+```
+
+**Detection:**
+```bash
+# Map/Set contents emitted without a sort in the public serializers (review each hit).
+grep -rnE "\[\.\.\.[a-zA-Z]+\.(entries|values|keys)\(\)\]\.map" services/projector/src services/api/src/views
+```
