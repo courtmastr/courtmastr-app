@@ -27,6 +27,7 @@ jobs:
       should_ci: ${{ steps.detect.outputs.should_ci }}
       ci_mode: ${{ steps.detect.outputs.ci_mode }}
       should_deploy: ${{ steps.detect.outputs.should_deploy }}
+      should_terraform: ${{ steps.detect.outputs.should_terraform }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,6 +44,7 @@ jobs:
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             echo "should_ci=true" >> "$GITHUB_OUTPUT"
             echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            echo "should_terraform=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -94,6 +96,13 @@ jobs:
             echo "should_ci=true" >> "$GITHUB_OUTPUT"
           fi
           echo "ci_mode=$ci_mode" >> "$GITHUB_OUTPUT"
+
+          # AWS Terraform checks (no account needed): the stack, the Lambda sources it bundles, and its generated inputs.
+          if grep -qE '^(infra/terraform/aws/|services/|packages/|scripts/aws/|scripts/api/|api/|\.github/workflows/ci-cd\.yml$)' <<< "$changed_files"; then
+            echo "should_terraform=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_terraform=false" >> "$GITHUB_OUTPUT"
+          fi
 
           # Deploy gate: push to master only, subset of CI paths (no tests/)
           if [[ "${GITHUB_EVENT_NAME}" != "push" || "${GITHUB_REF}" != "refs/heads/master" ]]; then
@@ -227,21 +236,88 @@ jobs:
             test-results/
           retention-days: 14
 
+  # ADR-001 E1: static checks of infra/terraform/aws. No plan or apply: there are no AWS accounts yet.
+  terraform:
+    name: Terraform (AWS) fmt, validate, tflint, test
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.should_terraform == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: '0'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci
+
+      # validate and test read the zips through filebase64sha256.
+      - name: Bundle the Lambda functions
+        run: npm run bundle:lambdas
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      - name: Setup tflint
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.59.1
+
+      - name: terraform fmt
+        run: terraform -chdir=infra/terraform/aws fmt -check -recursive -diff
+
+      - name: terraform init and validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          for root in bootstrap envs/staging envs/prod; do
+            echo "::group::${root}"
+            terraform -chdir="infra/terraform/aws/${root}" init -backend=false -lockfile=readonly
+            terraform -chdir="infra/terraform/aws/${root}" validate
+            echo "::endgroup::"
+          done
+
+      - name: tflint
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          config="$PWD/infra/terraform/aws/.tflint.hcl"
+          tflint --chdir=infra/terraform/aws --init --config="$config"
+          tflint --chdir=infra/terraform/aws --recursive --config="$config" --format=compact
+
+      - name: terraform test (offline plan with mocked providers)
+        run: |
+          terraform -chdir=infra/terraform/aws/modules/courtmastr init -backend=false -lockfile=readonly
+          terraform -chdir=infra/terraform/aws/modules/courtmastr test
+
   ci:
     name: Lint, Test, Build
     # The gate: the deploy job needs this one, so it also waits on the integration, authz and e2e jobs.
     # It runs (and fails) when one of them failed instead of being skipped: a skipped job reports success to a
     # required status check, which would let a red integration, authz or e2e job merge.
-    needs: [detect-changes, api-integration, authz-matrix, e2e-local]
+    needs: [detect-changes, api-integration, authz-matrix, e2e-local, terraform]
     if: >-
       !cancelled() &&
       needs.detect-changes.outputs.should_ci == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Require the integration, authz and e2e jobs
+      - name: Require the integration, authz, e2e and terraform jobs
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         env:
-          RESULTS: api-integration=${{ needs.api-integration.result }} authz-matrix=${{ needs.authz-matrix.result }} e2e-local=${{ needs.e2e-local.result }}
+          RESULTS: api-integration=${{ needs.api-integration.result }} authz-matrix=${{ needs.authz-matrix.result }} e2e-local=${{ needs.e2e-local.result }} terraform=${{ needs.terraform.result }}
         run: |
           echo "::error::A required job did not pass: ${RESULTS}"
           exit 1
