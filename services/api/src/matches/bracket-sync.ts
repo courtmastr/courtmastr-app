@@ -24,7 +24,46 @@ export interface SyncResult {
   readonly advancedMatchIds: string[];
   readonly created: MatchStateRecord[];
   readonly deleted: MatchStateRecord[];
+  /** Matches cancelled by this sync while they held a court (an unneeded grand-final reset): the caller releases it. */
+  readonly releasedCourts: MatchStateRecord[];
 }
+
+interface Forfeitable extends Opponent {
+  forfeit?: boolean;
+}
+
+/** brackets-manager getMatchResult: opponent1 won a completed (or archived) match. */
+const opponent1Won = (match: BracketRecord): boolean => {
+  const o1 = opponentOf(match, 'opponent1') as Forfeitable | null;
+  const o2 = opponentOf(match, 'opponent2') as Forfeitable | null;
+  return num(match.status) >= 4 && (o1?.result === 'win' || (o2?.forfeit === true && o1?.forfeit !== true));
+};
+
+/**
+ * Grand-final resets that will never be played (B-02). With `grandFinal: 'double'` brackets-manager forwards both
+ * finalists into grand final 2 whatever the result of grand final 1, but GF2 only decides the stage when the
+ * losers-bracket champion (opponent2) wins GF1 (helpers.getGrandFinalDecisiveMatch). When the winners-bracket
+ * champion (opponent1) wins GF1, the tournament is over and GF2 is cancelled.
+ */
+const unneededGrandFinalResets = (session: BracketSession): Set<string> => {
+  const out = new Set<string>();
+  const store = session.store;
+  for (const stage of store.records('stage')) {
+    const settings = stage.settings as { grandFinal?: string } | undefined;
+    if (stage.type !== 'double_elimination' || settings?.grandFinal !== 'double') continue;
+    const finalGroup = store.records('group').find((g) => String(g.stage_id) === String(stage.id) && num(g.number) === 3);
+    if (!finalGroup) continue;
+    const roundOf = (number: number): BracketRecord | undefined => store.records('round').find((r) => String(r.group_id) === String(finalGroup.id) && num(r.number) === number);
+    const matchOf = (round: BracketRecord | undefined): BracketRecord | undefined => (round ? store.records('match').find((m) => String(m.round_id) === String(round.id) && num(m.number) === 1) : undefined);
+    const gf1 = matchOf(roundOf(1));
+    const gf2 = matchOf(roundOf(2));
+    if (gf1 && gf2 && opponent1Won(gf1)) out.add(String(gf2.id));
+  }
+  return out;
+};
+
+/** A grand-final reset this sync cancelled earlier (a real BYE always has an empty side; GF2 never has one). */
+const isCancelledReset = (ms: MatchStateRecord): boolean => ms.status === 'cancelled' && ms.bye === true;
 
 /** Registration id of each bracket participant (participant.name). */
 export const registrationIdsByParticipant = (session: BracketSession): Map<string, string> =>
@@ -84,6 +123,8 @@ export const syncMatchStates = (session: BracketSession, input: { now: string; i
   const advanced: string[] = [];
   const created: MatchStateRecord[] = [];
   const seen = new Set<string>();
+  const unneeded = unneededGrandFinalResets(session);
+  const releasedCourts: MatchStateRecord[] = [];
 
   ordered.forEach((match, index) => {
     const bracketMatchId = String(match.id);
@@ -123,9 +164,15 @@ export const syncMatchStates = (session: BracketSession, input: { now: string; i
         updatedAt: now,
       } satisfies MatchStateRecord);
 
+    const unneededReset = unneeded.has(bracketMatchId);
     if (isFinal(ms.status)) {
-      if (!existing) session.setMatchState(ms);
-      return;
+      if (!existing || !(isCancelledReset(ms) && !isBye && !unneededReset)) {
+        if (!existing) session.setMatchState(ms);
+        return;
+      }
+      // GF1 was corrected or reset so that the grand-final reset is needed again: it becomes a normal match.
+      const { bye: _bye, completedAt: _completed, ...open } = ms;
+      ms = { ...open, status: 'scheduled', winnerId: null, scores: [firstGame()], updatedAt: now };
     }
     const changed = ms.participant1Id !== p1 || ms.participant2Id !== p2;
     if (changed) ms = { ...ms, participant1Id: p1, participant2Id: p2, updatedAt: now };
@@ -134,6 +181,11 @@ export const syncMatchStates = (session: BracketSession, input: { now: string; i
       ms = present
         ? { ...ms, status: 'walkover', bye: true, winnerId: present, scores: [], completedAt: now, updatedAt: now }
         : { ...ms, status: 'cancelled', bye: true, winnerId: null, scores: [], completedAt: now, updatedAt: now };
+    } else if (unneededReset && ms.status !== 'in_progress') {
+      // An in-progress reset is never cancelled here: a correction resets it first (DOWNSTREAM_STARTED / cascade).
+      if (ms.courtId) releasedCourts.push(ms);
+      const { courtId: _court, startedAt: _started, ...rest } = ms;
+      ms = { ...rest, status: 'cancelled', bye: true, winnerId: null, scores: [], completedAt: now, updatedAt: now };
     }
     ms = refreshQueue(ms, now);
     if (!existing) {
@@ -150,5 +202,5 @@ export const syncMatchStates = (session: BracketSession, input: { now: string; i
     session.deleteMatchState(ms.bracketMatchId);
     session.deleteExtra(keys.matchRef(ms.tournamentId, ms.apiMatchId));
   }
-  return { advancedMatchIds: advanced, created, deleted };
+  return { advancedMatchIds: advanced, created, deleted, releasedCourts };
 };

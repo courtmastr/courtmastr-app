@@ -20,7 +20,7 @@ import { keys, type TableKey } from '../data/keys';
 import { isConditionalCheckFailed, type Item, type Table } from '../data/table';
 import { TransactionConflictError, TransactionTooLargeError, transaction, type Transaction } from '../data/transaction';
 import { BRACKET_TABLES, bracketKeys, isBracketTable, parseScope, type BracketTable } from '../data/bracket/scope';
-import { persistedRecord, UnitOfWorkStore, type BracketRecord, type BracketTables, type NextIds } from '../data/bracket/uow-storage';
+import { persistedRecord, UnitOfWorkStore, type BracketId, type BracketRecord, type BracketTables, type NextIds } from '../data/bracket/uow-storage';
 import { BULK_LEASE_ATTRIBUTE, fromMatchStateItem, toMatchStateItem, type BulkLease, type MatchStateRecord } from './match-state';
 
 export type ScopeState = 'ready' | 'generating' | 'deleting';
@@ -128,6 +128,14 @@ export class BracketSession {
 
   manager(): BracketsManager {
     return new BracketsManager(this.store.asCrud());
+  }
+
+  /**
+   * The brackets-manager id of a match, in its stored type: a number for API-generated brackets, the Firestore
+   * auto-id string for migrated ones (B-01). Never `Number(bracketMatchId)`, which is NaN for a string id.
+   */
+  bracketMatchRecordId(bracketMatchId: string): BracketId {
+    return this.store.records('match').find((m) => String(m.id) === bracketMatchId)?.id ?? bracketMatchId;
   }
 
   matchState(bracketMatchId: string): MatchStateRecord | undefined {
