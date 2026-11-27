@@ -8,7 +8,9 @@
 // - 409 SEQ_CONFLICT                         -> another device moved the match: drop every queued event of that
 //                                               match and rebase on the server state ("score changed elsewhere").
 // - 409 MATCH_FINAL                          -> the match is over: drop its queue, tell the owner why.
-// - 401                                      -> keep the queue, pause until the owner calls resume() (re-auth/PIN).
+// - 401                                      -> keep the queue, pause that tournament's queues (credentials are per
+//                                               tournament) until the owner calls resume() (re-auth/PIN). Other
+//                                               tournaments keep sending (C-07).
 // - 429, 5xx, network                        -> keep the event, retry with exponential backoff and jitter.
 // - any other 4xx                            -> drop that event and the rest of the match queue (later seqs cannot
 //                                               apply), and report the rejection.
@@ -53,8 +55,8 @@ export interface ScoreOutboxListener {
   onRebase?(matchId: string, info: { code: string; message: string; dropped: number; match?: OutboxMatch }): void;
   /** An event was refused for good (rejected or final). */
   onRejected?(event: OutboxEvent, info: { code?: string; message: string; dropped: number }): void;
-  /** Sending paused: the credential is no longer accepted. Call resume() after re-auth. */
-  onAuthRequired?(message: string): void;
+  /** Sending paused for one tournament: its credential is no longer accepted. Call resume() after re-auth. */
+  onAuthRequired?(message: string, tournamentId: string): void;
   /** A send failed and will be retried. */
   onRetry?(event: OutboxEvent, message: string, attempt: number): void;
   /** The queue changed (for pending badges). */
@@ -101,7 +103,8 @@ export class ScoreOutbox {
   private readonly attempts = new Map<string, number>();
   private readonly retryTimers = new Map<string, unknown>();
   private replayTimer: unknown = null;
-  private paused = false;
+  /** Tournaments whose credential was refused (C-07): their queues wait for resume(); the others keep sending. */
+  private readonly paused = new Set<string>();
   private loaded: Promise<void> | null = null;
   private detach: (() => void) | null = null;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
@@ -173,8 +176,9 @@ export class ScoreOutbox {
     return total;
   }
 
-  isPaused(): boolean {
-    return this.paused;
+  /** True when that tournament's queues (or, without an id, any queue) wait for re-auth. */
+  isPaused(tournamentId?: string): boolean {
+    return tournamentId === undefined ? this.paused.size > 0 : this.paused.has(tournamentId);
   }
 
   /**
@@ -203,9 +207,9 @@ export class ScoreOutbox {
     return event;
   }
 
-  /** Lifts an auth pause and replays everything. */
+  /** Lifts every auth pause and replays everything. */
   resume(): void {
-    this.paused = false;
+    this.paused.clear();
     void this.flushAll();
   }
 
@@ -228,14 +232,13 @@ export class ScoreOutbox {
   /** Sends one match's queue in seq order, one request at a time. Resolves when the queue is empty or stalled. */
   async flush(matchId: string): Promise<void> {
     await this.init();
-    if (this.inFlight.has(matchId) || this.paused) return;
+    if (this.inFlight.has(matchId)) return;
     this.inFlight.add(matchId);
     try {
       for (;;) {
-        if (this.paused) return;
         const queue = this.queues.get(matchId);
         const event = queue?.[0];
-        if (!event) return;
+        if (!event || this.paused.has(event.tournamentId)) return;
         let outcome: SendOutcome;
         try {
           outcome = await this.options.send(event);
@@ -277,8 +280,10 @@ export class ScoreOutbox {
         return false;
       }
       case 'unauthorized': {
-        this.paused = true;
-        listener?.onAuthRequired?.(outcome.message);
+        // Reported once per pause: the parallel queues of the same tournament do not prompt again.
+        if (this.paused.has(event.tournamentId)) return false;
+        this.paused.add(event.tournamentId);
+        listener?.onAuthRequired?.(outcome.message, event.tournamentId);
         return false;
       }
       case 'retry': {

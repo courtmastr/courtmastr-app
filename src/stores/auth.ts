@@ -258,6 +258,10 @@ export const useAuthStore = defineStore('auth', () => {
       const active = await resolveProvider();
       await active.signOut();
       clearSession();
+      // C-08: every store keeps the previous user's data in memory (players, registrations, the current org, match
+      // copies, the realtime socket). A full page load to the home page drops all of it; the score outbox lives in
+      // IndexedDB and survives it.
+      window.location.assign('/');
     } catch (err: unknown) {
       error.value = err instanceof Error ? err.message : 'Failed to sign out';
       throw err;

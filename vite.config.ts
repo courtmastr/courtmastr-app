@@ -79,9 +79,11 @@ export default defineConfig({
             options: { cacheName: 'public-live', networkTimeoutSeconds: 3, expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 } },
           },
           {
+            // C-09: the public store polls these with If-None-Match; a cache-first answer would show the previous
+            // poll's data as new. The network answers (200 or 304); the cached copy is only for offline or > 3 s.
             urlPattern: ({ url }) => url.pathname.startsWith('/v1/public/'),
-            handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'public-json', expiration: { maxEntries: 200, maxAgeSeconds: 24 * 60 * 60 } },
+            handler: 'NetworkFirst',
+            options: { cacheName: 'public-json', networkTimeoutSeconds: 3, expiration: { maxEntries: 200, maxAgeSeconds: 24 * 60 * 60 } },
           },
           {
             // The scorer's match: last known state when the court has no signal.

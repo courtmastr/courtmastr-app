@@ -123,7 +123,7 @@ describe('ScoreOutbox', () => {
     const send = vi.fn(async (event: OutboxEvent): Promise<SendOutcome> => (authorized ? { kind: 'applied', match: match(event.seq) } : { kind: 'unauthorized', message: 'expired' }));
     const { outbox, listener } = makeOutbox(send);
     await outbox.enqueue({ ...tap, lastSeq: 0 });
-    await vi.waitFor(() => expect(listener.onAuthRequired).toHaveBeenCalledWith('expired'));
+    await vi.waitFor(() => expect(listener.onAuthRequired).toHaveBeenCalledWith('expired', 't1'));
     expect(outbox.isPaused()).toBe(true);
     await outbox.enqueue({ ...tap, lastSeq: 0 });
     expect(send).toHaveBeenCalledTimes(1);
@@ -131,6 +131,30 @@ describe('ScoreOutbox', () => {
     outbox.resume();
     await vi.waitFor(() => expect(outbox.pendingCount()).toBe(0));
     expect(send.mock.calls.map(([e]) => e.seq)).toEqual([1, 1, 2]);
+  });
+
+  it('pauses only the tournament whose credential is refused; other queues keep sending, no re-prompt per queue (C-07)', async () => {
+    // Shared tablet: 2 points left for tournament A (no credential any more), now scoring tournament B.
+    const send = vi.fn(async (event: OutboxEvent): Promise<SendOutcome> =>
+      event.tournamentId === 'tA' ? { kind: 'unauthorized', message: 'no credential' } : { kind: 'applied', match: match(event.seq) },
+    );
+    const { outbox, listener } = makeOutbox(send);
+    await outbox.enqueue({ ...tap, tournamentId: 'tA', matchId: 'a1', lastSeq: 0 });
+    await outbox.enqueue({ ...tap, tournamentId: 'tA', matchId: 'a2', lastSeq: 0 });
+    await vi.waitFor(() => expect(outbox.isPaused('tA')).toBe(true));
+    expect(listener.onAuthRequired).toHaveBeenCalledTimes(1);
+    expect(listener.onAuthRequired).toHaveBeenCalledWith('no credential', 'tA');
+
+    // Every B point syncs right away, without a resume() per point.
+    for (let i = 0; i < 3; i += 1) await outbox.enqueue({ ...tap, tournamentId: 'tB', matchId: 'b1', lastSeq: 0 });
+    await vi.waitFor(() => expect(outbox.pendingCount('b1')).toBe(0));
+    expect(outbox.isPaused('tB')).toBe(false);
+    expect(new Set(send.mock.calls.filter(([e]) => e.tournamentId === 'tB').map(([e]) => e.eventId)).size).toBe(3);
+
+    // A stays parked: its points are kept, not re-sent while paused.
+    await outbox.flushAll();
+    expect(outbox.pendingCount('a1') + outbox.pendingCount('a2')).toBe(2);
+    expect(send.mock.calls.filter(([e]) => e.tournamentId === 'tA')).toHaveLength(1);
   });
 
   it('reloads a durable queue on init and expires events older than the TTL', async () => {

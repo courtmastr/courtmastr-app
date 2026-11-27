@@ -13,8 +13,11 @@ export type BracketSide = 'winners' | 'losers' | 'finals';
 
 export const FINAL_STATUSES: readonly MatchStatus[] = ['completed', 'walkover', 'cancelled'];
 export const isFinal = (status: MatchStatus): boolean => FINAL_STATUSES.includes(status);
-/** How many point event ids a MatchState remembers for duplicate detection (DDB 5.3). */
-export const RECENT_EVENTS = 8;
+/**
+ * How many event ids a MatchState remembers for duplicate detection (DDB 5.3). At least ScoreEventBatch maxItems (50),
+ * so a retried batch reports its own applied events as duplicates, not stale (B-09).
+ */
+export const RECENT_EVENTS = 50;
 
 export interface MatchStateRecord {
   apiMatchId: string;

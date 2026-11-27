@@ -94,6 +94,17 @@ describe('auth store: refused staff credential (C-04)', () => {
     expect(store.error).toMatch(/sign in again/i);
   });
 
+  it('reloads the app on sign-out so no store keeps the previous user\'s data (C-08)', async () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+    const store = await signedIn();
+
+    await store.signOut();
+
+    expect(store.session).toBeNull();
+    expect(assign).toHaveBeenCalledWith('/');
+    assign.mockRestore();
+  });
+
   it('does not redirect from the login page or from a public page (no loop)', async () => {
     deps.route = { name: 'login', fullPath: '/login?redirect=%2Ftournaments', meta: { requiresAuth: false, guestOnly: true } };
     const store = await signedIn();

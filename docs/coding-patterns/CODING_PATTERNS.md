@@ -6815,3 +6815,67 @@ const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u
 **Correct pattern:** before the first destructive batch, persist an undo journal (each original item or "absent", plus a fingerprint of each new item) and arm a marker on the lease. Clear the marker in the same atomic step that releases the lease. Recover only after the lease has expired: claim it, restore with conditioned writes, and refuse to guess when a key has moved. Write sites use `BracketSession.loadForWrite(..., now)`; reads keep `load`.
 
 **Detection:** `grep -rn "batchWrite(" services/*/src | grep -v "bracket-session.ts\|data/table.ts"`
+
+### CP-141: Reserve a Limited Attempt Before the Expensive Check
+
+**Anti-pattern:** read the counter, compare it with the limit, run the slow check (scrypt), then `ADD #n :one` on failure. A parallel burst all read the same count and gets far more guesses than the limit.
+
+**Correct pattern:** `UpdateItem ADD #n :one` with `ConditionExpression: 'attribute_not_exists(#n) OR #n < :limit'` before the check. Reject on a failed condition. Give the reservation back when the attempt did not fail.
+
+**Detection:** `grep -rn "ADD #n :one" services/api/src | grep -v ConditionExpression`
+
+### CP-142: A Uniqueness Claim Must Not Outlive What It Guards
+
+**Anti-pattern:** write a guard item (`SELFREG#…`, `attribute_not_exists(PK)`) on create and never release it. A withdrawn, rejected or deleted record then blocks re-creation forever.
+
+**Correct pattern:** when the claim exists, load what it points to. If that is gone or terminal, take the claim over in the same transaction, conditioned on the claim still pointing at the old record and the old record being unchanged.
+
+**Detection:** `grep -rn "attribute_not_exists(PK)" services/api/src/handlers`, then confirm each guard item has a release or takeover path.
+
+### CP-143: A Dedup Window Must Cover the Largest Batch the Contract Allows
+
+**Anti-pattern:** remember the last 8 event ids while a batch can hold 50. A retried batch then reports the device's own applied events as `stale`.
+
+**Correct pattern:** size the window to the batch `maxItems` (`RECENT_EVENTS = 50`). An unknown id at a used sequence stays `stale`, never `duplicate`.
+
+**Detection:** compare `grep -rn "RECENT_EVENTS\s*=" services/api/src` with `grep -n "ScoreEventBatch:" -A15 api/openapi.yaml | grep maxItems`.
+
+### CP-144: A Scoring Guard Uses the Same Config as the Scoring View
+
+**Anti-pattern:** `resolveMatchScoringConfig(match.scoringConfig ?? null)` in a store. Match reads and realtime pushes carry no config, so the guard falls back to 21 points and ignores taps in a 30-point game.
+
+**Correct pattern:** resolve from tournament settings, category and stage, as the view does (CP-106), and toast when a tap is refused.
+
+**Detection:** `grep -rnE "resolveMatchScoringConfig\([a-z.]*scoringConfig \?\? null\)" src`
+
+### CP-145: Drop Queued Work Only After the Command That Supersedes It Succeeds
+
+**Anti-pattern:** `await outbox.discard(id); await sendCommand();`. A failed command has already destroyed the scorer's offline points.
+
+**Correct pattern:** `await sendCommand(); await outbox.discard(id);`
+
+**Detection:** `grep -rn -B2 "outbox\.discard(" src/stores`
+
+### CP-146: Pause an Auth-Refused Outbox per Tournament, Not Globally
+
+**Anti-pattern:** one `paused` flag set on any 401. One tournament's refused queue stops every queue, and every resume prompts for the PIN again.
+
+**Correct pattern:** keep a set of paused tournament ids, report once per pause, and do not prompt for a tournament the current credential cannot cover.
+
+**Detection:** `grep -rn "paused = true\|private paused = false" packages/api-client/src`
+
+### CP-147: Sign-Out Must Clear All In-Memory User Data
+
+**Anti-pattern:** `clearSession(); router.push('/')`. Every other store keeps the previous user's data on a shared device.
+
+**Correct pattern:** after `clearSession()`, do a full load with `window.location.assign('/')`.
+
+**Detection:** `grep -n -A6 "signOut = async\|async function signOut" src/stores/auth.ts`
+
+### CP-148: No Cache-First Service-Worker Rule for Data the Page Polls
+
+**Anti-pattern:** `handler: 'StaleWhileRevalidate'` on `/v1/...` read models. The page polls with ETags and still shows the cached copy.
+
+**Correct pattern:** `NetworkFirst` with `networkTimeoutSeconds`. Keep cache-first strategies for immutable assets only.
+
+**Detection:** `grep -n "StaleWhileRevalidate" vite.config.ts`

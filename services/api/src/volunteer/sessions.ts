@@ -9,7 +9,7 @@ import type { VolunteerSessionClaims, VolunteerTokenVerifier } from '../auth/ver
 import { keys } from '../data/keys';
 import type { Repositories } from '../data/repositories';
 import type { VolunteerRole, VolunteerSecretRecord, VolunteerSessionRecord } from '../data/repositories/volunteer';
-import type { Table } from '../data/table';
+import { isConditionalCheckFailed, type Table } from '../data/table';
 import { ApiError } from '../http/problem';
 import type { Clock, IdSource } from '../ids';
 import type { AppLogger } from '../logging';
@@ -133,20 +133,31 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
     const windowStart = this.windowStart(nowSeconds);
     const windowEnd = windowStart + PIN_FAILURE_WINDOW_SECONDS;
 
-    // 1. Lockout checks before any PIN comparison: a locked role rejects even the right PIN.
+    // 1. Lockout checks before any PIN comparison: a locked role rejects even the right PIN. Each request reserves one
+    //    attempt in every bucket with a conditional increment first (A-03), so a parallel burst cannot run more PIN
+    //    comparisons than the limits; a request that is not a wrong PIN gives its reservation back.
     const secret = await this.deps.repos.volunteer.getSecret(input.tournamentId, input.role, { consistent: true });
     const buckets = this.bucketKeys(input, windowStart, secret?.pinRevision ?? 0);
-    const counters = await this.deps.table.batchGet(buckets.map((b) => b.key), { consistent: true });
-    const countOf = (pk: string): number => (counters.find((c) => c.PK === pk)?.n as number | undefined) ?? 0;
-    if (buckets.some((b) => countOf(b.key.PK) >= b.limit)) throw pinLocked(windowEnd - nowSeconds);
-    if (secret?.lockedUntil && Date.parse(secret.lockedUntil) > nowMs) throw pinLocked((Date.parse(secret.lockedUntil) - nowMs) / 1000);
+    const tournamentFailures = await this.reserveAttempt(buckets, windowEnd);
+    if (tournamentFailures === null) throw pinLocked(windowEnd - nowSeconds);
+    if (secret?.lockedUntil && Date.parse(secret.lockedUntil) > nowMs) {
+      await this.releaseAttempt(buckets);
+      throw pinLocked((Date.parse(secret.lockedUntil) - nowMs) / 1000);
+    }
 
     // 2. Constant-shape verification: unknown tournament, disabled role and wrong PIN cost the same and look the same.
-    const ok = secret?.enabled && secret.pinHash ? await this.deps.pins.verify(input.pin, secret.pinHash) : await this.deps.pins.verifyDummy(input.pin);
+    let ok: boolean;
+    try {
+      ok = secret?.enabled && secret.pinHash ? await this.deps.pins.verify(input.pin, secret.pinHash) : await this.deps.pins.verifyDummy(input.pin);
+    } catch (err) {
+      await this.releaseAttempt(buckets);
+      throw err;
+    }
     if (!ok || !secret) {
-      await this.recordFailure(input, buckets, windowEnd, nowDate, secret);
+      await this.recordFailure(input, tournamentFailures, nowDate, secret);
       throw invalidPin();
     }
+    await this.releaseAttempt(buckets);
 
     // 3. Session item (id + revision only) and the signed token, which is returned once and never stored (SEC-04).
     const sessionId = this.deps.ids.next();
@@ -170,26 +181,52 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
     return { token, session, expiresAtMs };
   }
 
-  private async recordFailure(
-    input: IssueInput,
-    buckets: ReturnType<VolunteerSessions['bucketKeys']>,
-    windowEnd: number,
-    now: Date,
-    secret: VolunteerSecretRecord | null,
-  ): Promise<void> {
-    const results = await Promise.all(
+  /**
+   * Reserves one attempt in every bucket (`n < limit`, then `n + 1`). Returns the tournament bucket's count including
+   * this attempt, or null when any bucket is full; the buckets reserved before that are given back.
+   */
+  private async reserveAttempt(buckets: ReturnType<VolunteerSessions['bucketKeys']>, windowEnd: number): Promise<number | null> {
+    const results = await Promise.allSettled(
       buckets.map((b) =>
         this.deps.table.update({
           Key: { ...b.key },
           UpdateExpression: 'ADD #n :one SET #exp = :exp, #type = :type',
+          ConditionExpression: 'attribute_not_exists(#n) OR #n < :limit',
           ExpressionAttributeNames: { '#n': 'n', '#exp': 'expiresAt', '#type': 'type' },
-          ExpressionAttributeValues: { ':one': 1, ':exp': windowEnd + 3600, ':type': 'RateCounter' },
+          ExpressionAttributeValues: { ':one': 1, ':exp': windowEnd + 3600, ':limit': b.limit, ':type': 'RateCounter' },
           ReturnValues: 'UPDATED_NEW',
         }),
       ),
     );
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (rejected.length > 0) {
+      await this.releaseAttempt(buckets.filter((_b, i) => results[i].status === 'fulfilled'));
+      const unexpected = rejected.find((r) => !isConditionalCheckFailed(r.reason));
+      if (unexpected) throw unexpected.reason;
+      return null;
+    }
     const tournamentBucket = buckets.findIndex((b) => b.bucket === 'PIN');
-    const failures = (results[tournamentBucket]?.n as number | undefined) ?? 0;
+    const reservedTournament = results[tournamentBucket];
+    return reservedTournament.status === 'fulfilled' ? ((reservedTournament.value?.n as number | undefined) ?? 0) : 0;
+  }
+
+  /** Gives back a reservation made by reserveAttempt (the attempt was not a wrong PIN). */
+  private async releaseAttempt(buckets: ReturnType<VolunteerSessions['bucketKeys']>): Promise<void> {
+    await Promise.all(
+      buckets.map((b) =>
+        this.deps.table.update({
+          Key: { ...b.key },
+          UpdateExpression: 'ADD #n :minus',
+          ConditionExpression: 'attribute_exists(#n)',
+          ExpressionAttributeNames: { '#n': 'n' },
+          ExpressionAttributeValues: { ':minus': -1 },
+        }),
+      ),
+    );
+  }
+
+  private async recordFailure(input: IssueInput, failures: number, now: Date, secret: VolunteerSecretRecord | null): Promise<void> {
+    const tournamentBucket = PIN_BUCKETS.findIndex((b) => b.bucket === 'PIN');
     this.deps.logger.warn('volunteer PIN rejected', { tournamentId: input.tournamentId, role: input.role, tournamentFailures: failures });
     if (failures < PIN_BUCKETS[tournamentBucket].limit || !secret) return;
 

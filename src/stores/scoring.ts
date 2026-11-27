@@ -16,12 +16,13 @@ import {
 import { useAuthStore } from '@/stores/auth';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
+import { useTournamentStore } from '@/stores/tournaments';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { api, call, isApiError, newIdempotencyKey, toDate, type Schema } from '@/services/api';
 import { authHeadersFor, ifMatch, isStaleVersion, VolunteerSessionExpiredError } from '@/stores/matchApiSupport';
 import type { GameScore, Match } from '@/types';
 import type { ScoreCorrectionRecord } from '@/types/scoring';
-import { getPendingGameCompletion, resolveMatchScoringConfig } from '@courtmastr/domain';
+import { getPendingGameCompletion, resolveMatchScoringConfig, type ScoringConfig } from '@courtmastr/domain';
 import { logger } from '@/utils/logger';
 
 type ApiMatch = Schema<'Match'>;
@@ -130,8 +131,12 @@ export const useScoringStore = defineStore('scoring', () => {
         void matchStore.fetchMatch(event.tournamentId, event.matchId, undefined, undefined, { setCurrent: false });
         matchStore.refreshOverlay(event.matchId);
       },
-      onAuthRequired: (message) => {
-        logger.warn('Score outbox paused: credential refused', message);
+      onAuthRequired: (message, tournamentId) => {
+        logger.warn('Score outbox paused: credential refused', { tournamentId, message });
+        // C-07: a PIN device scoring another tournament cannot re-authorize these points; re-asking for its PIN
+        // would loop. They stay queued (paused) until a PIN or sign-in for their tournament.
+        const volunteer = useVolunteerAccessStore();
+        if (volunteer.isVolunteerDevice && volunteer.currentSession && volunteer.currentSession.tournamentId !== tournamentId) return;
         sessionExpiredSignal.value = true;
         toast('warning', 'Your scoring session ended. Sign in or re-enter the PIN; queued points will sync then.');
       },
@@ -181,6 +186,18 @@ export const useScoringStore = defineStore('scoring', () => {
     const fetched = matchStore.serverMatch(matchId);
     if (!fetched) throw new Error('Match not found');
     return fetched;
+  };
+
+  /**
+   * C-05 / CP-106: the same rule the scoring view locks on (tournament settings + category + stage). Match reads and
+   * realtime pushes carry no scoringConfig, so the match's own copy is only the fallback without tournament context.
+   */
+  const scoringConfigFor = (match: Match): ScoringConfig => {
+    const tournamentStore = useTournamentStore();
+    const tournament = tournamentStore.currentTournament;
+    if (tournament?.id !== match.tournamentId) return resolveMatchScoringConfig(match.scoringConfig ?? null);
+    const category = tournamentStore.categories.find((c) => c.id === match.categoryId);
+    return resolveMatchScoringConfig(tournament.settings, category, match.stageId);
   };
 
   const guardVolunteer = (tournamentId: string): Record<string, string> => {
@@ -262,9 +279,12 @@ export const useScoringStore = defineStore('scoring', () => {
         return;
       }
       if (delta === 1 && shown.participant1Id && shown.participant2Id) {
-        const config = resolveMatchScoringConfig(shown.scoringConfig ?? null);
-        const pending = getPendingGameCompletion(game, shown.participant1Id, shown.participant2Id, config);
-        if (pending.canComplete) return; // the game is decided: complete it instead of adding points
+        const pending = getPendingGameCompletion(game, shown.participant1Id, shown.participant2Id, scoringConfigFor(shown));
+        if (pending.canComplete) {
+          // The game is decided: complete it instead of adding points.
+          toast('info', 'This game is decided. Complete the game before adding points.');
+          return;
+        }
       }
       if (delta === -1 && (side === 'participant1' ? game.score1 : game.score2) <= 0) return;
       await outbox.enqueue({ tournamentId, matchId, lastSeq: server.lastSeq ?? 0, gameNumber: game.gameNumber, side, delta });
@@ -334,6 +354,13 @@ export const useScoringStore = defineStore('scoring', () => {
     );
   }
 
+  // C-06: the server answer of a walkover or manual score supersedes the queued taps, so they are dropped only
+  // after that command succeeded. A failed command (offline, 401, 412 twice, 422) leaves them queued.
+  const discardSuperseded = async (matchId: string): Promise<void> => {
+    await outbox.discard(matchId);
+    matchStore.refreshOverlay(matchId);
+  };
+
   async function recordWalkover(
     tournamentId: string,
     matchId: string,
@@ -343,7 +370,6 @@ export const useScoringStore = defineStore('scoring', () => {
     reason: WalkoverReason = 'no_show',
     note?: string,
   ): Promise<void> {
-    await outbox.discard(matchId);
     await versioned(tournamentId, matchId, (version, headers) =>
       call(
         api.POST('/tournaments/{tournamentId}/matches/{matchId}/walkover', {
@@ -354,11 +380,11 @@ export const useScoringStore = defineStore('scoring', () => {
         { toast: false },
       ),
     );
+    await discardSuperseded(matchId);
   }
 
   /** Replaces the game scores (manual entry) and completes the match when they decide it. */
   async function submitManualScores(tournamentId: string, matchId: string, games: GameScore[], _categoryId?: string, _levelId?: string): Promise<void> {
-    await outbox.discard(matchId);
     await versioned(tournamentId, matchId, (version, headers) =>
       call(
         api.PUT('/tournaments/{tournamentId}/matches/{matchId}/scores', {
@@ -369,6 +395,7 @@ export const useScoringStore = defineStore('scoring', () => {
         { toast: false },
       ),
     );
+    await discardSuperseded(matchId);
   }
 
   // --- Corrections ---

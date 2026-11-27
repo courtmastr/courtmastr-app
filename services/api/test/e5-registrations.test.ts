@@ -140,6 +140,26 @@ describe('self-registration (O19)', () => {
     expectStatus(await action(created.body.id, 'withdraw', stranger), 403);
   });
 
+  it('B-06: a withdrawn, rejected or deleted self-registration no longer blocks registering again', async () => {
+    const categoryId = await createCategory(h, owner, tournamentId);
+    const again = await h.user('r-again');
+    const token = await withEmail(again, 'again.player@example.test');
+    const path = `${base()}/self-registrations`;
+    const register = async (): Promise<string> => expectStatus(await h.call<Reg>('POST', path, { token, body: { categoryId } }), 201).body.id;
+
+    const first = await register();
+    expectStatus(await h.call('POST', path, { token, body: { categoryId } }), 409);
+    expectStatus(await action(first, 'withdraw', token), 200);
+    const second = await register();
+    expectStatus(await action(second, 'reject', owner), 200);
+    const third = await register();
+    expectStatus(await h.call('DELETE', `${base()}/registrations/${third}`, { token: owner.token, headers: cmd() }), 204);
+    const fourth = await register();
+    // The live registration still holds the claim.
+    expectStatus(await h.call('POST', path, { token, body: { categoryId } }), 409);
+    expect(new Set([first, second, third, fourth]).size).toBe(4);
+  });
+
   it('takes a partner in doubles and refuses one in singles', async () => {
     const doubles = await createCategory(h, owner, tournamentId, { type: 'doubles' });
     const singles = await createCategory(h, owner, tournamentId);
