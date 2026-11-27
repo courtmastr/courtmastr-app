@@ -6808,7 +6808,7 @@ const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u
 
 **Detection:** `grep -n "rm -f dist/" .github/workflows/*.yml`, then confirm each removed file is in `globIgnores`.
 
-### CP-140: A Multi-Step Non-Transactional Write Needs an Undo Journal
+### CP-149: A Multi-Step Non-Transactional Write Needs an Undo Journal
 
 **Anti-pattern:** take a lease, run unconditioned `BatchWrite`s, then finalize, with no way back. A crash part way leaves the resource locked for good (`BRACKET_BUSY`).
 
