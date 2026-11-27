@@ -161,20 +161,18 @@ jobs:
       - name: terraform init
         run: terraform -chdir="$TF_ROOT" init -backend-config=backend.s3.tfbackend -lockfile=readonly
 
-      # The SPA bucket exists only after the first apply; that apply serves the "initial" placeholder release.
-      - name: First apply (only when the stack is new)
+      # Converge the stack first, keeping the release it serves now ("initial" on a new stack), so the SPA is built
+      # against the final Cognito client, WebSocket URL and buckets.
+      - name: Apply the stack (current SPA release)
         shell: bash
         env:
           TF_VAR_aws_account_id: ${{ vars.AWS_ACCOUNT_ID }}
           TF_VAR_google_client_secret: ${{ secrets.TF_VAR_google_client_secret }}
         run: |
           set -euo pipefail
-          # `output -raw` exits 0 with a warning when the state is empty, so test the JSON instead.
-          if terraform -chdir="$TF_ROOT" output -json | jq -e '.spa_bucket.value' >/dev/null; then
-            echo 'Stack exists; skipping the bootstrap apply.'
-          else
-            terraform -chdir="$TF_ROOT" apply -auto-approve -no-color
-          fi
+          # `output -raw` exits 0 with a warning when the state is empty, so read the JSON.
+          current="$(terraform -chdir="$TF_ROOT" output -json | jq -r '.spa_release.value // "initial"')"
+          terraform -chdir="$TF_ROOT" apply -auto-approve -no-color -var "spa_release=${current}"
 
       - name: Build the SPA with the staging values
         shell: bash
