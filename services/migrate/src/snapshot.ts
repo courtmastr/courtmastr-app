@@ -27,6 +27,8 @@ export interface AuthAccount {
   readonly disabled?: boolean;
   readonly createdAt?: string;
   readonly lastLoginAt?: string;
+  /** The role in the Firebase custom claims (`role`, or `admin: true`), for the O6 role report; other claims are dropped. */
+  readonly claimRole?: string;
   readonly providerUserInfo?: readonly { readonly providerId: string; readonly email?: string; readonly rawId?: string }[];
 }
 

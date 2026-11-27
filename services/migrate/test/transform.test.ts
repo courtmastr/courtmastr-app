@@ -207,6 +207,17 @@ describe('brackets and match state', () => {
   });
 });
 
+describe('roles only in Firebase custom claims (O6)', () => {
+  it('lists claim roles in the role report, also for Auth accounts without a users doc', () => {
+    const snap = fixtureSnapshot();
+    const auth = [...snap.auth.map((a) => (a.localId === 'uPlayer' ? { ...a, claimRole: 'admin' } : a)), { localId: 'uClaimsOnly', email: 'Claims.Only@example.test', createdAt: '1764000000000', claimRole: 'organizer', providerUserInfo: [] }];
+    const r = transform({ ...snap, auth }, OPTIONS);
+    expect(r.roles.admins.filter((a) => a.source === 'claims').map((a) => a.userId)).toEqual(['uPlayer']);
+    expect(r.roles.organizers.find((o) => o.userId === 'uClaimsOnly')).toMatchObject({ source: 'claims', email: 'claims.only@example.test', createdAt: '2025-11-24T16:00:00.000Z', approved: false });
+    expect(r.items.find((i) => i.type === 'User' && i.id === 'uPlayer')).not.toHaveProperty('role');
+  });
+});
+
 describe('volunteer PINs (O21, SEC-05)', () => {
   it('decrypts legacy ciphertext', () => {
     expect(decryptLegacyPin(encryptPin('739164'), PIN_SECRET)).toBe('739164');

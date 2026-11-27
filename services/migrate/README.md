@@ -36,7 +36,8 @@ The defaults point at the local emulators: Firestore `127.0.0.1:8080`, Auth `909
   `rejected`. A document without an outcome blocks the run. Documents no rule maps are rejected as `unmapped` and
   counted per collection pattern.
 - **Users**: the `User` item carries no `role`. Email and phone move to `UserContact`. Legacy `users.role` goes
-  only into the O6 role report. The only platform authority is the Cognito `admin` group, which comes from the
+  only into the O6 role report. So does a role in the Firebase custom claims (`role`, or `admin: true`), marked
+  `source: "claims"`, including for Auth accounts that have no users doc. Other claims are dropped at extract. The only platform authority is the Cognito `admin` group, which comes from the
   owner's approved list.
 - **Orgs and tournaments**: `orgSlugIndex` and `playerEmailIndex` are rebuilt from the entities, never copied.
   Divergent legacy entries are counted, and collisions are blocking. Organizers become `TournamentMember` and
@@ -88,7 +89,9 @@ the transform, the load and the API's read mapping. Per tournament, it compares:
 - every match keyed by `(categoryId, levelId, bracketMatchId)`: participants, plus status, winner and game scores
   where `match_scores` has them;
 - bracket stage, group, round, participant and match counts per scope;
-- standings wins and losses per `registrationId`.
+- standings wins and losses per `registrationId`;
+- each registration's category, players and status (`checked_in` reads as `approved`), each player's name and each
+  court's name, so a corrupted item fails parity, not only a missing one.
 
 Pass `--report report.json` so that documents the dry run rejected are not expected. `--check-public` also requests
 `/public/tournaments/{slug}`. That page is a projector read model, so it exists only after the projector has run.

@@ -130,6 +130,9 @@ describe('auth and storage listing', () => {
     await expect(listEmulatorAuthAccounts({ emulatorHost: 'http://auth', projectId: 'demo', fetch: async () => ({ ok: false, status: 501, text: async () => '' }) })).rejects.toThrow('HTTP 501');
     expect(readAuthExport(JSON.stringify({ users: [{ localId: 'u3', passwordHash: 'X' }] }))).toEqual([{ localId: 'u3', providerUserInfo: [] }]);
     expect(readAuthExport('{}')).toEqual([]);
+    const claims = readAuthExport(JSON.stringify({ users: [{ localId: 'a', customAttributes: '{"admin":true,"x":1}' }, { localId: 'b', customAttributes: '{"role":"organizer"}' }, { localId: 'c', customAttributes: 'not json' }] }));
+    expect(claims.map((a) => a.claimRole)).toEqual(['admin', 'organizer', undefined]);
+    expect(claims[0]).not.toHaveProperty('customAttributes');
   });
 
   it('pages a bucket listing; a missing bucket is empty', async () => {

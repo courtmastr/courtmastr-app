@@ -73,6 +73,18 @@ export const listEmulatorAuthAccounts = async (options: AuthSourceOptions): Prom
 export const readAuthExport = (json: string): AuthAccount[] =>
   ((JSON.parse(json) as { users?: (AuthAccount & Record<string, unknown>)[] }).users ?? []).map(trimAccount);
 
+/** The role a custom-claims JSON (`customAttributes`) grants: its `role` string, or admin for `admin: true`. */
+export const claimRoleOf = (customAttributes: unknown): string | undefined => {
+  if (typeof customAttributes !== 'string' || customAttributes.trim() === '') return undefined;
+  try {
+    const claims = JSON.parse(customAttributes) as Record<string, unknown>;
+    if (typeof claims.role === 'string' && claims.role.trim() !== '') return claims.role;
+    return claims.admin === true ? 'admin' : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** Keeps the fields the Cognito export needs. Password hashes and salts are never kept (no passwords leave Firebase). */
 export const trimAccount = (account: AuthAccount & Record<string, unknown>): AuthAccount => ({
   localId: account.localId,
@@ -83,6 +95,7 @@ export const trimAccount = (account: AuthAccount & Record<string, unknown>): Aut
   ...(account.disabled ? { disabled: true } : {}),
   ...(account.createdAt ? { createdAt: String(account.createdAt) } : {}),
   ...(account.lastLoginAt ? { lastLoginAt: String(account.lastLoginAt) } : {}),
+  ...(claimRoleOf(account.customAttributes) ? { claimRole: claimRoleOf(account.customAttributes) } : {}),
   providerUserInfo: (account.providerUserInfo ?? []).map((p) => ({ providerId: p.providerId, ...(p.email ? { email: p.email } : {}) })),
 });
 

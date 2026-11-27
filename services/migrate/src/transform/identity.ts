@@ -32,6 +32,8 @@ export interface RoleEntry {
   readonly email?: string;
   readonly createdAt?: string;
   readonly approved: boolean;
+  /** Set when the role comes from the Firebase custom claims instead of users.role. */
+  readonly source?: 'claims';
 }
 
 export interface RoleReport {
@@ -53,6 +55,13 @@ export const urlRewrites = (state: TransformState): UrlRewrite[] => state.sectio
 const emailClaims = (state: TransformState): Map<string, string> => state.section('emailClaims', () => new Map<string, string>());
 
 // ------------------------------------------------------------------ users
+
+const addRole = (roles: RoleReport, entry: RoleEntry): void => {
+  if (entry.role === 'admin') roles.admins.push(entry);
+  else if (entry.role === 'organizer') roles.organizers.push(entry);
+  else if (entry.role === 'scorekeeper') roles.scorekeepers += 1;
+  else roles.otherRoles[entry.role] = (roles.otherRoles[entry.role] ?? 0) + 1;
+};
 
 export const transformUsers = (index: SourceIndex, auth: readonly AuthAccount[], state: TransformState): Set<string> => {
   const accounts = new Map(auth.map((a) => [a.localId, a]));
@@ -97,10 +106,13 @@ export const transformUsers = (index: SourceIndex, auth: readonly AuthAccount[],
 
     const role = str(data.role) ?? 'player';
     const entry: RoleEntry = defined({ userId: id, role, displayName, email: email ? normalizeEmail(email) : undefined, createdAt, approved: approved.has(id) });
-    if (role === 'admin') roles.admins.push(entry);
-    else if (role === 'organizer') roles.organizers.push(entry);
-    else if (role === 'scorekeeper') roles.scorekeepers += 1;
-    else roles.otherRoles[role] = (roles.otherRoles[role] ?? 0) + 1;
+    addRole(roles, entry);
+    // A role granted only by custom claims would otherwise vanish from the O6 decision.
+    if (account?.claimRole && account.claimRole !== role) addRole(roles, { ...entry, role: account.claimRole, source: 'claims' });
+  }
+  for (const a of auth) {
+    if (userIds.has(a.localId) || !a.claimRole) continue;
+    addRole(roles, defined({ userId: a.localId, role: a.claimRole, displayName: a.displayName, email: a.email ? normalizeEmail(a.email) : undefined, createdAt: iso(a.createdAt && /^\d+$/.test(a.createdAt) ? Number(a.createdAt) : a.createdAt), approved: approved.has(a.localId), source: 'claims' as const }));
   }
   for (const uid of approved) if (!userIds.has(uid)) roles.approvedAdminsWithoutUser.push(uid);
   const withoutProfile = auth.filter((a) => !userIds.has(a.localId)).length;
