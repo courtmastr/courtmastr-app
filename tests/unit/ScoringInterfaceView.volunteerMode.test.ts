@@ -4,6 +4,12 @@ import { flushPromises, shallowMount } from '@vue/test-utils';
 import ScoringInterfaceView from '@/features/scoring/views/ScoringInterfaceView.vue';
 import type { Match, VolunteerSession } from '@/types';
 
+// The phone layout reads the breakpoint (#244, #254); these tests mount without the Vuetify plugin.
+vi.mock('vuetify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vuetify')>()),
+  useDisplay: () => ({ xs: { value: false } }),
+}));
+
 const routeState = vi.hoisted(() => ({
   meta: {} as Record<string, unknown>,
   query: {} as Record<string, unknown>,

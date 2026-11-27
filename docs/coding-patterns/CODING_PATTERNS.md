@@ -6721,6 +6721,45 @@ rg -n "color: #(3b82f6|8b5cf6|a78bfa|4caf50|f87171|ef4444)" src/features/public 
 
 ---
 
+### CP-136: A Background List Load Lets the Server Decide and Stays Quiet on 401/403
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | #246: the scorer screen, check-in and register pages loaded `/players` and `/registrations` for every role. Scorekeepers, players and kiosk visitors got "Failed to load players" toasts on screens that worked. A client-side role gate was tried first and hid rosters from organizers whose `/me` did not yet list a new tournament |
+| **Severity** | Medium (false error toasts on core volunteer screens) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Toasts and logs a refusal the spec says is expected for this role.
+call(api.GET('/tournaments/{tournamentId}/players', opts), { toast: 'Failed to load players' });
+
+// Or guesses authz on the client from a /me snapshot that can be stale.
+if (authStore.tournamentRole(id) !== 'organizer') return;
+```
+
+**Correct Pattern (✅):**
+```typescript
+const QUIET_REFUSALS = [401, 403] as const;
+try {
+  await call(request, { toast: 'Failed to load players', quietStatuses: QUIET_REFUSALS });
+} catch (err) {
+  if (isQuietRefusal(err)) { players.value = []; return; } // expected for this role
+  logger.error('Error fetching players:', err);
+}
+```
+
+**Rule:** For a list that some roles may not read (see `x-courtmastr-authz` in `api/openapi.yaml`), call it and treat 401/403 as "empty, no toast". Keep the toast for every other failure. Do not copy the authz table into the client.
+
+**Detection:**
+```bash
+# Both list calls must show quietStatuses in their options; review any that do not.
+rg -n "api.GET\('/tournaments/\{tournamentId\}/(players|registrations)'" src --glob '*.ts' --glob '*.vue' -A4
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:

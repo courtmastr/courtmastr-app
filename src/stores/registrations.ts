@@ -2,7 +2,7 @@
 // check-in (staff or volunteer session), no-show, seeds, payment and bib numbers. The server writes the audit trail.
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { api, call, collectPages, newIdempotencyKey, volunteerAuth, type Schema } from '@/services/api';
+import { api, call, collectPages, isApiError, newIdempotencyKey, volunteerAuth, type Schema } from '@/services/api';
 import { mapPlayer, mapRegistration } from '@/services/apiMappers';
 import type { Registration, RegistrationStatus, Player } from '@/types';
 import { useAuthStore } from '@/stores/auth';
@@ -63,22 +63,12 @@ export const useRegistrationStore = defineStore('registrations', () => {
   };
 
   /**
-   * Whether the signed-in user may list this tournament's players or registrations (x-courtmastr-authz in
-   * api/openapi.yaml). Scorekeepers may list registrations but not players; players and visitors may list neither.
-   * An org admin passes here even when the tournament belongs to another org: that rare 403 is quiet (#246).
+   * Background roster loads: a refusal is expected for roles the spec does not let list them (scorekeepers on
+   * players, players and visitors on both). The server decides; the client stays quiet and shows an empty list (#246).
    */
-  const mayList = (tournamentId: string, list: 'players' | 'registrations'): boolean => {
-    const authStore = useAuthStore();
-    if (!authStore.isAuthenticated) return false;
-    if (authStore.isSuperAdmin) return true;
-    const role = authStore.tournamentRole(tournamentId);
-    if (role === 'organizer' || role === 'checkin') return true;
-    if (role === 'scorekeeper') return list === 'registrations';
-    return authStore.orgMemberships.some((o) => o.role === 'admin');
-  };
-
-  /** Background roster loads: a refusal is expected for some roles and must not raise a toast (#246). */
   const QUIET_REFUSALS = [401, 403] as const;
+  const isQuietRefusal = (err: unknown): boolean =>
+    isApiError(err) && (QUIET_REFUSALS as readonly number[]).includes(err.status);
 
   const remember = (registration: Registration): Registration => {
     const index = registrations.value.findIndex((r) => r.id === registration.id);
@@ -163,7 +153,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
     loading.value = true;
     error.value = null;
     try {
-      if (volunteerHeaders(tournamentId) || !mayList(tournamentId, 'registrations')) {
+      if (volunteerHeaders(tournamentId)) {
         // Volunteer sessions cannot list registrations (SEC-08); the kiosk search covers lookups. Match responses
         // carry participant names (#241) for roles that cannot list them.
         registrations.value = [];
@@ -182,6 +172,10 @@ export const useRegistrationStore = defineStore('registrations', () => {
         .map(mapRegistration)
         .sort((a, b) => b.registeredAt.getTime() - a.registeredAt.getTime());
     } catch (err) {
+      if (isQuietRefusal(err)) {
+        registrations.value = [];
+        return;
+      }
       logger.error('Error fetching registrations:', err);
       error.value = 'Failed to load registrations';
     } finally {
@@ -452,7 +446,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
     loading.value = true;
     error.value = null;
     try {
-      if (volunteerHeaders(tournamentId) || !mayList(tournamentId, 'players')) {
+      if (volunteerHeaders(tournamentId)) {
         players.value = [];
         return;
       }
@@ -467,6 +461,10 @@ export const useRegistrationStore = defineStore('registrations', () => {
         .map(mapPlayer)
         .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
     } catch (err) {
+      if (isQuietRefusal(err)) {
+        players.value = [];
+        return;
+      }
       logger.error('Error fetching players:', err);
       error.value = 'Failed to load players';
     } finally {

@@ -18,6 +18,9 @@ const loadRouter = async (
   vi.doMock('@/stores/auth', () => ({
     useAuthStore: () => authStore,
   }));
+  vi.doMock('@/stores/notifications', () => ({
+    useNotificationStore: () => ({ showToast: vi.fn() }),
+  }));
   vi.doMock('@/stores/volunteerAccess', () => ({
     useVolunteerAccessStore: () => volunteerStore,
   }));
