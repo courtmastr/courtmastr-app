@@ -15,11 +15,14 @@ output "alarm_names" {
     [for a in aws_cloudwatch_metric_alarm.lambda_throttles : a.alarm_name],
     [for a in aws_cloudwatch_metric_alarm.lambda_duration : a.alarm_name],
     [aws_cloudwatch_metric_alarm.account_lambda_errors.alarm_name, aws_cloudwatch_metric_alarm.account_lambda_throttles.alarm_name],
-    [aws_cloudwatch_metric_alarm.api_5xx_rate.alarm_name, aws_cloudwatch_metric_alarm.api_latency.alarm_name, aws_cloudwatch_metric_alarm.websocket_errors.alarm_name],
+    aws_cloudwatch_metric_alarm.api_5xx_rate[*].alarm_name,
+    aws_cloudwatch_metric_alarm.api_5xx_count[*].alarm_name,
+    [aws_cloudwatch_metric_alarm.api_latency.alarm_name, aws_cloudwatch_metric_alarm.websocket_errors.alarm_name],
     [for a in aws_cloudwatch_metric_alarm.dynamodb : a.alarm_name],
+    [for a in aws_cloudwatch_metric_alarm.dynamodb_throttle_events : a.alarm_name],
     [for a in aws_cloudwatch_metric_alarm.iterator_age : a.alarm_name],
     [for a in aws_cloudwatch_metric_alarm.dlq_depth : a.alarm_name],
-    [aws_cloudwatch_metric_alarm.cloudfront_5xx.alarm_name],
+    aws_cloudwatch_metric_alarm.cloudfront_5xx[*].alarm_name,
   )
 }
 

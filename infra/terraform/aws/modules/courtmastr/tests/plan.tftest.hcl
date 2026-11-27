@@ -161,7 +161,7 @@ run "observability_all_functions" {
   command = plan
 
   variables {
-    function_alarms          = "all"
+    alarm_profile            = "all"
     tracing_functions        = ["api-match-commands", "projector"]
     monthly_budget_usd       = 0
     cost_anomaly_detection   = "existing"
@@ -170,7 +170,7 @@ run "observability_all_functions" {
 
   assert {
     condition     = length(module.observability.function_alarms.errors) == length(module.api) + 8
-    error_message = "function_alarms = all alarms on every function."
+    error_message = "alarm_profile = all alarms on every function."
   }
 
   assert {
@@ -186,6 +186,35 @@ run "observability_all_functions" {
   assert {
     condition     = module.observability.budget == null && module.observability.cost_anomaly == { monitor_created = false, subscription_created = true }
     error_message = "monthly_budget_usd = 0 drops the budget; existing reuses the account's monitor."
+  }
+}
+
+run "observability_minimal" {
+  command = plan
+
+  variables {
+    alarm_profile = "minimal"
+  }
+
+  assert {
+    condition     = length(module.observability.alarm_names) == 10
+    error_message = "minimal stays inside the 10 free alarms."
+  }
+
+  assert {
+    condition = toset(module.observability.alarm_names) == toset([
+      "courtmastr-staging-lambda-errors-all", "courtmastr-staging-lambda-throttles-all",
+      "courtmastr-staging-api-5xx", "courtmastr-staging-api-latency-p95", "courtmastr-staging-websocket-execution-errors",
+      "courtmastr-staging-dynamodb-read-throttles", "courtmastr-staging-dynamodb-write-throttles",
+      "courtmastr-staging-stream-iterator-age-projector", "courtmastr-staging-stream-iterator-age-broadcaster",
+      "courtmastr-staging-dlq-depth-projector",
+    ])
+    error_message = "minimal: account-wide Lambda, API 5xx count and p95, WebSocket, DynamoDB throttle events, stream lag and the projector DLQ; no per-function, metric math or Metrics Insights alarms."
+  }
+
+  assert {
+    condition     = length(module.observability.function_alarms.errors) == 0
+    error_message = "minimal has no per-function alarms."
   }
 }
 

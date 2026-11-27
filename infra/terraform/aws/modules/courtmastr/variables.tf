@@ -157,14 +157,14 @@ variable "alert_emails" {
   default     = []
 }
 
-variable "function_alarms" {
-  description = "Per-function Lambda alarms: critical (the functions ADR-001 4.9 names, about 17 alarms) or all (errors, throttles and p95 duration on every function, about 110 alarms, roughly $11/month more). The account-wide error and throttle alarms cover every function either way."
+variable "alarm_profile" {
+  description = "CloudWatch alarms. minimal: 10 single-metric alarms that fit the free tier (account-wide Lambda errors and throttles, API 5xx and p95, WebSocket errors, DynamoDB throttles, stream lag, the projector DLQ); no per-function alarms. critical: the per-function alarms on the functions ADR-001 4.9 names plus every environment alarm, 29 alarms (about $2-3/month). all: errors, throttles and p95 duration on every function, about 110 alarms (roughly $11/month more)."
   type        = string
   default     = "critical"
 
   validation {
-    condition     = contains(["critical", "all"], var.function_alarms)
-    error_message = "function_alarms is critical or all."
+    condition     = contains(["minimal", "critical", "all"], var.alarm_profile)
+    error_message = "alarm_profile is minimal, critical or all."
   }
 }
 

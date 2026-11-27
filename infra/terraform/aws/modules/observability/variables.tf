@@ -30,11 +30,23 @@ variable "dashboard_functions" {
 }
 
 variable "stream_consumers" {
-  description = "DynamoDB Streams consumers: their function (IteratorAge) and on-failure SQS queue (depth > 0)."
+  description = "DynamoDB Streams consumers: their function (IteratorAge) and on-failure SQS queue (depth > 0). dlq_alarm_when_minimal keeps the DLQ alarm under alarm_profile = minimal (a failing consumer also trips the account-wide Lambda errors alarm)."
   type = map(object({
-    function_name = string
-    dlq_name      = string
+    function_name          = string
+    dlq_name               = string
+    dlq_alarm_when_minimal = optional(bool, false)
   }))
+}
+
+variable "alarm_profile" {
+  description = "full: every environment alarm (12, plus the per-function alarms in functions). minimal: 10 single-metric alarms that fit the CloudWatch free tier: account-wide Lambda errors and throttles, HTTP API 5xx count and p95 latency, WebSocket errors, DynamoDB read and write throttles, stream iterator age per consumer, and the DLQs marked dlq_alarm_when_minimal. Pass functions = {} with minimal."
+  type        = string
+  default     = "full"
+
+  validation {
+    condition     = contains(["full", "minimal"], var.alarm_profile)
+    error_message = "alarm_profile is full or minimal."
+  }
 }
 
 variable "http_api" {
@@ -73,6 +85,7 @@ variable "thresholds" {
   description = "Alarm thresholds."
   type = object({
     api_5xx_rate_percent        = optional(number, 1)
+    api_5xx_count               = optional(number, 5)
     api_min_requests            = optional(number, 20)
     api_latency_p95_ms          = optional(number, 2500)
     websocket_execution_errors  = optional(number, 1)

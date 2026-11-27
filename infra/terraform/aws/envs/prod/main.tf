@@ -35,7 +35,7 @@ module "courtmastr" {
   forecast_alert_usd       = var.forecast_alert_usd
   cost_anomaly_detection   = var.cost_anomaly_detection
   cost_anomaly_monitor_arn = var.cost_anomaly_monitor_arn
-  function_alarms          = var.function_alarms
+  alarm_profile            = var.alarm_profile
   tracing_functions        = var.tracing_functions
 
   deletion_protection           = true

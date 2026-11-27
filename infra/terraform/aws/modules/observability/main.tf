@@ -21,6 +21,16 @@ locals {
   http_dims = { ApiId = var.http_api.api_id, Stage = var.http_api.stage }
   ws_dims   = { ApiId = var.websocket_api.api_id, Stage = var.websocket_api.stage }
   cf_dims   = { DistributionId = var.cloudfront_distribution_id, Region = "Global" }
+
+  # minimal: at most 10 alarms, the CloudWatch free tier (shared by every account of an AWS Organization). Single-metric
+  # alarms only (a metric math alarm bills each metric it reads), and no composite alarms ($0.50 each, never free).
+  minimal       = var.alarm_profile == "minimal"
+  dlq_consumers = { for key, c in var.stream_consumers : key => c if !local.minimal || c.dlq_alarm_when_minimal }
+  dynamodb_alarms = local.minimal ? {} : {
+    throttles     = { metric = "ThrottledRequests", description = "DynamoDB throttled requests on ${var.table_name}: the on-demand max throughput ceiling (or a hot key) was hit." }
+    system-errors = { metric = "SystemErrors", description = "DynamoDB answered with internal server errors on ${var.table_name}." }
+  }
+  dynamodb_throttle_events = local.minimal ? { read = "ReadThrottleEvents", write = "WriteThrottleEvents" } : {}
 }
 
 check "cost_anomaly_monitor" {
@@ -179,6 +189,8 @@ resource "aws_cloudwatch_metric_alarm" "account_lambda_throttles" {
 # ------------------------------------------------------------------ HTTP API
 
 resource "aws_cloudwatch_metric_alarm" "api_5xx_rate" {
+  count = local.minimal ? 0 : 1
+
   alarm_name          = "${var.name}-api-5xx-rate"
   alarm_description   = "HTTP API 5xx above ${local.t.api_5xx_rate_percent}% of requests over 5 minutes (only with at least ${local.t.api_min_requests} requests). Correlate with the access log by requestId."
   evaluation_periods  = 1
@@ -217,6 +229,31 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx_rate" {
       period      = 300
     }
   }
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.api_5xx_rate
+  to   = aws_cloudwatch_metric_alarm.api_5xx_rate[0]
+}
+
+# minimal: one metric instead of the rate (5xx / Count), so the alarm stays a single free alarm metric.
+resource "aws_cloudwatch_metric_alarm" "api_5xx_count" {
+  count = local.minimal ? 1 : 0
+
+  alarm_name          = "${var.name}-api-5xx"
+  alarm_description   = "HTTP API returned at least ${local.t.api_5xx_count} 5xx responses in 5 minutes. Correlate with the access log by requestId."
+  namespace           = "AWS/ApiGateway"
+  metric_name         = "5xx"
+  dimensions          = local.http_dims
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = local.t.api_5xx_count
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.actions
+  ok_actions          = local.actions
+  tags                = var.tags
 }
 
 resource "aws_cloudwatch_metric_alarm" "api_latency" {
@@ -261,10 +298,7 @@ resource "aws_cloudwatch_metric_alarm" "websocket_errors" {
 # ThrottledRequests and SystemErrors are published per operation (TableName, Operation); a Metrics Insights query
 # sums every operation of the table into one series.
 resource "aws_cloudwatch_metric_alarm" "dynamodb" {
-  for_each = {
-    throttles     = { metric = "ThrottledRequests", description = "DynamoDB throttled requests on ${var.table_name}: the on-demand max throughput ceiling (or a hot key) was hit." }
-    system-errors = { metric = "SystemErrors", description = "DynamoDB answered with internal server errors on ${var.table_name}." }
-  }
+  for_each = local.dynamodb_alarms
 
   alarm_name          = "${var.name}-dynamodb-${each.key}"
   alarm_description   = each.value.description
@@ -283,6 +317,26 @@ resource "aws_cloudwatch_metric_alarm" "dynamodb" {
     label       = each.value.metric
     return_data = true
   }
+}
+
+# minimal: the table-level read and write throttle events (single metrics, no Metrics Insights query).
+resource "aws_cloudwatch_metric_alarm" "dynamodb_throttle_events" {
+  for_each = local.dynamodb_throttle_events
+
+  alarm_name          = "${var.name}-dynamodb-${each.key}-throttles"
+  alarm_description   = "DynamoDB ${each.value} on ${var.table_name}: the on-demand max throughput ceiling (or a hot key) was hit."
+  namespace           = "AWS/DynamoDB"
+  metric_name         = each.value
+  dimensions          = { TableName = var.table_name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.actions
+  ok_actions          = local.actions
+  tags                = var.tags
 }
 
 # ------------------------------------------------------------------ streams and dead-letter queues
@@ -308,7 +362,7 @@ resource "aws_cloudwatch_metric_alarm" "iterator_age" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "dlq_depth" {
-  for_each = var.stream_consumers
+  for_each = local.dlq_consumers
 
   alarm_name          = "${var.name}-dlq-depth-${each.key}"
   alarm_description   = "${each.value.dlq_name} holds failed stream records (3 retries exhausted). Inspect, fix, then redrive (README: dead-letter queues)."
@@ -329,6 +383,8 @@ resource "aws_cloudwatch_metric_alarm" "dlq_depth" {
 # ------------------------------------------------------------------ CloudFront
 
 resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
+  count = local.minimal ? 0 : 1
+
   alarm_name          = "${var.name}-cloudfront-5xx-rate"
   alarm_description   = "CloudFront 5xx above ${local.t.cloudfront_5xx_rate_percent}% of requests in 2 of 3 five-minute periods (only with at least ${local.t.cloudfront_min_requests} requests): an origin (S3, HTTP API) is failing."
   evaluation_periods  = 3
@@ -368,6 +424,11 @@ resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
       period      = 300
     }
   }
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.cloudfront_5xx
+  to   = aws_cloudwatch_metric_alarm.cloudfront_5xx[0]
 }
 
 # ------------------------------------------------------------------ cost guardrails

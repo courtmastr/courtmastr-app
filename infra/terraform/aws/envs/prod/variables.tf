@@ -128,8 +128,8 @@ variable "cost_anomaly_monitor_arn" {
   default     = ""
 }
 
-variable "function_alarms" {
-  description = "Per-function Lambda alarms: critical (default, about 17 alarms) or all (about 110 alarms, roughly $11/month more)."
+variable "alarm_profile" {
+  description = "CloudWatch alarms: critical (default, 29 alarms, about $2-3/month), all (about 110 alarms, roughly $11/month more) or minimal (10 alarms, free tier)."
   type        = string
   default     = "critical"
 }
