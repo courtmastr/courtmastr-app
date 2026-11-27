@@ -248,6 +248,27 @@ describe('levels', () => {
   });
 });
 
+describe('levels and a category elimination stage are exclusive (CP-032)', () => {
+  it('refuses to generate levels on a category that has an elimination stage (409 ELIMINATION_EXISTS)', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
+    await generate(h, owner, ws, { poolGroupCount: 2 });
+    await playOut(ws.categoryId);
+    const eliminationPath = `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`;
+    const levelsPath = `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/levels`;
+    const levelsBody = { mode: 'global_bands', levelCount: 2, levelNames: ['Gold', 'Silver'] };
+    expectStatus(await h.call('POST', eliminationPath, { token: owner.token, body: { qualifierCutMode: 'top_n_per_pool', qualifiersPerPool: 2 }, headers: cmd() }), 201);
+
+    const refused = await h.call('POST', levelsPath, { token: owner.token, body: levelsBody, headers: cmd() });
+    expect(refused.status).toBe(409);
+    expect((refused.body as { code: string }).code).toBe('ELIMINATION_EXISTS');
+    expect(expectStatus(await h.call<unknown[]>('GET', levelsPath, { token: owner.token }), 200).body).toEqual([]);
+
+    // Deleting the elimination stage lifts the refusal.
+    expect((await h.call('DELETE', eliminationPath, { token: owner.token, headers: cmd() })).status).toBe(204);
+    expectStatus(await h.call('POST', levelsPath, { token: owner.token, body: levelsBody, headers: cmd() }), 200);
+  });
+});
+
 describe('limits', () => {
   it('refuses a stage above 200 matches with 422 BRACKET_TOO_LARGE (O18)', async () => {
     const ws = await workspace(h, owner, tournamentId, 21, { category: { format: 'round_robin' } });

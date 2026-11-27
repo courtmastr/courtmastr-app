@@ -25,7 +25,7 @@ import ReadyQueue from '@/features/tournaments/components/ReadyQueue.vue';
 import AlertsPanel from '@/features/tournaments/components/AlertsPanel.vue';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
-import type { Match, LevelDefinition } from '@/types';
+import type { Match, LevelDefinition, TournamentSettings } from '@/types';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
 import type { ScheduleResult } from '@/scheduling/types';
 import {
@@ -1230,14 +1230,16 @@ async function confirmUnschedule(): Promise<void> {
   }
 }
 
-function toggleAutoAssign(enabled: boolean): void {
+async function toggleAutoAssign(enabled: boolean): Promise<void> {
   autoAssignEnabled.value = enabled;
-  tournamentStore.updateTournament(tournamentId.value, {
-    settings: {
-      ...(tournament.value?.settings || {}),
-      autoAssignEnabled: enabled,
-    } as any,
-  });
+  const settings = { ...(tournament.value?.settings ?? {}), autoAssignEnabled: enabled } as TournamentSettings;
+  try {
+    await tournamentStore.updateTournament(tournamentId.value, { settings });
+  } catch (error) {
+    // The store already toasts the failure; put the switch back.
+    autoAssignEnabled.value = !enabled;
+    logger.error('Failed to save auto-assign setting:', error);
+  }
 }
 
 const { advanceState: doAdvance, transitionTo, getNextState } = useTournamentStateAdvance(tournamentId);
@@ -2588,24 +2590,6 @@ async function confirmCompleteTournament(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-// ── Progress strip legacy (keep for schedule tab if used) ─────────────
-.progress-strip {
-  min-height: 28px;
-  gap: 8px;
-}
-
-.progress-track-wrapper {
-  display: flex;
-  align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.progress-track {
-  width: 100%;
-  min-width: 0;
 }
 
 @media (max-width: 960px) {

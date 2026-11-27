@@ -81,4 +81,24 @@ describe('volunteer access store', () => {
     expect(store.currentSession).toBeNull();
     expect(api.DELETE).toHaveBeenCalledWith('/volunteer-sessions/current', { headers: { Authorization: 'Bearer tok' } });
   });
+
+  it('asks for the PIN again when the session expires while the page stays open (#147)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { useVolunteerAccessStore } = await import('@/stores/volunteerAccess');
+      const { authHeadersFor, VolunteerSessionExpiredError } = await import('@/stores/matchApiSupport');
+      const store = useVolunteerAccessStore();
+      store.setSession({ tournamentId: 't1', role: 'scorekeeper', sessionToken: 'tok', pinRevision: 1, expiresAtMs: Date.now() + 60_000 });
+      expect(authHeadersFor('t1')).toEqual({ Authorization: 'Bearer tok' });
+
+      vi.advanceTimersByTime(61_000);
+
+      // Not a fall-through to the signed-in user's credentials: the device is still a volunteer device.
+      expect(() => authHeadersFor('t1')).toThrow(VolunteerSessionExpiredError);
+      expect(store.isVolunteerDevice).toBe(true);
+      expect(store.currentSession).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

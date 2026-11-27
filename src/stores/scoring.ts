@@ -120,13 +120,13 @@ export const useScoringStore = defineStore('scoring', () => {
         toast('warning', `Score changed on another device; showing the latest score. ${info.dropped} point${info.dropped === 1 ? '' : 's'} not applied.`);
         if (info.match) matchStore.applyServerMatch(info.match);
         const current = matchStore.findMatch(matchId);
-        if (current) void matchStore.fetchMatch(current.tournamentId, matchId);
+        if (current) void matchStore.fetchMatch(current.tournamentId, matchId, undefined, undefined, { setCurrent: false });
         matchStore.refreshOverlay(matchId);
       },
       onRejected: (event, info) => {
         logger.warn('Score point rejected', { matchId: event.matchId, code: info.code });
         toast('error', info.code === 'MATCH_FINAL' ? 'This match is already final; the point was not recorded.' : `Point not recorded: ${info.message}`);
-        void matchStore.fetchMatch(event.tournamentId, event.matchId);
+        void matchStore.fetchMatch(event.tournamentId, event.matchId, undefined, undefined, { setCurrent: false });
         matchStore.refreshOverlay(event.matchId);
       },
       onAuthRequired: (message) => {
@@ -362,20 +362,6 @@ export const useScoringStore = defineStore('scoring', () => {
     );
   }
 
-  async function resetMatch(tournamentId: string, matchId: string, reason = 'Reset by organizer', options: { releaseCourt?: boolean; revertBracket?: boolean } = {}): Promise<void> {
-    await outbox.discard(matchId);
-    await versioned(tournamentId, matchId, (version, headers) =>
-      call(
-        api.POST('/tournaments/{tournamentId}/matches/{matchId}/reset', {
-          params: { path: { tournamentId, matchId }, header: commandHeader(version) },
-          headers,
-          body: { reason, releaseCourt: options.releaseCourt ?? true, revertBracket: options.revertBracket ?? true },
-        }),
-        { toast: false },
-      ),
-    );
-  }
-
   // --- Corrections ---
 
   async function correctMatchScore(
@@ -462,7 +448,6 @@ export const useScoringStore = defineStore('scoring', () => {
     completeMatch,
     recordWalkover,
     submitManualScores,
-    resetMatch,
     correctMatchScore,
     fetchCorrectionHistory,
   };

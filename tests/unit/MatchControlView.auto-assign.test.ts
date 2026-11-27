@@ -30,6 +30,7 @@ const mockDeps = vi.hoisted(() => ({
   openDialog: vi.fn(),
   closeDialog: vi.fn(),
   isDialogOpen: vi.fn(() => false),
+  updateTournament: vi.fn(),
 }));
 
 // E8: commands moved out of the old store into per-resource stores; they share the mock above.
@@ -71,7 +72,7 @@ vi.mock('@/stores/tournaments', () => ({
     fetchTournament: mockDeps.fetchTournament,
     subscribeTournament: mockDeps.subscribeTournament,
     unsubscribeAll: mockDeps.unsubscribeAll,
-    updateTournament: vi.fn(),
+    updateTournament: mockDeps.updateTournament,
     releaseCourtManual: vi.fn(),
   }),
 }));
@@ -89,7 +90,6 @@ vi.mock('@/stores/matches', () => ({
     assignMatchToCourt: mockDeps.assignCourt,
     unscheduleMatch: vi.fn(),
     completeMatch: vi.fn(),
-    resetMatch: vi.fn(),
   }),
 }));
 
@@ -224,7 +224,6 @@ const mountView = () =>
         'ScheduleMatchDialog',
         'ManualScoreDialog',
         'AutoScheduleDialog',
-        'MatchQueueList',
         'CourtGrid',
         'ReadyQueue',
         'AlertsPanel',
@@ -241,6 +240,8 @@ interface MatchControlAutoAssignVm {
     message: string;
     severity: 'info' | 'warning';
   } | null;
+  autoAssignEnabled: boolean;
+  toggleAutoAssign: (enabled: boolean) => Promise<void>;
 }
 
 describe('MatchControlView auto-assign reactivity', () => {
@@ -282,6 +283,7 @@ describe('MatchControlView auto-assign reactivity', () => {
     mockDeps.isDialogOpen.mockReset().mockReturnValue(false);
     mockDeps.routerPush.mockReset();
     mockDeps.routerReplace.mockReset();
+    mockDeps.updateTournament.mockReset().mockResolvedValue(undefined);
   });
 
   it('auto-assigns once a scheduled match becomes published and both players check in', async () => {
@@ -434,5 +436,23 @@ describe('MatchControlView auto-assign reactivity', () => {
       expect.stringContaining('Waiting for check-in')
     );
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Auto-assigned to Court 1');
+  });
+
+  it('puts the auto-assign switch back when saving the setting fails (#150)', async () => {
+    mockDeps.updateTournament.mockRejectedValue(new Error('offline'));
+    activeWrapper = mountView();
+    const vm = activeWrapper.vm as unknown as MatchControlAutoAssignVm;
+    await nextTick();
+    expect(vm.autoAssignEnabled).toBe(true);
+
+    // Resolves: the rejection is handled inside the handler, not left unhandled.
+    await expect(vm.toggleAutoAssign(false)).resolves.toBeUndefined();
+
+    expect(mockDeps.updateTournament).toHaveBeenCalledWith('t1', {
+      settings: expect.objectContaining({ autoAssignEnabled: false, matchDurationMinutes: 25 }),
+    });
+    expect(vm.autoAssignEnabled).toBe(true);
+    // The store toasts the failure; the view adds no second toast.
+    expect(mockDeps.showToast).not.toHaveBeenCalledWith('error', expect.anything());
   });
 });

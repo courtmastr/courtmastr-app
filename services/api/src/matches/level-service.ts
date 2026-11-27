@@ -53,6 +53,8 @@ export const generateLevels = async (ctx: RequestContext, tournamentId: string, 
   const { levels: repo } = ctx.deps.repos;
   const category = await loadCategory(ctx, tournamentId, categoryId);
   if (category.format !== 'pool_to_elimination' || !category.poolStageId) throw errors.unprocessable('POOL_STAGE_REQUIRED', 'Levels are generated from a completed pool stage.');
+  // Elimination play lives either in the category scope or in level scopes, never both (CP-032).
+  if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'Delete the elimination stage before generating levels.');
   if (request.levelNames.length !== request.levelCount) throw errors.unprocessable('LEVEL_NAMES_MISMATCH', 'levelNames must have exactly levelCount entries.');
   const existing = await repo.list(tournamentId, categoryId);
   if (existing.some((l) => l.stageId)) throw errors.conflict('LEVEL_BRACKETS_EXIST', 'Delete the level brackets before regenerating levels.');

@@ -171,7 +171,15 @@ export const useMatchStore = defineStore('matches', () => {
     }
   }
 
-  async function fetchMatch(tournamentId: string, matchId: string, _categoryId?: string, _levelId?: string): Promise<void> {
+  // `setCurrent: false` refreshes the match without making it the current match (a background refresh for a match
+  // other than the one on screen must not replace it).
+  async function fetchMatch(
+    tournamentId: string,
+    matchId: string,
+    _categoryId?: string,
+    _levelId?: string,
+    options: { setCurrent?: boolean } = {},
+  ): Promise<void> {
     loading.value = true;
     error.value = null;
     try {
@@ -183,7 +191,7 @@ export const useMatchStore = defineStore('matches', () => {
         { toast: 'Failed to load match' },
       );
       const shown = applyServerMatch(fetched);
-      currentMatch.value = shown;
+      if (options.setCurrent !== false) currentMatch.value = shown;
     } catch (err) {
       logger.error('Error fetching match:', err);
       error.value = 'Failed to load match';
