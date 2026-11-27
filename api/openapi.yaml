@@ -8608,6 +8608,7 @@ paths:
           - upcoming
           - past
           - all
+          default: all
       responses:
         '200':
           description: OK

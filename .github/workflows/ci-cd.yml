@@ -373,11 +373,12 @@ jobs:
         run: |
           set -euo pipefail
           npm run api:gen
-          if ! git diff --exit-code -- api packages services/api/src/routes.gen.ts; then
+          generated=(api packages services/api/src/routes.gen.ts infra/terraform/aws/modules/http-api/routes.gen.json infra/terraform/aws/modules/cdn/readmodel-rewrite.gen.js)
+          if ! git diff --exit-code -- "${generated[@]}"; then
             echo "::error::Generated API packages are out of date. Run 'npm run api:gen' and commit the result."
             exit 1
           fi
-          untracked="$(git status --porcelain --untracked-files=all -- api packages services/api/src/routes.gen.ts)"
+          untracked="$(git status --porcelain --untracked-files=all -- "${generated[@]}")"
           if [[ -n "$untracked" ]]; then
             echo "::error::api:gen produced files that are not committed. Run 'npm run api:gen' and commit the result."
             printf '%s\n' "$untracked"
