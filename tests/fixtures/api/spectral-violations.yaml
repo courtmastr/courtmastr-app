@@ -73,6 +73,30 @@ paths:
           description: OK
         default:
           $ref: '#/components/responses/Problem'
+  /tournaments/{tournamentId}/members:
+    post:
+      operationId: addMemberAsPartner
+      summary: Partner read term on a write, on a forbidden path, without the partnerKey scheme
+      description: Fixture.
+      tags: [Fixture]
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf: [tournament:organizer, 'partner:read']
+        resource: tournament:{tournamentId}
+      parameters:
+      - name: tournamentId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: Done.
+        '429':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
   /public/tournaments/{slug}:
     get:
       operationId: getPublicTournament

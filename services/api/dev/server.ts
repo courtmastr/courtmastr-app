@@ -359,6 +359,8 @@ export interface LocalRuntimeOptions {
   /** EMF custom metrics (tests pass a MemoryMetrics). Default: none locally. */
   readonly metrics?: AppDeps['metrics'];
   readonly rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>;
+  /** The per-credential partner key quota (tests shrink it). Default: the production quota. */
+  readonly partnerRateLimit?: RateLimit | null;
   readonly clock?: AppDeps['clock'];
   /** scrypt cost for PIN hashes (tests use a cheap one). Default: the production cost. */
   readonly scryptCost?: ScryptCost;
@@ -532,6 +534,7 @@ export const createLocalRuntime = async (options: LocalRuntimeOptions = {}): Pro
     logger: options.logger,
     metrics: options.metrics,
     rateLimitOverrides: options.rateLimitOverrides,
+    partnerRateLimit: options.partnerRateLimit,
     clock: options.clock,
     identity,
     secrets,

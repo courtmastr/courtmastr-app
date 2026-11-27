@@ -13,7 +13,7 @@ const enterDesk = async (page: Page, tournamentId: string): Promise<void> => {
   await page.getByLabel('PIN').fill(PIN);
   await page.getByRole('button', { name: 'Enter Volunteer Mode' }).click();
   await expect(page).toHaveURL(/checkin-kiosk/);
-  await expect(page.getByText('Check-In Command Center')).toBeVisible();
+  await expect(page.getByTestId('checkin-stats')).toBeVisible();
 };
 
 test('check-in volunteer: PIN desk check-in with undo, then the self check-in kiosk', async ({ page, browser }) => {

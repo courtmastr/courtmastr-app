@@ -22,7 +22,9 @@ test.describe('P0 - User Management Access', () => {
   test('blocks scorekeeper from tournament settings access', async ({ page }) => {
     await login(page, 'scorekeeper@courtmastr.com', 'score123');
     await page.goto(`/tournaments/${tournamentId}/settings`);
-    await expect(page).toHaveURL('/dashboard');
+    // Denied routes now send a tournament member to what their role can do (#248): matches for a scorekeeper,
+    // the public bracket otherwise.
+    await expect(page).toHaveURL(new RegExp(`/tournaments/${tournamentId}/(matches|bracket)$`));
   });
 
   test('shows organizer-management controls for admin in settings', async ({ page }) => {

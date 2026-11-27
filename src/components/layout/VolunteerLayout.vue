@@ -131,8 +131,7 @@ const exitVolunteerMode = async (): Promise<void> => {
 <style scoped>
 .volunteer-layout {
   min-height: 100vh;
-  background:
-    linear-gradient(150deg, #f7fbff 0%, #eff5ff 30%, #fbf9f6 62%, #eef8f1 100%);
+  background: rgb(var(--v-theme-background));
 }
 
 .volunteer-app-bar {
@@ -141,17 +140,14 @@ const exitVolunteerMode = async (): Promise<void> => {
   z-index: 20;
   overflow: hidden;
   border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  background: rgba(var(--v-theme-surface), 0.74);
-  backdrop-filter: blur(16px);
+  background: rgb(var(--v-theme-surface));
 }
 
 .volunteer-app-bar__glow {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    radial-gradient(circle at 12% 18%, rgba(var(--v-theme-primary), 0.16), transparent 28%),
-    radial-gradient(circle at 84% 12%, rgba(var(--v-theme-secondary), 0.12), transparent 24%);
+  background: none;
 }
 
 .volunteer-app-bar__brand {

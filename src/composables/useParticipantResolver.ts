@@ -37,7 +37,8 @@ export function useParticipantResolver() {
       return `${player.firstName} ${player.lastName}`;
     }
 
-    return 'Unknown';
+    // Scorekeepers may list registrations but not players (#245): the match response carries the name.
+    return matchNames.value.get(registrationId) ?? 'Unknown';
   }
 
   function getParticipantDisplay(registrationId: string | undefined): {
@@ -64,7 +65,7 @@ export function useParticipantResolver() {
 
     const player = players.value.find((p: Player) => p.id === registration.playerId);
     return {
-      name: player ? `${player.firstName} ${player.lastName}` : 'Unknown',
+      name: player ? `${player.firstName} ${player.lastName}` : matchNames.value.get(registrationId) ?? 'Unknown',
       isTeam: false,
       playerId: registration.playerId,
     };

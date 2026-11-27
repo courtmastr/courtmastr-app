@@ -95,6 +95,17 @@ describe('schedule', () => {
     const publishedPage = expectStatus(await h.call<{ items: MatchView[] }>('GET', `${base()}/schedule?categoryId=${ws.categoryId}&scheduleStatus=published&limit=100`, { token: owner.token }), 200).body;
     expect(publishedPage.items).toHaveLength(6);
     expect(publishedPage.items.every((m) => typeof m.publishedAt === 'string')).toBe(true);
+    // ARCH-10: the published schedule as coarse court blocks, one per court for back-to-back matches.
+    const blocks = expectStatus(
+      await h.call<{ items: { courtId: string; startAt: string; endAt: string; matchCount: number }[] }>('GET', `${base()}/court-blocks?padMinutes=10`, { token: owner.token }),
+      200,
+    ).body.items;
+    // The generator plans times, not courts, so every court of the tournament is held for the planned window.
+    expect([c1, c2].every((c) => blocks.some((b) => b.courtId === c))).toBe(true);
+    expect(blocks.filter((b) => b.courtId === c1).reduce((n, b) => n + b.matchCount, 0)).toBe(6);
+    expect(blocks.every((b) => b.startAt === new Date(Date.parse('2026-12-05T09:00:00Z') - 10 * 60_000).toISOString())).toBe(true);
+    const split = expectStatus(await h.call<{ items: unknown[] }>('GET', `${base()}/court-blocks?padMinutes=0&mergeGapMinutes=0`, { token: owner.token }), 200).body.items;
+    expect(split.length).toBeGreaterThanOrEqual(blocks.length);
     const nothingLeft = await h.call<Problem>('POST', `${base()}/schedule/publish`, { token: owner.token, body: { categoryIds: [ws.categoryId], scheduleVersion: generated.scheduleVersion }, headers: cmd() });
     expect(nothingLeft.body.code).toBe('NO_DRAFT_SCHEDULE');
 
@@ -350,6 +361,25 @@ describe('submitScoreEvents (offline outbox replay)', () => {
     expect(ms.lastSeq).toBe(7);
     const afterFinal = expectStatus(await submit(owner.token, [pointEvent(semi1.id, 8)]), 200).body.results;
     expect(afterFinal[0]).toMatchObject({ status: 'rejected', code: 'MATCH_FINAL' });
+  });
+
+  it('B-09: a retried full batch reports its own applied events as duplicates, and a foreign event at a used sequence stays stale', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0, gamesPerMatch: 1, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 } })).id;
+    const { semi1 } = await semis(t);
+    expectStatus(await assign(semi1.id, await newCourt(t), { t }), 200);
+    // A full 50-event outbox: start, then 49 points alternating sides so no game ends.
+    const batch = [event(semi1.id, 1, 'start'), ...Array.from({ length: 49 }, (_v, i) => pointEvent(semi1.id, i + 2, i % 2 === 0 ? 'participant1' : 'participant2'))];
+    const first = expectStatus(await submit(owner.token, batch, t), 200).body.results;
+    expect(first.every((r) => r.status === 'applied')).toBe(true);
+
+    // The response was lost; the device retries the same events under a new Idempotency-Key.
+    const retry = expectStatus(await submit(owner.token, batch, t), 200).body.results;
+    expect(retry.map((r) => r.status)).toEqual(batch.map(() => 'duplicate'));
+    const foreign = expectStatus(await submit(owner.token, [pointEvent(semi1.id, 2)], t), 200).body.results;
+    expect(foreign[0]).toMatchObject({ status: 'stale', code: 'SEQ_CONFLICT' });
+    const ms = await getMatch(h, owner, t, semi1.id);
+    expect(ms.lastSeq).toBe(50);
+    expect(ms.scores[0]).toMatchObject({ score1: 25, score2: 24 });
   });
 
   it('authorizes each event as its command: a volunteer scorekeeper cannot record a walkover', async () => {

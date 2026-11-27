@@ -148,7 +148,7 @@ async function confirmStatusChange(): Promise<void> {
 
 <template>
   <v-container fluid>
-    <div class="d-flex align-center justify-space-between mb-4">
+    <div class="d-flex align-center justify-space-between flex-wrap ga-3 mb-4">
       <div>
         <h1 class="text-h4 font-weight-bold">
           User Management

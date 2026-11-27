@@ -21,6 +21,7 @@ import {
   type ImportPreviewRow,
 } from '@/features/registration/utils/csvParser';
 import { logger } from '@/utils/logger';
+import { registrationStatusLabel } from '@/constants/statusLabels';
 
 const route = useRoute();
 const router = useRouter();
@@ -1000,27 +1001,6 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
     <div class="compact-header mb-6">
       <div class="d-flex align-center justify-space-between flex-wrap gap-4">
         <div>
-          <div class="d-flex align-center text-grey-darken-1 text-caption mb-1">
-            <v-icon
-              size="small"
-              class="mr-1"
-            >
-              mdi-home
-            </v-icon>
-            Home <v-icon
-              size="small"
-              class="mx-1"
-            >
-              mdi-chevron-right
-            </v-icon>
-            Tournaments <v-icon
-              size="small"
-              class="mx-1"
-            >
-              mdi-chevron-right
-            </v-icon>
-            {{ tournament?.name }}
-          </div>
           <div class="d-flex align-center">
             <v-btn
               icon="mdi-arrow-left"
@@ -1552,7 +1532,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
                 :prepend-icon="getStatusIcon(item.status)"
                 size="small"
               >
-                {{ item.status }}
+                {{ registrationStatusLabel(item.status) }}
               </v-chip>
             </template>
             <template #item.actions="{ item }">

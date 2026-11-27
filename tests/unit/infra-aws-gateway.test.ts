@@ -68,11 +68,24 @@ describe('HTTP API route table (modules/http-api/routes.gen.json)', () => {
   it('picks the authorizer from the security alternatives', () => {
     for (const route of Object.values(gateway.routes)) {
       const security = operations[route.operationId as OperationId].security as readonly (readonly string[])[];
-      const expected = security.length === 0 ? 'none' : security.some((s) => s.includes('volunteerSession')) ? 'lambda' : 'jwt';
+      // A route that accepts a volunteer session or a partner API key needs the REQUEST authorizer (the JWT one refuses both).
+      const expected = security.length === 0 ? 'none' : security.some((s) => s.includes('volunteerSession') || s.includes('partnerKey')) ? 'lambda' : 'jwt';
       expect(route.authorizer, route.operationId).toBe(expected);
     }
     expect(gateway.routes['POST /public/volunteer-sessions']).toMatchObject({ authorizer: 'none', publicWrite: true });
     expect(gateway.routes['GET /public/health']).toMatchObject({ authorizer: 'none', publicWrite: false });
+    // Partner credential management is for signed-in org admins only: JWT authorizer, so a partner key stops at the gateway.
+    expect(gateway.routes['POST /orgs/{orgId}/partner-credentials']).toMatchObject({ authorizer: 'jwt' });
+    expect(gateway.routes['GET /orgs/{orgId}/tournaments']).toMatchObject({ authorizer: 'lambda' });
+  });
+
+  it('grants the volunteer session key only to functions with a volunteerSession route', () => {
+    const operationsByFunction = new Map<string, boolean>();
+    for (const route of Object.values(gateway.routes)) {
+      const security = operations[route.operationId as OperationId].security as readonly (readonly string[])[];
+      operationsByFunction.set(route.function, (operationsByFunction.get(route.function) ?? false) || security.some((s) => s.includes('volunteerSession')));
+    }
+    for (const [name, fn] of Object.entries(gateway.functions)) expect(fn.volunteerSession, name).toBe(operationsByFunction.get(name) ?? false);
   });
 });
 
@@ -130,5 +143,11 @@ describe('CloudFront SPA fallback (modules/cdn/spa-fallback.js)', () => {
     expect(uriFor('/assets/index-abc.js')).toBe('/assets/index-abc.js');
     expect(uriFor('/manifest.webmanifest')).toBe('/manifest.webmanifest');
     expect(uriFor('/v1.2/route')).toBe('/index.html');
+  });
+
+  it('serves the static partner API reference at /developers/', () => {
+    expect(uriFor('/developers')).toBe('/developers/index.html');
+    expect(uriFor('/developers/')).toBe('/developers/index.html');
+    expect(uriFor('/developers/openapi.yaml')).toBe('/developers/openapi.yaml');
   });
 });

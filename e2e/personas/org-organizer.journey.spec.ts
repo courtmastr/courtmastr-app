@@ -27,9 +27,9 @@ test('org organizer: create a tournament and publish it', async ({ page }) => {
 
   // The organizer's dashboard lists it as an upcoming draft; open it.
   await page.goto('/dashboard');
-  const upcoming = page.locator('div', { hasText: name }).filter({ has: page.getByRole('link', { name: 'View' }) }).last();
-  await expect(upcoming).toContainText('draft');
-  await upcoming.getByRole('link', { name: 'View' }).click();
+  const upcoming = page.locator('div', { hasText: name }).filter({ has: page.getByRole('link', { name: 'Manage' }) }).last();
+  await expect(upcoming).toContainText('Draft');
+  await upcoming.getByRole('link', { name: 'Manage' }).click();
   await expect(page).toHaveURL(/\/tournaments\/[0-9A-Z]+$/);
   const tournamentId = new URL(page.url()).pathname.split('/')[2];
   await expect(page.getByText(name).first()).toBeVisible();

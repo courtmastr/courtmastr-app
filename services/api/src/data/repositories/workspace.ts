@@ -7,6 +7,19 @@ import { transaction, type Transaction } from '../transaction';
 
 type Decorate = (tx: Transaction) => void;
 
+/** A partner system's ID for a record (spec ExternalRef, INT-03). */
+export interface ExternalRefRecord {
+  readonly system: string;
+  readonly externalId: string;
+}
+
+/** Payment taken by a partner system (spec RegistrationPayment, INT-05). */
+export interface RegistrationPaymentRecord {
+  readonly amountMinor?: number;
+  readonly currency?: string;
+  readonly externalPaymentId?: string;
+}
+
 const strip = (record: object): Item => Object.fromEntries(Object.entries(record).filter(([, v]) => v !== undefined));
 const withoutKeys = (item: Item): Item => {
   const { PK: _pk, SK: _sk, GSI1PK: _g1, GSI1SK: _g1s, GSI2PK: _g2, GSI2SK: _g2s, type: _type, ...rest } = item;
@@ -168,6 +181,8 @@ export interface CourtRecord {
   readonly status: 'available' | 'in_use' | 'maintenance';
   readonly currentMatch?: CourtCurrentMatch;
   readonly maintenanceReason?: string | null;
+  /** Partner IDs (INT-03), set at create. Each has an ExternalRefClaim item. */
+  readonly externalRefs?: readonly ExternalRefRecord[];
   readonly ver: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -263,6 +278,8 @@ export interface RegistrationRecord {
   readonly bibNumber?: number | null;
   readonly paymentStatus?: string;
   readonly paymentNote?: string;
+  readonly payment?: RegistrationPaymentRecord;
+  readonly externalRefs?: readonly ExternalRefRecord[];
   readonly registeredBy: string;
   /** Registered by the player themselves (selfRegister): registeredBy is then the registrant's user id. */
   readonly selfRegistered?: boolean;

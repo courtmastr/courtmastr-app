@@ -35,4 +35,13 @@ export const bracketKeys = {
     PK: keys.bracketPartition(t),
     SK: `${scopeToken(scope)}#MS#${recordIdPart(bracketMatchId)}`,
   }),
+  /**
+   * Undo-journal chunks of one bulk flush (B-03). Outside the `<scope>#` prefix on purpose: the scope load (AP9) and
+   * every `S#` reader never see them.
+   */
+  journalPrefix: (scope: string, opId: string): string => `JRNL#${scopeToken(scope)}#${id(opId)}#`,
+  journal: (t: string, scope: string, opId: string, seq: number): TableKey => ({
+    PK: keys.bracketPartition(t),
+    SK: `JRNL#${scopeToken(scope)}#${id(opId)}#${String(seq).padStart(4, '0')}`,
+  }),
 };

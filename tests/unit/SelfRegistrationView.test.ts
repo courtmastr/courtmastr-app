@@ -119,6 +119,9 @@ vi.mock('@/stores/registrations', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     currentUser: { id: 'user-1', role: 'player' },
+    isSuperAdmin: false,
+    tournamentRole: () => null,
+    orgMemberships: [],
   }),
 }));
 

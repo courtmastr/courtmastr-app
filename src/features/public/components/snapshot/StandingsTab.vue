@@ -19,6 +19,17 @@ const filtered = computed(() => {
   return props.standings.filter((e) => e.name.toLowerCase().includes(q));
 });
 
+/** One table per pool, each under its own heading (#251). Categories without pools have one unlabelled table. */
+const groups = computed(() => {
+  const map = new Map<string, PlayerStanding[]>();
+  for (const entry of filtered.value) {
+    const key = entry.poolLabel ?? '';
+    map.set(key, [...(map.get(key) ?? []), entry]);
+  }
+  return [...map.entries()].map(([label, rows]) => ({ label, rows }));
+});
+const showPoolHeadings = computed(() => groups.value.some((g) => g.label !== ''));
+
 function animateRows() {
   nextTick(() => {
     if (!tabRef.value) return;
@@ -98,102 +109,114 @@ onUnmounted(() => { ctx?.revert(); });
         <p>No players match "{{ search }}"</p>
       </div>
 
-      <div
-        class="standings-table"
-        role="table"
-        aria-label="Standings"
+      <template
+        v-for="group in groups"
+        :key="group.label"
       >
-        <!-- Header -->
-        <div
-          class="s-row s-row--head"
-          role="row"
+        <h3
+          v-if="showPoolHeadings"
+          class="standings-pool-heading"
+          data-testid="standings-pool-heading"
         >
-          <span
-            role="columnheader"
-            aria-label="Rank"
-            class="s-col s-col--rank"
-          >#</span>
-          <span
-            role="columnheader"
-            class="s-col s-col--name"
-          >Participant</span>
-          <span
-            role="columnheader"
-            aria-label="Matches played"
-            class="s-col s-col--num"
-          >MP</span>
-          <span
-            role="columnheader"
-            aria-label="Wins and losses"
-            class="s-col s-col--wl"
-          >W–L</span>
-          <span
-            role="columnheader"
-            aria-label="Set wins and losses"
-            class="s-col s-col--setwl s-col--desktop"
-          >Set W–L</span>
-          <span
-            role="columnheader"
-            aria-label="Points for and against"
-            class="s-col s-col--pts s-col--desktop"
-          >Pts</span>
-          <span
-            role="columnheader"
-            aria-label="Point difference"
-            class="s-col s-col--diff"
-          >+/−</span>
-        </div>
+          {{ group.label || 'Other' }}
+        </h3>
+        <div
+          class="standings-table"
+          role="table"
+          :aria-label="group.label ? `Standings, ${group.label}` : 'Standings'"
+        >
+          <!-- Header -->
+          <div
+            class="s-row s-row--head"
+            role="row"
+          >
+            <span
+              role="columnheader"
+              aria-label="Rank"
+              class="s-col s-col--rank"
+            >#</span>
+            <span
+              role="columnheader"
+              class="s-col s-col--name"
+            >Participant</span>
+            <span
+              role="columnheader"
+              aria-label="Matches played"
+              class="s-col s-col--num"
+            >MP</span>
+            <span
+              role="columnheader"
+              aria-label="Wins and losses"
+              class="s-col s-col--wl"
+            >W–L</span>
+            <span
+              role="columnheader"
+              aria-label="Set wins and losses"
+              class="s-col s-col--setwl s-col--desktop"
+            >Set W–L</span>
+            <span
+              role="columnheader"
+              aria-label="Points for and against"
+              class="s-col s-col--pts s-col--desktop"
+            >Pts</span>
+            <span
+              role="columnheader"
+              aria-label="Point difference"
+              class="s-col s-col--diff"
+            >+/−</span>
+          </div>
 
-        <!-- Rows -->
-        <div
-          v-for="entry in filtered"
-          :key="entry.rank"
-          class="s-row"
-          role="row"
-          :class="{ 's-row--top': entry.rank === 1, 's-row--alt': entry.rank % 2 === 0 }"
-        >
-          <span
-            role="cell"
-            class="s-col s-col--rank"
-            :class="{ 's-col--gold': entry.rank === 1, 's-col--silver': entry.rank === 2, 's-col--bronze': entry.rank === 3 }"
+          <!-- Rows -->
+          <div
+            v-for="entry in group.rows"
+            :key="`${group.label}-${entry.rank}-${entry.name}`"
+            class="s-row"
+            role="row"
+            :class="{ 's-row--top': entry.rank === 1, 's-row--alt': entry.rank % 2 === 0 }"
           >
-            {{ entry.rank }}
-          </span>
-          <span
-            role="cell"
-            class="s-col s-col--name s-col--name-val"
-          >{{ entry.name }}</span>
-          <span
-            role="cell"
-            class="s-col s-col--num s-col--val"
-          >{{ entry.mp }}</span>
-          <span
-            role="cell"
-            class="s-col s-col--wl s-col--val"
-          >
-            <span class="s-wl-w">{{ entry.wins }}</span>
-            <span class="s-wl-sep">–</span>
-            <span class="s-wl-l">{{ entry.losses }}</span>
-          </span>
-          <span
-            role="cell"
-            class="s-col s-col--setwl s-col--val s-col--desktop"
-          >
-            <span class="s-wl-w">{{ entry.setWins }}</span>
-            <span class="s-wl-sep">/</span>
-            <span class="s-wl-l">{{ entry.setLosses }}</span>
-          </span>
-          <span
-            role="cell"
-            class="s-col s-col--pts s-col--val s-col--desktop"
-          >{{ entry.ptsFor }}/{{ entry.ptsAgainst }}</span>
-          <span
-            role="cell"
-            class="s-col s-col--diff s-col--val"
-            :class="entry.pointsDiff >= 0 ? 's-pos' : 's-neg'"
-          >{{ entry.pointsDiff >= 0 ? `+${entry.pointsDiff}` : entry.pointsDiff }}</span>
+            <span
+              role="cell"
+              class="s-col s-col--rank"
+              :class="{ 's-col--gold': entry.rank === 1, 's-col--silver': entry.rank === 2, 's-col--bronze': entry.rank === 3 }"
+            >
+              {{ entry.rank }}
+            </span>
+            <span
+              role="cell"
+              class="s-col s-col--name s-col--name-val"
+            >{{ entry.name }}</span>
+            <span
+              role="cell"
+              class="s-col s-col--num s-col--val"
+            >{{ entry.mp }}</span>
+            <span
+              role="cell"
+              class="s-col s-col--wl s-col--val"
+            >
+              <span class="s-wl-w">{{ entry.wins }}</span>
+              <span class="s-wl-sep">–</span>
+              <span class="s-wl-l">{{ entry.losses }}</span>
+            </span>
+            <span
+              role="cell"
+              class="s-col s-col--setwl s-col--val s-col--desktop"
+            >
+              <span class="s-wl-w">{{ entry.setWins }}</span>
+              <span class="s-wl-sep">/</span>
+              <span class="s-wl-l">{{ entry.setLosses }}</span>
+            </span>
+            <span
+              role="cell"
+              class="s-col s-col--pts s-col--val s-col--desktop"
+            >{{ entry.ptsFor }}/{{ entry.ptsAgainst }}</span>
+            <span
+              role="cell"
+              class="s-col s-col--diff s-col--val"
+              :class="entry.pointsDiff >= 0 ? 's-pos' : 's-neg'"
+            >{{ entry.pointsDiff >= 0 ? `+${entry.pointsDiff}` : entry.pointsDiff }}</span>
+          </div>
         </div>
-      </div>
+      </template>
     </template>
   </div>
 </template>
@@ -256,6 +279,15 @@ onUnmounted(() => { ctx?.revert(); });
 .standings-search__clear:focus-visible {
   outline: 2px solid #3b82f6;
   outline-offset: 1px;
+}
+
+.standings-pool-heading {
+  margin: 16px 0 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.82);
 }
 
 .standings-table {

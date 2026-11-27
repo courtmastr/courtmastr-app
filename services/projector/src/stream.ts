@@ -8,6 +8,8 @@ export interface DynamoStreamEvent {
     readonly eventName?: string;
     readonly dynamodb?: {
       readonly SequenceNumber?: string;
+      /** Seconds since the epoch (DynamoDB Streams). */
+      readonly ApproximateCreationDateTime?: number;
       readonly Keys?: Record<string, unknown>;
       readonly NewImage?: Record<string, unknown>;
       readonly OldImage?: Record<string, unknown>;
@@ -52,6 +54,7 @@ type AttributeMap = Record<string, AttributeValue>;
 export const changesOf = (event: DynamoStreamEvent): TableChange[] =>
   event.Records.filter((r) => r.dynamodb?.Keys).map((r) => ({
     ...(r.dynamodb?.SequenceNumber ? { sequenceNumber: r.dynamodb.SequenceNumber } : {}),
+    ...(typeof r.dynamodb?.ApproximateCreationDateTime === 'number' ? { createdAt: new Date(r.dynamodb.ApproximateCreationDateTime * 1000).toISOString() } : {}),
     keys: unmarshall(r.dynamodb?.Keys as AttributeMap),
     ...(r.dynamodb?.NewImage ? { newImage: unmarshall(r.dynamodb.NewImage as AttributeMap) } : {}),
     ...(r.dynamodb?.OldImage ? { oldImage: unmarshall(r.dynamodb.OldImage as AttributeMap) } : {}),

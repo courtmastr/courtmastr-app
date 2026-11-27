@@ -65,6 +65,17 @@ export const directoryText = (value: string): string =>
     .trim()
     .slice(0, 80);
 
+/** Partner system names and partner IDs (spec ExternalSystem / ExternalId): never a '#', so never another key prefix. */
+export const EXTERNAL_SYSTEM_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
+export const EXTERNAL_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+const externalSystem = (value: string): string => check('external system', EXTERNAL_SYSTEM_PATTERN, value);
+const externalIdPart = (value: string): string => check('external id', EXTERNAL_ID_PATTERN, value);
+export type ExternalEntityKey = 'tournament' | 'court' | 'registration' | 'player';
+const externalEntity = (value: string): ExternalEntityKey => {
+  if (value !== 'tournament' && value !== 'court' && value !== 'registration' && value !== 'player') throw new KeyPartError('external entity', value);
+  return value;
+};
+
 export type VolunteerRoleKey = 'scorekeeper' | 'checkin';
 const volunteerRole = (value: string): VolunteerRoleKey => {
   if (value !== 'scorekeeper' && value !== 'checkin') throw new KeyPartError('volunteer role', value);
@@ -201,6 +212,44 @@ export const keys = {
   /** Org-level audit entries (org membership changes); same shape as the tournament AuditEntry. */
   orgAuditEntry: (o: string, at: string, entryId: string): TableKey => ({ PK: `ORG#${id(o)}#LOG`, SK: `AUDIT#${time(at)}#${id(entryId)}` }),
   orgLogPartition: (o: string): string => `ORG#${id(o)}#LOG`,
+  /**
+   * PartnerCredential (INT-01): the listable metadata of one partner API key (name, scope, status). It never holds
+   * the secret or its hash, so list and get reads cannot leak them.
+   */
+  partnerCredential: (o: string, c: string): TableKey => ({ PK: `ORG#${id(o)}#PCRED`, SK: `CRED#${id(c)}` }),
+  partnerCredentialPartition: (o: string): string => `ORG#${id(o)}#PCRED`,
+  /**
+   * PartnerCredentialSecret: `{orgId, scope, secretHash}` of an active credential, read by one GetItem per partner
+   * request. Deleted on revoke and overwritten on rotate. Never returned by any route and never projected.
+   */
+  partnerSecret: (c: string): TableKey => ({ PK: `PCRED#${id(c)}`, SK: 'SECRET' }),
+  /** PartnerUsage (#232): one counter item per credential per UTC day (`requests`, `throttled`), TTL 400 days. */
+  partnerUsage: (c: string, day: string): TableKey => ({ PK: `PCRED#${id(c)}`, SK: `USAGE#${dateKey(day)}` }),
+  partnerUsagePartition: (c: string): string => `PCRED#${id(c)}`,
+  partnerUsagePrefix: 'USAGE#',
+  /**
+   * ExternalRefClaim (INT-03): one partner ID of one record, unique per (org, entity type, system, external id). Holds
+   * the CourtMastr id it names; written with attribute_not_exists, or over a claim whose record was deleted. Courts
+   * are tournament records naming a physical court, so a court claim is unique per tournament (ARCH-06):
+   * `court#<t>#<system>#<externalId>`.
+   */
+  externalRef: (o: string, entityType: ExternalEntityKey, system: string, externalId: string, tournamentId?: string): TableKey => ({
+    PK: `ORG#${id(o)}#XREF`,
+    SK: `${externalEntity(entityType)}#${tournamentId !== undefined ? `${id(tournamentId)}#` : ''}${externalSystem(system)}#${externalIdPart(externalId)}`,
+  }),
+
+  /**
+   * ExternalRefReverse (ARCH-05, ARCH-08): the external ID one record has in one system, next to the claims, so a
+   * CourtMastr id resolves back to the partner's id and a record holds at most one ID per system in this org.
+   */
+  externalRefReverse: (o: string, entityType: ExternalEntityKey, entityId: string, system: string): TableKey => ({
+    PK: `ORG#${id(o)}#XREF`,
+    SK: `rev#${externalEntity(entityType)}#${id(entityId)}#${externalSystem(system)}`,
+  }),
+  externalRefPartition: (o: string): string => `ORG#${id(o)}#XREF`,
+  /** OrgEvent (ARCH-09): the org change feed, `ORG#o#EVT / <at ISO>#<stream sequence>`, written by the projector, TTL 30 days. */
+  orgEvents: (o: string): string => `ORG#${id(o)}#EVT`,
+  externalRefReversePrefix: (entityType: ExternalEntityKey, entityId: string): string => `rev#${externalEntity(entityType)}#${id(entityId)}#`,
 
   // ---- platform
   /** Platform-level audit entries (platform role and user administration). Low write volume. */

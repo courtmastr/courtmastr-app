@@ -76,6 +76,9 @@ const loadRouter = async (
   vi.doMock('@/stores/auth', () => ({
     useAuthStore: () => authStore,
   }));
+  vi.doMock('@/stores/notifications', () => ({
+    useNotificationStore: () => ({ showToast: vi.fn() }),
+  }));
   vi.doMock('@/stores/volunteerAccess', () => ({
     useVolunteerAccessStore: () => volunteerStore,
   }));
@@ -213,7 +216,7 @@ describe('router auth guards', () => {
     });
 
     expect(result.type).toBe('redirect');
-    expect(result.name).toBe('dashboard');
+    expect(result.name).toBe('public-bracket');
   });
 
   it('allows admins into player merge and redirects viewers', async () => {
@@ -250,7 +253,7 @@ describe('router auth guards', () => {
     });
 
     expect(viewer.type).toBe('redirect');
-    expect(viewer.name).toBe('dashboard');
+    expect(viewer.name).toBe('public-bracket');
   });
 
   it('lets tournament staff into the tournament dashboard and sends non-members away', async () => {
@@ -259,7 +262,7 @@ describe('router auth guards', () => {
 
     const outsider = await runGuard('/tournaments/t1', { isAuthenticated: true, isScorekeeper: false, isAdmin: false, role: 'viewer' });
     expect(outsider.type).toBe('redirect');
-    expect(outsider.name).toBe('dashboard');
+    expect(outsider.name).toBe('public-bracket');
   });
 
   it('requires a matching volunteer session for kiosk routes', async () => {

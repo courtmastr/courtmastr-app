@@ -6721,6 +6721,45 @@ rg -n "color: #(3b82f6|8b5cf6|a78bfa|4caf50|f87171|ef4444)" src/features/public 
 
 ---
 
+### CP-140: A Background List Load Lets the Server Decide and Stays Quiet on 401/403
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | #246: the scorer screen, check-in and register pages loaded `/players` and `/registrations` for every role. Scorekeepers, players and kiosk visitors got "Failed to load players" toasts on screens that worked. A client-side role gate was tried first and hid rosters from organizers whose `/me` did not yet list a new tournament |
+| **Severity** | Medium (false error toasts on core volunteer screens) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Toasts and logs a refusal the spec says is expected for this role.
+call(api.GET('/tournaments/{tournamentId}/players', opts), { toast: 'Failed to load players' });
+
+// Or guesses authz on the client from a /me snapshot that can be stale.
+if (authStore.tournamentRole(id) !== 'organizer') return;
+```
+
+**Correct Pattern (✅):**
+```typescript
+const QUIET_REFUSALS = [401, 403] as const;
+try {
+  await call(request, { toast: 'Failed to load players', quietStatuses: QUIET_REFUSALS });
+} catch (err) {
+  if (isQuietRefusal(err)) { players.value = []; return; } // expected for this role
+  logger.error('Error fetching players:', err);
+}
+```
+
+**Rule:** For a list that some roles may not read (see `x-courtmastr-authz` in `api/openapi.yaml`), call it and treat 401/403 as "empty, no toast". Keep the toast for every other failure. Do not copy the authz table into the client.
+
+**Detection:**
+```bash
+# Both list calls must show quietStatuses in their options; review any that do not.
+rg -n "api.GET\('/tournaments/\{tournamentId\}/(players|registrations)'" src --glob '*.ts' --glob '*.vue' -A4
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:
@@ -6768,3 +6807,75 @@ const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u
 **Correct pattern:** exclude the files in `workbox.globIgnores` (`vite.config.ts`) and run `node scripts/aws/check-precache.mjs dist` after any post-build change to `dist/`.
 
 **Detection:** `grep -n "rm -f dist/" .github/workflows/*.yml`, then confirm each removed file is in `globIgnores`.
+
+### CP-140: A Multi-Step Non-Transactional Write Needs an Undo Journal
+
+**Anti-pattern:** take a lease, run unconditioned `BatchWrite`s, then finalize, with no way back. A crash part way leaves the resource locked for good (`BRACKET_BUSY`).
+
+**Correct pattern:** before the first destructive batch, persist an undo journal (each original item or "absent", plus a fingerprint of each new item) and arm a marker on the lease. Clear the marker in the same atomic step that releases the lease. Recover only after the lease has expired: claim it, restore with conditioned writes, and refuse to guess when a key has moved. Write sites use `BracketSession.loadForWrite(..., now)`; reads keep `load`.
+
+**Detection:** `grep -rn "batchWrite(" services/*/src | grep -v "bracket-session.ts\|data/table.ts"`
+
+### CP-141: Reserve a Limited Attempt Before the Expensive Check
+
+**Anti-pattern:** read the counter, compare it with the limit, run the slow check (scrypt), then `ADD #n :one` on failure. A parallel burst all read the same count and gets far more guesses than the limit.
+
+**Correct pattern:** `UpdateItem ADD #n :one` with `ConditionExpression: 'attribute_not_exists(#n) OR #n < :limit'` before the check. Reject on a failed condition. Give the reservation back when the attempt did not fail.
+
+**Detection:** `grep -rn "ADD #n :one" services/api/src | grep -v ConditionExpression`
+
+### CP-142: A Uniqueness Claim Must Not Outlive What It Guards
+
+**Anti-pattern:** write a guard item (`SELFREG#…`, `attribute_not_exists(PK)`) on create and never release it. A withdrawn, rejected or deleted record then blocks re-creation forever.
+
+**Correct pattern:** when the claim exists, load what it points to. If that is gone or terminal, take the claim over in the same transaction, conditioned on the claim still pointing at the old record and the old record being unchanged.
+
+**Detection:** `grep -rn "attribute_not_exists(PK)" services/api/src/handlers`, then confirm each guard item has a release or takeover path.
+
+### CP-143: A Dedup Window Must Cover the Largest Batch the Contract Allows
+
+**Anti-pattern:** remember the last 8 event ids while a batch can hold 50. A retried batch then reports the device's own applied events as `stale`.
+
+**Correct pattern:** size the window to the batch `maxItems` (`RECENT_EVENTS = 50`). An unknown id at a used sequence stays `stale`, never `duplicate`.
+
+**Detection:** compare `grep -rn "RECENT_EVENTS\s*=" services/api/src` with `grep -n "ScoreEventBatch:" -A15 api/openapi.yaml | grep maxItems`.
+
+### CP-144: A Scoring Guard Uses the Same Config as the Scoring View
+
+**Anti-pattern:** `resolveMatchScoringConfig(match.scoringConfig ?? null)` in a store. Match reads and realtime pushes carry no config, so the guard falls back to 21 points and ignores taps in a 30-point game.
+
+**Correct pattern:** resolve from tournament settings, category and stage, as the view does (CP-106), and toast when a tap is refused.
+
+**Detection:** `grep -rnE "resolveMatchScoringConfig\([a-z.]*scoringConfig \?\? null\)" src`
+
+### CP-145: Drop Queued Work Only After the Command That Supersedes It Succeeds
+
+**Anti-pattern:** `await outbox.discard(id); await sendCommand();`. A failed command has already destroyed the scorer's offline points.
+
+**Correct pattern:** `await sendCommand(); await outbox.discard(id);`
+
+**Detection:** `grep -rn -B2 "outbox\.discard(" src/stores`
+
+### CP-146: Pause an Auth-Refused Outbox per Tournament, Not Globally
+
+**Anti-pattern:** one `paused` flag set on any 401. One tournament's refused queue stops every queue, and every resume prompts for the PIN again.
+
+**Correct pattern:** keep a set of paused tournament ids, report once per pause, and do not prompt for a tournament the current credential cannot cover.
+
+**Detection:** `grep -rn "paused = true\|private paused = false" packages/api-client/src`
+
+### CP-147: Sign-Out Must Clear All In-Memory User Data
+
+**Anti-pattern:** `clearSession(); router.push('/')`. Every other store keeps the previous user's data on a shared device.
+
+**Correct pattern:** after `clearSession()`, do a full load with `window.location.assign('/')`.
+
+**Detection:** `grep -n -A6 "signOut = async\|async function signOut" src/stores/auth.ts`
+
+### CP-148: No Cache-First Service-Worker Rule for Data the Page Polls
+
+**Anti-pattern:** `handler: 'StaleWhileRevalidate'` on `/v1/...` read models. The page polls with ETags and still shows the cached copy.
+
+**Correct pattern:** `NetworkFirst` with `networkTimeoutSeconds`. Keep cache-first strategies for immutable assets only.
+
+**Detection:** `grep -n "StaleWhileRevalidate" vite.config.ts`

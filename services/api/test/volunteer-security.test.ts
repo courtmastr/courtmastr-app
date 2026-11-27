@@ -203,6 +203,31 @@ describe('SEC-05: PIN length and brute-force lockout', () => {
     expect((await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '480319', ip: '198.51.100.72' })).status).toBe(201);
   });
 
+  it('A-03: a parallel burst of wrong PINs gets no more PIN comparisons than the bucket limits', async () => {
+    // Every 401 INVALID_PIN is a PIN that reached verification; the rest must be refused before the comparison.
+    const t1 = await newTournament({ scorekeeper: '480319' });
+    const oneIp = await Promise.all(Array.from({ length: 40 }, () => h.exchangePin({ tournamentId: t1, role: 'scorekeeper', pin: '000005', ip: '198.51.100.90' })));
+    expect(oneIp.filter((r) => r.status === 401).length).toBeLessThanOrEqual(5);
+    expect(oneIp.every((r) => r.status === 401 || (r.status === 429 && codeOf(r.body) === 'PIN_LOCKED'))).toBe(true);
+
+    const t2 = await newTournament({ scorekeeper: '480319' });
+    const manyIps = await Promise.all(
+      Array.from({ length: 40 }, (_v, i) => h.exchangePin({ tournamentId: t2, role: 'scorekeeper', pin: '000006', ip: `203.0.113.${140 + i}` })),
+    );
+    expect(manyIps.filter((r) => r.status === 401).length).toBeLessThanOrEqual(20);
+    expect((await h.exchangePin({ tournamentId: t2, role: 'scorekeeper', pin: '480319', ip: '198.51.100.91' })).status).toBe(429);
+  });
+
+  it('A-03: a correct PIN does not use up the failure budget', async () => {
+    const tournamentId = await newTournament({ scorekeeper: '480319' });
+    const ip = '198.51.100.95';
+    for (let i = 0; i < 4; i += 1) expect((await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '000007', ip })).status).toBe(401);
+    // Sequential: a correct PIN holds a slot only while it is being compared, then gives it back.
+    for (let i = 0; i < 3; i += 1) expect((await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '480319', ip })).status).toBe(201);
+    expect((await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '000007', ip })).status).toBe(401);
+    expect((await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '480319', ip })).status).toBe(429);
+  });
+
   it('setting a new PIN clears the role lock at once', async () => {
     const tournamentId = await newTournament({ scorekeeper: '480319' });
     for (let ipIndex = 0; ipIndex < 5; ipIndex += 1) {

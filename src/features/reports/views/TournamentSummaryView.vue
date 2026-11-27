@@ -214,7 +214,7 @@ function exportSummaryCsv(): void {
 
 <template>
   <v-container fluid>
-    <div class="d-flex align-center justify-space-between mb-4">
+    <div class="d-flex align-center justify-space-between flex-wrap ga-3 mb-4">
       <div>
         <div class="text-caption text-grey-darken-1">
           {{ tournament?.name }}

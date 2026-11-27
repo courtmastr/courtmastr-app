@@ -100,15 +100,22 @@ const queueMatchesTop3 = computed(() => queueMatches.value.slice(0, 3));
 
 const statusLabel = computed(() => {
   switch (tournament.value?.status) {
-    case 'active': return 'In Progress';
+    case 'active': return 'Live';
     case 'registration': return 'Registration Open';
     case 'completed': return 'Tournament Completed';
     default: return 'Draft Mode — Configure categories and courts';
   }
 });
 
+/** Volunteers get the one task they can do here (#248); organizers get the next step of the tournament. */
+const volunteerRole = computed(() =>
+  authStore.canManageTournament(tournamentId.value, tournament.value?.orgId) ? null : authStore.tournamentRole(tournamentId.value)
+);
+
 const ctaRoute = computed(() => {
   const tid = tournamentId.value;
+  if (volunteerRole.value === 'scorekeeper') return `/tournaments/${tid}/matches`;
+  if (volunteerRole.value === 'checkin') return `/tournaments/${tid}/checkin`;
   switch (tournament.value?.status) {
     case 'active': return `/tournaments/${tid}/match-control`;
     case 'registration': return `/tournaments/${tid}/registrations`;
@@ -118,6 +125,8 @@ const ctaRoute = computed(() => {
 });
 
 const ctaLabel = computed(() => {
+  if (volunteerRole.value === 'scorekeeper') return 'Score matches';
+  if (volunteerRole.value === 'checkin') return 'Check in players';
   switch (tournament.value?.status) {
     case 'active': return 'Enter Match Control';
     case 'registration': return 'Review Registrations';
@@ -595,7 +604,7 @@ function handleBackupExport() {
             {{ stats.approvedRegistrations }}
           </div>
           <div class="ec-stat__label">
-            Players
+            Entries
           </div>
         </div>
         <div class="ec-stat ec-stat--orange">

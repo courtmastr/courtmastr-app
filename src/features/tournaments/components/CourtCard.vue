@@ -247,13 +247,13 @@ const currentScore = computed(() => {
 .court-card--live {
   border-color: #bbf7d0 !important;
   border-left-color: #16a34a !important;
-  background: linear-gradient(135deg, #fff 65%, #f0fdf4) !important;
+  background: rgb(var(--v-theme-surface)) !important;
 }
 
 .court-card--ready {
   border-color: #bfdbfe !important;
   border-left-color: #1d4ed8 !important;
-  background: linear-gradient(135deg, #fff 65%, #eff6ff) !important;
+  background: rgb(var(--v-theme-surface)) !important;
 }
 
 .court-card--free {

@@ -4,7 +4,7 @@ import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { keys } from '../../data/keys';
 import type { TournamentPlayerContact, TournamentPlayerRecord } from '../../data/repositories';
-import { body, callerUserId, json, nowIso, withIdempotency } from '../../handler-support';
+import { body, callerActorId, json, nowIso, withIdempotency } from '../../handler-support';
 import { loadTournament } from '../../matches/support';
 import { playerToApi } from '../../views/workspace';
 import { normalizeEmailAddress } from '../../workspace/common';
@@ -18,7 +18,7 @@ export default defineHandler('createTournamentPlayer', async (ctx) => {
   let globalPlayerId = input.globalPlayerId ?? null;
   if (globalPlayerId) await assertLinkableGlobalPlayer(ctx, globalPlayerId);
   else if (input.email) {
-    const found = await findOrCreateGlobalPlayer(ctx, { firstName: input.firstName, lastName: input.lastName, email: input.email, phone: input.phone, skillLevel: input.skillLevel }, callerUserId(ctx));
+    const found = await findOrCreateGlobalPlayer(ctx, { firstName: input.firstName, lastName: input.lastName, email: input.email, phone: input.phone, skillLevel: input.skillLevel }, callerActorId(ctx));
     globalPlayerId = found.player.id;
   }
   const linkedUser = globalPlayerId ? ((await getGlobalPlayer(ctx, globalPlayerId))?.userId ?? null) : null;

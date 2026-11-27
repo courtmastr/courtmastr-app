@@ -65,7 +65,7 @@ test.describe('Volunteer Check-In — PIN Entry', () => {
 
   test('shows PIN entry form on the check-in access page', async ({ page }) => {
     await page.goto(`/tournaments/${tournamentId}/checkin-access`);
-    await expect(page.getByText('Front Desk PIN Access')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Check-in PIN', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByLabel('PIN')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Enter Volunteer Mode' })).toBeVisible();
   });
@@ -85,13 +85,13 @@ test.describe('Volunteer Check-In — PIN Entry', () => {
     await page.getByRole('button', { name: 'Enter Volunteer Mode' }).click();
 
     await page.waitForURL(/checkin-kiosk/, { timeout: 15000 });
-    await expect(page.getByText('Check-In Command Center')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('checkin-stats')).toBeVisible({ timeout: 15000 });
   });
 
   test('direct navigation to checkin-kiosk without a session redirects to access page', async ({ page }) => {
     await page.goto(`/tournaments/${tournamentId}/checkin-kiosk`);
     await expect(page).toHaveURL(/checkin-access/, { timeout: 15000 });
-    await expect(page.getByText('Front Desk PIN Access')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('Check-in PIN', { exact: true })).toBeVisible({ timeout: 10000 });
   });
 });
 
@@ -109,7 +109,7 @@ test.describe('Volunteer Check-In — Kiosk Actions', () => {
     await page.getByLabel('PIN').fill(CHECKIN_PIN);
     await page.getByRole('button', { name: 'Enter Volunteer Mode' }).click();
     await page.waitForURL(/checkin-kiosk/, { timeout: 15000 });
-    await expect(page.getByText('Check-In Command Center')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('checkin-stats')).toBeVisible({ timeout: 15000 });
   }
 
   /** Types the search; the desk clears the input after each check-in, so the specs search again to see the row. */

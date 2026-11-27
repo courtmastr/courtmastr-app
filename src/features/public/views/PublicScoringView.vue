@@ -292,16 +292,15 @@ function selectMatch(match: Match): void {
 
 /* Match Header */
 .match-header {
-  border: 1px solid rgba(var(--v-theme-primary), 0.18);
-  border-radius: 22px;
-  background:
-    linear-gradient(135deg, rgba(var(--v-theme-primary), 0.92) 0%, rgba(var(--v-theme-secondary), 0.84) 100%);
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  border-radius: 8px;
+  background: rgb(var(--v-theme-surface));
 }
 
 /* Games Scoreboard */
 .games-scoreboard {
-  background: linear-gradient(to bottom, #f8f9fa, #ffffff);
-  border: 3px solid #e0e0e0;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
 }
 
 .games-score {
@@ -316,7 +315,7 @@ function selectMatch(match: Match): void {
   font-size: 3.5rem;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: #424242;
+  color: rgb(var(--v-theme-on-surface));
   transition: color 0.3s ease, transform 0.3s ease;
 }
 
@@ -328,12 +327,12 @@ function selectMatch(match: Match): void {
 .game-score-separator {
   font-size: 2.5rem;
   font-weight: 300;
-  color: #9e9e9e;
+  color: rgba(var(--v-theme-on-surface), 0.5);
 }
 
 /* Scoreboard Container */
 .scoreboard-container {
-  background: #ffffff;
+  background: rgb(var(--v-theme-surface));
   border-radius: 12px;
   overflow: hidden;
 }
@@ -349,19 +348,19 @@ function selectMatch(match: Match): void {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   transition: transform 0.3s ease, background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
-  background: linear-gradient(to bottom, #fafafa, #f5f5f5);
-  border-right: 2px solid #e0e0e0;
+  background: rgb(var(--v-theme-surface));
+  border-right: 1px solid rgba(var(--v-theme-on-surface), 0.12);
   position: relative;
 }
 
 .score-panel-right {
   border-right: none;
-  border-left: 2px solid #e0e0e0;
+  border-left: 1px solid rgba(var(--v-theme-on-surface), 0.12);
 }
 
 .score-panel:active {
   transform: scale(0.98);
-  background: linear-gradient(to bottom, #e3f2fd, #bbdefb);
+  background: rgba(var(--v-theme-primary), 0.12);
 }
 
 .score-panel:focus-visible {
@@ -370,7 +369,7 @@ function selectMatch(match: Match): void {
 }
 
 .score-panel-leading {
-  background: linear-gradient(135deg, #e8f5e9, #c8e6c9);
+  background: rgba(var(--v-theme-success), 0.14);
   border-color: rgb(var(--v-theme-success));
   box-shadow: inset 0 0 0 3px rgba(var(--v-theme-success), 0.3);
 }
@@ -401,7 +400,7 @@ function selectMatch(match: Match): void {
 .player-name {
   font-size: 1rem;
   font-weight: 600;
-  color: #424242;
+  color: rgba(var(--v-theme-on-surface), 0.86);
   text-align: center;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -417,19 +416,18 @@ function selectMatch(match: Match): void {
 .score-display {
   font-size: 6rem;
   font-weight: 900;
-  color: #212121;
+  color: rgb(var(--v-theme-on-surface));
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
 }
 
 .score-decrement {
-  color: #757575;
+  color: rgba(var(--v-theme-on-surface), 0.6);
   transition: color 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .score-decrement:hover:not(:disabled) {
-  color: #f44336;
+  color: rgb(var(--v-theme-error));
   transform: scale(1.1);
 }
 
@@ -442,8 +440,8 @@ function selectMatch(match: Match): void {
 }
 
 .previous-games {
-  background: #f8f9fa;
-  border: 1px solid #e0e0e0;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
 }
 
 /* Mobile-specific improvements */

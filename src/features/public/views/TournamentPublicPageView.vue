@@ -60,10 +60,11 @@ function switchTab(i: number) {
 
   tabTransitionName.value = i > activeTab.value ? 'tab-right' : 'tab-left';
   activeTab.value = i;
-  // GSAP animate the sliding indicator
+  // GSAP animate the sliding indicator (by position among the visible tabs)
+  const position = Math.max(0, visibleTabs.value.findIndex((t) => t.index === i));
   if (indicatorRef.value) {
     gsap.to(indicatorRef.value, {
-      x: i * 100 + '%',
+      x: position * 100 + '%',
       duration: 0.38,
       ease: 'back.out(1.4)',
     });
@@ -80,6 +81,15 @@ const tabs = [
 const selectedCategory = computed(() =>
   snapshot.value?.categories.find((c) => c.id === selectedCategoryId.value)
 );
+
+/** The Pools tab only for a division that plays pools (#251). `index` stays the tab's fixed id. */
+const visibleTabs = computed(() =>
+  tabs.map((tab, index) => ({ ...tab, index })).filter((tab) => tab.label !== 'Pools' || (selectedCategory.value?.pools.length ?? 0) > 0)
+);
+
+watch(visibleTabs, (list) => {
+  if (!list.some((t) => t.index === activeTab.value)) switchTab(0);
+});
 
 // Run page-load entrance timeline once snapshot arrives
 watch(snapshot, async (val) => {
@@ -318,7 +328,10 @@ onUnmounted(() => {
         </svg>
       </div>
 
-      <PublicPageHeader :meta="snapshot.meta" />
+      <PublicPageHeader
+        :meta="snapshot.meta"
+        :status="publicStore.tournament?.status"
+      />
 
       <CategorySelector
         v-if="snapshot.categories.length > 1"
@@ -332,13 +345,13 @@ onUnmounted(() => {
         aria-label="Tournament sections"
       >
         <button
-          v-for="(tab, i) in tabs"
+          v-for="tab in visibleTabs"
           :key="tab.label"
           type="button"
           class="pub-tab"
-          :class="{ 'pub-tab--active': activeTab === i }"
-          :aria-current="activeTab === i ? 'page' : undefined"
-          @click="switchTab(i)"
+          :class="{ 'pub-tab--active': activeTab === tab.index }"
+          :aria-current="activeTab === tab.index ? 'page' : undefined"
+          @click="switchTab(tab.index)"
         >
           <v-icon size="18">
             {{ tab.icon }}
@@ -348,6 +361,7 @@ onUnmounted(() => {
         <div
           ref="indicatorRef"
           class="pub-tab__indicator"
+          :style="{ width: `${100 / visibleTabs.length}%` }"
           aria-hidden="true"
         />
       </nav>

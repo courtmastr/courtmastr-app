@@ -207,8 +207,11 @@ onMounted(load);
             <div style="font-size:12px;color:#64748b;">
               {{ player.email }}
             </div>
-            <div style="font-size:11px;color:#94A3B8;">
-              Player ID: {{ player.id }}
+            <div
+              v-if="player.skillLevel"
+              style="font-size:11px;color:#64748b;"
+            >
+              Skill level {{ player.skillLevel }}
             </div>
             <div
               v-if="player.identityStatus === 'merged' && player.mergedIntoPlayerId"
