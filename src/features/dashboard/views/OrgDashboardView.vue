@@ -1,18 +1,31 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { useDashboardStore } from '@/stores/dashboard';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useAuthStore } from '@/stores/auth';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
+import { useMyRegistrations } from '@/composables/useMyRegistrations';
+import { registrationStatusLabel, tournamentStatusLabel } from '@/constants/statusLabels';
+import type { Tournament } from '@/types';
 
+const router = useRouter();
 const dashboardStore = useDashboardStore();
 const tournamentStore = useTournamentStore();
 const authStore = useAuthStore();
+const myRegistrations = useMyRegistrations();
 
 const { execute, loading } = useAsyncOperation();
 
+/** No org or tournament membership: a player (#248). Players see their entries, never organizer actions. */
+const isPlayerOnly = computed(() => !authStore.isSuperAdmin && !authStore.isScorekeeper);
+
 function load() {
   return execute(async () => {
+    if (isPlayerOnly.value) {
+      await myRegistrations.load();
+      return;
+    }
     await Promise.all([
       dashboardStore.refresh(),
       tournamentStore.fetchTournaments(),
@@ -30,6 +43,20 @@ const upcomingTournaments = computed(() =>
   )
 );
 
+interface TournamentAction {
+  label: string;
+  to: string;
+}
+
+/** The one action each role can use on a tournament (#248): organizers manage, volunteers go straight to their task. */
+const actionFor = (t: Tournament): TournamentAction => {
+  if (authStore.canManageTournament(t.id, t.orgId)) return { label: 'Manage', to: `/tournaments/${t.id}` };
+  const role = authStore.tournamentRole(t.id);
+  if (role === 'scorekeeper') return { label: 'Score matches', to: `/tournaments/${t.id}/matches` };
+  if (role === 'checkin') return { label: 'Check in players', to: `/tournaments/${t.id}/checkin` };
+  return { label: 'View', to: `/tournaments/${t.id}/bracket` };
+};
+
 const greeting = computed((): string => {
   const name = authStore.currentUser?.displayName?.split(' ')[0] ?? 'there';
   const hour = new Date().getHours();
@@ -38,70 +65,25 @@ const greeting = computed((): string => {
   return `Good evening, ${name}`;
 });
 
-onMounted(load);
+/** A volunteer with one live tournament lands on their task (#248): the match list or check-in. */
+const landVolunteer = async (): Promise<void> => {
+  if (authStore.isOrganizer || authStore.isSuperAdmin || activeTournaments.value.length !== 1) return;
+  const action = actionFor(activeTournaments.value[0]);
+  if (action.label !== 'View') await router.replace(action.to);
+};
+
+onMounted(async () => {
+  await load();
+  await landVolunteer();
+});
 </script>
 
 <template>
-  <!-- Dark header -->
-  <div style="background:#0F172A;padding:24px 24px 0;">
-    <div class="d-flex align-center ga-3 mb-4">
-      <div
-        style="width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#1D4ED8,#D97706);
-               display:flex;align-items:center;justify-content:center;color:white;flex-shrink:0;"
-      >
-        <v-icon size="22">
-          mdi-view-dashboard-variant
-        </v-icon>
-      </div>
-      <div>
-        <div style="font-size:18px;font-weight:800;color:white;">
-          {{ greeting }}
-        </div>
-        <div style="font-size:12px;color:#64748b;">
-          CourtMastr Dashboard
-        </div>
-      </div>
-    </div>
-    <!-- Stats bar -->
-    <div
-      style="background:#1E293B;border-radius:10px 10px 0 0;display:grid;grid-template-columns:repeat(4,1fr);"
-    >
-      <div style="padding:12px;text-align:center;border-right:1px solid #334155;">
-        <div style="font-size:20px;font-weight:800;color:#F59E0B;">
-          {{ activeTournaments.length }}
-        </div>
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;">
-          Live
-        </div>
-      </div>
-      <div style="padding:12px;text-align:center;border-right:1px solid #334155;">
-        <div style="font-size:20px;font-weight:800;color:#F59E0B;">
-          {{ upcomingTournaments.length }}
-        </div>
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;">
-          Upcoming
-        </div>
-      </div>
-      <div style="padding:12px;text-align:center;border-right:1px solid #334155;">
-        <div style="font-size:20px;font-weight:800;color:#F59E0B;">
-          {{ dashboardStore.pendingRegistrationCount }}
-        </div>
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;">
-          Pending Regs
-        </div>
-      </div>
-      <div style="padding:12px;text-align:center;">
-        <div style="font-size:20px;font-weight:800;color:#F59E0B;">
-          {{ dashboardStore.totalPlayerCount }}
-        </div>
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;">
-          Players
-        </div>
-      </div>
-    </div>
-  </div>
+  <v-container class="org-dashboard pa-4">
+    <h1 class="text-h5 font-weight-bold mb-3">
+      {{ greeting }}
+    </h1>
 
-  <v-container class="pa-4">
     <v-progress-circular
       v-if="loading"
       indeterminate
@@ -109,43 +91,116 @@ onMounted(load);
       class="d-block mx-auto my-8"
     />
 
+    <!-- Player: their entries -->
+    <template v-else-if="isPlayerOnly">
+      <div class="org-dashboard__section-title">
+        My registrations
+      </div>
+      <v-card
+        v-for="t in myRegistrations.items.value"
+        :key="t.tournamentId"
+        class="org-dashboard__row mb-2"
+        elevation="0"
+        data-testid="my-registration"
+      >
+        <div class="flex-grow-1 min-width-0">
+          <div class="org-dashboard__row-title">
+            {{ t.tournamentName }}
+          </div>
+          <div class="org-dashboard__row-meta">
+            <span
+              v-for="(e, i) in t.entries"
+              :key="e.id"
+            >{{ i > 0 ? ' · ' : '' }}{{ e.categoryName }} ({{ registrationStatusLabel(e.status) }})</span>
+          </div>
+        </div>
+        <v-btn
+          v-if="t.slug"
+          :to="`/t/${t.slug}`"
+          size="small"
+          variant="tonal"
+        >
+          View
+        </v-btn>
+      </v-card>
+      <div
+        v-if="myRegistrations.items.value.length === 0"
+        class="text-center py-8 text-medium-emphasis"
+      >
+        <v-icon
+          size="48"
+          class="mb-4"
+        >
+          mdi-calendar-blank-outline
+        </v-icon>
+        <p class="mb-0">
+          You have no registrations yet. Use the registration link from your club or organizer to enter a tournament.
+        </p>
+      </div>
+    </template>
+
     <template v-else>
+      <div class="d-flex flex-wrap ga-2 mb-5">
+        <v-chip
+          variant="outlined"
+          size="small"
+        >
+          {{ activeTournaments.length }} live
+        </v-chip>
+        <v-chip
+          variant="outlined"
+          size="small"
+        >
+          {{ upcomingTournaments.length }} upcoming
+        </v-chip>
+        <v-chip
+          v-if="authStore.isOrganizer"
+          variant="outlined"
+          size="small"
+        >
+          {{ dashboardStore.pendingRegistrationCount }} pending entries
+        </v-chip>
+        <v-chip
+          v-if="authStore.isOrganizer"
+          variant="outlined"
+          size="small"
+        >
+          {{ dashboardStore.totalPlayerCount }} players
+        </v-chip>
+      </div>
+
       <!-- Live tournaments -->
       <div
         v-if="activeTournaments.length > 0"
         class="mb-6"
       >
-        <div class="d-flex align-center ga-2 mb-3">
-          <span
-            style="width:8px;height:8px;border-radius:50%;background:#16A34A;display:inline-block;
-                   animation:pulse 1.5s infinite;"
-          />
-          <span style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748b;">Live Now</span>
+        <div class="org-dashboard__section-title">
+          <span class="org-dashboard__live-dot" />
+          Live now
         </div>
-        <div
+        <v-card
           v-for="t in activeTournaments"
           :key="t.id"
-          style="background:white;border-left:3px solid #16A34A;border-radius:0 8px 8px 0;
-                 padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
-                 justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);"
+          class="org-dashboard__row mb-2"
+          elevation="0"
         >
-          <div>
-            <div style="font-size:14px;font-weight:600;color:#0F172A;">
+          <div class="flex-grow-1 min-width-0">
+            <div class="org-dashboard__row-title">
               {{ t.name }}
             </div>
-            <div style="font-size:12px;color:#64748b;">
-              {{ t.sport ?? '—' }} · {{ t.location ?? 'No location' }}
+            <div class="org-dashboard__row-meta">
+              {{ t.location ?? 'No location' }}
             </div>
           </div>
           <v-btn
-            :to="`/tournaments/${t.id}`"
+            :to="actionFor(t).to"
             size="small"
             variant="tonal"
             color="success"
           >
-            Manage
+            {{ actionFor(t).label }}
           </v-btn>
-        </div>
+        </v-card>
       </div>
 
       <!-- Upcoming tournaments -->
@@ -153,40 +208,42 @@ onMounted(load);
         v-if="upcomingTournaments.length > 0"
         class="mb-6"
       >
-        <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:12px;">
+        <div class="org-dashboard__section-title">
           Upcoming
         </div>
-        <div
+        <v-card
           v-for="t in upcomingTournaments"
           :key="t.id"
-          style="background:white;border-left:3px solid #1D4ED8;border-radius:0 8px 8px 0;
-                 padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
-                 justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);"
+          class="org-dashboard__row mb-2"
+          elevation="0"
         >
-          <div>
-            <div style="font-size:14px;font-weight:600;color:#0F172A;">
+          <div class="flex-grow-1 min-width-0">
+            <div class="org-dashboard__row-title">
               {{ t.name }}
             </div>
-            <div style="font-size:12px;color:#64748b;">
-              {{ t.sport ?? '—' }} · {{ t.status }}
+            <div class="org-dashboard__row-meta">
+              {{ tournamentStatusLabel(t.status) }}
             </div>
           </div>
           <v-btn
-            :to="`/tournaments/${t.id}`"
+            :to="actionFor(t).to"
             size="small"
             variant="text"
           >
-            View
+            {{ actionFor(t).label }}
           </v-btn>
-        </div>
+        </v-card>
       </div>
 
       <!-- Recent activity -->
       <div v-if="dashboardStore.recentActivity.length > 0">
-        <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:12px;">
-          Recent Activity
+        <div class="org-dashboard__section-title">
+          Recent activity
         </div>
-        <v-card>
+        <v-card
+          variant="outlined"
+          class="org-dashboard__activity"
+        >
           <v-list
             lines="one"
             density="compact"
@@ -214,7 +271,9 @@ onMounted(load);
           mdi-calendar-blank-outline
         </v-icon>
         <p>
-          No tournaments yet. <v-btn
+          No tournaments yet.
+          <v-btn
+            v-if="authStore.isOrganizer"
             to="/tournaments/create"
             variant="text"
             color="primary"
@@ -229,8 +288,50 @@ onMounted(load);
 </template>
 
 <style scoped>
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
+.org-dashboard {
+  max-width: 960px;
+}
+
+.org-dashboard__section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgba(var(--v-theme-on-surface), 0.64);
+}
+
+.org-dashboard__live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-success));
+}
+
+.org-dashboard__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border-radius: 8px;
+  background: rgb(var(--v-theme-surface));
+}
+
+.org-dashboard__row-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.org-dashboard__row-meta {
+  font-size: 12px;
+  color: rgba(var(--v-theme-on-surface), 0.64);
+}
+
+.org-dashboard__activity {
+  border-radius: 8px;
 }
 </style>

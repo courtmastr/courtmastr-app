@@ -62,7 +62,7 @@ function formatDate(date: Date): string {
     <!-- Header -->
     <v-row class="mb-4">
       <v-col>
-        <div class="d-flex align-center justify-space-between">
+        <div class="d-flex align-center justify-space-between flex-wrap ga-3">
           <div>
             <h1 class="text-h4 font-weight-bold d-flex align-center ga-2">
               <v-icon
@@ -107,8 +107,10 @@ function formatDate(date: Date): string {
         <EmptyState
           icon="mdi-trophy-outline"
           title="No tournaments yet"
-          :message="isAdmin ? 'Create your first tournament to get started.' : 'Check back later for upcoming tournaments.'"
-          :action="isAdmin ? { label: 'Create Tournament', handler: () => router.push('/tournaments/create') } : undefined"
+          :message="isAdmin ? 'Create your first tournament to get started.' : 'Tournaments you help run appear here. Your own entries are on your dashboard.'"
+          :action="isAdmin
+            ? { label: 'Create Tournament', handler: () => router.push('/tournaments/create') }
+            : { label: 'My registrations', handler: () => router.push('/dashboard') }"
         />
       </v-col>
     </v-row>

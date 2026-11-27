@@ -1,5 +1,23 @@
 <template>
-  <div class="breadcrumb-container pa-4">
+  <!-- Under 600 px: a back arrow and the current page on one line (#249). One crumb alone is not shown. -->
+  <div
+    v-if="isPhone && breadcrumbItems.length > 1"
+    class="breadcrumb-compact"
+    data-testid="breadcrumb-compact"
+  >
+    <v-btn
+      icon="mdi-arrow-left"
+      variant="text"
+      size="small"
+      :to="parentItem?.to"
+      :aria-label="`Back to ${parentItem?.title ?? 'previous page'}`"
+    />
+    <span class="breadcrumb-compact__title">{{ currentItem?.title }}</span>
+  </div>
+  <div
+    v-else-if="breadcrumbItems.length > 1"
+    class="breadcrumb-container pa-4"
+  >
     <v-breadcrumbs
       :items="breadcrumbItems"
       divider="/"
@@ -27,6 +45,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useTournamentStore } from '@/stores/tournaments';
 import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
 
@@ -37,6 +56,7 @@ interface BreadcrumbItem {
 }
 
 const route = useRoute();
+const { xs: isPhone } = useDisplay();
 const tournamentStore = useTournamentStore();
 
 const getBreadcrumbIcon = (item: unknown): string | undefined => {
@@ -189,9 +209,29 @@ const breadcrumbItems = computed<BreadcrumbItem[]>(() => {
 
   return breadcrumbs;
 });
+
+const currentItem = computed<BreadcrumbItem | undefined>(() => breadcrumbItems.value[breadcrumbItems.value.length - 1]);
+const parentItem = computed<BreadcrumbItem | undefined>(() => breadcrumbItems.value[breadcrumbItems.value.length - 2]);
 </script>
 
 <style scoped>
+.breadcrumb-compact {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+
+.breadcrumb-compact__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
 .breadcrumb-container {
   padding: 16px 0;
   border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.1);

@@ -14,6 +14,7 @@ import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
 import { getGamesNeeded, resolveMatchScoringConfig, validateCompletedGameScore } from '@courtmastr/domain';
 import ScoreCorrectionDialog from '../components/ScoreCorrectionDialog.vue';
+import { matchStatusLabel } from '@/constants/statusLabels';
 
 const route = useRoute();
 const router = useRouter();
@@ -649,7 +650,7 @@ const goBack = (): void => {
                   size="small"
                   class="scoring-shell__status-chip"
                 >
-                  {{ match.status }}
+                  {{ matchStatusLabel(match.status) }}
                 </v-chip>
               </div>
             </div>
@@ -1346,7 +1347,6 @@ const goBack = (): void => {
 }
 
 .scoring-shell__status-chip {
-  text-transform: capitalize;
   letter-spacing: 0.03em;
 }
 

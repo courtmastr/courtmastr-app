@@ -8,6 +8,7 @@ import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import type { Match } from '@/types';
 import html2canvas from 'html2canvas';
 import { logger } from '@/utils/logger';
+import { matchStatusLabel } from '@/constants/statusLabels';
 
 const props = defineProps<{
   tournamentId: string;
@@ -375,7 +376,7 @@ async function downloadBracket() {
                           size="x-small"
                           class="ml-1"
                         >
-                          {{ match.status }}
+                          {{ matchStatusLabel(match.status) }}
                         </v-chip>
                       </div>
                       <div
@@ -452,7 +453,7 @@ async function downloadBracket() {
                           size="x-small"
                           class="ml-1"
                         >
-                          {{ match.status }}
+                          {{ matchStatusLabel(match.status) }}
                         </v-chip>
                       </div>
                       <div
@@ -518,7 +519,7 @@ async function downloadBracket() {
                         size="x-small"
                         class="ml-1"
                       >
-                        {{ match.status }}
+                        {{ matchStatusLabel(match.status) }}
                       </v-chip>
                     </div>
                     <div

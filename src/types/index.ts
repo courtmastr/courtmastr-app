@@ -378,7 +378,7 @@ export const FORMAT_LABELS: Record<TournamentFormat, string> = {
 export const TOURNAMENT_STATUS_LABELS: Record<TournamentStatus, string> = {
   'draft': 'Draft',
   'registration': 'Registration Open',
-  'active': 'Active',
+  'active': 'Live',
   'completed': 'Completed',
   'cancelled': 'Cancelled',
 };
