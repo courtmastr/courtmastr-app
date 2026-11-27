@@ -6879,3 +6879,11 @@ const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u
 **Correct pattern:** `NetworkFirst` with `networkTimeoutSeconds`. Keep cache-first strategies for immutable assets only.
 
 **Detection:** `grep -n "StaleWhileRevalidate" vite.config.ts`
+
+### CP-150: A Read Behind a Timed-Out NetworkFirst Rule Must Say It Came From the Cache
+
+**Anti-pattern:** `handler: 'NetworkFirst', options: { networkTimeoutSeconds: 3 }` on a read whose `version` or `lastSeq` feeds If-Match or seq numbering. On slow Wi-Fi the page gets the cached copy as if it were fresh, and the refetch after a 412 gets the same stale copy.
+
+**Correct pattern:** a `cachedResponseWillBeUsed` plugin marks cached answers (`x-cm-from-cache: 1`) and returns `null` for `request.cache === 'no-store'`. The store records the flag. Before the first command, and always after a 412, it re-reads with `fetchMatch(..., { fresh: true })`. If that fails it keeps the held copy and queues offline as before.
+
+**Detection:** `grep -rn "isStaleVersion(err)" -A2 src/stores | grep "fetchMatch(" | grep -v "fresh: true"`

@@ -122,13 +122,13 @@ export const useScoringStore = defineStore('scoring', () => {
         toast('warning', `Score changed on another device; showing the latest score. ${info.dropped} point${info.dropped === 1 ? '' : 's'} not applied.`);
         if (info.match) matchStore.applyServerMatch(info.match);
         const current = matchStore.findMatch(matchId);
-        if (current) void matchStore.fetchMatch(current.tournamentId, matchId, undefined, undefined, { setCurrent: false });
+        if (current) void matchStore.fetchMatch(current.tournamentId, matchId, undefined, undefined, { setCurrent: false, fresh: true });
         matchStore.refreshOverlay(matchId);
       },
       onRejected: (event, info) => {
         logger.warn('Score point rejected', { matchId: event.matchId, code: info.code });
         toast('error', info.code === 'MATCH_FINAL' ? 'This match is already final; the point was not recorded.' : `Point not recorded: ${info.message}`);
-        void matchStore.fetchMatch(event.tournamentId, event.matchId, undefined, undefined, { setCurrent: false });
+        void matchStore.fetchMatch(event.tournamentId, event.matchId, undefined, undefined, { setCurrent: false, fresh: true });
         matchStore.refreshOverlay(event.matchId);
       },
       onAuthRequired: (message, tournamentId) => {
@@ -179,13 +179,35 @@ export const useScoringStore = defineStore('scoring', () => {
 
   // --- Helpers ---
 
+  // C-10: a copy the service worker answered from its cache (slow or no network) may be stale; its version and
+  // lastSeq would give the first tap a SEQ_CONFLICT and the first command a 412. While online, the first tap or
+  // command re-reads it once past the cache; if that fails (offline, timeout) scoring goes on with the held copy.
+  const freshChecked = new WeakSet<Match>();
+  const freshReads = new Map<string, Promise<void>>();
+  const isOnline = (): boolean => typeof navigator === 'undefined' || navigator.onLine !== false;
+
+  const refreshIfServedFromCache = async (tournamentId: string, matchId: string, held: Match): Promise<Match> => {
+    let read = freshReads.get(matchId);
+    if (!read) {
+      if (!matchStore.isServedFromCache(matchId) || freshChecked.has(held) || !isOnline()) return held;
+      freshChecked.add(held);
+      read = matchStore.fetchMatch(tournamentId, matchId, undefined, undefined, { setCurrent: false, fresh: true }).finally(() => {
+        freshReads.delete(matchId);
+      });
+      freshReads.set(matchId, read);
+    }
+    await read;
+    return matchStore.serverMatch(matchId) ?? held;
+  };
+
   const ensureMatch = async (tournamentId: string, matchId: string): Promise<Match> => {
-    const held = matchStore.serverMatch(matchId);
-    if (held && typeof held.version === 'number') return held;
-    await matchStore.fetchMatch(tournamentId, matchId);
-    const fetched = matchStore.serverMatch(matchId);
-    if (!fetched) throw new Error('Match not found');
-    return fetched;
+    let held = matchStore.serverMatch(matchId);
+    if (!held || typeof held.version !== 'number') {
+      await matchStore.fetchMatch(tournamentId, matchId);
+      held = matchStore.serverMatch(matchId);
+      if (!held) throw new Error('Match not found');
+    }
+    return refreshIfServedFromCache(tournamentId, matchId, held);
   };
 
   /**
@@ -227,7 +249,8 @@ export const useScoringStore = defineStore('scoring', () => {
         result = await run(match.version as number, headers);
       } catch (err) {
         if (!isStaleVersion(err)) throw err;
-        await matchStore.fetchMatch(tournamentId, matchId);
+        // C-10: past the service worker's cache, or the retry would take the same stale version again.
+        await matchStore.fetchMatch(tournamentId, matchId, undefined, undefined, { fresh: true });
         const fresh = matchStore.serverMatch(matchId);
         if (!fresh || typeof fresh.version !== 'number') throw err;
         result = await run(fresh.version, headers);

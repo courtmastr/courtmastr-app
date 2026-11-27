@@ -151,7 +151,19 @@ export interface CallOptions {
   readonly toast?: boolean | string;
   /** Statuses that are an expected outcome for this call: no toast and no error log (the error is still thrown). */
   readonly quietStatuses?: readonly number[];
+  /** Called with the HTTP response of a successful answer (e.g. to read a header the data does not carry). */
+  readonly onResponse?: (response: Response) => void;
 }
+
+/**
+ * C-10: the header the service worker's `scorer-match` rule (vite.config.ts) adds to an answer it served from its
+ * cache instead of the network. Such a copy may be stale; the scoring store re-reads it with `cache: 'no-store'`.
+ */
+export const SW_CACHE_HEADER = 'x-cm-from-cache';
+
+/** True when the service worker answered from its cache (see SW_CACHE_HEADER). */
+export const servedFromSwCache = (response: Pick<Response, 'headers'> | undefined): boolean =>
+  response?.headers?.get(SW_CACHE_HEADER) === '1';
 
 interface FetchResult<T> {
   data?: T;
@@ -206,6 +218,7 @@ export const call = async <T>(request: Promise<FetchResult<T>>, options: CallOpt
     report(error, options);
     throw error;
   }
+  options.onResponse?.(result.response);
   return result.data as T;
 };
 

@@ -15,6 +15,22 @@ const apiProxy = {
   '/ws': { target: apiProxyTarget, changeOrigin: true, ws: true },
 };
 
+/**
+ * C-10: Workbox plugin of the `scorer-match` rule. A copy served from the cache (network slower than 3 s, or offline)
+ * carries `x-cm-from-cache: 1` (SW_CACHE_HEADER in src/services/api.ts) so the scoring store knows it may be stale.
+ * A `cache: 'no-store'` read (the store's re-read past the cache) is never answered from the cache: it waits for the
+ * network and fails offline; its network answer still refreshes the cache for an offline reload.
+ * generateSW serialises this object with its source text, so the function must not use anything outside its body.
+ */
+export const scorerMatchCachePlugin = {
+  cachedResponseWillBeUsed: async ({ request, cachedResponse }: { request: Request; cachedResponse?: Response }): Promise<Response | null> => {
+    if (!cachedResponse || request.cache === 'no-store') return null;
+    const headers = new Headers(cachedResponse.headers);
+    headers.set('x-cm-from-cache', '1');
+    return new Response(cachedResponse.body, { status: cachedResponse.status, statusText: cachedResponse.statusText, headers });
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig({
   define: {
@@ -89,7 +105,12 @@ export default defineConfig({
             // The scorer's match: last known state when the court has no signal.
             urlPattern: ({ url }) => /^\/v1\/tournaments\/[^/]+\/matches\/[^/]+$/.test(url.pathname),
             handler: 'NetworkFirst',
-            options: { cacheName: 'scorer-match', networkTimeoutSeconds: 3, expiration: { maxEntries: 50, maxAgeSeconds: 24 * 60 * 60 } },
+            options: {
+              cacheName: 'scorer-match',
+              networkTimeoutSeconds: 3,
+              expiration: { maxEntries: 50, maxAgeSeconds: 24 * 60 * 60 },
+              plugins: [scorerMatchCachePlugin],
+            },
           },
         ],
       },
