@@ -88,7 +88,8 @@ curl -s "$CM/orgs/$ORG/external-refs/tournament/courtreserve/evt-77" -H "Authori
 ```
 
 Entity types: `tournament`, `court`, `registration`, `player`. External IDs are unique per organization, entity
-type and system. Courts and tournaments take `externalRefs` when you create them.
+type and system. Court IDs are unique per tournament, so every event can use your facility's court IDs; look a
+court up with `?tournamentId=$T`. Courts and tournaments take `externalRefs` when you create them.
 
 ## Keeping in sync without webhooks
 

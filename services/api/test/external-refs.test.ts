@@ -65,19 +65,34 @@ describe('external IDs on tournaments and courts (INT-03)', () => {
     const courtA = await h.call<{ id: string; externalRefs: unknown }>('POST', `/v1/tournaments/${tournamentA}/courts`, { token: writeA.token, body: { name: 'Court 1', number: 1, externalRefs: [ref('court-1')] } });
     expect(courtA.status).toBe(201);
     expect(courtA.body.externalRefs).toEqual([ref('court-1')]);
-    const resolved = await h.call<{ entityId: string; tournamentId: string }>('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-1`, { token: readA.token });
+    const resolved = await h.call<{ entityId: string; tournamentId: string }>('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-1?tournamentId=${tournamentA}`, { token: readA.token });
     expect(resolved.body).toMatchObject({ entityId: courtA.body.id, tournamentId: tournamentA });
     // A key of org A cannot look up org B.
-    expect((await h.call('GET', `/v1/orgs/${orgB}/external-refs/court/courtreserve/court-1`, { token: readA.token })).status).toBe(403);
+    expect((await h.call('GET', `/v1/orgs/${orgB}/external-refs/court/courtreserve/court-1?tournamentId=${tB}`, { token: readA.token })).status).toBe(403);
+  });
+
+  it('lets each of a club\'s events carry the same facility court IDs (ARCH-06)', async () => {
+    const t2 = (await h.tournament(adminA, orgA)).id;
+    const first = await h.call<{ id: string }>('POST', `/v1/tournaments/${tournamentA}/courts`, { token: writeA.token, body: { name: 'Court 5', number: 5, externalRefs: [ref('court-5')] } });
+    const second = await h.call<{ id: string }>('POST', `/v1/tournaments/${t2}/courts`, { token: writeA.token, body: { name: 'Court 5', number: 5, externalRefs: [ref('court-5')] } });
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const again = await h.call<{ code: string }>('POST', `/v1/tournaments/${t2}/courts`, { token: writeA.token, body: { name: 'Court 5b', number: 6, externalRefs: [ref('court-5')] } });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('EXTERNAL_REF_TAKEN');
+    const lookup = await h.call<{ entityId: string }>('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-5?tournamentId=${t2}`, { token: readA.token });
+    expect(lookup.body.entityId).toBe(second.body.id);
+    const noTournament = await h.call<{ code: string }>('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-5`, { token: readA.token });
+    expect(noTournament.status).toBe(422);
+    expect(noTournament.body.code).toBe('TOURNAMENT_REQUIRED');
   });
 
   it('frees a ref when its record is deleted (lookup 404, the ref can be reused)', async () => {
     const court = await h.call<{ id: string }>('POST', `/v1/tournaments/${tournamentA}/courts`, { token: writeA.token, body: { name: 'Court 9', number: 9, externalRefs: [ref('court-9')] } });
     expect((await h.call('DELETE', `/v1/tournaments/${tournamentA}/courts/${court.body.id}`, { token: writeA.token })).status).toBe(204);
-    expect((await h.call('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-9`, { token: readA.token })).status).toBe(404);
+    expect((await h.call('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-9?tournamentId=${tournamentA}`, { token: readA.token })).status).toBe(404);
     const reused = await h.call<{ id: string }>('POST', `/v1/tournaments/${tournamentA}/courts`, { token: writeA.token, body: { name: 'Court 9b', number: 10, externalRefs: [ref('court-9')] } });
     expect(reused.status).toBe(201);
-    const resolved = await h.call<{ entityId: string }>('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-9`, { token: readA.token });
+    const resolved = await h.call<{ entityId: string }>('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/court-9?tournamentId=${tournamentA}`, { token: readA.token });
     expect(resolved.body.entityId).toBe(reused.body.id);
   });
 
@@ -87,7 +102,7 @@ describe('external IDs on tournaments and courts (INT-03)', () => {
     expect(dup.body.code).toBe('DUPLICATE_EXTERNAL_SYSTEM');
     expect((await h.call('POST', `/v1/tournaments/${tournamentA}/courts`, { token: writeA.token, body: { name: 'C', number: 3, externalRefs: [{ system: 'Court#Reserve', externalId: 'x' }] } })).status).toBe(400);
     expect((await h.call('POST', `/v1/tournaments/${tournamentA}/courts`, { token: writeA.token, body: { name: 'C', number: 3, externalRefs: [ref('a#b')] } })).status).toBe(400);
-    expect((await h.call('GET', `/v1/orgs/${orgA}/external-refs/court/courtreserve/a%23b`, { token: readA.token })).status).toBe(400);
+    expect((await h.call('GET', `/v1/orgs/${orgA}/external-refs/tournament/courtreserve/a%23b`, { token: readA.token })).status).toBe(400);
   });
 });
 

@@ -219,11 +219,13 @@ export const keys = {
   partnerUsagePrefix: 'USAGE#',
   /**
    * ExternalRefClaim (INT-03): one partner ID of one record, unique per (org, entity type, system, external id). Holds
-   * the CourtMastr id it names; written with attribute_not_exists, or over a claim whose record was deleted.
+   * the CourtMastr id it names; written with attribute_not_exists, or over a claim whose record was deleted. Courts
+   * are tournament records naming a physical court, so a court claim is unique per tournament (ARCH-06):
+   * `court#<t>#<system>#<externalId>`.
    */
-  externalRef: (o: string, entityType: ExternalEntityKey, system: string, externalId: string): TableKey => ({
+  externalRef: (o: string, entityType: ExternalEntityKey, system: string, externalId: string, tournamentId?: string): TableKey => ({
     PK: `ORG#${id(o)}#XREF`,
-    SK: `${externalEntity(entityType)}#${externalSystem(system)}#${externalIdPart(externalId)}`,
+    SK: `${externalEntity(entityType)}#${tournamentId !== undefined ? `${id(tournamentId)}#` : ''}${externalSystem(system)}#${externalIdPart(externalId)}`,
   }),
 
   // ---- platform

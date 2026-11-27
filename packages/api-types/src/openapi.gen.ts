@@ -455,7 +455,7 @@ export interface paths {
         };
         /**
          * Find a CourtMastr record by a partner's external ID
-         * @description Resolves `(entityType, system, externalId)` inside one organization to the CourtMastr ID (INT-03). External IDs are unique per organization, entity type and system. A reference whose record was deleted answers 404.
+         * @description Resolves `(entityType, system, externalId)` inside one organization to the CourtMastr ID (INT-03). External IDs are unique per organization, entity type and system, except court IDs, which are unique per tournament because a club's events reuse the same physical courts; a court lookup needs `tournamentId` (422 TOURNAMENT_REQUIRED). A reference whose record was deleted answers 404.
          */
         get: operations["resolveExternalRef"];
         put?: never;
@@ -6532,7 +6532,10 @@ export interface operations {
     };
     resolveExternalRef: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Required for `court`; ignored for other entity types. */
+                tournamentId?: components["schemas"]["Id"];
+            };
             header?: never;
             path: {
                 orgId: components["parameters"]["OrgId"];
@@ -6557,6 +6560,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableContent"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

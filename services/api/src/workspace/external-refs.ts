@@ -1,5 +1,5 @@
 // External IDs (INT-03): a partner system's own ID for a CourtMastr record, unique per (org, entity type, system,
-// external id). Each ref is an ExternalRefClaim item `ORG#o#XREF / <type>#<system>#<externalId>` naming the record.
+// external id); a court's is unique per tournament instead, since a club's events reuse the same physical courts. Each ref is an ExternalRefClaim item `ORG#o#XREF / <type>#<system>#<externalId>` naming the record.
 // Claims are written in the record's own create transaction. A claim whose record was deleted is stale: lookups
 // answer 404 for it and a new record may take it over (the overwrite is conditioned on the stale target).
 import type { Schema } from '@courtmastr/api-types';
@@ -33,8 +33,12 @@ export const assertDistinctSystems = (refs: readonly ExternalRef[] | undefined):
   if (systems.size !== refs.length) throw errors.unprocessable('DUPLICATE_EXTERNAL_SYSTEM', 'A record has at most one external ID per system.');
 };
 
-const readClaim = async (ctx: RequestContext, orgId: string, entityType: ExternalEntityType, ref: ExternalRef): Promise<ClaimItem | null> => {
-  const item = await ctx.deps.table.get(keys.externalRef(orgId, entityType, ref.system, ref.externalId), { consistent: true });
+/** The claim key: a court claim is scoped by its tournament (ARCH-06); other types are unique per org. */
+const claimKey = (orgId: string, entityType: ExternalEntityType, ref: ExternalRef, tournamentId: string | undefined) =>
+  keys.externalRef(orgId, entityType, ref.system, ref.externalId, entityType === 'court' ? tournamentId : undefined);
+
+const readClaim = async (ctx: RequestContext, orgId: string, entityType: ExternalEntityType, ref: ExternalRef, tournamentId?: string): Promise<ClaimItem | null> => {
+  const item = await ctx.deps.table.get(claimKey(orgId, entityType, ref, tournamentId), { consistent: true });
   return item ? (item as unknown as ClaimItem) : null;
 };
 
@@ -54,9 +58,15 @@ const targetExists = async (ctx: RequestContext, claim: ExternalRefTargetRecord)
   }
 };
 
-/** The live claim of a ref, or null when there is none or its record was deleted. */
-export const liveClaim = async (ctx: RequestContext, orgId: string, entityType: ExternalEntityType, ref: ExternalRef): Promise<ExternalRefTargetRecord | null> => {
-  const claim = await readClaim(ctx, orgId, entityType, ref);
+/** The live claim of a ref, or null when there is none or its record was deleted. A court ref needs its tournament. */
+export const liveClaim = async (
+  ctx: RequestContext,
+  orgId: string,
+  entityType: ExternalEntityType,
+  ref: ExternalRef,
+  tournamentId?: string,
+): Promise<ExternalRefTargetRecord | null> => {
+  const claim = await readClaim(ctx, orgId, entityType, ref, tournamentId);
   if (!claim) return null;
   return (await targetExists(ctx, claim)) ? { entityType: claim.entityType, entityId: claim.entityId, ...(claim.tournamentId ? { tournamentId: claim.tournamentId } : {}) } : null;
 };
@@ -75,7 +85,7 @@ export const prepareClaims = async (
   assertDistinctSystems(refs);
   const puts: { previous: string | null; ref: ExternalRef }[] = [];
   for (const ref of refs) {
-    const existing = await readClaim(ctx, orgId, target.entityType, ref);
+    const existing = await readClaim(ctx, orgId, target.entityType, ref, target.tournamentId);
     if (existing && existing.entityId !== target.entityId && (await targetExists(ctx, existing))) throw refTaken(ref);
     puts.push({ ref, previous: existing ? existing.entityId : null });
   }
@@ -100,7 +110,7 @@ export const addClaimPut = (
 ): void => {
   const item: Item = {
     ...extra,
-    ...keys.externalRef(orgId, target.entityType, ref.system, ref.externalId),
+    ...claimKey(orgId, target.entityType, ref, target.tournamentId),
     type: 'ExternalRefClaim',
     orgId,
     system: ref.system,

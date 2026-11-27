@@ -1448,7 +1448,9 @@ paths:
       operationId: resolveExternalRef
       summary: Find a CourtMastr record by a partner's external ID
       description: Resolves `(entityType, system, externalId)` inside one organization to the CourtMastr ID (INT-03). External IDs are
-        unique per organization, entity type and system. A reference whose record was deleted answers 404.
+        unique per organization, entity type and system, except court IDs, which are unique per tournament because a club's
+        events reuse the same physical courts; a court lookup needs `tournamentId` (422 TOURNAMENT_REQUIRED). A reference whose
+        record was deleted answers 404.
       tags:
       - Organizations
       security:
@@ -1478,6 +1480,11 @@ paths:
         required: true
         schema:
           $ref: '#/components/schemas/ExternalId'
+      - name: tournamentId
+        in: query
+        description: Required for `court`; ignored for other entity types.
+        schema:
+          $ref: '#/components/schemas/Id'
       responses:
         '200':
           description: OK
@@ -1485,6 +1492,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExternalRefTarget'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
