@@ -157,6 +157,7 @@ export const requestValidators = {
   reorderQueue: () => import('./validators/reorderQueue.gen.js'),
   reorderTournamentSponsors: () => import('./validators/reorderTournamentSponsors.gen.js'),
   replaceMatchScores: () => import('./validators/replaceMatchScores.gen.js'),
+  reportClientErrors: () => import('./validators/reportClientErrors.gen.js'),
   resetMatch: () => import('./validators/resetMatch.gen.js'),
   resetQueue: () => import('./validators/resetQueue.gen.js'),
   revokeVolunteerSessions: () => import('./validators/revokeVolunteerSessions.gen.js'),

@@ -88,7 +88,7 @@
     },
     "public": {
       "tag": "Public",
-      "operations": 7,
+      "operations": 8,
       "volunteerSession": false
     },
     "public-pages-admin": {
@@ -867,6 +867,12 @@
       "function": "players",
       "authorizer": "jwt",
       "publicWrite": false
+    },
+    "POST /public/client-errors": {
+      "operationId": "reportClientErrors",
+      "function": "public",
+      "authorizer": "none",
+      "publicWrite": true
     },
     "POST /public/reviews": {
       "operationId": "submitPublicReview",

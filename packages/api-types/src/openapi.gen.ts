@@ -2654,6 +2654,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/client-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report client-side errors (SPA telemetry)
+         * @description The SPA's structured logger batches its error entries here (at most 20 per call). Anonymous, because errors happen
+         *     before and after sign-in; nothing identifies the user. The handler masks emails and tokens in the free text, writes one
+         *     structured log line per entry (CloudWatch Logs, 14/30 days) and counts them in the `ClientError` metric. Nothing is stored
+         *     in the table. Rate limited per source IP; API Gateway also applies the unauthenticated-write route throttle.
+         */
+        post: operations["reportClientErrors"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4534,6 +4557,33 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        /** @description A batch of SPA log entries (POST /public/client-errors). No user identity; free text is redacted server-side. */
+        ClientErrorReport: {
+            /** @description SPA version (VITE_APP_VERSION). */
+            release?: string;
+            events: components["schemas"]["ClientErrorEvent"][];
+        };
+        ClientErrorEvent: {
+            /** @enum {string} */
+            level: "warn" | "error";
+            message: string;
+            errorName?: string;
+            stack?: string;
+            /** @description Matched router path pattern (for example /tournaments/:tournamentId/matches), never the query string or hash. */
+            route?: string;
+            /** @description HTTP status of a failed API call (0 for a network failure). */
+            status?: number;
+            /** @description Problem `code` of a failed API call. */
+            code?: string;
+            /** @description correlationId of the failed API call's problem response, to join the client entry with the server log. */
+            correlationId?: string;
+            /** Format: date-time */
+            occurredAt: string;
+        };
+        ClientErrorReceipt: {
+            /** @description Entries logged. */
+            accepted: number;
         };
         /** @description `source` is derived from the route and credential; tournamentName is looked up server-side. */
         SubmitReviewPayload: {
@@ -11722,6 +11772,33 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    reportClientErrors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientErrorReport"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientErrorReceipt"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

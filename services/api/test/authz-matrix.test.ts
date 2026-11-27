@@ -401,6 +401,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   listReviews: async () => ({ method: 'GET', path: '/v1/reviews' }),
   moderateReview: async () => ({ method: 'PATCH', path: '/v1/reviews/no-review', body: { status: 'approved' } }),
   submitPublicReview: async () => ({ method: 'POST', path: '/v1/public/reviews', body: { rating: 4, quote: 'Matrix review text.', displayName: 'Matrix' } }),
+  reportClientErrors: async () => ({ method: 'POST', path: '/v1/public/client-errors', body: { events: [{ level: 'error', message: 'Matrix client error', occurredAt: new Date().toISOString() }] } }),
   listPublicReviews: async () => ({ method: 'GET', path: '/v1/public/reviews' }),
   submitBugReport: async () => ({ method: 'POST', path: '/v1/bug-reports', body: { description: 'Matrix bug report text.' } }),
   listBugReports: async () => ({ method: 'GET', path: '/v1/bug-reports' }),
@@ -453,7 +454,7 @@ let fixture: Fixture;
 beforeAll(async () => {
   // Fixtures create many global players through findOrCreatePlayer and submit reviews and bug reports from one IP; the
   // limits themselves are covered in e5-players and e5-reviews-bugs.
-  h = await startHarness({ rateLimitOverrides: { findOrCreatePlayer: null, submitPublicReview: null, submitReview: null, submitBugReport: null } });
+  h = await startHarness({ rateLimitOverrides: { findOrCreatePlayer: null, submitPublicReview: null, reportClientErrors: null, submitReview: null, submitBugReport: null } });
   const names: UserPersona[] = ['stranger', 'platformAdmin', 'orgAdmin', 'orgOrganizer', 'otherOrgAdmin', 'tournamentOwner', 'otherTournamentOrganizer', 'scorekeeper', 'checkin'];
   const users = {} as Fixture['users'];
   for (const name of names) users[name] = await h.user(name, name === 'platformAdmin' ? { groups: ['admin'] } : {});

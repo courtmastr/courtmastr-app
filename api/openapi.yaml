@@ -8799,6 +8799,45 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /public/client-errors:
+    post:
+      operationId: reportClientErrors
+      summary: Report client-side errors (SPA telemetry)
+      tags:
+      - Public
+      description: |-
+        The SPA's structured logger batches its error entries here (at most 20 per call). Anonymous, because errors happen
+        before and after sign-in; nothing identifies the user. The handler masks emails and tokens in the free text, writes one
+        structured log line per entry (CloudWatch Logs, 14/30 days) and counts them in the `ClientError` metric. Nothing is stored
+        in the table. Rate limited per source IP; API Gateway also applies the unauthenticated-write route throttle.
+      security: []
+      x-courtmastr-authz:
+        anyOf:
+        - public
+        notes: Write-only telemetry; never read back through the API.
+      x-courtmastr-rate-limit:
+        key: ip
+        limit: 30
+        windowSeconds: 300
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientErrorReport'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientErrorReceipt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     cognitoJwt:
@@ -14342,6 +14381,79 @@ components:
         updatedAt:
           type: string
           format: date-time
+      additionalProperties: false
+    ClientErrorReport:
+      type: object
+      description: A batch of SPA log entries (POST /public/client-errors). No user identity; free text is redacted server-side.
+      required:
+      - events
+      properties:
+        release:
+          type: string
+          description: SPA version (VITE_APP_VERSION).
+          maxLength: 64
+          pattern: ^[A-Za-z0-9._+-]+$
+        events:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ClientErrorEvent'
+      additionalProperties: false
+    ClientErrorEvent:
+      type: object
+      required:
+      - level
+      - message
+      - occurredAt
+      properties:
+        level:
+          type: string
+          enum:
+          - warn
+          - error
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        errorName:
+          type: string
+          maxLength: 100
+        stack:
+          type: string
+          maxLength: 4000
+        route:
+          type: string
+          description: Matched router path pattern (for example /tournaments/:tournamentId/matches), never the query string or hash.
+          maxLength: 200
+        status:
+          type: integer
+          description: HTTP status of a failed API call (0 for a network failure).
+          minimum: 0
+          maximum: 599
+        code:
+          type: string
+          description: Problem `code` of a failed API call.
+          maxLength: 80
+          pattern: ^[A-Z0-9_]+$
+        correlationId:
+          type: string
+          description: correlationId of the failed API call's problem response, to join the client entry with the server log.
+          maxLength: 64
+          pattern: ^[A-Za-z0-9=_-]+$
+        occurredAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    ClientErrorReceipt:
+      type: object
+      required:
+      - accepted
+      properties:
+        accepted:
+          type: integer
+          minimum: 0
+          description: Entries logged.
       additionalProperties: false
     SubmitReviewPayload:
       type: object
