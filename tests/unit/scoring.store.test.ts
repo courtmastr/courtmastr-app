@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   calls: [] as Call[],
   handlers: new Map<string, (call: Call) => { status: number; body: unknown }>(),
   showToast: vi.fn(),
+  volunteer: { tokenFor: (): string | null => null, isVolunteerDevice: false, currentSession: null as { tournamentId: string } | null },
 }));
 
 const respond = async (method: string, path: string, init: Call['init']): Promise<unknown> => {
@@ -44,7 +45,7 @@ vi.mock('@/stores/notifications', () => ({
 }));
 
 vi.mock('@/stores/volunteerAccess', () => ({
-  useVolunteerAccessStore: () => ({ tokenFor: () => null, isVolunteerDevice: false, currentSession: null }),
+  useVolunteerAccessStore: () => api.volunteer,
 }));
 
 const apiMatch = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -84,6 +85,7 @@ describe('scoring store', () => {
     api.calls = [];
     api.handlers.clear();
     api.showToast.mockReset();
+    api.volunteer = { tokenFor: () => null, isVolunteerDevice: false, currentSession: null };
   });
 
   it('sends a tap as POST /points with seq = lastSeq + 1 and its own Idempotency-Key', async () => {
@@ -180,6 +182,20 @@ describe('scoring store', () => {
     expect(api.calls.filter((c) => c.path.endsWith('/points'))).toHaveLength(2);
   });
 
+  it('does not ask a PIN device for its PIN again when queued points of another tournament are refused (C-07)', async () => {
+    // The tablet is PIN-ed into tournament tB; the point left for t1 has no credential on this device.
+    api.volunteer = { tokenFor: () => null, isVolunteerDevice: true, currentSession: { tournamentId: 'tB' } };
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', () => problem(401, 'UNAUTHORIZED'));
+    const { scoringStore } = await setup();
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+    await vi.waitFor(() => expect(api.calls.filter((c) => c.path.endsWith('/points'))).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(scoringStore.sessionExpiredSignal).toBe(false);
+    expect(scoringStore.pendingCount('m1')).toBe(1);
+  });
+
   it('completes the game with If-Match and retries once with the fresh version after a 412', async () => {
     let attempts = 0;
     api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/games/complete', () => {
@@ -204,5 +220,59 @@ describe('scoring store', () => {
     await scoringStore.updateScore('t1', 'm1', 'participant1');
 
     expect(api.calls.filter((c) => c.path.endsWith('/points'))).toHaveLength(0);
+  });
+
+  it('takes a point past 21 when the category plays to 30 and the match carries no scoringConfig (C-05)', async () => {
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', (call) => ({
+      status: 200,
+      body: { match: apiMatch({ lastSeq: call.init.body?.seq, version: 10, scores: [{ gameNumber: 1, score1: 23, score2: 19, isComplete: false }] }) },
+    }));
+    const { matchStore, scoringStore } = await setup();
+    const { useTournamentStore } = await import('@/stores/tournaments');
+    const tournamentStore = useTournamentStore();
+    tournamentStore.currentTournament = { id: 't1', settings: { gamesPerMatch: 3, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 } } as never;
+    tournamentStore.categories = [{ id: 'c1', tournamentId: 't1', scoringOverrideEnabled: true, scoringConfig: { gamesPerMatch: 3, pointsToWin: 30, mustWinBy: 2, maxPoints: 30 } }] as never;
+    // A GET /matches/{id} answer or a realtime push: no scoringConfig on the match.
+    matchStore.applyServerMatch(apiMatch({ version: 9, scores: [{ gameNumber: 1, score1: 22, score2: 19, isComplete: false }] }) as never);
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+    await vi.waitFor(() => expect(scoringStore.pendingCount('m1')).toBe(0));
+
+    expect(api.calls.filter((c) => c.path.endsWith('/points'))).toHaveLength(1);
+  });
+
+  it('tells the scorer why a tap on a decided game is not taken (C-05)', async () => {
+    const { matchStore, scoringStore } = await setup();
+    matchStore.applyServerMatch(apiMatch({ version: 9, scores: [{ gameNumber: 1, score1: 21, score2: 10, isComplete: false }] }) as never);
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+
+    expect(api.showToast).toHaveBeenCalledWith('info', expect.stringContaining('Complete the game'));
+  });
+
+  it.each([
+    ['walkover', 'POST /tournaments/{tournamentId}/matches/{matchId}/walkover'],
+    ['manual scores', 'PUT /tournaments/{tournamentId}/matches/{matchId}/scores'],
+  ])('keeps queued points when the %s command fails, and drops them once it succeeds (C-06)', async (label, route) => {
+    // Offline: the point stays queued.
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', () => problem(503, 'UNAVAILABLE'));
+    let fail = true;
+    api.handlers.set(route, () => (fail ? problem(503, 'UNAVAILABLE') : { status: 200, body: { match: apiMatch({ status: 'completed', version: 5 }) } }));
+    const { scoringStore } = await setup();
+    const run = (): Promise<void> =>
+      label === 'walkover'
+        ? scoringStore.recordWalkover('t1', 'm1', 'r1')
+        : scoringStore.submitManualScores('t1', 'm1', [{ gameNumber: 1, score1: 21, score2: 10, isComplete: true }]);
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+    await vi.waitFor(() => expect(api.calls.filter((c) => c.path.endsWith('/points')).length).toBeGreaterThan(0));
+    expect(scoringStore.pendingCount('m1')).toBe(1);
+
+    await expect(run()).rejects.toThrow();
+    expect(scoringStore.pendingCount('m1')).toBe(1);
+
+    fail = false;
+    await run();
+    expect(scoringStore.pendingCount('m1')).toBe(0);
   });
 });
