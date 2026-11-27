@@ -67,6 +67,8 @@ jobs:
           printf 'Changed files:\n%s\n' "$changed_files"
 
           metadata_only_pattern='^(package\.json|package-lock\.json|docs/deployment/LAST_DEPLOY\.md|docs/releases/.*|docs/testing/TEST_CATALOG\.md|docs/testing/TEST_CATALOG\.html|docs/testing/test-run-summary\.json)$'
+          # infra/terraform/aws and scripts/aws count as full: the ci gate must run (a skipped gate reports success and
+          # would let a red terraform job merge), and the unit tests check the stack's schema and route files.
           ci_mode="skip"
 
           is_release_metadata_pr=false
@@ -86,7 +88,7 @@ jobs:
 
           if [[ ( "$is_release_metadata_pr" == "true" || "$is_release_metadata_push" == "true" ) && "$metadata_files_only" == "true" ]]; then
             ci_mode="metadata"
-          elif grep -qE '^(src/|functions/|public/|tests/|api/|packages/|services/|e2e/|scripts/api/|scripts/seed/|index\.html$|vite\.config\.|vitest\.config\.|playwright\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.|\.github/workflows/ci-cd\.yml$)' <<< "$changed_files"; then
+          elif grep -qE '^(src/|functions/|public/|tests/|api/|packages/|services/|e2e/|scripts/api/|scripts/seed/|scripts/aws/|infra/terraform/aws/|index\.html$|vite\.config\.|vitest\.config\.|playwright\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.|\.github/workflows/ci-cd\.yml$)' <<< "$changed_files"; then
             ci_mode="full"
           fi
 
