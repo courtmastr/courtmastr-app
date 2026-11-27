@@ -5,8 +5,11 @@ import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import type { CategoryRecord, RegistrationRecord, TournamentPlayerRecord } from '../data/repositories';
 import type { TournamentRecord } from '../data/repositories/tournaments';
+import { keys } from '../data/keys';
+import { transaction } from '../data/transaction';
 import { errors } from '../http/problem';
-import { normalizeEmailAddress, searchText } from './common';
+import { normalizeEmailAddress, searchText, versionedUpdate } from './common';
+import { liveClaim, prepareClaims } from './external-refs';
 import { findOrCreateGlobalPlayer } from './global-players';
 import { tournamentContacts } from './tournament-players';
 
@@ -25,6 +28,8 @@ export interface Row {
   readonly teamName?: string;
   readonly seed?: number;
   readonly paymentStatus?: Schema<'PaymentStatus'>;
+  readonly payment?: Schema<'RegistrationPayment'>;
+  readonly externalRef?: Schema<'ExternalRef'>;
 }
 type Result = Schema<'RegistrationImportResult'>;
 
@@ -47,7 +52,14 @@ export const importRows = async (
   ctx: RequestContext,
   tournament: TournamentRecord,
   rows: readonly Row[],
-  options: { defaultStatus: 'pending' | 'approved'; dryRun: boolean; actorId: string; rowNumbers?: readonly number[] },
+  options: {
+    defaultStatus: 'pending' | 'approved';
+    dryRun: boolean;
+    actorId: string;
+    rowNumbers?: readonly number[];
+    /** upsert: a row whose externalRef names a registration updates it (INT-05). */
+    mode?: 'create' | 'upsert';
+  },
 ): Promise<Result> => {
   const categories = await ctx.deps.repos.categories.list(tournament.id);
   const byName = new Map(categories.map((c) => [searchText(c.name), c]));
@@ -58,7 +70,8 @@ export const importRows = async (
     emails: new Map([...contacts].filter(([, c]) => c.email).map(([playerId, c]) => [c.email as string, playerId])),
   };
   const registrations = await ctx.deps.repos.registrations.list(tournament.id);
-  const result: Result = { dryRun: options.dryRun, created: 0, skipped: 0, playersCreated: 0, playersLinked: 0, registrationIds: [], errors: [] };
+  const result: Result = { dryRun: options.dryRun, created: 0, updated: 0, skipped: 0, playersCreated: 0, playersLinked: 0, registrationIds: [], errors: [] };
+  const seenRefs = new Set<string>();
 
   const ensurePlayer = async (first: string, last: string, email: string | undefined, phone: string | undefined, skillLevel: number | undefined): Promise<string> => {
     const existing = findPlayer(roster, first, last, email);
@@ -90,6 +103,34 @@ export const importRows = async (
   for (const [index, row] of rows.entries()) {
     const rowNumber = options.rowNumbers?.[index] ?? index + 1;
     const fail = (code: string, detail: string): void => void result.errors.push({ row: rowNumber, code, detail });
+    const ref = row.externalRef;
+    if (ref) {
+      if (!tournament.orgId) {
+        fail('ORG_REQUIRED', 'External IDs need a tournament that belongs to an organization.');
+        continue;
+      }
+      const seenKey = `${ref.system}#${ref.externalId}`;
+      if (seenRefs.has(seenKey)) {
+        fail('DUPLICATE_ROW', 'The import already has a row with this externalRef.');
+        continue;
+      }
+      seenRefs.add(seenKey);
+      const claim = await liveClaim(ctx, tournament.orgId, 'registration', ref);
+      if (claim) {
+        const existing = claim.tournamentId === tournament.id ? registrations.find((r) => r.id === claim.entityId) : undefined;
+        if (!existing) {
+          fail('EXTERNAL_REF_TAKEN', `External ID ${ref.system}:${ref.externalId} names a registration of another tournament.`);
+          continue;
+        }
+        if (options.mode !== 'upsert') {
+          fail('EXTERNAL_REF_TAKEN', `External ID ${ref.system}:${ref.externalId} already names registration ${existing.id}; use mode upsert to update it.`);
+          continue;
+        }
+        if (await upsertRegistration(ctx, existing, row, options.dryRun)) result.updated = (result.updated ?? 0) + 1;
+        else result.skipped += 1;
+        continue;
+      }
+    }
     const category: CategoryRecord | undefined = row.categoryId ? byId.get(row.categoryId) : row.categoryName ? byName.get(searchText(row.categoryName)) : undefined;
     if (!category) {
       fail('CATEGORY_NOT_FOUND', `No category ${row.categoryId ?? row.categoryName ?? ''}.`);
@@ -115,6 +156,16 @@ export const importRows = async (
       (r) => r.categoryId === category.id && r.status !== 'withdrawn' && r.status !== 'rejected' && [r.playerId, r.partnerPlayerId].includes(playerId),
     );
     if (duplicate) {
+      // A re-sync of a roster first imported without IDs: the ref attaches to the registration already there.
+      const match = registrations.find(
+        (r) => r.categoryId === category.id && r.status !== 'withdrawn' && r.status !== 'rejected' && [r.playerId, r.partnerPlayerId].includes(playerId),
+      );
+      if (ref && match && options.mode === 'upsert' && !match.externalRefs?.some((r) => r.system === ref.system)) {
+        if (!options.dryRun) await attachRef(ctx, tournament.orgId, match, ref);
+        await upsertRegistration(ctx, match, row, options.dryRun);
+        result.updated = (result.updated ?? 0) + 1;
+        continue;
+      }
       result.skipped += 1;
       continue;
     }
@@ -130,19 +181,53 @@ export const importRows = async (
       status: options.defaultStatus,
       ...(row.seed !== undefined ? { seed: row.seed } : {}),
       paymentStatus: row.paymentStatus ?? 'unpaid',
+      ...(row.payment ? { payment: row.payment } : {}),
+      ...(ref ? { externalRefs: [ref] } : {}),
       registeredBy: options.actorId,
       registeredAt: now,
       createdAt: now,
       ...(options.defaultStatus === 'approved' ? { approvedAt: now, approvedBy: options.actorId } : {}),
       ver: 1,
     };
-    if (!options.dryRun) await ctx.deps.repos.registrations.create(record);
+    if (!options.dryRun) {
+      const claims = ref ? await prepareClaims(ctx, tournament.orgId, { entityType: 'registration', entityId: record.id, tournamentId: tournament.id }, [ref]) : undefined;
+      await ctx.deps.repos.registrations.create(record, claims);
+    }
     registrations.push(record);
     result.created += 1;
     result.registrationIds!.push(record.id);
   }
   if (options.dryRun) result.registrationIds = [];
   return result;
+};
+
+/** Upsert of a claimed registration: team name and payment fields only. False when nothing changes. */
+const upsertRegistration = async (ctx: RequestContext, current: RegistrationRecord, row: Row, dryRun: boolean): Promise<boolean> => {
+  const changes: Record<string, unknown> = {};
+  if (row.teamName !== undefined && row.teamName !== current.teamName) changes.teamName = row.teamName;
+  if (row.paymentStatus !== undefined && row.paymentStatus !== current.paymentStatus) changes.paymentStatus = row.paymentStatus;
+  if (row.payment !== undefined && JSON.stringify(row.payment) !== JSON.stringify(current.payment ?? null)) changes.payment = row.payment;
+  if (Object.keys(changes).length === 0) return false;
+  if (!dryRun) {
+    const tx = transaction(ctx.deps.table);
+    versionedUpdate(tx, keys.registration(current.tournamentId, current.id), current.ver, changes, ctx.now.toISOString(), {
+      onConflict: () => errors.conflict('VERSION_CONFLICT', 'The registration changed during the import; retry.'),
+    });
+    await tx.commit();
+    Object.assign(current, changes, { ver: current.ver + 1 });
+  }
+  return true;
+};
+
+/** Attaches a ref to a registration that was imported without one (claim + externalRefs, one transaction). */
+const attachRef = async (ctx: RequestContext, orgId: string, current: RegistrationRecord, ref: Schema<'ExternalRef'>): Promise<void> => {
+  const claims = await prepareClaims(ctx, orgId, { entityType: 'registration', entityId: current.id, tournamentId: current.tournamentId }, [ref]);
+  const externalRefs = [...(current.externalRefs ?? []), ref];
+  const tx = transaction(ctx.deps.table);
+  versionedUpdate(tx, keys.registration(current.tournamentId, current.id), current.ver, { externalRefs }, ctx.now.toISOString());
+  claims(tx);
+  await tx.commit();
+  Object.assign(current, { externalRefs, ver: current.ver + 1 });
 };
 
 // ------------------------------------------------------------------ CSV

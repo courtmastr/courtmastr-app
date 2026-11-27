@@ -1393,6 +1393,112 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /orgs/{orgId}/external-refs/{entityType}/{system}/{externalId}:
+    get:
+      operationId: resolveExternalRef
+      summary: Find a CourtMastr record by a partner's external ID
+      description: Resolves `(entityType, system, externalId)` inside one organization to the CourtMastr ID (INT-03). External IDs are
+        unique per organization, entity type and system. A reference whose record was deleted answers 404.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - org:organizer
+        - partner:read
+        resource: org:{orgId}
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - name: entityType
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ExternalRefEntityType'
+      - name: system
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ExternalSystem'
+      - name: externalId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ExternalId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalRefTarget'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /orgs/{orgId}/players/upserts:
+    post:
+      operationId: upsertOrgPlayers
+      summary: Bulk upsert a facility's members as players, keyed by external ID
+      description: Creates or updates up to 500 player identities in one call (INT-05). Each row is keyed by its `externalRef`; the
+        first sync links or creates the global player by email, later syncs update the same player. Running the same batch twice
+        creates nothing the second time. A player who has claimed their identity keeps their own name. `dryRun` reports what
+        would happen and writes nothing. Contact data is written but never returned.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - partner:write
+        resource: org:{orgId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrgPlayerUpsertRequest'
+      responses:
+        '200':
+          description: OK. One result per row, in request order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrgPlayerUpsertResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /orgs/{orgId}/tournaments:
     get:
       operationId: listOrgTournaments
@@ -4304,14 +4410,18 @@ paths:
       summary: Bulk-import players and registrations
       tags:
       - Registrations
-      description: rows are processed synchronously (200). uploadId is processed asynchronously (202 + Operation).
+      description: rows are processed synchronously (200). uploadId is processed asynchronously (202 + Operation). A partner key may send
+        rows only (uploads are a signed-in feature). With `mode=upsert` a row whose `externalRef` already names a registration updates it,
+        so an event roster can be re-synced.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -9533,6 +9643,178 @@ components:
       pattern: ^[A-Za-z0-9_-]{1,64}$
       description: String identifier. All IDs are strings, including brackets-manager numeric IDs. The pattern is enforced on every path parameter
         so IDs cannot inject key paths (SEC-08, SEC-13).
+    ExternalSystem:
+      type: string
+      pattern: ^[a-z][a-z0-9-]{1,31}$
+      description: Partner system name, lower-case (for example `courtreserve`).
+    ExternalId:
+      type: string
+      pattern: ^[A-Za-z0-9._:-]{1,128}$
+      description: The partner system's own ID for the record.
+    ExternalRef:
+      type: object
+      description: A partner system's ID for this record (INT-03). Unique per organization, entity type and system. Set when the record
+        is created and not changed afterwards.
+      required:
+      - system
+      - externalId
+      properties:
+        system:
+          $ref: '#/components/schemas/ExternalSystem'
+        externalId:
+          $ref: '#/components/schemas/ExternalId'
+      additionalProperties: false
+    ExternalRefList:
+      type: array
+      maxItems: 5
+      items:
+        $ref: '#/components/schemas/ExternalRef'
+    ExternalRefEntityType:
+      type: string
+      enum:
+      - tournament
+      - court
+      - registration
+      - player
+    ExternalRefTarget:
+      type: object
+      required:
+      - entityType
+      - system
+      - externalId
+      - entityId
+      - href
+      properties:
+        entityType:
+          $ref: '#/components/schemas/ExternalRefEntityType'
+        system:
+          $ref: '#/components/schemas/ExternalSystem'
+        externalId:
+          $ref: '#/components/schemas/ExternalId'
+        entityId:
+          $ref: '#/components/schemas/Id'
+        tournamentId:
+          $ref: '#/components/schemas/Id'
+          description: Set for courts and registrations.
+        href:
+          type: string
+          description: API path of the record (a player resolves to `/v1/players/{id}`).
+      additionalProperties: false
+    RegistrationPayment:
+      type: object
+      description: Payment taken by the partner system. Written only by an import; shown on reads.
+      properties:
+        amountMinor:
+          type: integer
+          minimum: 0
+          description: Amount in minor units (cents).
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        externalPaymentId:
+          $ref: '#/components/schemas/ExternalId'
+      additionalProperties: false
+    OrgPlayerUpsertRow:
+      type: object
+      required:
+      - externalRef
+      - firstName
+      - lastName
+      - email
+      properties:
+        externalRef:
+          $ref: '#/components/schemas/ExternalRef'
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 80
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 80
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          maxLength: 32
+        skillLevel:
+          type: integer
+          minimum: 1
+          maximum: 10
+      additionalProperties: false
+    OrgPlayerUpsertRequest:
+      type: object
+      required:
+      - players
+      properties:
+        dryRun:
+          type: boolean
+          default: false
+        players:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/OrgPlayerUpsertRow'
+      additionalProperties: false
+    OrgPlayerUpsertRowResult:
+      type: object
+      required:
+      - index
+      - externalId
+      - status
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        externalId:
+          $ref: '#/components/schemas/ExternalId'
+        status:
+          type: string
+          enum:
+          - created
+          - linked
+          - updated
+          - unchanged
+          - failed
+          description: '`created` a new player, `linked` an existing player found by email, `updated` changed names or skill, `unchanged`
+            nothing to do, `failed` see code.'
+        playerId:
+          $ref: '#/components/schemas/Id'
+        code:
+          type: string
+        detail:
+          type: string
+      additionalProperties: false
+    OrgPlayerUpsertResult:
+      type: object
+      required:
+      - dryRun
+      - created
+      - linked
+      - updated
+      - unchanged
+      - failed
+      - results
+      properties:
+        dryRun:
+          type: boolean
+        created:
+          type: integer
+        linked:
+          type: integer
+        updated:
+          type: integer
+        unchanged:
+          type: integer
+        failed:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrgPlayerUpsertRowResult'
+      additionalProperties: false
     Slug:
       type: string
       pattern: ^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$
@@ -10516,6 +10798,8 @@ components:
           type: string
           format: date-time
           readOnly: true
+        externalRefs:
+          $ref: '#/components/schemas/ExternalRefList'
       additionalProperties: false
     TournamentCreate:
       type: object
@@ -10569,6 +10853,8 @@ components:
           $ref: '#/components/schemas/Id'
         slug:
           $ref: '#/components/schemas/Slug'
+        externalRefs:
+          $ref: '#/components/schemas/ExternalRefList'
       additionalProperties: false
     TournamentUpdate:
       type: object
@@ -11565,6 +11851,8 @@ components:
           type: string
           format: date-time
           readOnly: true
+        externalRefs:
+          $ref: '#/components/schemas/ExternalRefList'
       additionalProperties: false
     CourtCreate:
       type: object
@@ -11579,6 +11867,8 @@ components:
         number:
           type: integer
           minimum: 0
+        externalRefs:
+          $ref: '#/components/schemas/ExternalRefList'
       additionalProperties: false
     CourtUpdate:
       type: object
@@ -12213,6 +12503,10 @@ components:
         version:
           type: integer
           readOnly: true
+        externalRefs:
+          $ref: '#/components/schemas/ExternalRefList'
+        payment:
+          $ref: '#/components/schemas/RegistrationPayment'
       additionalProperties: false
     RegistrationCreate:
       type: object
@@ -12416,6 +12710,10 @@ components:
           minimum: 1
         paymentStatus:
           $ref: '#/components/schemas/PaymentStatus'
+        externalRef:
+          $ref: '#/components/schemas/ExternalRef'
+        payment:
+          $ref: '#/components/schemas/RegistrationPayment'
       additionalProperties: false
       anyOf:
       - required:
@@ -12442,6 +12740,14 @@ components:
         dryRun:
           type: boolean
           default: false
+        mode:
+          type: string
+          enum:
+          - create
+          - upsert
+          default: create
+          description: '`create` (default) refuses a row whose externalRef already names a registration. `upsert` updates that registration
+            instead (team name and payment fields only; seeds are set at create).'
       additionalProperties: false
       oneOf:
       - required:
@@ -12485,6 +12791,9 @@ components:
               detail:
                 type: string
             additionalProperties: false
+        updated:
+          type: integer
+          description: Rows that updated an existing registration (mode upsert).
       additionalProperties: false
     SelfCheckInCandidate:
       type: object

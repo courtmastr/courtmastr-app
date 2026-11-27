@@ -426,6 +426,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{orgId}/external-refs/{entityType}/{system}/{externalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a CourtMastr record by a partner's external ID
+         * @description Resolves `(entityType, system, externalId)` inside one organization to the CourtMastr ID (INT-03). External IDs are unique per organization, entity type and system. A reference whose record was deleted answers 404.
+         */
+        get: operations["resolveExternalRef"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/players/upserts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk upsert a facility's members as players, keyed by external ID
+         * @description Creates or updates up to 500 player identities in one call (INT-05). Each row is keyed by its `externalRef`; the first sync links or creates the global player by email, later syncs update the same player. Running the same batch twice creates nothing the second time. A player who has claimed their identity keeps their own name. `dryRun` reports what would happen and writes nothing. Contact data is written but never returned.
+         */
+        post: operations["upsertOrgPlayers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{orgId}/tournaments": {
         parameters: {
             query?: never;
@@ -1264,7 +1304,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk-import players and registrations
-         * @description rows are processed synchronously (200). uploadId is processed asynchronously (202 + Operation).
+         * @description rows are processed synchronously (200). uploadId is processed asynchronously (202 + Operation). A partner key may send rows only (uploads are a signed-in feature). With `mode=upsert` a row whose `externalRef` already names a registration updates it, so an event roster can be re-synced.
          */
         post: operations["importRegistrations"];
         delete?: never;
@@ -2747,6 +2787,70 @@ export interface components {
     schemas: {
         /** @description String identifier. All IDs are strings, including brackets-manager numeric IDs. The pattern is enforced on every path parameter so IDs cannot inject key paths (SEC-08, SEC-13). */
         Id: string;
+        /** @description Partner system name, lower-case (for example `courtreserve`). */
+        ExternalSystem: string;
+        /** @description The partner system's own ID for the record. */
+        ExternalId: string;
+        /** @description A partner system's ID for this record (INT-03). Unique per organization, entity type and system. Set when the record is created and not changed afterwards. */
+        ExternalRef: {
+            system: components["schemas"]["ExternalSystem"];
+            externalId: components["schemas"]["ExternalId"];
+        };
+        ExternalRefList: components["schemas"]["ExternalRef"][];
+        /** @enum {string} */
+        ExternalRefEntityType: "tournament" | "court" | "registration" | "player";
+        ExternalRefTarget: {
+            entityType: components["schemas"]["ExternalRefEntityType"];
+            system: components["schemas"]["ExternalSystem"];
+            externalId: components["schemas"]["ExternalId"];
+            entityId: components["schemas"]["Id"];
+            /** @description Set for courts and registrations. */
+            tournamentId?: components["schemas"]["Id"];
+            /** @description API path of the record (a player resolves to `/v1/players/{id}`). */
+            href: string;
+        };
+        /** @description Payment taken by the partner system. Written only by an import; shown on reads. */
+        RegistrationPayment: {
+            /** @description Amount in minor units (cents). */
+            amountMinor?: number;
+            currency?: string;
+            externalPaymentId?: components["schemas"]["ExternalId"];
+        };
+        OrgPlayerUpsertRow: {
+            externalRef: components["schemas"]["ExternalRef"];
+            firstName: string;
+            lastName: string;
+            /** Format: email */
+            email: string;
+            phone?: string;
+            skillLevel?: number;
+        };
+        OrgPlayerUpsertRequest: {
+            /** @default false */
+            dryRun: boolean;
+            players: components["schemas"]["OrgPlayerUpsertRow"][];
+        };
+        OrgPlayerUpsertRowResult: {
+            index: number;
+            externalId: components["schemas"]["ExternalId"];
+            /**
+             * @description `created` a new player, `linked` an existing player found by email, `updated` changed names or skill, `unchanged` nothing to do, `failed` see code.
+             * @enum {string}
+             */
+            status: "created" | "linked" | "updated" | "unchanged" | "failed";
+            playerId?: components["schemas"]["Id"];
+            code?: string;
+            detail?: string;
+        };
+        OrgPlayerUpsertResult: {
+            dryRun: boolean;
+            created: number;
+            linked: number;
+            updated: number;
+            unchanged: number;
+            failed: number;
+            results: components["schemas"]["OrgPlayerUpsertRowResult"][];
+        };
         /** @description Lower-case URL slug. */
         Slug: string;
         /** @description Calendar day in the tournament's local timezone (YYYY-MM-DD). */
@@ -3116,6 +3220,7 @@ export interface components {
             readonly createdAt: string;
             /** Format: date-time */
             readonly updatedAt: string;
+            externalRefs?: components["schemas"]["ExternalRefList"];
         };
         /** @description The caller becomes the tournament's first organizer membership, with isOwner=true. Slug uniqueness is enforced server-side; when slug is omitted the server generates one from the name (public routes are slug-keyed). orgId is required for new tournaments; legacy tournaments without an org are migrated as org-less and stay reachable only through tournament memberships (owner decision pending). */
         TournamentCreate: {
@@ -3136,6 +3241,7 @@ export interface components {
             settings?: components["schemas"]["TournamentSettingsUpdate"];
             orgId: components["schemas"]["Id"];
             slug?: components["schemas"]["Slug"];
+            externalRefs?: components["schemas"]["ExternalRefList"];
         };
         /** @description Allow-listed fields. createdBy, orgId, organizers, status/state and volunteer access cannot be changed here (SEC-02). */
         TournamentUpdate: {
@@ -3482,10 +3588,12 @@ export interface components {
             readonly createdAt: string;
             /** Format: date-time */
             readonly updatedAt: string;
+            externalRefs?: components["schemas"]["ExternalRefList"];
         };
         CourtCreate: {
             name: string;
             number: number;
+            externalRefs?: components["schemas"]["ExternalRefList"];
         };
         CourtUpdate: {
             name?: string;
@@ -3715,6 +3823,8 @@ export interface components {
             readonly approvedAt?: string;
             readonly approvedBy?: components["schemas"]["Id"];
             readonly version?: number;
+            externalRefs?: components["schemas"]["ExternalRefList"];
+            payment?: components["schemas"]["RegistrationPayment"];
         };
         /** @description playerId and partnerPlayerId must be tournament players of this tournament. */
         RegistrationCreate: {
@@ -3789,6 +3899,8 @@ export interface components {
             teamName?: string;
             seed?: number;
             paymentStatus?: components["schemas"]["PaymentStatus"];
+            externalRef?: components["schemas"]["ExternalRef"];
+            payment?: components["schemas"]["RegistrationPayment"];
         } | unknown | unknown;
         RegistrationImportRequest: {
             rows?: components["schemas"]["RegistrationImportRow"][];
@@ -3798,6 +3910,12 @@ export interface components {
             defaultStatus?: "pending" | "approved";
             /** @default false */
             dryRun: boolean;
+            /**
+             * @description `create` (default) refuses a row whose externalRef already names a registration. `upsert` updates that registration instead (team name and payment fields only; seeds are set at create).
+             * @default create
+             * @enum {string}
+             */
+            mode: "create" | "upsert";
         } & (unknown | unknown);
         RegistrationImportResult: {
             dryRun: boolean;
@@ -3811,6 +3929,8 @@ export interface components {
                 code: string;
                 detail?: string;
             }[];
+            /** @description Rows that updated an existing registration (mode upsert). */
+            updated?: number;
         };
         /** @description Minimal kiosk projection: no player IDs, contact details or other registrations (SEC-08). */
         SelfCheckInCandidate: {
@@ -6342,6 +6462,74 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    resolveExternalRef: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                entityType: components["schemas"]["ExternalRefEntityType"];
+                system: components["schemas"]["ExternalSystem"];
+                externalId: components["schemas"]["ExternalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRefTarget"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    upsertOrgPlayers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgPlayerUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. One result per row, in request order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgPlayerUpsertResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

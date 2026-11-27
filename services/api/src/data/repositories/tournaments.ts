@@ -39,6 +39,8 @@ export interface TournamentRecord {
   readonly publicSnapshot?: { pushedAt: string; pushedBy: string; storageUrl?: string; version?: number } | null;
   /** Stats aggregation claim (COR-12): absent/none, processing, done. Server-internal. */
   readonly statsState?: 'none' | 'processing' | 'done';
+  /** Partner IDs (INT-03), set at create. Each has an ExternalRefClaim item. */
+  readonly externalRefs?: readonly { readonly system: string; readonly externalId: string }[];
   readonly organizerCount: number;
   readonly ownerCount: number;
   readonly ver: number;
@@ -147,6 +149,7 @@ const toTournament = (item: Item): TournamentRecord => ({
   sponsors: item.sponsors as TournamentSponsorRecord[] | undefined,
   publicSnapshot: item.publicSnapshot as TournamentRecord['publicSnapshot'],
   statsState: item.statsState as TournamentRecord['statsState'],
+  externalRefs: item.externalRefs as TournamentRecord['externalRefs'],
   organizerCount: (item.organizerCount as number | undefined) ?? 0,
   ownerCount: (item.ownerCount as number | undefined) ?? 0,
   ver: item.ver as number,

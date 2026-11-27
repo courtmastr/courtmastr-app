@@ -11,6 +11,7 @@ import { cacheKeys } from '../../middleware/membership-cache';
 import { tournamentToApi } from '../../serializers';
 import { DEFAULT_TOURNAMENT_SETTINGS, datesInOrder, slugSuffix, slugify } from '../../views/tournaments';
 import { assertTimeZone } from '../../workspace/common';
+import { prepareClaims } from '../../workspace/external-refs';
 
 export default defineHandler('createTournament', async (ctx) => {
   const userId = callerActorId(ctx);
@@ -21,6 +22,7 @@ export default defineHandler('createTournament', async (ctx) => {
 
   const id = ctx.deps.ids.next();
   const now = nowIso(ctx);
+  const claims = await prepareClaims(ctx, input.orgId, { entityType: 'tournament', entityId: id }, input.externalRefs);
   const baseSlug = input.slug ?? slugify(input.name);
   for (let attempt = 0; ; attempt += 1) {
     const slug = input.slug || attempt === 0 ? baseSlug : `${baseSlug}-${slugSuffix()}`;
@@ -40,13 +42,21 @@ export default defineHandler('createTournament', async (ctx) => {
       maxParticipants: input.maxParticipants,
       settings: { ...DEFAULT_TOURNAMENT_SETTINGS, ...(input.settings ?? {}) },
       orgId: input.orgId,
+      ...(input.externalRefs?.length ? { externalRefs: input.externalRefs } : {}),
       createdBy: userId,
       slug,
       createdAt: now,
     });
     const response = json(201, tournamentToApi(record), { etag: etag(record.ver), location: `/v1/tournaments/${id}` });
     try {
-      await ctx.deps.repos.tournaments.create(record, withIdempotency(ctx, response), { owner: isUser });
+      await ctx.deps.repos.tournaments.create(
+        record,
+        (tx) => {
+          claims(tx);
+          withIdempotency(ctx, response)(tx);
+        },
+        { owner: isUser },
+      );
     } catch (err) {
       // A generated slug may collide; retry with a suffix. A slug the caller chose is a 409.
       if (err instanceof ApiError && err.code === 'SLUG_TAKEN' && !input.slug && attempt < 3) continue;

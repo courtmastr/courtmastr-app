@@ -166,7 +166,9 @@ export class Broadcaster {
       };
       const current = await currentOf();
       const body = { tournamentId, courtId: court.id, court: courtToApi(court), currentMatch: current };
-      outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => body });
+      // Partner IDs (INT-03) are staff data: public-ticket connections get the court without them.
+      const { externalRefs: _refs, ...publicCourt } = body.court;
+      outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => ({ ...body, court: publicCourt }) });
     }
   }
 

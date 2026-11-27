@@ -68,7 +68,7 @@
     },
     "organizations": {
       "tag": "Organizations",
-      "operations": 24,
+      "operations": 26,
       "volunteerSession": false
     },
     "platform-admin": {
@@ -374,6 +374,12 @@
       "operationId": "getOrgDashboard",
       "function": "organizations",
       "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /orgs/{orgId}/external-refs/{entityType}/{system}/{externalId}": {
+      "operationId": "resolveExternalRef",
+      "function": "organizations",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "GET /orgs/{orgId}/members": {
@@ -874,6 +880,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /orgs/{orgId}/players/upserts": {
+      "operationId": "upsertOrgPlayers",
+      "function": "organizations",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
     "POST /orgs/{orgId}/sponsors": {
       "operationId": "addOrgSponsor",
       "function": "organizations",
@@ -1093,7 +1105,7 @@
     "POST /tournaments/{tournamentId}/registrations/imports": {
       "operationId": "importRegistrations",
       "function": "registrations",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/registrations/{registrationId}/approve": {

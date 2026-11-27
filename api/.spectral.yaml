@@ -136,8 +136,9 @@ rules:
       function: courtmastrIdRef
       functionOptions:
         idRef: '#/components/schemas/Id'
-        # Opaque trace / echo tokens; never part of a DynamoDB key.
-        allow: [correlationId, requestId]
+        # Opaque trace / echo tokens; never part of a DynamoDB key. externalId and externalPaymentId are partner IDs (ExternalId
+        # pattern, never a `#`); keys.externalRef re-checks the pattern before one becomes part of a key (INT-03).
+        allow: [correlationId, requestId, externalId, externalPaymentId]
 
   courtmastr-operation-id-camel-case:
     description: operationId is camelCase.

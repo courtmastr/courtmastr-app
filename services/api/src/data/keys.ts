@@ -65,6 +65,17 @@ export const directoryText = (value: string): string =>
     .trim()
     .slice(0, 80);
 
+/** Partner system names and partner IDs (spec ExternalSystem / ExternalId): never a '#', so never another key prefix. */
+export const EXTERNAL_SYSTEM_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
+export const EXTERNAL_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+const externalSystem = (value: string): string => check('external system', EXTERNAL_SYSTEM_PATTERN, value);
+const externalIdPart = (value: string): string => check('external id', EXTERNAL_ID_PATTERN, value);
+export type ExternalEntityKey = 'tournament' | 'court' | 'registration' | 'player';
+const externalEntity = (value: string): ExternalEntityKey => {
+  if (value !== 'tournament' && value !== 'court' && value !== 'registration' && value !== 'player') throw new KeyPartError('external entity', value);
+  return value;
+};
+
 export type VolunteerRoleKey = 'scorekeeper' | 'checkin';
 const volunteerRole = (value: string): VolunteerRoleKey => {
   if (value !== 'scorekeeper' && value !== 'checkin') throw new KeyPartError('volunteer role', value);
@@ -202,6 +213,14 @@ export const keys = {
    * request. Deleted on revoke and overwritten on rotate. Never returned by any route and never projected.
    */
   partnerSecret: (c: string): TableKey => ({ PK: `PCRED#${id(c)}`, SK: 'SECRET' }),
+  /**
+   * ExternalRefClaim (INT-03): one partner ID of one record, unique per (org, entity type, system, external id). Holds
+   * the CourtMastr id it names; written with attribute_not_exists, or over a claim whose record was deleted.
+   */
+  externalRef: (o: string, entityType: ExternalEntityKey, system: string, externalId: string): TableKey => ({
+    PK: `ORG#${id(o)}#XREF`,
+    SK: `${externalEntity(entityType)}#${externalSystem(system)}#${externalIdPart(externalId)}`,
+  }),
 
   // ---- platform
   /** Platform-level audit entries (platform role and user administration). Low write volume. */

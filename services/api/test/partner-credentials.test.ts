@@ -403,6 +403,8 @@ describe('the partner allow-list in the contract', () => {
     'getBracket', 'getCategory', 'getCategoryStandings', 'getCourt', 'getLeaderboard', 'getLevelBracket', 'getLevelConfig', 'getMatch', 'getOrganization',
     'getRegistration', 'getSchedule', 'getTournament', 'listCategories', 'listCategoryMatches', 'listCourtMatches', 'listCourts', 'listLevelAssignments',
     'listLevels', 'listMatches', 'listOrgPlayers', 'listOrgTournaments', 'listRegistrations', 'listTbdSchedule', 'listTournamentPlayers',
+    // INT-03
+    'resolveExternalRef',
   ];
   const WRITE: OperationId[] = [
     'announceMatch', 'approveRegistration', 'assignMatchCourt', 'checkInRegistration', 'clearCourtMaintenance', 'clearSchedule', 'completeGame', 'completeMatch',
@@ -414,6 +416,8 @@ describe('the partner allow-list in the contract', () => {
     'setCourtMaintenance', 'startMatch', 'submitScoreEvents', 'transitionTournamentState', 'unassignMatchCourt', 'undoCheckIn', 'undoNoShow', 'unscheduleMatch',
     'updateCategory', 'updateCourt', 'updateMatchSchedule', 'updateRegistration', 'updateTbdScheduleEntry', 'updateTournament', 'updateTournamentPlayer',
     'updateTournamentSettings', 'withdrawRegistration',
+    // INT-05
+    'importRegistrations', 'upsertOrgPlayers',
   ];
 
   it('lists partner terms on exactly the allow-listed operations', () => {

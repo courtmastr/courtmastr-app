@@ -1,10 +1,11 @@
 // POST /tournaments/{tournamentId}/registrations/imports: `rows` run synchronously (200 RegistrationImportResult);
 // `uploadId` (a completed registration_import CSV of this tournament) runs as an Operation (202 + Location).
-// XLSX is refused until a spreadsheet parser is approved as a dependency.
+// XLSX is refused until a spreadsheet parser is approved as a dependency. A partner key (INT-05) sends rows only;
+// mode `upsert` updates registrations already claimed by a row's externalRef.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { transaction } from '../../data/transaction';
-import { body, callerUserId, json } from '../../handler-support';
+import { body, callerActorId, json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { loadTournament } from '../../matches/support';
 import { tournamentAudit } from '../../workspace/common';
@@ -17,9 +18,9 @@ const MAX_BYTES = 5 * 1024 * 1024;
 export default defineHandler('importRegistrations', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
   const input = body<Schema<'RegistrationImportRequest'>>(ctx);
-  const actorId = callerUserId(ctx);
+  const actorId = callerActorId(ctx);
   const tournament = await loadTournament(ctx, tournamentId);
-  const options = { defaultStatus: input.defaultStatus ?? 'approved', dryRun: input.dryRun === true, actorId } as const;
+  const options = { defaultStatus: input.defaultStatus ?? 'approved', dryRun: input.dryRun === true, actorId, mode: input.mode ?? 'create' } as const;
   const audit = (detail: string, metadata: Record<string, unknown>) =>
     transaction(ctx.deps.table)
       .put(tournamentAudit(ctx, tournamentId, { action: 'registration_import', entityType: 'registration', entityId: tournamentId, description: detail, metadata }))
@@ -27,10 +28,14 @@ export default defineHandler('importRegistrations', async (ctx) => {
 
   if (input.rows) {
     const result = await importRows(ctx, tournament, input.rows as unknown as Row[], options);
-    if (!options.dryRun) await audit(`Imported ${result.created} registrations`, { created: result.created, skipped: result.skipped, errors: result.errors.length });
+    if (!options.dryRun) {
+      await audit(`Imported ${result.created} registrations, updated ${result.updated ?? 0}`, { created: result.created, updated: result.updated ?? 0, skipped: result.skipped, errors: result.errors.length });
+    }
     return json(200, result);
   }
 
+  // Uploads belong to a signed-in user (createUpload is not a partner route), so a partner key sends rows only.
+  if (ctx.principal.kind === 'partner') throw errors.unprocessable('ROWS_REQUIRED', 'A partner key imports with rows; uploadId is for signed-in users.');
   const upload = input.uploadId ? await getUploadRecord(ctx, input.uploadId) : null;
   if (!upload || upload.status !== 'completed' || upload.purpose !== 'registration_import' || upload.tournamentId !== tournamentId) {
     throw errors.unprocessable('UPLOAD_NOT_USABLE', 'uploadId must be a completed registration_import upload of this tournament.');

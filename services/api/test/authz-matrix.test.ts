@@ -201,6 +201,13 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   createPartnerCredential: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/partner-credentials`, body: { name: 'Matrix partner', scope: 'read' } }),
   rotatePartnerCredential: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/partner-credentials/no-credential/rotate` }),
   revokePartnerCredential: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/partner-credentials/no-credential` }),
+  // ---- INT-03 / INT-05: external IDs and the member sync (a ref that names nothing is 404; the sync is a dry run)
+  resolveExternalRef: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/external-refs/court/matrix/no-such-ref` }),
+  upsertOrgPlayers: async (f) => ({
+    method: 'POST',
+    path: `/v1/orgs/${f.orgId}/players/upserts`,
+    body: { dryRun: true, players: [{ externalRef: { system: 'matrix', externalId: 'm-1' }, firstName: 'Matrix', lastName: 'Member', email: 'matrix.member@example.test' }] },
+  }),
   getVolunteerAccess: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/volunteer-access` }),
   setVolunteerPin: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/volunteer-access/checkin`, body: { enabled: true, pin: PINS.checkin } }),
   revokeVolunteerSessions: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/volunteer-access/scorekeeper/sessions` }),
