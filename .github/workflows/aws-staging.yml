@@ -8,6 +8,8 @@ on:
   pull_request:
     branches:
       - master
+    # labeled: the `deploy-staging` label deploys the PR head to staging (before a merge to master).
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'infra/terraform/aws/**'
       - 'services/**'
@@ -25,11 +27,6 @@ permissions:
   contents: read
   id-token: write
 
-# One staging apply at a time; never cancel an apply half way.
-concurrency:
-  group: aws-staging-${{ github.event_name == 'pull_request' && github.ref || 'apply' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   AWS_REGION: us-east-1
   TF_IN_AUTOMATION: 'true'
@@ -42,6 +39,9 @@ jobs:
     if: github.event_name == 'pull_request' && vars.AWS_PLAN_ROLE_ARN_STAGING != '' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    concurrency:
+      group: aws-staging-plan-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,19 +95,28 @@ jobs:
 
   deploy:
     name: Apply and publish (staging)
+    # After CI-CD passes on a master push, or on a same-repo PR carrying the `deploy-staging` label (only people with
+    # write access can label). Prod never deploys from here.
     if: >-
-      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master' &&
-      vars.AWS_PLAN_ROLE_ARN_STAGING != ''
+      vars.AWS_PLAN_ROLE_ARN_STAGING != '' && (
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master') ||
+        (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         (github.event.action != 'labeled' || github.event.label.name == 'deploy-staging')))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # One staging apply at a time; never cancel an apply half way.
+    concurrency:
+      group: aws-staging-apply
+      cancel-in-progress: false
     # The deploy role trusts only repo:<repo>:environment:staging.
     environment: staging
     steps:
-      - name: Checkout the commit CI-CD tested
+      - name: Checkout the commit to deploy
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

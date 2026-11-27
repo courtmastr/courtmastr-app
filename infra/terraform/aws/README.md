@@ -148,7 +148,8 @@ Commit the two edited `*.s3.tfbackend` files (bucket names are not secrets).
 3. Repository variables `AWS_PLAN_ROLE_ARN_STAGING` and `AWS_PLAN_ROLE_ARN_PROD` (bootstrap `plan_role_arn`).
    `AWS_PLAN_ROLE_ARN_STAGING` switches on `.github/workflows/aws-staging.yml`: a `terraform plan` on pull requests
    that touch the stack, and, after CI-CD passes on a master push, steps 7 and 8 (apply, SPA build and upload, apply
-   with the new `spa_release`) in the `staging` Environment. Until it is set, both jobs are skipped.
+   with the new `spa_release`) in the `staging` Environment. Adding the `deploy-staging` label to a pull request deploys
+   its head to staging before any merge. Until the variable is set, both jobs are skipped.
 
 ### 5. Secrets (outside Terraform)
 
