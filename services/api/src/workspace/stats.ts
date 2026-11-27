@@ -37,6 +37,33 @@ export const registrationName = (reg: RegistrationRecord | undefined, players: R
   return names.join(' / ') || 'Unknown';
 };
 
+/**
+ * Display names (registrationId -> team name, else the players' names) for the participants of `matches`, for the
+ * match read endpoints a PIN scorer uses: names only, never contact fields. One or two registrations are read by
+ * key; more than that costs one registrations and one players query for the whole request.
+ */
+export const matchParticipantNames = async (
+  ctx: RequestContext,
+  tournamentId: string,
+  matches: readonly { readonly participant1Id: string | null; readonly participant2Id: string | null }[],
+): Promise<Map<string, string>> => {
+  const ids = [...new Set(matches.flatMap((m) => [m.participant1Id, m.participant2Id]).filter((r): r is string => Boolean(r)))];
+  if (ids.length === 0) return new Map();
+  const { registrations, players } = ctx.deps.repos;
+  let regs: RegistrationRecord[];
+  let roster: TournamentPlayerRecord[];
+  if (ids.length <= 2) {
+    regs = (await Promise.all(ids.map((r) => registrations.get(tournamentId, r)))).filter((r): r is RegistrationRecord => r !== null);
+    const playerIds = [...new Set(regs.filter((r) => !r.teamName).flatMap((r) => [r.playerId, r.partnerPlayerId]).filter((p): p is string => Boolean(p)))];
+    roster = (await Promise.all(playerIds.map((p) => players.get(tournamentId, p)))).filter((p): p is TournamentPlayerRecord => p !== null);
+  } else {
+    [regs, roster] = await Promise.all([registrations.list(tournamentId), players.list(tournamentId)]);
+  }
+  const playerMap = new Map(roster.map((p) => [p.id, p]));
+  const wanted = new Set(ids);
+  return new Map(regs.filter((r) => wanted.has(r.id)).map((r) => [r.id, registrationName(r, playerMap)]));
+};
+
 const claim = async (ctx: RequestContext, tournamentId: string): Promise<boolean> => {
   const now = ctx.now.toISOString();
   try {

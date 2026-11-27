@@ -90,6 +90,7 @@ const groupedByDate = computed(() => {
       <input
         v-model="search"
         class="schedule-search__input"
+        aria-label="Search schedule"
         placeholder="Search player, round, pool…"
         type="search"
       >
@@ -273,7 +274,7 @@ const groupedByDate = computed(() => {
 }
 .schedule-search:focus-within {
   border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59,130,246,0.2);
+  box-shadow: 0 0 0 2px rgba(59,130,246,0.6);
 }
 .schedule-search__icon { color: rgba(255,255,255,0.7); flex-shrink: 0; }
 .schedule-search__input {
@@ -362,7 +363,7 @@ const groupedByDate = computed(() => {
   background: linear-gradient(135deg, rgba(255,152,0,0.06) 0%, #1a160d 40%);
 }
 .match-card--done {
-  opacity: 0.8;
+  opacity: 0.9;
 }
 .match-card--tbd {
   background: #16130a;
@@ -498,7 +499,7 @@ const groupedByDate = computed(() => {
 }
 .match-card__tbd-sub {
   font-size: 10px;
-  color: rgba(245,158,11,0.55);
+  color: rgba(245,158,11,0.8);
   margin-left: 2px;
 }
 </style>

@@ -51,7 +51,7 @@ export const listMatchStates = async (ctx: RequestContext, tournamentId: string,
   );
 };
 
-export const matchPage = (states: readonly MatchStateRecord[], cursor: string | undefined, limit: number): Schema<'MatchPage'> => {
+export const matchPage = (states: readonly MatchStateRecord[], cursor: string | undefined, limit: number, names?: ReadonlyMap<string, string>): Schema<'MatchPage'> => {
   const page = offsetPage(states, cursor, limit);
-  return { items: page.items.map((ms) => matchToApi(ms)), nextCursor: page.nextCursor };
+  return { items: page.items.map((ms) => matchToApi(ms, { names })), nextCursor: page.nextCursor };
 };

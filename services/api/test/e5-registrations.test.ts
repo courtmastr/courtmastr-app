@@ -16,6 +16,13 @@ interface Reg {
   readonly [extra: string]: unknown;
 }
 
+interface AuditEntry {
+  readonly action: string;
+  readonly entityId?: string;
+  readonly actorId?: string;
+  readonly createdAt: string;
+}
+
 let h: Harness;
 let owner: TestUser;
 let checkin: TestUser;
@@ -91,6 +98,21 @@ describe('status actions (SEC-12)', () => {
     expectStatus(await h.call('DELETE', `${base()}/registrations/${loose}`, { token: owner.token }), 204);
     expectStatus(await h.call('GET', `${base()}/registrations/${loose}`, { token: owner.token }), 404);
     expect((await h.scanTable()).filter((i) => String(i.SK).startsWith(`REGLINK#${loose}`))).toEqual([]);
+  });
+  it('audits a no-show as no_show_mark and its undo as no_show_restore (AUD-107)', async () => {
+    const ws = await workspace(h, owner, tournamentId, 2);
+    const regId = ws.registrationIds[0];
+    expectStatus(await h.call<Reg>('PUT', `${base()}/registrations/${regId}/no-show`, { token: checkin.token, headers: cmd() }), 200);
+    expectStatus(await h.call<Reg>('DELETE', `${base()}/registrations/${regId}/no-show`, { token: checkin.token }), 200);
+
+    const marks = expectStatus(await h.call<{ items: AuditEntry[] }>('GET', `${base()}/audit-logs?action=no_show_mark&limit=100`, { token: owner.token }), 200).body.items.filter((e) => e.entityId === regId);
+    const restores = expectStatus(await h.call<{ items: AuditEntry[] }>('GET', `${base()}/audit-logs?action=no_show_restore&limit=100`, { token: owner.token }), 200).body.items.filter((e) => e.entityId === regId);
+    expect(marks.map((e) => e.action)).toEqual(['no_show_mark']);
+    expect(restores.map((e) => e.action)).toEqual(['no_show_restore']);
+    // The undo is logged after the mark; the actor comes from the request (the desk user), not from a client field.
+    expect(restores[0].createdAt >= marks[0].createdAt).toBe(true);
+    expect(restores[0].actorId).toEqual(expect.any(String));
+    expect(restores[0].actorId).toBe(marks[0].actorId);
   });
 });
 

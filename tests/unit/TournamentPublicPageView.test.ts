@@ -101,4 +101,34 @@ describe('TournamentPublicPageView', () => {
     expect(vm.activeTab).toBe(0);
     wrapper.unmount();
   });
+
+  it('marks only the active section tab with aria-current', async () => {
+    const wrapper = shallowMount(TournamentPublicPageView, {
+      global: {
+        stubs: {
+          PublicPageHeader: true,
+          CategorySelector: true,
+          ScheduleTab: true,
+          PoolsTab: true,
+          StandingsTab: true,
+          BracketTab: true,
+          AddToHomeScreen: true,
+          Transition: false,
+          'v-icon': true,
+          'v-progress-circular': true,
+        },
+      },
+    });
+
+    await flushPromises();
+
+    const current = (): string[] =>
+      wrapper.findAll('.pub-tab').filter((t) => t.attributes('aria-current') === 'page').map((t) => t.text());
+
+    expect(current()).toEqual(['Schedule']);
+
+    await wrapper.findAll('.pub-tab')[1].trigger('click');
+    expect(current()).toEqual(['Pools']);
+    wrapper.unmount();
+  });
 });

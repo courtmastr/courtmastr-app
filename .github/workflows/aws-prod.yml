@@ -1,0 +1,172 @@
+name: AWS production
+
+# Issue #240: the manual production path for the AWS stack (docs/process/AWS_PROD_DEPLOY.md). It never runs on a push,
+# a pull request or after another workflow: someone starts it from the Actions tab, and the `prod` Environment's
+# required reviewer approves it before any step runs. `plan_only` defaults to true, so a run changes nothing unless it
+# is switched off on purpose. The Firebase production deploy in ci-cd.yml is separate and unchanged.
+# Credentials come from GitHub OIDC; there are no AWS keys in GitHub.
+
+on:
+  workflow_dispatch:
+    inputs:
+      plan_only:
+        description: 'Only run terraform plan (no apply, no SPA upload). Untick to deploy production.'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: '0'
+  TF_ROOT: infra/terraform/aws/envs/prod
+
+jobs:
+  deploy:
+    name: Plan or apply and publish (production)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    # One production run at a time; never cancel an apply half way.
+    concurrency:
+      group: aws-prod-apply
+      cancel-in-progress: false
+    # The prod deploy role trusts only repo:<repo>:environment:prod (infra/terraform/aws/bootstrap). The Environment
+    # must have a required reviewer and be restricted to master (infra/terraform/aws/README.md step 4): that approval
+    # is the manual gate, also for a plan.
+    environment: prod
+    steps:
+      - name: Only master deploys production
+        if: ${{ !inputs.plan_only && github.ref != 'refs/heads/master' }}
+        run: |
+          echo '::error::Production is applied from master only. Run this workflow on master, or keep plan_only ticked.'
+          exit 1
+
+      - name: Checkout the commit to deploy
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Bundle the Lambda functions
+        run: npm run bundle:lambdas
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      - name: Check the prod Environment variables
+        shell: bash
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo '::error::Set AWS_ACCOUNT_ID in the prod Environment (README step 4).'; exit 1; }
+          [[ "$DEPLOY_ROLE_ARN" == "arn:aws:iam::${ACCOUNT_ID}:role/"* ]] || { echo '::error::AWS_DEPLOY_ROLE_ARN must be a role in AWS_ACCOUNT_ID.'; exit 1; }
+          if grep -q 'REPLACE_WITH_' "$TF_ROOT/backend.s3.tfbackend"; then
+            echo "::error::${TF_ROOT}/backend.s3.tfbackend still has the placeholder bucket (README step 3)."
+            exit 1
+          fi
+
+      - name: AWS credentials (deploy role)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: courtmastr-prod-${{ github.run_id }}
+
+      - name: terraform init
+        run: terraform -chdir="$TF_ROOT" init -backend-config=backend.s3.tfbackend -lockfile=readonly
+
+      # Always: what an apply of this commit would change, with the SPA release production serves now.
+      - name: terraform plan
+        shell: bash
+        env:
+          TF_VAR_aws_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+          TF_VAR_google_client_secret: ${{ secrets.TF_VAR_google_client_secret }}
+        run: |
+          set -euo pipefail
+          # `output -raw` exits 0 with a warning when the state is empty, so read the JSON.
+          release="$(terraform -chdir="$TF_ROOT" output -json | jq -r '.spa_release.value // "initial"')"
+          echo "Planning with spa_release=${release}"
+          status=0
+          terraform -chdir="$TF_ROOT" plan -no-color -var "spa_release=${release}" > plan.txt 2>&1 || status=$?
+          cat plan.txt
+          {
+            echo '### Terraform plan (production)'
+            echo '```'
+            grep -E '^(Plan:|No changes\.|Error:)' plan.txt || echo 'See the job log.'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      # Everything below changes production and runs only with plan_only unticked.
+
+      # Converge the stack first, keeping the release it serves now ("initial" on a new stack), so the SPA is built
+      # against the final Cognito client, WebSocket URL and buckets.
+      - name: Apply the stack (current SPA release)
+        if: ${{ !inputs.plan_only }}
+        shell: bash
+        env:
+          TF_VAR_aws_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+          TF_VAR_google_client_secret: ${{ secrets.TF_VAR_google_client_secret }}
+        run: |
+          set -euo pipefail
+          current="$(terraform -chdir="$TF_ROOT" output -json | jq -r '.spa_release.value // "initial"')"
+          terraform -chdir="$TF_ROOT" apply -auto-approve -no-color -var "spa_release=${current}"
+
+      - name: Build the SPA with the production values
+        if: ${{ !inputs.plan_only }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          terraform -chdir="$TF_ROOT" output -json spa_build_env | jq -r 'to_entries[] | "\(.key)=\(.value)"' > .env.production.local
+          # Type checks run in CI-CD; vue-tsc -b would also need the legacy functions/ dependencies.
+          npx vite build --mode production
+          # TO-15: debug pages stay out of the bucket.
+          rm -f dist/bracket-test.html dist/generate-icons.html
+
+      - name: Upload the SPA release
+        if: ${{ !inputs.plan_only }}
+        id: spa
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="$(git rev-parse --short=12 HEAD)"
+          bucket="$(terraform -chdir="$TF_ROOT" output -raw spa_bucket)"
+          aws s3 sync dist "s3://${bucket}/releases/${release}/" --delete \
+            --cache-control 'public, max-age=31536000, immutable' \
+            --exclude index.html --exclude sw.js --exclude manifest.webmanifest
+          for f in index.html sw.js manifest.webmanifest; do
+            [[ -f "dist/$f" ]] && aws s3 cp "dist/$f" "s3://${bucket}/releases/${release}/$f" --cache-control no-cache
+          done
+          echo "release=${release}" >> "$GITHUB_OUTPUT"
+
+      - name: terraform apply
+        if: ${{ !inputs.plan_only }}
+        shell: bash
+        env:
+          TF_VAR_aws_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+          TF_VAR_google_client_secret: ${{ secrets.TF_VAR_google_client_secret }}
+          RELEASE: ${{ steps.spa.outputs.release }}
+        run: |
+          set -euo pipefail
+          terraform -chdir="$TF_ROOT" apply -auto-approve -no-color -var "spa_release=${RELEASE}"
+          {
+            echo '### Production deployed'
+            echo "- SPA release: \`${RELEASE}\`"
+            echo "- App URL: $(terraform -chdir="$TF_ROOT" output -raw app_url 2>/dev/null || echo 'see terraform output')"
+          } >> "$GITHUB_STEP_SUMMARY"

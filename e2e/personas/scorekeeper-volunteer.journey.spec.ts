@@ -1,6 +1,7 @@
 // Persona journey: scorekeeper volunteer. No account: enters the tournament's scorekeeper PIN, opens the match on
 // the court, starts it and scores it point by point to the end, including an undo and taps made while offline that
-// replay once the device reconnects (ADR 4.6 outbox).
+// replay once the device reconnects (ADR 4.6 outbox). The match is a semi-final: once it is complete, the final
+// shows the winner (the server advances the bracket with the completion; nothing in the browser does).
 import { test, expect, type Page } from '@playwright/test';
 import { createTournament, generateBracket, readMatch, tokenFor } from '../utils/api-scenarios';
 import { setVolunteerPin, uniqueWord } from './support';
@@ -20,17 +21,25 @@ const serverScores = async (tournamentId: string, matchId: string): Promise<[num
   return [Number(game?.score1 ?? 0), Number(game?.score2 ?? 0)];
 };
 
-test('scorekeeper volunteer: PIN, start, score a full match with undo and offline replay', async ({ page, context }) => {
+test('scorekeeper volunteer: PIN, start, score a full match with undo and offline replay, winner advances', async ({ page, context, browser }) => {
   const word = uniqueWord();
   const t = await createTournament({
     label: `Scoring Journey ${word}`,
     type: 'singles',
     pointsToWin: POINTS_TO_WIN,
-    teams: [{ first: ['Morgan'], last: [word] }, { first: ['Jordan'], last: [word] }],
+    teams: [
+      { first: ['Morgan'], last: [word] },
+      { first: ['Jordan'], last: [word] },
+      { first: ['Casey'], last: [word] },
+      { first: ['Riley'], last: [word] },
+    ],
   });
   const admin = await tokenFor('admin');
   await setVolunteerPin(t.tournamentId, 'scorekeeper', PIN, admin);
-  const [match] = await generateBracket(t);
+  // Morgan's first-round match (a semi-final of four).
+  const morganRegistration = t.registrationIds[0];
+  const match = (await generateBracket(t)).find((m) => m.round === 1 && [m.participant1Id, m.participant2Id].includes(morganRegistration));
+  if (!match) throw new Error("Morgan's first-round match was not generated");
   await t.client.command('PUT', match.id, '/court-assignment', { courtId: t.courtIds[0], force: true });
   const { tournamentId } = t;
 
@@ -55,17 +64,17 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
     await expect.poll(() => shownScores(page)).toEqual(expected);
   };
   // Which card is Morgan's: participant 1 is not always the first registration.
-  const morgan: 0 | 1 = match.participant1Id === t.registrationIds[0] ? 0 : 1;
-  const jordan: 0 | 1 = morgan === 0 ? 1 : 0;
+  const morgan: 0 | 1 = match.participant1Id === morganRegistration ? 0 : 1;
+  const opponent: 0 | 1 = morgan === 0 ? 1 : 0;
   const score = (m: number, j: number): [number, number] => (morgan === 0 ? [m, j] : [j, m]);
 
   await tap(morgan, score(1, 0));
-  await tap(jordan, score(1, 1));
-  await tap(jordan, score(1, 2));
+  await tap(opponent, score(1, 1));
+  await tap(opponent, score(1, 2));
   await expect.poll(() => serverScores(tournamentId, match.id)).toEqual(score(1, 2));
 
-  // Undo: Jordan's last point was a mistake.
-  await page.locator('.score-card').nth(jordan).getByRole('button', { name: 'Undo Point' }).click();
+  // Undo: the opponent's last point was a mistake.
+  await page.locator('.score-card').nth(opponent).getByRole('button', { name: 'Undo Point' }).click();
   await expect.poll(() => shownScores(page)).toEqual(score(1, 1));
   await expect.poll(() => serverScores(tournamentId, match.id)).toEqual(score(1, 1));
 
@@ -87,10 +96,25 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
   await expect.poll(() => serverScores(tournamentId, match.id)).toEqual(score(5, 1));
   await page.getByRole('button', { name: 'Complete Game' }).click();
 
-  const morganRegistration = t.registrationIds[0];
   await expect.poll(async () => {
     const final = await readMatch(tournamentId, match.id);
     return { status: final.status, winnerId: final.winnerId };
   }, { timeout: 30_000 }).toEqual({ status: 'completed', winnerId: morganRegistration });
   await expect(page.locator('.score-card')).toHaveCount(0);
+
+  // Advancement (#221): the server put the winner into the final in the same transaction as the completion.
+  await expect.poll(async () => {
+    const final = (await t.client.matches(t.categoryId)).find((m) => m.round === 2);
+    return [final?.participant1Id, final?.participant2Id].includes(morganRegistration);
+  }).toBe(true);
+  // The organizer's match list shows it: the final (Round 2) now carries Morgan's name. (A PIN session cannot
+  // list registrations, SEC-08, so the volunteer's own match list has no player names to check.)
+  const organizer = await browser.newContext({ storageState: 'e2e/.auth/admin.json' });
+  try {
+    const staffPage = await organizer.newPage();
+    await staffPage.goto(`/tournaments/${tournamentId}/matches`);
+    await expect(staffPage.getByRole('listitem').filter({ hasText: 'Round 2' }).filter({ hasText: t.teamNames[0] })).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await organizer.close();
+  }
 });

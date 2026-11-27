@@ -12,7 +12,6 @@ import { authHeadersFor, withMatchVersion } from '@/stores/matchApiSupport';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
 
-type ApiMatch = Schema<'Match'>;
 
 export interface AssignCourtOptions extends AssignmentGateOptions {
   /** Override soft blockers (rest time, player busy, not checked in). Organizer only; audited by the server. */
@@ -25,7 +24,6 @@ export interface UnscheduleOptions {
   returnStatus?: 'scheduled' | 'ready';
 }
 
-const DEFAULT_DELAY_MINUTES = 15;
 
 export const useCourtQueueStore = defineStore('courtQueue', () => {
   const matchStore = useMatchStore();
@@ -125,33 +123,6 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
     );
   }
 
-  /** Sends the match to the back of the queue, releasing its court and shifting its planned time. */
-  async function delayMatch(
-    tournamentId: string,
-    matchId: string,
-    _categoryId: string | undefined,
-    reason: string,
-    _levelId?: string,
-    minutes: number = DEFAULT_DELAY_MINUTES,
-  ): Promise<void> {
-    await track(matchId, () =>
-      withMatchVersion(
-        tournamentId,
-        matchId,
-        (req) =>
-          call(
-            api.POST('/tournaments/{tournamentId}/matches/{matchId}/delay', {
-              params: { path: { tournamentId, matchId }, header: req.header },
-              headers: req.headers,
-              body: { minutes, ...(reason ? { reason: reason.slice(0, 300) } : {}) },
-            }),
-            { toast: 'Failed to delay match' },
-          ),
-        (match) => match,
-      ),
-    );
-  }
-
   /** Clears a match's planned time and court; a match on a court that has not started is unassigned first. */
   async function unscheduleMatch(
     tournamentId: string,
@@ -176,44 +147,6 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
         (match) => match,
       ),
     );
-  }
-
-  const applyPage = (page: { items: ApiMatch[] }): void => {
-    page.items.forEach((m) => matchStore.applyServerMatch(m));
-  };
-
-  /** Sets the queue order of the given (queued) matches. */
-  async function reorderQueue(tournamentId: string, matchIds: string[], _categoryId?: string, _levelId?: string): Promise<void> {
-    if (matchIds.length === 0) return;
-    const page = await call(
-      api.PUT('/tournaments/{tournamentId}/queue', {
-        params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
-        headers: authHeadersFor(tournamentId),
-        body: { matchIds },
-      }),
-      { toast: 'Failed to reorder queue' },
-    );
-    applyPage(page);
-  }
-
-  async function resetQueue(tournamentId: string, mode: 'fifo' | 'by_round', categoryId?: string): Promise<void> {
-    const page = await call(
-      api.POST('/tournaments/{tournamentId}/queue/reset', {
-        params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
-        headers: authHeadersFor(tournamentId),
-        body: { mode, ...(categoryId ? { categoryId } : {}) },
-      }),
-      { toast: 'Failed to reset queue' },
-    );
-    applyPage(page);
-  }
-
-  async function resetQueueToFIFO(tournamentId: string, categoryId?: string, _levelId?: string): Promise<void> {
-    await resetQueue(tournamentId, 'fifo', categoryId);
-  }
-
-  async function sortQueueByRound(tournamentId: string, categoryId?: string, _levelId?: string): Promise<void> {
-    await resetQueue(tournamentId, 'by_round', categoryId);
   }
 
   /** The next queued match (scheduled, no court), across categories unless one is given. */
@@ -256,11 +189,7 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
     unassignMatchCourt,
     markMatchReady,
     announceMatch,
-    delayMatch,
     unscheduleMatch,
-    reorderQueue,
-    resetQueueToFIFO,
-    sortQueueByRound,
     getNextQueuedMatch,
     checkAndFixConsistency,
   };

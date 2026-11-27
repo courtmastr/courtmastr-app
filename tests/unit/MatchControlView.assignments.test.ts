@@ -87,7 +87,6 @@ vi.mock('@/stores/matches', () => ({
     assignMatchToCourt: vi.fn(),
     unscheduleMatch: vi.fn(),
     completeMatch: vi.fn(),
-    resetMatch: vi.fn(),
   }),
 }));
 
@@ -238,7 +237,6 @@ const mountView = () =>
         'ScheduleMatchDialog',
         'ManualScoreDialog',
         'AutoScheduleDialog',
-        'MatchQueueList',
         'CourtGrid',
         'ReadyQueue',
         'AlertsPanel',
@@ -335,7 +333,6 @@ const mountCompactScheduleView = () =>
         ScheduleMatchDialog: true,
         ManualScoreDialog: true,
         AutoScheduleDialog: true,
-        MatchQueueList: true,
         CourtGrid: true,
         ReadyQueue: true,
         AlertsPanel: true,

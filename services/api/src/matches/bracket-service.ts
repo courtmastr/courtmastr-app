@@ -35,6 +35,7 @@ import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
 import { isFinal, matchToApi, type MatchStateRecord } from './match-state';
 import { actorOf, commandAudit } from './support';
+import { matchParticipantNames } from '../workspace/stats';
 
 type Bracket = Schema<'Bracket'>;
 type GenerationRequest = Schema<'BracketGenerationRequest'>;
@@ -54,7 +55,7 @@ const num = (value: unknown): number => (typeof value === 'number' ? value : Num
 export const projectedMatchStates = (session: BracketSession): MatchStateRecord[] =>
   session.matchStates().map((ms) => ({ ...ms, ver: session.projectedVersion(ms.bracketMatchId) }));
 
-export const bracketToApi = (session: BracketSession, version: number, generated?: { at?: string; by?: string }): Bracket => {
+export const bracketToApi = (session: BracketSession, version: number, generated?: { at?: string; by?: string }, names?: ReadonlyMap<string, string>): Bracket => {
   const store = session.store;
   const stageView = (s: BracketRecord): Schema<'BracketStage'> => ({
     id: String(s.id),
@@ -72,7 +73,7 @@ export const bracketToApi = (session: BracketSession, version: number, generated
   const matches = session
     .matchStates()
     .sort((a, b) => a.queueOrder - b.queueOrder)
-    .map((ms) => matchToApi(ms));
+    .map((ms) => matchToApi(ms, { names }));
   const view: Bracket = {
     tournamentId: session.tournamentId,
     categoryId: session.categoryId,
@@ -99,7 +100,9 @@ const projectedBracket = (session: BracketSession, ctx: RequestContext): Bracket
 export const loadBracketView = async (ctx: RequestContext, tournamentId: string, scope: string): Promise<Bracket> => {
   const session = await BracketSession.load(ctx.deps.table, tournamentId, scope);
   if (!session.hasBracket) throw errors.notFound('BRACKET_NOT_FOUND', 'No bracket has been generated.');
-  return bracketToApi(session, session.version, { at: session.meta?.generatedAt, by: session.meta?.generatedBy });
+  // The bracket page renders from this read alone, so its matches carry the participant display names.
+  const names = await matchParticipantNames(ctx, tournamentId, session.matchStates());
+  return bracketToApi(session, session.version, { at: session.meta?.generatedAt, by: session.meta?.generatedBy }, names);
 };
 
 // ------------------------------------------------------------------ participants and seeding
@@ -453,6 +456,10 @@ export const generateEliminationFromPool = async (
     const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
     const poolStageId = poolStageOf(category);
     if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'The elimination stage already exists. Delete it first.');
+    // Elimination play lives either in the category scope or in level scopes, never both (CP-032).
+    if ((await ctx.deps.repos.levels.list(input.tournamentId, input.categoryId)).some((l) => l.stageId)) {
+      throw errors.conflict('LEVEL_BRACKETS_EXIST', 'Delete the level brackets before generating a category elimination stage.');
+    }
     const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
     session.assertReady(now);
     const ranking = await rankPoolStage(ctx, session, poolStageId);
@@ -553,7 +560,8 @@ export const generateLevelBracket = async (
   const now = ctx.now.toISOString();
   const { levels } = ctx.deps.repos;
   return withScopeRetry(async () => {
-    await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'Delete the category elimination stage before generating level brackets.');
     const level = await levels.get(input.tournamentId, input.categoryId, input.levelId);
     if (!level) throw errors.notFound('LEVEL_NOT_FOUND', 'Level not found.');
     const assignments = (await levels.assignments(input.tournamentId, input.categoryId))

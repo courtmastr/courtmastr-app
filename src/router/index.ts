@@ -39,6 +39,7 @@ const OrgProfile = () => import('@/features/org/views/OrgProfileView.vue');
 // Super admin views
 const SuperDashboard = () => import('@/features/super/views/SuperDashboardView.vue');
 const SuperOrgList = () => import('@/features/super/views/SuperOrgListView.vue');
+const UserManagementView = () => import('@/features/admin/views/UserManagementView.vue');
 
 // Dashboard
 const OrgDashboard = () => import('@/features/dashboard/views/OrgDashboardView.vue');
@@ -424,6 +425,12 @@ const routes: RouteRecordRaw[] = [
     path: '/super/orgs',
     name: 'super-orgs',
     component: SuperOrgList,
+    meta: { requiresAuth: true, requiresWebAdmin: true },
+  },
+  {
+    path: '/super/users',
+    name: 'super-users',
+    component: UserManagementView,
     meta: { requiresAuth: true, requiresWebAdmin: true },
   },
 

@@ -97,6 +97,7 @@ module "cdn" {
   public_bucket           = { id = module.public_bucket.id, arn = module.public_bucket.arn, regional_domain_name = module.public_bucket.regional_domain_name }
   uploads_bucket          = { id = module.uploads_bucket.id, arn = module.uploads_bucket.arn, regional_domain_name = module.uploads_bucket.regional_domain_name }
   api_origin_domain       = module.http_api.origin_domain
+  origin_verify_secret    = random_password.origin_verify.result
   aliases                 = local.custom_domain ? var.domain_names : []
   certificate_arn         = local.custom_domain ? aws_acm_certificate.app[0].arn : null
   price_class             = var.cloudfront_price_class

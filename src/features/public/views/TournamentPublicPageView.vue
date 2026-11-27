@@ -327,12 +327,17 @@ onUnmounted(() => {
       />
 
       <!-- Tab bar -->
-      <div class="pub-tabs">
+      <nav
+        class="pub-tabs"
+        aria-label="Tournament sections"
+      >
         <button
           v-for="(tab, i) in tabs"
           :key="tab.label"
+          type="button"
           class="pub-tab"
           :class="{ 'pub-tab--active': activeTab === i }"
+          :aria-current="activeTab === i ? 'page' : undefined"
           @click="switchTab(i)"
         >
           <v-icon size="18">
@@ -343,8 +348,9 @@ onUnmounted(() => {
         <div
           ref="indicatorRef"
           class="pub-tab__indicator"
+          aria-hidden="true"
         />
-      </div>
+      </nav>
 
       <!-- Tab content -->
       <template v-if="selectedCategory">

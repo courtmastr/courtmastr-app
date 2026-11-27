@@ -126,11 +126,15 @@ const initials = (p: GlobalPlayer) =>
       <div
         v-for="player in filteredPlayers"
         :key="player.id"
-        style="background:white;border-left:3px solid #1D4ED8;border-radius:0 8px 8px 0;
+        role="link"
+        tabindex="0"
+        :aria-label="`View profile of ${player.firstName} ${player.lastName}`"
+        style="background:white;border:1px solid #e2e8f0;border-radius:8px;
                padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
                justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);
                cursor:pointer;transition:box-shadow .15s;"
         @click="goToProfile(player.id)"
+        @keydown.enter="goToProfile(player.id)"
         @mouseenter="($event.currentTarget as HTMLElement).style.boxShadow='0 4px 12px rgba(29,78,216,.15)'"
         @mouseleave="($event.currentTarget as HTMLElement).style.boxShadow='0 1px 3px rgba(0,0,0,.05)'"
       >

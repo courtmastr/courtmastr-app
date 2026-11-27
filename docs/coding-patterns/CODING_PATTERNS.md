@@ -1052,10 +1052,6 @@ grep -rn "registrations.value.find.*playerId" src/features/ --include="*.vue"
 - ⚠️ `PublicLiveScoresView.vue` — has local implementation
 - ⚠️ `PublicScoringView.vue` — has local implementation
 - ⚠️ `ScoringInterfaceView.vue` — has local implementation
-- ⚠️ `MatchAnnouncementPanel.vue` — has local implementation
-- ⚠️ `DraggableMatchQueue.vue` — has local implementation
-- ⚠️ `MatchStatsDashboard.vue` — has local implementation
-- ⚠️ `CourtStatusBoard.vue` — has local implementation
 - ⚠️ `CourtManagement.vue` — has local implementation
 - ⚠️ `WalkoverDialog.vue` — has local implementation
 
@@ -2125,34 +2121,28 @@ rg -n "defineProps<\\{[\\s\\S]*showActions\\?: boolean[\\s\\S]*\\}\\>" src/featu
 | **Severity** | High |
 | **Status** | ✅ Active |
 
+**Model (API):** A category's matches live in scopes. The base scope (`S#<category>#`) holds the pool stage. Elimination play lives **either** in the base scope (the category elimination stage, `category.eliminationStageId`) **or** in level scopes (one bracket per level), never both. `GET .../categories/{categoryId}/matches` returns base and level scopes together on purpose (completed pool matches plus level matches), so a category that had both kinds of elimination would show stale `vs TBD` matches from the one not being played.
+
 **Anti-Pattern (❌):**
 ```typescript
-targetScopes = categoryIds.flatMap((cid, index) => {
-  const levelScopes = levelSnapshots[index].docs.map((levelDoc) => ({
-    categoryId: cid,
-    levelId: levelDoc.id,
-  }));
-  return [{ categoryId: cid }, ...levelScopes];
-});
+// Client-side scope picking to hide one of two elimination brackets.
+const shown = matches.filter((m) => (hasLevels ? m.levelId : !m.levelId));
 ```
 
 **Correct Pattern (✅):**
 ```typescript
-targetScopes = categoryIds.flatMap((cid, index) => {
-  const levelScopes = levelSnapshots[index].docs.map((levelDoc) => ({
-    categoryId: cid,
-    levelId: levelDoc.id,
-  }));
-  return levelScopes.length > 0 ? levelScopes : [{ categoryId: cid }];
-});
+// services/api/src/matches/level-service.ts (generateLevels): the server refuses the second kind.
+if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'Delete the elimination stage before generating levels.');
 ```
 
-**Rule:** If a category has level brackets, operational reads for match control/status must use only level scopes for that category. Base category scopes are fallback-only for categories without levels.
+**Rule:** The server keeps the two kinds of elimination apart; clients do not filter scopes to work around a category that has both. Enforced in the API (tests in `services/api/test/brackets.test.ts`): levels and level brackets cannot be generated while the category has an elimination stage (409 `ELIMINATION_EXISTS`), and a category elimination stage cannot be generated while any level has a bracket (409 `LEVEL_BRACKETS_EXIST`). Levels without brackets do not block, because levels cannot be deleted through the API.
 
 **Detection:**
 ```bash
-rg -n "return \\[\\{ categoryId: cid \\}, \\.\\.\\.levelScopes\\]" src/stores/matches.ts
-rg -n "targetScopes = \\[\\{ categoryId, levelId \\}\\];" src/stores/matches.ts
+# The guard must be present in generateLevels.
+rg -n "ELIMINATION_EXISTS" services/api/src/matches/level-service.ts services/api/src/matches/bracket-service.ts
+# No client-side scope filtering to hide a second elimination bracket.
+rg -n "hasLevels \? .*levelId" src
 ```
 
 ---

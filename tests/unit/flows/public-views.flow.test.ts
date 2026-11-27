@@ -69,7 +69,6 @@ const commonStubs = [
   'PoolsTab',
   'BracketTab',
   'TournamentPublicShell',
-  'ActivityFeed',
 ];
 
 const readArray = <T>(value: T[] | { value: T[] }): T[] => (Array.isArray(value) ? value : value.value);

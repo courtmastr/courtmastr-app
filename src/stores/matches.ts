@@ -79,9 +79,16 @@ export const useMatchStore = defineStore('matches', () => {
 
   /** Takes one server match (REST answer or realtime push) into the list and the current match. */
   function applyServerMatch(apiMatch: ApiMatch | Match): Match {
-    const incoming = 'createdAt' in apiMatch && apiMatch.createdAt instanceof Date ? (apiMatch as Match) : mapMatch(apiMatch as ApiMatch);
-    const held = serverCopies.get(incoming.id);
-    if (!isNewer(incoming, held)) return overlay(held as Match);
+    const mapped = 'createdAt' in apiMatch && apiMatch.createdAt instanceof Date ? (apiMatch as Match) : mapMatch(apiMatch as ApiMatch);
+    const held = serverCopies.get(mapped.id);
+    if (!isNewer(mapped, held)) return overlay(held as Match);
+    // Command answers and realtime pushes carry no participant names (only the match reads do): keep the ones held
+    // for the same participants, or a PIN scorer's names would turn into "TBD" on the first point.
+    const incoming: Match = {
+      ...mapped,
+      participant1Name: mapped.participant1Name ?? (held?.participant1Id === mapped.participant1Id ? held?.participant1Name : undefined),
+      participant2Name: mapped.participant2Name ?? (held?.participant2Id === mapped.participant2Id ? held?.participant2Name : undefined),
+    };
     serverCopies.set(incoming.id, incoming);
     if (typeof incoming.version === 'number') getRealtimeClient().noteVersion(incoming.id, incoming.version);
     const shown = overlay(incoming);
@@ -171,7 +178,15 @@ export const useMatchStore = defineStore('matches', () => {
     }
   }
 
-  async function fetchMatch(tournamentId: string, matchId: string, _categoryId?: string, _levelId?: string): Promise<void> {
+  // `setCurrent: false` refreshes the match without making it the current match (a background refresh for a match
+  // other than the one on screen must not replace it).
+  async function fetchMatch(
+    tournamentId: string,
+    matchId: string,
+    _categoryId?: string,
+    _levelId?: string,
+    options: { setCurrent?: boolean } = {},
+  ): Promise<void> {
     loading.value = true;
     error.value = null;
     try {
@@ -183,7 +198,7 @@ export const useMatchStore = defineStore('matches', () => {
         { toast: 'Failed to load match' },
       );
       const shown = applyServerMatch(fetched);
-      currentMatch.value = shown;
+      if (options.setCurrent !== false) currentMatch.value = shown;
     } catch (err) {
       logger.error('Error fetching match:', err);
       error.value = 'Failed to load match';

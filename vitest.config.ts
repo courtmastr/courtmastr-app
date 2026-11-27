@@ -9,7 +9,6 @@ export default defineConfig({
     environment: 'happy-dom',
     setupFiles: ['tests/setup/browser-storage.ts'],
     include: ['tests/**/*.test.ts', 'packages/*/test/**/*.test.ts', 'services/*/test/**/*.test.ts'],
-    exclude: ['tests/diagnose_data.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'json-summary', 'json', 'html'],

@@ -140,6 +140,25 @@ describe('scoring store', () => {
     await vi.waitFor(() => expect(api.showToast).toHaveBeenCalledWith('error', expect.stringContaining('already final')));
   });
 
+  it('keeps the match on screen when a queued point for another match is refused (#238)', async () => {
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', () => problem(409, 'MATCH_FINAL'));
+    api.handlers.set('GET /tournaments/{tournamentId}/matches/{matchId}', (call) => ({
+      status: 200,
+      body: apiMatch({ id: call.init.params.path.matchId, status: 'completed', version: 9 }),
+    }));
+    const { matchStore, scoringStore } = await setup();
+    // The scorer queues a point for match A (m1), then opens match B (m2) before A's point is answered.
+    const tap = scoringStore.updateScore('t1', 'm1', 'participant1');
+    matchStore.currentMatch = matchStore.applyServerMatch(apiMatch({ id: 'm2', matchNumber: 2 }) as never);
+    await tap;
+
+    await vi.waitFor(() => expect(api.showToast).toHaveBeenCalledWith('error', expect.stringContaining('already final')));
+    // The refetch of A has landed (its server copy is the refused, completed one) ...
+    await vi.waitFor(() => expect(matchStore.serverMatch('m1')?.status).toBe('completed'));
+    // ... and B is still the match on screen.
+    expect(matchStore.currentMatch?.id).toBe('m2');
+  });
+
   it('completes the game with If-Match and retries once with the fresh version after a 412', async () => {
     let attempts = 0;
     api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/games/complete', () => {

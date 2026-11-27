@@ -113,6 +113,14 @@
           :ripple="false"
         />
         <v-list-item
+          to="/super/users"
+          prepend-icon="mdi-account-cog-outline"
+          title="Platform Users"
+          class="nav-item nav-item--super-users"
+          rounded="lg"
+          :ripple="false"
+        />
+        <v-list-item
           to="/admin/reviews"
           :prepend-icon="NAVIGATION_ICONS.reviewModeration"
           title="Review Moderation"

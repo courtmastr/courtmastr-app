@@ -33,7 +33,7 @@ This document is **authoritative**. All agents MUST follow it. Violations consti
 
 ```bash
 # Development
-npm run dev              # Start dev server (port 3002)
+npm run dev              # Start dev server (port 3000)
 npm run emulators        # Start Firebase emulators
 npm run seed:simple      # Seed emulator with test data
 
@@ -269,7 +269,7 @@ Before implementing any logic in a component, check if a composable already exis
 | `useParticipantResolver()` | Resolve participant names from registration IDs | Displaying player/team names anywhere |
 | `useMatchScheduler()` | Schedule matches to courts | Match scheduling operations |
 | `useMatchDuration()` | Calculate match duration with color coding | Displaying match duration |
-| `useNavigation()` | Role-based navigation items | Building navigation menus |
+| `useNavigationState()` | Role-based navigation items | Building navigation menus |
 | `useNotification()` | Toast notifications | User feedback |
 
 **Pattern: Two-Step Participant Resolution**
@@ -540,11 +540,6 @@ Three specialist skills for UI quality. Load only when the task explicitly targe
 - Use `mcp2cli --help <tool-name>` to fetch only the specific tool's schema when needed.
 - Never inject full MCP tool schemas upfront in multi-turn sessions.
 
-## Available MCP Servers
-- Firebase MCP: replace with actual MCP server URL when known
-- courtmaster API: replace with actual OpenAPI spec URL when known
-- Add additional servers here as the project grows
-
 ## Agent Behavior — Token Efficiency
 - Prefer CLI-based tool invocation (mcp2cli) over native MCP in all multi-turn sessions.
 - Only load a tool's full schema when you are about to use that specific tool.
@@ -597,21 +592,15 @@ document.head.appendChild(s);
 
 Invoke the critique skill: `/critique` (loads impeccable automatically, runs two independent assessments, synthesizes findings).
 
-### 14.3 Known Active Issues on `/t/tnf` (as of 2026-04-16)
+### 14.3 Known Active Issues on `/t/tnf` (as of 2026-11-27)
 
-Issues confirmed by: `npx impeccable --json` + live detector + LLM review.
+Issues confirmed by: `npx impeccable --json` + live detector + LLM review. Rows already fixed in the code have been removed.
 
-| Issue | File | Line | Severity | Skill to Fix |
-|-------|------|------|----------|-------------|
-| `border-left: 3px solid #f0c040` on leader row (BAN 1) | `StandingsTab.vue` | 205 | P1 | `/shape` |
-| Purple-blue gradient header (AI palette tell) | `PublicPageHeader.vue` | 117 | P1 | `/colorize` |
-| Amber `#f59e0b` on purple `#7c3aed` — 2.7:1 contrast fail | `PublicPageHeader.vue` | 178 | P0 | `/access` |
-| Dark glow on blue indicator (AI tell) | `TournamentPublicPageView.vue` | 275 | P2 | `/shape` |
-| Inter font — 99% of text (banned for premium contexts) | All public `.vue` | — | P2 | `/typeset` |
-| `transition: height` layout property animation | `PoolsTab.vue` or `StandingsTab.vue` | — | P2 | `/optimize` |
-| Tournament title too small on mobile (20px floor) | `PublicPageHeader.vue` | 189 | P2 | `/typeset` |
-| Date group headers (11px) same size as match timestamps | `ScheduleTab.vue` | 252 | P2 | `/layout` |
-| Match cards show 4–6 badges — cognitive overload | `ScheduleTab.vue` | 133-139 | P3 | `/distill` |
+| Issue | File | Severity | Skill to Fix |
+|-------|------|----------|-------------|
+| Inter font — 99% of text (banned for premium contexts) | `src/features/public/**/*.vue` | P2 | `/typeset` |
+| Date group headers (11px) same size as match timestamps | `src/features/public/components/snapshot/ScheduleTab.vue` | P2 | `/layout` |
+| Match cards show 4–6 badges — cognitive overload | `src/features/public/components/snapshot/ScheduleTab.vue` | P3 | `/distill` |
 
 ### 14.4 Skill Command Reference for This Page
 

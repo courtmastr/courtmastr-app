@@ -77,6 +77,14 @@ resource "random_password" "ip_hash_salt" {
   special = false
 }
 
+# Shared secret between CloudFront and the API functions (issue #239). CloudFront sends it as the x-origin-verify
+# origin header; services/api/src/http/adapter.ts believes x-viewer-ip only on requests that carry it,
+# so a caller of the execute-api endpoint directly cannot pick its own client IP. Kept in the (private, encrypted) state.
+resource "random_password" "origin_verify" {
+  length  = 48
+  special = false
+}
+
 # ------------------------------------------------------------------ storage
 
 module "spa_bucket" {
