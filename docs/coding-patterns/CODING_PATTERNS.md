@@ -6936,3 +6936,26 @@ const BRACKET_ORDER: Record<MatchStateRecord['bracket'], number> = { winners: 0,
 # Map/Set contents emitted without a sort in the public serializers (review each hit).
 grep -rnE "\[\.\.\.[a-zA-Z]+\.(entries|values|keys)\(\)\]\.map" services/projector/src services/api/src/views
 ```
+
+### CP-153: Reset a Bracket Subtree Leaves First, With the Game Counts Dropped
+
+**Source bug:** #121. A cascading correction of a semi whose final was completed returned 409 `BRACKET_LOCKED` ("The match is locked.") in every scope. brackets-manager's `reset.matchResults` keeps `opponent.score`, so the reset final still reads as Running and the semi's reset is refused. In double elimination, reversing the breadth-first downstream walk also reset a losers-bracket match before the grand final it feeds.
+
+**Anti-pattern:**
+```typescript
+for (const id of [...collectDownstreamMatchIds(id, nextOf)].reverse()) await manager.reset.matchResults(recordId(id));
+```
+
+**Correct pattern:** walk the downstream links into a topological order (post-order DFS, reversed) so the reversed list really is leaves first, and drop `opponent1/2.score` from the stored record before `reset.matchResults`, so the reset match reads as Ready and its previous matches are un-archived.
+```typescript
+session.store.update('match', record.id, { ...record, opponent1: unscored(record.opponent1), opponent2: unscored(record.opponent2) });
+await session.manager().reset.matchResults(record.id);
+```
+
+**Detection:**
+```bash
+# Every reset.matchResults call must be preceded by dropping the scores (review each hit).
+grep -rn -B10 "reset\.matchResults(" services/api/src | grep -E "reset\.matchResults|unscored"
+# Breadth-first downstream lists reversed as a reset order.
+grep -rn "collectDownstreamMatchIds" services/api/src
+```

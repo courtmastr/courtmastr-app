@@ -1,7 +1,7 @@
 // Score corrections and match resets (DDB 5.1, COR-01, COR-08, COR-09). Only this match's own downstream subtree,
 // found through bracket links, is touched; started downstream matches block unless the caller cascades.
 import type { Schema } from '@courtmastr/api-types';
-import { collectDownstreamMatchIds, finalizeGameScores, gamesWon } from '@courtmastr/domain';
+import { finalizeGameScores, gamesWon } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import { keys } from '../data/keys';
 import type { Table } from '../data/table';
@@ -17,7 +17,7 @@ import { actorOf, commandAudit, loadCategory, loadTournament, resolveMatchRef, s
 
 type ScoreCorrection = Schema<'ScoreCorrection'>;
 
-/** Downstream bracket matches fed by `bracketMatchId` (winner and loser paths), in walk order. */
+/** Downstream bracket matches fed by `bracketMatchId` (winner and loser paths), each before the matches it feeds. */
 const downstreamOf = async (session: BracketSession, bracketMatchId: string): Promise<string[]> => {
   // Round-robin matches feed nothing: brackets-manager's nextMatches would return the next round of the group, which
   // is exactly the "every match of the participant" reversal of COR-01. Only elimination stages have bracket links.
@@ -39,7 +39,18 @@ const downstreamOf = async (session: BracketSession, bracketMatchId: string): Pr
     links.set(id, next);
     pending.push(...next);
   }
-  return collectDownstreamMatchIds(bracketMatchId, (id) => links.get(id) ?? []);
+  // Topological order (a match before every match it feeds), so the reversed list resets leaves first. A plain walk
+  // order is not enough in double elimination, where the loser path rejoins the grand final (CP-153).
+  const postOrder: string[] = [];
+  const visited = new Set<string>();
+  const visit = (id: string): void => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    for (const next of links.get(id) ?? []) visit(next);
+    postOrder.push(id);
+  };
+  visit(bracketMatchId);
+  return postOrder.reverse().filter((id) => id !== bracketMatchId);
 };
 
 const hasStarted = (ms: MatchStateRecord): boolean => ms.status === 'in_progress' || (isFinal(ms.status) && ms.bye !== true);
@@ -71,6 +82,15 @@ const resetBracketMatch = async (session: BracketSession, bracketMatchId: string
     session.store.update('match', record.id, { ...record, status: 2, opponent1: clear(record.opponent1), opponent2: clear(record.opponent2) });
     return;
   }
+  // reset.matchResults keeps the game counts (opponent.score), so a reset match would still read as Running: its
+  // previous matches stay archived and resetting one of them is refused ("The match is locked."). The match goes
+  // back to not played anyway (clearedState, or the corrected result written next), so its counts are dropped first.
+  const unscored = (opponent: unknown): unknown => {
+    if (!opponent || typeof opponent !== 'object') return opponent;
+    const { score: _score, ...rest } = opponent as Record<string, unknown>;
+    return rest;
+  };
+  session.store.update('match', record.id, { ...record, opponent1: unscored(record.opponent1), opponent2: unscored(record.opponent2) });
   try {
     await session.manager().reset.matchResults(record.id);
   } catch (err) {
