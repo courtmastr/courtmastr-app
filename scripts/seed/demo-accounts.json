@@ -1,0 +1,23 @@
+{
+  "$comment": "Demo sign-ins for staging (scripts/seed/demo-api.ts). The aws-staging workflow creates each in Cognito and keeps its password in SSM at /courtmastr/staging/demo/<key>-password. Never put passwords here.",
+  "accounts": [
+    { "key": "admin", "email": "demo.admin@example.com", "displayName": "Demo Admin", "groups": ["admin"], "club": null, "role": "platform-admin" },
+    { "key": "outsider", "email": "tester.outsider@example.com", "displayName": "Olivia Outsider", "groups": [], "club": null, "role": "no-membership" },
+
+    { "key": "lakeside-owner", "email": "lakeside.owner@example.com", "displayName": "Hannah Brooks", "groups": [], "club": "lakeside", "role": "org-admin" },
+    { "key": "organizer", "email": "demo.organizer@example.com", "displayName": "Demo Organizer", "groups": [], "club": "lakeside", "role": "org-organizer" },
+    { "key": "lakeside-scorer", "email": "lakeside.scorer@example.com", "displayName": "Tom Becker", "groups": [], "club": "lakeside", "role": "scorekeeper" },
+    { "key": "lakeside-checkin", "email": "lakeside.checkin@example.com", "displayName": "Ruth Adams", "groups": [], "club": "lakeside", "role": "checkin" },
+
+    { "key": "riverside-owner", "email": "riverside.owner@example.com", "displayName": "Vikram Rao", "groups": [], "club": "riverside", "role": "org-admin" },
+    { "key": "riverside-organizer", "email": "riverside.organizer@example.com", "displayName": "Anita Desai", "groups": [], "club": "riverside", "role": "org-organizer" },
+    { "key": "riverside-scorer", "email": "riverside.scorer@example.com", "displayName": "Ben Carter", "groups": [], "club": "riverside", "role": "scorekeeper" },
+    { "key": "riverside-checkin", "email": "riverside.checkin@example.com", "displayName": "Grace Liu", "groups": [], "club": "riverside", "role": "checkin" },
+
+    { "key": "summit-owner", "email": "summit.owner@example.com", "displayName": "Kenji Watanabe", "groups": [], "club": "summit", "role": "org-admin" },
+    { "key": "summit-organizer", "email": "summit.organizer@example.com", "displayName": "Laura Schmidt", "groups": [], "club": "summit", "role": "org-organizer" },
+    { "key": "summit-scorer", "email": "summit.scorer@example.com", "displayName": "Diego Alvarez", "groups": [], "club": "summit", "role": "scorekeeper" },
+    { "key": "summit-scorer2", "email": "summit.scorer2@example.com", "displayName": "Fatima Noor", "groups": [], "club": "summit", "role": "scorekeeper" },
+    { "key": "summit-checkin", "email": "summit.checkin@example.com", "displayName": "Peter Holm", "groups": [], "club": "summit", "role": "checkin" }
+  ]
+}

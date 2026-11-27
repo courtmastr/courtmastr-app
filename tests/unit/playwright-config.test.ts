@@ -57,9 +57,9 @@ describe('playwright.config.ts', () => {
 
   it('runs every non-compat spec in a feature-* project (the e2e-local CI gate)', () => {
     const feature = projects.filter((project) => project.name?.startsWith('feature-'));
-    // Compat specs, the persona journeys (their own e2e-local step) and the deployed-environment smoke run elsewhere.
+    // Compat specs, the persona journeys (their own e2e-local step), the deployed-environment smoke and the demo checks run elsewhere.
     const compatOnly = projects.filter((project) =>
-      project.name?.startsWith('compat-') || project.name === 'personas' || project.name === 'deployed-smoke');
+      project.name?.startsWith('compat-') || project.name === 'personas' || project.name === 'deployed-smoke' || project.name === 'demo-multiclub');
     const missing = testFiles
       .filter((file) => file.endsWith('.spec.ts'))
       .filter((file) => !compatOnly.some((project) => patternsOf(project.testMatch).some((p) => p instanceof RegExp && p.test(file))))

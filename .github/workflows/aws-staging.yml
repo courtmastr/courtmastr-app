@@ -214,10 +214,11 @@ jobs:
             echo "- App URL: $(terraform -chdir="$TF_ROOT" output -raw app_url 2>/dev/null || echo 'see terraform output')"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Demo data for people trying staging: a club with a completed, a live and an open tournament
-  # (scripts/seed/demo-api.ts, through the public API). Runs on a same-repo PR with the `seed-staging-demo` label.
-  # Signs in as two Cognito users it creates (demo.admin@example.com in the admin group, demo.organizer@example.com);
-  # each run sets fresh passwords and stores them as SecureStrings under /courtmastr/staging/demo/. Nothing is printed.
+  # Demo data for people trying staging: three badminton clubs, each with a completed, a live and an upcoming tournament
+  # (scripts/seed/demo-api.ts, through the public API), then the multi-club Playwright checks (e2e/demo) against it.
+  # Runs on a same-repo PR with the `seed-staging-demo` label. Signs in as the Cognito users of
+  # scripts/seed/demo-accounts.json (created when missing); passwords are SecureStrings under /courtmastr/staging/demo/.
+  # Nothing secret is printed.
   seed-demo:
     name: Seed demo data (staging)
     needs: [deploy]
@@ -228,7 +229,7 @@ jobs:
       (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') &&
       (github.event.action != 'labeled' || github.event.label.name == 'seed-staging-demo')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     environment: staging
     concurrency:
       group: aws-staging-apply
@@ -264,35 +265,84 @@ jobs:
       - name: terraform init
         run: terraform -chdir="$TF_ROOT" init -backend-config=backend.s3.tfbackend -lockfile=readonly
 
-      - name: Demo users and tokens
+      # Every account in scripts/seed/demo-accounts.json. A password already in SSM is kept, so testers' logins survive
+      # re-runs; a missing one is generated. Passwords and tokens stay in $RUNNER_TEMP (mode 600) and are masked.
+      - name: Demo users and passwords
         id: users
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           out="$(terraform -chdir="$TF_ROOT" output -json)"
           pool="$(jq -r '.user_pool_id.value' <<< "$out")"
           client="$(jq -r '.spa_build_env.value.VITE_COGNITO_CLIENT_ID' <<< "$out")"
           echo "app_url=$(jq -r '.app_url.value' <<< "$out")" >> "$GITHUB_OUTPUT"
-          for role in admin organizer; do
-            email="demo.${role}@example.com"
-            password="Demo-$(openssl rand -hex 12)"
+          echo "client_id=${client}" >> "$GITHUB_OUTPUT"
+          passwords='{}'
+          tokens='{}'
+          while IFS=$'\t' read -r key email groups; do
+            param="/courtmastr/staging/demo/${key}-password"
+            if ! password="$(aws ssm get-parameter --with-decryption --name "$param" --query Parameter.Value --output text 2>/dev/null)"; then
+              password="Demo-$(openssl rand -hex 12)"
+              aws ssm put-parameter --type SecureString --name "$param" --value "$password" >/dev/null
+            fi
             echo "::add-mask::${password}"
             if ! aws cognito-idp admin-get-user --user-pool-id "$pool" --username "$email" >/dev/null 2>&1; then
               aws cognito-idp admin-create-user --user-pool-id "$pool" --username "$email" --message-action SUPPRESS \
                 --user-attributes Name=email,Value="$email" Name=email_verified,Value=true >/dev/null
             fi
             aws cognito-idp admin-set-user-password --user-pool-id "$pool" --username "$email" --password "$password" --permanent
-            aws ssm put-parameter --overwrite --type SecureString --name "/courtmastr/staging/demo/${role}-password" --value "$password" >/dev/null
-            [[ "$role" == admin ]] && aws cognito-idp admin-add-user-to-group --user-pool-id "$pool" --username "$email" --group-name admin
+            for group in $groups; do
+              aws cognito-idp admin-add-user-to-group --user-pool-id "$pool" --username "$email" --group-name "$group"
+            done
             token="$(aws cognito-idp initiate-auth --auth-flow USER_PASSWORD_AUTH --client-id "$client" \
               --auth-parameters USERNAME="$email",PASSWORD="$password" --query AuthenticationResult.AccessToken --output text)"
             echo "::add-mask::${token}"
-            echo "${role}_token=${token}" >> "$GITHUB_OUTPUT"
-          done
+            passwords="$(jq -c --arg k "$key" --arg v "$password" '. + {($k): $v}' <<< "$passwords")"
+            tokens="$(jq -c --arg k "$key" --arg v "$token" '. + {($k): $v}' <<< "$tokens")"
+          done < <(jq -r '.accounts[] | [.key, .email, (.groups | join(" "))] | @tsv' scripts/seed/demo-accounts.json)
+          printf '%s' "$passwords" > "$RUNNER_TEMP/demo-passwords.json"
+          printf '%s' "$tokens" > "$RUNNER_TEMP/demo-tokens.json"
 
+      # Three clubs (scripts/seed/demo-api.ts), sequential and paced: staging Lambda concurrency is capped at 10.
       - name: Seed through the staging API
         env:
           API_URL: ${{ steps.users.outputs.app_url }}
-          DEMO_ADMIN_TOKEN: ${{ steps.users.outputs.admin_token }}
-          DEMO_ORGANIZER_TOKEN: ${{ steps.users.outputs.organizer_token }}
-        run: npx tsx scripts/seed/demo-api.ts
+          SEED_PACE_MS: '60'
+          DEMO_SECRETS_OUT: ${{ runner.temp }}/demo-pins.json
+          DEMO_SUMMARY_OUT: ${{ runner.temp }}/demo-summary.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEMO_TOKENS_JSON="$(cat "$RUNNER_TEMP/demo-tokens.json")" npx tsx scripts/seed/demo-api.ts
+          # Volunteer PINs for the live tournaments: /courtmastr/staging/demo/<club>-<role>-pin.
+          if [[ -s "$DEMO_SECRETS_OUT" ]]; then
+            while IFS=$'\t' read -r name pin; do
+              echo "::add-mask::${pin}"
+              aws ssm put-parameter --overwrite --type SecureString --name "/courtmastr/staging/demo/${name}" --value "$pin" >/dev/null
+            done < <(jq -r 'to_entries[] | [.key, .value] | @tsv' "$DEMO_SECRETS_OUT")
+          fi
+          { echo "### Demo clubs"; echo '```'; jq -r '.clubs[] | .slug as $c | .tournaments[] | "\($c)  \(.stage)  /t/\(.slug)  \(.name)"' "$DEMO_SUMMARY_OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      # docs/testing/DEMO_TESTER_GUIDE.md: isolation, roles, concurrent scoring, public pages, against staging.
+      - name: Demo checks against staging (Playwright)
+        env:
+          DEMO_BASE_URL: ${{ steps.users.outputs.app_url }}
+          DEMO_COGNITO_CLIENT_ID: ${{ steps.users.outputs.client_id }}
+        shell: bash
+        run: DEMO_PASSWORDS_JSON="$(cat "$RUNNER_TEMP/demo-passwords.json")" npx playwright test --project=demo-multiclub --trace off
+
+      - name: Upload demo check report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-report/
+          retention-days: 7
+
+      - name: Remove local secrets
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/demo-*.json
