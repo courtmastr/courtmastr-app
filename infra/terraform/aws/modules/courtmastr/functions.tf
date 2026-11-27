@@ -140,6 +140,7 @@ module "api" {
   policy_statements    = local.api_statements[each.key]
   reserved_concurrency = each.key == "public" ? var.public_reserved_concurrency : -1
   log_retention_days   = var.log_retention_days
+  permissions_boundary = local.app_boundary_arn
   tracing              = var.tracing
   tags                 = local.tags
 }
@@ -166,9 +167,10 @@ module "authorizer" {
     { sid = "TableRead", actions = local.ddb_read, resources = local.table_arns },
     { sid = "VolunteerSessionKey", actions = ["ssm:GetParameter"], resources = [local.ssm_arn["volunteer-session-secret"]] },
   ]
-  log_retention_days = var.log_retention_days
-  tracing            = var.tracing
-  tags               = local.tags
+  log_retention_days   = var.log_retention_days
+  permissions_boundary = local.app_boundary_arn
+  tracing              = var.tracing
+  tags                 = local.tags
 }
 
 locals {
@@ -202,9 +204,10 @@ module "realtime_ws" {
     { sid = "VolunteerSessionKey", actions = ["ssm:GetParameter"], resources = [local.ssm_arn["volunteer-session-secret"]] },
     { sid = "Connections", actions = ["execute-api:ManageConnections"], resources = [local.ws_connections_arn] },
   ]
-  log_retention_days = var.log_retention_days
-  tracing            = var.tracing
-  tags               = local.tags
+  log_retention_days   = var.log_retention_days
+  permissions_boundary = local.app_boundary_arn
+  tracing              = var.tracing
+  tags                 = local.tags
 }
 
 module "broadcaster" {
@@ -223,9 +226,10 @@ module "broadcaster" {
     { sid = "Table", actions = concat(local.ddb_read, ["dynamodb:DeleteItem"]), resources = local.table_arns },
     { sid = "Connections", actions = ["execute-api:ManageConnections"], resources = [local.ws_connections_arn] },
   ]
-  log_retention_days = var.log_retention_days
-  tracing            = var.tracing
-  tags               = local.tags
+  log_retention_days   = var.log_retention_days
+  permissions_boundary = local.app_boundary_arn
+  tracing              = var.tracing
+  tags                 = local.tags
 }
 
 module "projector" {
@@ -246,9 +250,10 @@ module "projector" {
     { sid = "TableRead", actions = local.ddb_read, resources = local.table_arns },
     { sid = "PublicReadModels", actions = ["s3:PutObject"], resources = ["${module.public_bucket.arn}/public/*"] },
   ]
-  log_retention_days = var.log_retention_days
-  tracing            = var.tracing
-  tags               = local.tags
+  log_retention_days   = var.log_retention_days
+  permissions_boundary = local.app_boundary_arn
+  tracing              = var.tracing
+  tags                 = local.tags
 }
 
 module "projector_stream" {
@@ -308,16 +313,17 @@ module "trigger" {
     }
   }
 
-  name               = "${local.prefix}-cognito-${replace(each.key, "_", "-")}"
-  description        = each.value.purpose
-  service_name       = "courtmastr-cognito-triggers"
-  handler            = "index.${each.value.handler}"
-  artifact           = local.artifact["cognito-triggers"]
-  memory_size        = 512
-  timeout            = 5
-  environment        = each.value.env
-  policy_statements  = each.value.statements
-  log_retention_days = var.log_retention_days
-  tracing            = var.tracing
-  tags               = local.tags
+  name                 = "${local.prefix}-cognito-${replace(each.key, "_", "-")}"
+  description          = each.value.purpose
+  service_name         = "courtmastr-cognito-triggers"
+  handler              = "index.${each.value.handler}"
+  artifact             = local.artifact["cognito-triggers"]
+  memory_size          = 512
+  timeout              = 5
+  environment          = each.value.env
+  policy_statements    = each.value.statements
+  log_retention_days   = var.log_retention_days
+  permissions_boundary = local.app_boundary_arn
+  tracing              = var.tracing
+  tags                 = local.tags
 }

@@ -1,7 +1,8 @@
 # GitHub Actions OIDC for one AWS account (ADR-001 4.8): no long-lived keys in GitHub. Two roles:
 #   - <prefix>-gha-deploy: assumable only from the GitHub Environment named after the account's environment (the
 #     prod Environment has a required reviewer). Applies the env stack; IAM writes are limited to roles under the
-#     application path, so it cannot change its own trust or permissions.
+#     application path, so it cannot change its own trust or permissions, and every role it creates or edits must
+#     carry the <prefix>-app-boundary permissions boundary, so it cannot mint a role with more than the app needs.
 #   - <prefix>-gha-plan: assumable from pull requests and master. Read-only plus the state bucket, for `terraform plan`.
 
 data "aws_caller_identity" "current" {}
@@ -108,12 +109,139 @@ resource "aws_iam_role_policy" "plan_state" {
   policy = data.aws_iam_policy_document.state_read.json
 }
 
+# ReadOnlyAccess also reads data: table items, uploaded files, logs, the user directory. A plan needs none of it, and
+# the role is assumable from any pull request, so the application data stays out of reach. (SSM GetParameter stays:
+# refreshing an aws_ssm_parameter reads it.)
+data "aws_iam_policy_document" "plan_deny_data" {
+  statement {
+    sid    = "DenyTableItems"
+    effect = "Deny"
+    actions = [
+      "dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:PartiQLSelect",
+      "dynamodb:GetRecords", "dynamodb:GetShardIterator",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "DenyAppObjects"
+    effect    = "Deny"
+    actions   = ["s3:GetObject", "s3:GetObjectVersion"]
+    resources = ["arn:${local.partition}:s3:::${local.prefix}-*/*"]
+  }
+  statement {
+    sid    = "DenyLogContents"
+    effect = "Deny"
+    actions = [
+      "logs:GetLogEvents", "logs:FilterLogEvents", "logs:StartQuery", "logs:GetQueryResults", "logs:StartLiveTail",
+      "logs:GetLogRecord",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "DenyUserDirectory"
+    effect    = "Deny"
+    actions   = ["cognito-idp:ListUsers", "cognito-idp:ListUsersInGroup", "cognito-idp:AdminGetUser", "cognito-idp:AdminListGroupsForUser"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "DenyQueueMessages"
+    effect    = "Deny"
+    actions   = ["sqs:ReceiveMessage"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_deny_data" {
+  name   = "deny-data"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_deny_data.json
+}
+
+# The ceiling of every application role (Lambda functions, the API Gateway logging role). A role's effective
+# permissions are its policies intersected with this one, so it lists the services the app uses, scoped to the
+# environment's names; the functions' own policies stay narrower (modules/courtmastr/functions.tf). It lives under the
+# CI path, which the deploy role cannot write.
+data "aws_iam_policy_document" "app_boundary" {
+  statement {
+    sid       = "Table"
+    actions   = ["dynamodb:*"]
+    resources = ["arn:${local.partition}:dynamodb:${local.region}:${local.account}:table/${local.prefix}*"]
+  }
+  statement {
+    sid       = "ListStreams"
+    actions   = ["dynamodb:ListStreams"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "Buckets"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
+    resources = ["arn:${local.partition}:s3:::${local.prefix}-*"]
+  }
+  statement {
+    sid       = "Parameters"
+    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = ["arn:${local.partition}:ssm:${local.region}:${local.account}:parameter/${var.parameter_root}/*"]
+  }
+  statement {
+    sid       = "ParameterDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${local.region}.amazonaws.com"]
+    }
+  }
+  # Function logs, and the managed AmazonAPIGatewayPushToCloudWatchLogs policy of the API Gateway logging role.
+  statement {
+    sid = "Logs"
+    actions = [
+      "logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogGroups",
+      "logs:DescribeLogStreams", "logs:GetLogEvents", "logs:FilterLogEvents",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "Tracing"
+    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "WebSocketConnections"
+    actions   = ["execute-api:ManageConnections"]
+    resources = ["arn:${local.partition}:execute-api:${local.region}:${local.account}:*"]
+  }
+  statement {
+    sid       = "DeadLetterQueues"
+    actions   = ["sqs:SendMessage"]
+    resources = ["arn:${local.partition}:sqs:${local.region}:${local.account}:${local.prefix}-*"]
+  }
+  statement {
+    sid = "UserDirectory"
+    actions = [
+      "cognito-idp:ListUsers", "cognito-idp:ListUsersInGroup", "cognito-idp:AdminListGroupsForUser",
+      "cognito-idp:AdminAddUserToGroup", "cognito-idp:AdminRemoveUserFromGroup", "cognito-idp:AdminEnableUser",
+      "cognito-idp:AdminDisableUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminLinkProviderForUser",
+    ]
+    resources = ["arn:${local.partition}:cognito-idp:${local.region}:${local.account}:userpool/*"]
+  }
+}
+
+resource "aws_iam_policy" "app_boundary" {
+  name        = "${local.prefix}-app-boundary"
+  path        = var.ci_role_path
+  description = "Permissions boundary of the CourtMastr application roles (${local.prefix})."
+  policy      = data.aws_iam_policy_document.app_boundary.json
+  tags        = var.tags
+}
+
 # What `terraform apply` of envs/<env> needs, scoped to the application's names where the ARN format allows it.
 data "aws_iam_policy_document" "deploy" {
+  # The env stack's state only: the bootstrap state in the same bucket stays owner-managed.
   statement {
     sid       = "State"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${var.state_bucket_arn}/*"]
+    resources = ["${var.state_bucket_arn}/envs/*"]
   }
   statement {
     sid       = "StateList"
@@ -212,12 +340,29 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid = "AppRoles"
     actions = [
-      "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy", "iam:TagRole",
-      "iam:UntagRole", "iam:ListRoleTags", "iam:PutRolePolicy", "iam:GetRolePolicy", "iam:DeleteRolePolicy",
-      "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:AttachRolePolicy", "iam:DetachRolePolicy",
-      "iam:ListInstanceProfilesForRole",
+      "iam:DeleteRole", "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy", "iam:TagRole", "iam:UntagRole",
+      "iam:ListRoleTags", "iam:GetRolePolicy", "iam:DeleteRolePolicy", "iam:ListRolePolicies",
+      "iam:ListAttachedRolePolicies", "iam:DetachRolePolicy", "iam:ListInstanceProfilesForRole",
     ]
     resources = ["arn:${local.partition}:iam::${local.account}:role${var.app_role_path}*"]
+  }
+  # Granting permissions needs the boundary on the role: without it the deploy role could create a role with an
+  # admin inline policy, pass it to a function and run code as that role.
+  statement {
+    sid       = "AppRolesWithBoundary"
+    actions   = ["iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:PutRolePermissionsBoundary"]
+    resources = ["arn:${local.partition}:iam::${local.account}:role${var.app_role_path}*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.app_boundary.arn]
+    }
+  }
+  statement {
+    sid       = "DenyBoundaryRemoval"
+    effect    = "Deny"
+    actions   = ["iam:DeleteRolePermissionsBoundary"]
+    resources = ["*"]
   }
   statement {
     sid       = "PassAppRoles"

@@ -37,3 +37,8 @@ output "log_group_name" {
   description = "Log group name."
   value       = aws_cloudwatch_log_group.this.name
 }
+
+output "role_permissions_boundary" {
+  description = "Permissions boundary of the function role."
+  value       = aws_iam_role.this.permissions_boundary
+}

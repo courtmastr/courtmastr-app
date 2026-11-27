@@ -69,6 +69,14 @@ run "staging_defaults" {
   }
 
   assert {
+    condition = alltrue(concat(
+      [for fn in module.api : fn.role_permissions_boundary == "arn:aws:iam::000000000000:policy/courtmastr-ci/courtmastr-staging-app-boundary"],
+      [aws_iam_role.apigw_logs.permissions_boundary == "arn:aws:iam::000000000000:policy/courtmastr-ci/courtmastr-staging-app-boundary"],
+    ))
+    error_message = "Every application role carries the bootstrap permissions boundary (the CI deploy role cannot create one without it)."
+  }
+
+  assert {
     condition     = module.http_api.route_count == length(jsondecode(file("${path.module}/../http-api/routes.gen.json")).routes)
     error_message = "Every generated route is deployed."
   }

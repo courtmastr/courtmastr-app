@@ -28,7 +28,7 @@ modules/
   s3-bucket/              private bucket baseline (public access blocked, SSE-S3, lifecycle, CORS)
   cdn/                    CloudFront + OAC, SPA fallback and read-model rewrite functions, cache and header policies
   ssm-secrets/            SecureString parameters whose values are set outside Terraform
-  github-oidc/            GitHub OIDC provider, deploy role (per GitHub Environment) and plan role
+  github-oidc/            GitHub OIDC provider, deploy role (per GitHub Environment), plan role, app permissions boundary
 ```
 
 ### What an environment contains

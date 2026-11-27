@@ -102,6 +102,11 @@ variable "role_path" {
   default     = "/courtmastr-app/"
 }
 
+variable "permissions_boundary" {
+  description = "Permissions boundary ARN of the function role (bootstrap's <prefix>-app-boundary; the CI deploy role may only create roles that carry it)."
+  type        = string
+}
+
 variable "tags" {
   description = "Extra tags."
   type        = map(string)

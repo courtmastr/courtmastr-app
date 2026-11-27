@@ -22,6 +22,9 @@ locals {
 
   cognito_domain_url = "https://${var.cognito_domain_prefix}.auth.${local.region}.amazoncognito.com"
 
+  # Created by bootstrap (modules/github-oidc, under the CI role path); every application role carries it.
+  app_boundary_arn = "arn:${local.partition}:iam::${local.account}:policy/courtmastr-ci/${local.prefix}-app-boundary"
+
   # Lambda code: local zips from `npm run bundle:lambdas`, or the artifacts bucket at <artifact_version>/<name>.zip.
   use_s3_artifacts = var.lambda_artifacts.s3_bucket != null
   artifact = {
@@ -138,10 +141,11 @@ data "aws_iam_policy_document" "apigw_assume" {
 }
 
 resource "aws_iam_role" "apigw_logs" {
-  name               = "${local.prefix}-apigw-logs"
-  path               = "/courtmastr-app/"
-  assume_role_policy = data.aws_iam_policy_document.apigw_assume.json
-  tags               = local.tags
+  name                 = "${local.prefix}-apigw-logs"
+  path                 = "/courtmastr-app/"
+  assume_role_policy   = data.aws_iam_policy_document.apigw_assume.json
+  permissions_boundary = local.app_boundary_arn
+  tags                 = local.tags
 }
 
 resource "aws_iam_role_policy_attachment" "apigw_logs" {
