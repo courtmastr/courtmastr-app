@@ -22,6 +22,8 @@ export interface GlobalPlayerRecord {
   /** The normalized email the EMAIL# claim points at (server-internal; contact reads use PII#CONTACT). */
   readonly emailClaim?: string;
   readonly createdBy: string;
+  /** The org whose member sync created the player (INT-05); only that org's sync may change the names. */
+  readonly sourceOrgId?: string;
   readonly ver: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -159,6 +161,7 @@ export interface NewGlobalPlayer {
   readonly phone?: string;
   readonly skillLevel?: number;
   readonly userId?: string;
+  readonly sourceOrgId?: string;
 }
 
 /**
@@ -194,6 +197,7 @@ export const findOrCreateGlobalPlayer = async (
       identityStatus: 'active',
       emailClaim: normalized,
       createdBy,
+      ...(input.sourceOrgId ? { sourceOrgId: input.sourceOrgId } : {}),
       ver: 1,
       createdAt: now,
       updatedAt: now,

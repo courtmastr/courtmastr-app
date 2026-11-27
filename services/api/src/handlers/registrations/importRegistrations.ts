@@ -14,6 +14,8 @@ import { newOperation, operationToApi, saveOperation } from '../../workspace/ope
 import { getUploadRecord } from '../../workspace/uploads';
 
 const MAX_BYTES = 5 * 1024 * 1024;
+/** Rows per call for a partner key (ARCH-03): a synchronous call stays well inside the Lambda timeout. */
+export const PARTNER_MAX_ROWS = 100;
 
 export default defineHandler('importRegistrations', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
@@ -27,6 +29,9 @@ export default defineHandler('importRegistrations', async (ctx) => {
       .commit();
 
   if (input.rows) {
+    if (ctx.principal.kind === 'partner' && input.rows.length > PARTNER_MAX_ROWS) {
+      throw errors.unprocessable('TOO_MANY_ROWS', `A partner key imports at most ${PARTNER_MAX_ROWS} rows per call; split the roster.`);
+    }
     const result = await importRows(ctx, tournament, input.rows as unknown as Row[], options);
     if (!options.dryRun) {
       await audit(`Imported ${result.created} registrations, updated ${result.updated ?? 0}`, { created: result.created, updated: result.updated ?? 0, skipped: result.skipped, errors: result.errors.length });

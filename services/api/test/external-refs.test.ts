@@ -1,6 +1,7 @@
 // @vitest-environment node
 // External IDs (INT-03) and the partner sync paths (INT-05): refs on tournaments and courts are unique per org,
-// entity type and system; lookup by external ID; the org member sync run twice yields no duplicates; a partner key
+// entity type and system; lookup by external ID; the org member sync run twice yields no duplicates and never reads
+// or changes a player another org knows; a partner key
 // re-syncs an event roster with importRegistrations mode upsert, including payment fields.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startHarness, uuid, type Harness, type PartnerKey, type TestUser } from './support/harness';
@@ -91,34 +92,52 @@ describe('external IDs on tournaments and courts (INT-03)', () => {
 });
 
 describe('member sync (INT-05)', () => {
-  const members = Array.from({ length: 500 }, (_, i) => ({ externalRef: ref(`m-${i}`), firstName: `Member${i}`, lastName: 'Sync', email: `member${i}@facility.test` }));
+  const members = Array.from({ length: 300 }, (_, i) => ({ externalRef: ref(`m-${i}`), firstName: `Member${i}`, lastName: 'Sync', email: `member${i}@facility.test` }));
+  const pages = [members.slice(0, 100), members.slice(100, 200), members.slice(200, 300)];
 
-  it('a 500-member sync run twice yields 500 players and no duplicates', async () => {
+  it('a 300-member sync in pages of 100, run twice, yields 300 players and no duplicates', async () => {
     const path = `/v1/orgs/${orgA}/players/upserts`;
-    const dry = await h.call<{ created: number; dryRun: boolean }>('POST', path, { token: writeA.token, body: { dryRun: true, players: members } });
+    const dry = await h.call<{ created: number; dryRun: boolean; results: { playerId?: string }[] }>('POST', path, { token: writeA.token, body: { dryRun: true, players: pages[0] } });
     expect(dry.status).toBe(200);
-    expect(dry.body).toMatchObject({ dryRun: true, created: 500 });
+    expect(dry.body).toMatchObject({ dryRun: true, created: 100 });
+    expect(dry.body.results.every((r) => r.playerId === undefined)).toBe(true);
     expect((await h.call('GET', `/v1/orgs/${orgA}/external-refs/player/courtreserve/m-0`, { token: readA.token })).status).toBe(404);
 
-    const first = await h.call<{ created: number; failed: number; results: { playerId: string }[] }>('POST', path, { token: writeA.token, body: { players: members } });
-    expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ created: 500, failed: 0 });
-    const ids = new Set(first.body.results.map((r) => r.playerId));
-    expect(ids.size).toBe(500);
+    const ids = new Set<string>();
+    const firstIds: string[] = [];
+    for (const page of pages) {
+      const first = await h.call<{ created: number; failed: number; results: { playerId: string }[] }>('POST', path, { token: writeA.token, body: { players: page } });
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({ created: 100, failed: 0 });
+      for (const r of first.body.results) {
+        ids.add(r.playerId);
+        firstIds.push(r.playerId);
+      }
+    }
+    expect(ids.size).toBe(300);
 
-    const second = await h.call<{ created: number; unchanged: number; results: { playerId: string }[] }>('POST', path, { token: writeA.token, body: { players: members } });
-    expect(second.body).toMatchObject({ created: 0, unchanged: 500 });
-    expect(new Set(second.body.results.map((r) => r.playerId))).toEqual(ids);
+    const again = new Set<string>();
+    for (const page of pages) {
+      const second = await h.call<{ created: number; unchanged: number; results: { playerId: string }[] }>('POST', path, { token: writeA.token, body: { players: page } });
+      expect(second.body).toMatchObject({ created: 0, unchanged: 100 });
+      for (const r of second.body.results) again.add(r.playerId);
+    }
+    expect(again).toEqual(ids);
 
     const lookup = await h.call<{ entityId: string; href: string }>('GET', `/v1/orgs/${orgA}/external-refs/player/courtreserve/m-0`, { token: readA.token });
-    expect(lookup.body.entityId).toBe(first.body.results[0].playerId);
+    expect(lookup.body.entityId).toBe(firstIds[0]);
     expect(lookup.body.href).toBe(`/v1/players/${lookup.body.entityId}`);
   });
 
-  it('updates names on a later sync, links an existing identity by email, and reports bad rows per row', async () => {
+  it('refuses more than 100 rows in one call', async () => {
+    const res = await h.call<{ status: number }>('POST', `/v1/orgs/${orgA}/players/upserts`, { token: writeA.token, body: { players: [...pages[0], members[100]] } });
+    expect(res.status).toBe(400);
+  });
+
+  it('updates names on a later sync, links an existing identity silently, and reports bad rows per row', async () => {
     const path = `/v1/orgs/${orgA}/players/upserts`;
     await h.call('POST', '/v1/players', { token: adminA.token, body: { firstName: 'Existing', lastName: 'Person', email: 'existing@facility.test' } });
-    const res = await h.call<{ results: { status: string; code?: string }[] }>('POST', path, {
+    const res = await h.call<{ results: { status: string; code?: string; playerId?: string }[] }>('POST', path, {
       token: writeA.token,
       body: {
         players: [
@@ -129,8 +148,35 @@ describe('member sync (INT-05)', () => {
       },
     });
     expect(res.status).toBe(200);
-    expect(res.body.results.map((r) => r.status)).toEqual(['updated', 'linked', 'failed']);
+    expect(res.body.results.map((r) => r.status)).toEqual(['updated', 'created', 'failed']);
     expect(res.body.results[2].code).toBe('DUPLICATE_ROW');
+    // A player this org's sync created follows the sync's names.
+    const renamed = await h.call<{ firstName: string }>('GET', `/v1/players/${res.body.results[0].playerId}`, { token: adminA.token });
+    expect(renamed.body.firstName).toBe('Renamed');
+  });
+
+  it('never reveals or changes a player another organization knows (ARCH-01)', async () => {
+    const path = `/v1/orgs/${orgB}/players/upserts`;
+    // Org A's sync created member2. Org B's facility has the same email under another name.
+    const before = await h.call<{ results: { playerId: string }[] }>('POST', `/v1/orgs/${orgA}/players/upserts`, { token: writeA.token, body: { players: [members[2]] } });
+    const sharedId = before.body.results[0].playerId;
+    const foreign = { externalRef: ref('b-1'), firstName: 'Hijacked', lastName: 'Name', email: 'member2@facility.test', skillLevel: 9 };
+    const unknown = { externalRef: ref('b-2'), firstName: 'Brand', lastName: 'New', email: 'nobody-yet@facility.test' };
+
+    const dry = await h.call<{ results: { status: string; playerId?: string }[] }>('POST', path, { token: writeB.token, body: { dryRun: true, players: [foreign, unknown] } });
+    expect(dry.body.results.map((r) => [r.status, r.playerId])).toEqual([
+      ['created', undefined],
+      ['created', undefined],
+    ]);
+
+    const live = await h.call<{ results: { status: string; playerId?: string }[] }>('POST', path, { token: writeB.token, body: { players: [foreign, unknown] } });
+    expect(live.body.results.map((r) => r.status)).toEqual(['created', 'created']);
+    expect(live.body.results[0].playerId).toBe(sharedId);
+
+    const renamed = { ...foreign, firstName: 'Hijacked Again' };
+    expect((await h.call<{ results: { status: string }[] }>('POST', path, { token: writeB.token, body: { players: [renamed] } })).body.results[0].status).toBe('updated');
+    const shared = await h.call<{ firstName: string; lastName: string; skillLevel: number | null }>('GET', `/v1/players/${sharedId}`, { token: adminA.token });
+    expect(shared.body).toMatchObject({ firstName: 'Member2', lastName: 'Sync', skillLevel: null });
   });
 
   it('never returns contact data and writes an org audit entry naming the partner', async () => {
@@ -192,6 +238,13 @@ describe('partner roster import with upsert (INT-05)', () => {
     expect(synced.body).toMatchObject({ created: 0, updated: 1 });
     const lookup = await h.call<{ entityId: string }>('GET', `/v1/orgs/${orgA}/external-refs/registration/courtreserve/reg-cy`, { token: readA.token });
     expect(lookup.body.entityId).toBe(manual.body.registrationIds[0]);
+  });
+
+  it('refuses more than 100 rows from a partner key', async () => {
+    const rows = Array.from({ length: 101 }, (_, i) => ({ categoryName: 'Open', firstName: `R${i}`, lastName: 'Big', email: `big${i}@facility.test` }));
+    const res = await h.call<{ code: string }>('POST', `/v1/tournaments/${tournamentA}/registrations/imports`, { token: writeA.token, headers: cmd(), body: { rows, dryRun: true } });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('TOO_MANY_ROWS');
   });
 
   it('refuses uploadId from a partner key', async () => {

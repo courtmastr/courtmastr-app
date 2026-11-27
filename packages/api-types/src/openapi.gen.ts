@@ -477,7 +477,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk upsert a facility's members as players, keyed by external ID
-         * @description Creates or updates up to 500 player identities in one call (INT-05). Each row is keyed by its `externalRef`; the first sync links or creates the global player by email, later syncs update the same player. Running the same batch twice creates nothing the second time. A player who has claimed their identity keeps their own name. `dryRun` reports what would happen and writes nothing. Contact data is written but never returned.
+         * @description Creates or updates up to 100 members in one call (INT-05). Each row is keyed by its `externalRef`, and the org's member record (the facility's names and skill) belongs to this organization only. The first sync links the member to the CourtMastr player who holds the email, or creates one; the result is `created` either way and never says whether the email was already known. Later syncs update the member record. Players are shared across organizations, so a sync changes a player's own names only for a player this organization's sync created and who has not claimed a login. Running the same batch twice creates nothing the second time. `dryRun` reads only this organization's member records, writes nothing and returns no player IDs. Contact data is written but never returned.
          */
         post: operations["upsertOrgPlayers"];
         delete?: never;
@@ -1324,7 +1324,7 @@ export interface paths {
         put?: never;
         /**
          * Bulk-import players and registrations
-         * @description rows are processed synchronously (200). uploadId is processed asynchronously (202 + Operation). A partner key may send rows only (uploads are a signed-in feature). With `mode=upsert` a row whose `externalRef` already names a registration updates it, so an event roster can be re-synced.
+         * @description rows are processed synchronously (200). uploadId is processed asynchronously (202 + Operation). A partner key may send rows only (uploads are a signed-in feature), at most 100 per call (422 TOO_MANY_ROWS). With `mode=upsert` a row whose `externalRef` already names a registration updates it, so an event roster can be re-synced.
          */
         post: operations["importRegistrations"];
         delete?: never;
@@ -2868,10 +2868,10 @@ export interface components {
             index: number;
             externalId: components["schemas"]["ExternalId"];
             /**
-             * @description `created` a new player, `linked` an existing player found by email, `updated` changed names or skill, `unchanged` nothing to do, `failed` see code.
+             * @description `created` a new member record, `updated` changed names or skill, `unchanged` nothing to do, `failed` see code. `playerId` (the linked CourtMastr player) is absent on dry runs and failed rows.
              * @enum {string}
              */
-            status: "created" | "linked" | "updated" | "unchanged" | "failed";
+            status: "created" | "updated" | "unchanged" | "failed";
             playerId?: components["schemas"]["Id"];
             code?: string;
             detail?: string;
@@ -2879,7 +2879,6 @@ export interface components {
         OrgPlayerUpsertResult: {
             dryRun: boolean;
             created: number;
-            linked: number;
             updated: number;
             unchanged: number;
             failed: number;

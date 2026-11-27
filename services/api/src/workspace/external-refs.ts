@@ -88,8 +88,18 @@ export const prepareClaims = async (
  * Adds one claim put to `tx` for a ref the caller already read: `previous` is the stale claim's entityId, or null
  * when there was no claim. A concurrent claim fails the transaction with 409 EXTERNAL_REF_TAKEN.
  */
-export const addClaimPut = (ctx: RequestContext, tx: Transaction, orgId: string, target: ExternalRefTargetRecord, ref: ExternalRef, previous: string | null): void => {
+export const addClaimPut = (
+  ctx: RequestContext,
+  tx: Transaction,
+  orgId: string,
+  target: ExternalRefTargetRecord,
+  ref: ExternalRef,
+  previous: string | null,
+  /** Org-private fields kept on the claim (the member sync stores the facility's view of the member here). */
+  extra: Item = {},
+): void => {
   const item: Item = {
+    ...extra,
     ...keys.externalRef(orgId, target.entityType, ref.system, ref.externalId),
     type: 'ExternalRefClaim',
     orgId,

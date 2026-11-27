@@ -38,8 +38,8 @@ scope. `429` means the key used its quota of 600 requests per minute; wait for `
 
 ## 3. Sync members
 
-Send up to 500 members per call, keyed by your member ID. The call is safe to repeat: the second run of the same
-batch creates nothing.
+Send up to 100 members per call, keyed by your member ID; split a larger club into pages. The call is safe to
+repeat: the second run of the same batch creates nothing.
 
 ```bash
 curl -s -X POST "$CM/orgs/$ORG/players/upserts" -H "Authorization: Bearer $KEY" \
@@ -50,9 +50,11 @@ curl -s -X POST "$CM/orgs/$ORG/players/upserts" -H "Authorization: Bearer $KEY" 
   ] }'
 ```
 
-Each row comes back as `created`, `linked` (a CourtMastr player with that email already existed), `updated`,
-`unchanged` or `failed` with a `code`. Add `"dryRun": true` to preview. Email is the player's identity: a sync
-does not change it, and a player who has claimed their own profile keeps their own name.
+Each row comes back as `created`, `updated`, `unchanged` or `failed` with a `code`. The names and skill you send
+are your organization's member record. CourtMastr players are shared across clubs, so the first sync links the
+member to the player who holds that email, or creates one, and says `created` either way. Your sync changes the
+player's own profile only for a player it created who has not claimed a login. Add `"dryRun": true` to preview;
+a dry run returns no player IDs. Email is the player's identity, and a sync never changes it.
 
 ## 4. Import an event roster
 
@@ -75,7 +77,7 @@ curl -s -X POST "$CM/tournaments/$T/registrations/imports" -H "Authorization: Be
   ] }'
 ```
 
-In `upsert` mode a row whose `externalRef` already names a registration updates its team name and payment
+Send at most 100 rows per call (`422 TOO_MANY_ROWS` above that). In `upsert` mode a row whose `externalRef` already names a registration updates its team name and payment
 fields; everything else is created. Rows are reported one by one in `errors`; one bad row never stops the import.
 
 ## 5. Find records by your IDs
