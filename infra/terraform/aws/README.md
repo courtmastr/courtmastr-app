@@ -145,8 +145,10 @@ Commit the two edited `*.s3.tfbackend` files (bucket names are not secrets).
    it to the `master` branch.
 2. In each Environment, add variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` (the bootstrap output), and the
    secret `TF_VAR_google_client_secret` once step 6 is done.
-3. Repository variables `AWS_PLAN_ROLE_ARN_STAGING` and `AWS_PLAN_ROLE_ARN_PROD` (bootstrap `plan_role_arn`), for the
-   plan job that follows once the accounts exist.
+3. Repository variables `AWS_PLAN_ROLE_ARN_STAGING` and `AWS_PLAN_ROLE_ARN_PROD` (bootstrap `plan_role_arn`).
+   `AWS_PLAN_ROLE_ARN_STAGING` switches on `.github/workflows/aws-staging.yml`: a `terraform plan` on pull requests
+   that touch the stack, and, after CI-CD passes on a master push, steps 7 and 8 (apply, SPA build and upload, apply
+   with the new `spa_release`) in the `staging` Environment. Until it is set, both jobs are skipped.
 
 ### 5. Secrets (outside Terraform)
 
@@ -173,6 +175,8 @@ In Google Cloud Console > APIs & Services > Credentials, create an OAuth client 
 - Put the client id in `terraform.tfvars` (`google_client_id`) and the secret in `TF_VAR_google_client_secret`.
 
 ### 7. First environment apply
+
+With step 4 done, merging to master runs this and step 8 in CI. The commands below are the manual path.
 
 ```bash
 npm ci && npm run bundle:lambdas                       # build/lambda/*.zip

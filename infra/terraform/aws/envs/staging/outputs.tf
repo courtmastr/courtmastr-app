@@ -77,3 +77,8 @@ output "dashboard_name" {
   description = "CloudWatch dashboard."
   value       = module.courtmastr.dashboard_name
 }
+
+output "spa_release" {
+  description = "SPA release the distribution serves; CI plans reuse it so a plan does not show a rollback."
+  value       = var.spa_release
+}
