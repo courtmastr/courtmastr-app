@@ -72,7 +72,10 @@ test('anonymous spectator: public pages, and no PII in any network response', as
     await expect(page.getByText('Your Schedule')).toBeVisible({ timeout: 30_000 });
 
     await page.goto(`/tournaments/${t.tournamentId}/score`);
-    await expect(page.locator('body')).toContainText(/Court 1|Select a match|No matches ready/i, { timeout: 30_000 });
+    // The live match is listed on its court, marked live.
+    const liveCard = page.locator('.public-scoring__surface-card', { hasText: 'LIVE' });
+    await expect(liveCard).toHaveCount(1, { timeout: 30_000 });
+    await expect(liveCard).toContainText('Court 1');
 
     await Promise.all(pending);
   } finally {
