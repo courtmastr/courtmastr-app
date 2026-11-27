@@ -148,10 +148,37 @@ describe('global directory and find-or-create', () => {
     const own = await findOrCreate(orgAdmin.token, { firstName: 'Att', lastName: 'Acker', email: 'attacker@example.test' });
     const claim = await h.call('POST', `/v1/players/${String(own.body.id)}/claim`, { token, headers: cmd() });
     expectStatus(claim, 200);
-    expectStatus(await h.call('PATCH', `/v1/players/${String(own.body.id)}`, { token, body: { email: 'victim@example.test' } }), 409);
+    expectStatus(await h.call('PATCH', `/v1/players/${String(own.body.id)}`, { token, body: { email: 'victim@example.test' } }), 403);
+    const admin = await h.user('p-hijack-admin', { groups: ['admin'] });
+    expectStatus(await h.call('PATCH', `/v1/players/${String(own.body.id)}`, { token: admin.token, body: { email: 'victim@example.test' } }), 409);
     const holder = (await h.scanTable()).find((i) => i.PK === 'EMAIL#victim@example.test');
     expect(holder?.playerId).toBe(victim.body.id);
     expectStatus(await h.call('POST', `/v1/players/${String(victim.body.id)}/claim`, { token, headers: cmd() }), 422);
+  });
+
+  it('moves the email claim only to the caller\'s own verified email; a platform admin may set any (A-02)', async () => {
+    const owner = await h.user('p-mover');
+    const token = await withEmail(owner, 'mover@example.test');
+    const own = await findOrCreate(token, { firstName: 'Mo', lastName: 'Ver', email: 'mover@example.test' });
+    expect(expectStatus(own, 201).body.userId).toBe(owner.id);
+    const path = `/v1/players/${String(own.body.id)}`;
+    const claimOf = async (email: string) => (await h.scanTable()).find((i) => i.PK === `EMAIL#${email}`)?.playerId;
+
+    const squat = await h.call<{ code: string }>('PATCH', path, { token, body: { email: 'unclaimed.victim@example.test' } });
+    expect(expectStatus(squat, 403).body.code).toBe('EMAIL_MISMATCH');
+    expect(await claimOf('unclaimed.victim@example.test')).toBeUndefined();
+    expect(await claimOf('mover@example.test')).toBe(own.body.id);
+    expectStatus(await h.call('PATCH', path, { token: owner.token, body: { email: 'mover2@example.test' } }), 403);
+
+    expectStatus(await h.call('PATCH', path, { token, body: { email: 'Mover@Example.test', firstName: 'Moe' } }), 200);
+    const newToken = await withEmail(owner, 'mover2@example.test');
+    expectStatus(await h.call('PATCH', path, { token: newToken, body: { email: 'MOVER2@example.test' } }), 200);
+    expect(await claimOf('mover2@example.test')).toBe(own.body.id);
+    expect(await claimOf('mover@example.test')).toBeUndefined();
+
+    const admin = await h.user('p-email-admin', { groups: ['admin'] });
+    expectStatus(await h.call('PATCH', path, { token: admin.token, body: { email: 'support.fixed@example.test' } }), 200);
+    expect(await claimOf('support.fixed@example.test')).toBe(own.body.id);
   });
 
   it('claims schema-valid emails with # or % without a 500, and refuses over-long ones with 422 (CP-122)', async () => {

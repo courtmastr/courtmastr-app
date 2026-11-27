@@ -13,7 +13,8 @@ export const resolveMemberTarget = async (ctx: RequestContext, input: { userId?:
     if (!input.email) throw errors.unprocessable('USER_OR_EMAIL_REQUIRED', 'Pass exactly one of userId or email.');
     let matches;
     try {
-      matches = (await ctx.deps.identity.findByEmail(input.email)).filter((u) => u.enabled);
+      // Only a verified address identifies a person: Cognito lets a user type any email into their own account (A-01).
+      matches = (await ctx.deps.identity.findByEmail(input.email)).filter((u) => u.enabled && u.emailVerified);
     } catch (err) {
       if (err instanceof IdentityDirectoryUnavailable) {
         throw errors.unprocessable('EMAIL_LOOKUP_UNAVAILABLE', 'Adding members by email is not available in this deployment yet; pass userId.');

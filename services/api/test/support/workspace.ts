@@ -104,8 +104,9 @@ export const createCourt = async (h: Harness, actor: TestUser, tournamentId: str
   return expectStatus(res, 201).body.id;
 };
 
-/** Playable first-round matches (both participants known, not a BYE). */
-export const playable = (bracket: BracketView): MatchView[] => bracket.matches.filter((m) => m.participant1Id && m.participant2Id && m.status !== 'walkover' && m.status !== 'completed');
+/** Playable matches (both participants known, not final: not a BYE, not a cancelled grand-final reset). */
+export const playable = (bracket: BracketView): MatchView[] =>
+  bracket.matches.filter((m) => m.participant1Id && m.participant2Id && m.status !== 'walkover' && m.status !== 'completed' && m.status !== 'cancelled');
 
 /** Completes a match with straight `points`-0 games for `winner` (best of 3 needs two games). */
 export const completeWith = async (

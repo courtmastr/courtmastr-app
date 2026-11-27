@@ -120,6 +120,68 @@ describe('double elimination and round robin', () => {
     expect(done.matches.filter((m) => m.status === 'completed').length).toBeGreaterThanOrEqual(5);
   });
 
+  describe('B-02: the grand-final reset is played only when the losers-bracket champion wins grand final 1', () => {
+    const isFinals = (m: MatchView): boolean => (m.bracketPosition as { bracket: string }).bracket === 'finals';
+    const grandFinals = (bracket: BracketView): [MatchView, MatchView] => {
+      const finals = bracket.matches.filter(isFinals).sort((a, b) => a.round - b.round);
+      expect(finals).toHaveLength(2);
+      return [finals[0], finals[1]];
+    };
+    /** Plays the winners and losers brackets (participant1 wins) and returns the bracket with GF1 ready. */
+    const untilGrandFinal = async (categoryId: string): Promise<BracketView> => {
+      for (let guard = 0; guard < 20; guard += 1) {
+        const bracket = expectStatus(await h.call<BracketView>('GET', bracketPath(categoryId), { token: owner.token }), 200).body;
+        const open = playable(bracket).filter((m) => !isFinals(m));
+        if (open.length === 0) return bracket;
+        for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m), 200);
+      }
+      throw new Error('untilGrandFinal did not finish');
+    };
+    const view = async (categoryId: string): Promise<BracketView> => expectStatus(await h.call<BracketView>('GET', bracketPath(categoryId), { token: owner.token }), 200).body;
+    const correct = async (m: MatchView, winner: 'participant1' | 'participant2'): Promise<void> => {
+      const current = (await view(m.categoryId as string)).matches.find((x) => x.id === m.id) as MatchView;
+      const scores = [1, 2].map((gameNumber) => (winner === 'participant1' ? { gameNumber, score1: 21, score2: 5 } : { gameNumber, score1: 5, score2: 21 }));
+      expectStatus(await h.call('POST', `/v1/tournaments/${tournamentId}/matches/${m.id}/corrections`, { token: owner.token, body: { scores, reason: 'swap' }, headers: cmd(current.version) }), 200);
+    };
+
+    it('the winners-bracket champion wins GF1: GF2 is cancelled and refuses a result', async () => {
+      const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'double_elimination' } });
+      await generate(h, owner, ws);
+      const [gf1] = grandFinals(await untilGrandFinal(ws.categoryId));
+      expect(gf1.participant1Id && gf1.participant2Id).toBeTruthy();
+      expectStatus(await completeWith(h, owner, tournamentId, gf1, 'participant1'), 200);
+      const [done1, gf2] = grandFinals(await view(ws.categoryId));
+      expect(done1).toMatchObject({ status: 'completed', winnerId: gf1.participant1Id });
+      expect(gf2.status).toBe('cancelled');
+      expect(playable(await view(ws.categoryId))).toEqual([]);
+      const refused = await completeWith(h, owner, tournamentId, gf2, 'participant2');
+      expect(refused.status).toBe(409);
+      expect((refused.body as { code: string }).code).toBe('MATCH_FINAL');
+    });
+
+    it('the losers-bracket champion wins GF1: GF2 is played; corrections of GF1 cancel and reopen it', async () => {
+      const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'double_elimination' } });
+      await generate(h, owner, ws);
+      const [gf1] = grandFinals(await untilGrandFinal(ws.categoryId));
+      expectStatus(await completeWith(h, owner, tournamentId, gf1, 'participant2'), 200);
+      let [, gf2] = grandFinals(await view(ws.categoryId));
+      expect(gf2).toMatchObject({ status: 'scheduled', participant1Id: gf1.participant1Id, participant2Id: gf1.participant2Id });
+
+      // GF1 corrected to a winners-bracket champion win: the reset is no longer needed ...
+      await correct({ ...gf1, categoryId: ws.categoryId }, 'participant1');
+      [, gf2] = grandFinals(await view(ws.categoryId));
+      expect(gf2.status).toBe('cancelled');
+      // ... and back again: it is a normal, playable match.
+      await correct({ ...gf1, categoryId: ws.categoryId }, 'participant2');
+      [, gf2] = grandFinals(await view(ws.categoryId));
+      expect(gf2).toMatchObject({ status: 'scheduled', participant1Id: gf1.participant1Id, participant2Id: gf1.participant2Id, winnerId: null });
+
+      expectStatus(await completeWith(h, owner, tournamentId, gf2, 'participant1'), 200);
+      [, gf2] = grandFinals(await view(ws.categoryId));
+      expect(gf2).toMatchObject({ status: 'completed', winnerId: gf1.participant1Id });
+    });
+  });
+
   it('generates a round robin where every pair plays once', async () => {
     const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'round_robin' } });
     const bracket = await generate(h, owner, ws);

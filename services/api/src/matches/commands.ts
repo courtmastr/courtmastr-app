@@ -24,7 +24,7 @@ import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
-import { autoAssignAfterRelease, claimCourt, commitMatchWrites, putMatchState } from './courts';
+import { autoAssignAfterRelease, claimCourt, commitMatchWrites, putMatchState, releaseCourtItem } from './courts';
 import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, stampScoreEvent, type MatchStateRecord } from './match-state';
 import { actorOf, activityItem, commandAudit, loadMatchState, resolveMatchRef, scoringConfigFor } from './support';
 
@@ -185,12 +185,13 @@ const completeInScope = async (
 
     const won = gamesWon(decision.scores, p1, p2);
     const p1Wins = decision.winnerId === p1;
+    const bracketId = session.bracketMatchRecordId(ms.bracketMatchId);
     try {
       await session.manager().update.match(
         decision.status === 'walkover'
-          ? { id: Number(ms.bracketMatchId), ...(p1Wins ? { opponent2: { forfeit: true } } : { opponent1: { forfeit: true } }) }
+          ? { id: bracketId, ...(p1Wins ? { opponent2: { forfeit: true } } : { opponent1: { forfeit: true } }) }
           : {
-              id: Number(ms.bracketMatchId),
+              id: bracketId,
               opponent1: { score: won.score1, result: p1Wins ? 'win' : 'loss' },
               opponent2: { score: won.score2, result: p1Wins ? 'loss' : 'win' },
             },
@@ -231,6 +232,7 @@ const completeInScope = async (
             values: { ':available': 'available', ':now': now, ':one': 1, ':m': matchId },
           });
         }
+        for (const r of sync.releasedCourts) releaseCourtItem(tx, tournamentId, r.courtId as string, r.apiMatchId, now);
         tx.put(
           commandAudit(ctx, tournamentId, {
             action: audit.action,

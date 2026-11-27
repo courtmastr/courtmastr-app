@@ -3,8 +3,9 @@
 // keys stay under public/, object keys follow the CloudFront mapping, changes coalesce per tournament, rebuilds
 // are debounced and skip unchanged files, and DynamoDB Streams records decode to the same changes as the local feed.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cmd, completeWith, createCourt, expectStatus, generate, workspace } from '../../api/test/support/workspace';
+import { cmd, completeWith, createCourt, expectStatus, generate, playable, workspace } from '../../api/test/support/workspace';
 import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
+import { bracketKeys, scopeOf } from '../../api/src/data/bracket/scope';
 import {
   assertPublicKey,
   batchItemFailures,
@@ -128,6 +129,61 @@ describe('allow-list serializers', () => {
 
   it('only builds snapshot.json on an explicit publish', async () => {
     expect((await build(tournamentId, false)).some((f) => f.operationId === 'getPublicSnapshot')).toBe(false);
+  });
+});
+
+describe('champions of a double grand final (B-02)', () => {
+  type View = Awaited<ReturnType<typeof generate>>;
+  type Match = View['matches'][number];
+  const isFinals = (m: Match): boolean => (m.bracketPosition as { bracket: string }).bracket === 'finals';
+  const view = async (categoryId: string): Promise<View> =>
+    expectStatus(await h.call<View>('GET', `/v1/tournaments/${tournamentId}/categories/${categoryId}/bracket`, { token: owner.token }), 200).body;
+  const grandFinals = async (categoryId: string): Promise<Match[]> => (await view(categoryId)).matches.filter(isFinals).sort((a, b) => a.round - b.round);
+  /** Winners and losers brackets won by participant1, then GF1 by `gf1Winner` and, when it is played, GF2 by `gf2Winner`. */
+  const play = async (gf1Winner: 'participant1' | 'participant2', gf2Winner: 'participant1' | 'participant2'): Promise<{ categoryId: string; gf1: Match }> => {
+    const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'double_elimination' } });
+    await generate(h, owner, ws);
+    for (let guard = 0; guard < 20; guard += 1) {
+      const open = playable(await view(ws.categoryId)).filter((m) => !isFinals(m));
+      if (open.length === 0) break;
+      for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m), 200);
+    }
+    const [gf1] = await grandFinals(ws.categoryId);
+    expectStatus(await completeWith(h, owner, tournamentId, gf1, gf1Winner), 200);
+    const [, gf2] = await grandFinals(ws.categoryId);
+    if (gf2.status !== 'cancelled') expectStatus(await completeWith(h, owner, tournamentId, gf2, gf2Winner), 200);
+    return { categoryId: ws.categoryId, gf1: (await grandFinals(ws.categoryId))[0] };
+  };
+  const championsOf = async (categoryId: string): Promise<{ champion: string | null; runnerUp: string | null }> => {
+    const files = await build(tournamentId);
+    const body = files.find((f) => f.operationId === 'getPublicChampions')?.body as { categories: { categoryId: string; champion: string | null; runnerUp: string | null }[] };
+    return body.categories.find((c) => c.categoryId === categoryId) as { champion: string | null; runnerUp: string | null };
+  };
+
+  it('the winners-bracket champion wins GF1: GF1 decides, the cancelled reset is not public', async () => {
+    const { categoryId, gf1 } = await play('participant1', 'participant2');
+    expect(await championsOf(categoryId)).toMatchObject({ champion: gf1.participant1Name, runnerUp: gf1.participant2Name });
+    const [, gf2] = await grandFinals(categoryId);
+    const files = await build(tournamentId);
+    expect(files.some((f) => f.operationId === 'getPublicMatch' && (f.body as { id: string }).id === gf2.id)).toBe(false);
+  });
+
+  it('a reset still scheduled from before the fix (or a migrated one) does not hide the GF1 champion', async () => {
+    const { categoryId, gf1 } = await play('participant1', 'participant2');
+    const [, gf2] = await grandFinals(categoryId);
+    await h.runtime.deps.table.update({
+      Key: { ...bracketKeys.matchState(tournamentId, scopeOf(categoryId), gf2.bracketMatchId as string) },
+      UpdateExpression: 'SET #status = :scheduled, scores = :scores REMOVE bye, completedAt',
+      ExpressionAttributeNames: { '#status': 'status' },
+      ExpressionAttributeValues: { ':scheduled': 'scheduled', ':scores': [{ gameNumber: 1, score1: 0, score2: 0, isComplete: false }] },
+    });
+    expect((await grandFinals(categoryId))[1].status).toBe('scheduled');
+    expect(await championsOf(categoryId)).toMatchObject({ champion: gf1.participant1Name, runnerUp: gf1.participant2Name });
+  });
+
+  it('the losers-bracket champion wins GF1: the reset decides', async () => {
+    const { categoryId, gf1 } = await play('participant2', 'participant2');
+    expect(await championsOf(categoryId)).toMatchObject({ champion: gf1.participant2Name, runnerUp: gf1.participant1Name });
   });
 });
 

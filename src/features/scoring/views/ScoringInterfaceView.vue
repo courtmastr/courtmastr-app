@@ -102,9 +102,10 @@ function handleScoringError(error: unknown, fallbackMessage: string): void {
   notificationStore.showToast('error', error instanceof Error ? error.message : fallbackMessage);
 }
 
-// Watch for server-side PIN rotation rejection surfaced via sessionExpiredSignal
+// Watch for server-side PIN rotation rejection surfaced via sessionExpiredSignal. Only PIN devices re-enter a PIN;
+// a refused staff token ends the session in the auth store, which routes to sign-in (C-04).
 watch(() => scoringStore.sessionExpiredSignal, (fired) => {
-  if (fired) showRepinDialog.value = true;
+  if (fired && volunteerAccessStore.isVolunteerDevice) showRepinDialog.value = true;
 });
 
 // Check if user can correct scores

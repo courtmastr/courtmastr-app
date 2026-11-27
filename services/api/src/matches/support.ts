@@ -98,7 +98,6 @@ export const loadMatchState = async (table: Table, tournamentId: string, matchId
   return fromMatchStateItem(item);
 };
 
-const asNumber = (value: unknown): number | null => (value === null || value === undefined || value === '' ? null : Number(value));
 
 /** The scoring config of a match: tournament settings, category override, elimination-stage override (packages/domain). */
 export const scoringConfigFor = (tournament: TournamentRecord, category: CategoryRecord | null, stageId: string | null): ScoringConfig => {
@@ -108,7 +107,7 @@ export const scoringConfigFor = (tournament: TournamentRecord, category: Categor
         scoringConfig: (category.scoringConfig ?? null) as CategoryScoringSource['scoringConfig'],
         eliminationScoringEnabled: category.eliminationScoringEnabled,
         eliminationScoringConfig: (category.eliminationScoringConfig ?? null) as CategoryScoringSource['eliminationScoringConfig'],
-        eliminationStageId: asNumber(category.eliminationStageId),
+        eliminationStageId: category.eliminationStageId === '' ? null : ((category.eliminationStageId ?? null) as string | number | null),
       }
     : null;
   return resolveMatchScoringConfig(tournament.settings as Partial<ScoringConfig>, source, stageId);
