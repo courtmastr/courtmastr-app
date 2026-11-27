@@ -242,6 +242,14 @@ export interface SnapshotPublisher {
   requestPublish(request: SnapshotPublishRequest): Promise<void>;
 }
 
+/**
+ * The deployed trigger. publishPublicSnapshot bumps `publicSnapshot.version` on the Tournament META item; the
+ * projector's DynamoDB Streams consumer sees the version go up and rebuilds snapshot.json. Nothing extra to send.
+ */
+export const streamSnapshotPublisher: SnapshotPublisher = {
+  requestPublish: async (): Promise<void> => {},
+};
+
 export class RecordingSnapshotPublisher implements SnapshotPublisher {
   readonly requests: SnapshotPublishRequest[] = [];
 

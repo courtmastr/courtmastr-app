@@ -6,7 +6,7 @@ import { connectDynamo } from './data/table';
 import { createDeps } from './deps';
 import type { ApiGatewayProxyEventV2, ApiGatewayProxyResultV2 } from './http/types';
 import { CognitoIdentityDirectory } from './identity/cognito-directory';
-import { githubBugReportForwarder, s3ObjectStore, workspaceConfigFromEnv } from './integrations';
+import { githubBugReportForwarder, s3ObjectStore, streamSnapshotPublisher, workspaceConfigFromEnv } from './integrations';
 import { beginInvocation } from './logging';
 import { routes } from './routes.gen';
 import { secretProviderFromEnv } from './secrets';
@@ -35,6 +35,8 @@ const coldStart = (): App => {
     // Uploads answer 503 and bug reports stay unforwarded when Terraform leaves these unset for a function.
     objects: uploadBucket ? s3ObjectStore({ bucket: uploadBucket, region: process.env.AWS_REGION }) : undefined,
     bugReportForwarder: bugReportRepository ? githubBugReportForwarder({ repository: bugReportRepository, secrets }) : null,
+    // The projector rebuilds snapshot.json from the stream when publicSnapshot.version goes up on META.
+    snapshots: streamSnapshotPublisher,
     config: workspaceConfigFromEnv(process.env),
   });
   return createApp(deps, routes);
