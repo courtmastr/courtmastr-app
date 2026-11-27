@@ -16,6 +16,7 @@ dist-ssr
 /build/lambda/
 # Terraform local-state override for the AWS bootstrap root (infra/terraform/aws/README.md)
 local_override.tf
+*.tfplan
 *.tfstate
 *.tfstate.*
 *.tfvars

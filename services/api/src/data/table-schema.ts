@@ -1,6 +1,7 @@
 // Table and index definition from DYNAMODB_DESIGN.md sections 0 and 2. Used by the local runner and the tests to
-// bootstrap DynamoDB Local (or the in-process fake). Epic E1 moves the source of truth to the Terraform
-// dynamodb-table module (schema.json); this definition must then be generated from it, not edited by hand.
+// bootstrap DynamoDB Local (or the in-process fake). The deployed table comes from the Terraform dynamodb-table module
+// (infra/terraform/aws/modules/dynamodb-table/schema.json); tests/unit/infra-aws-schema.test.ts fails when the two
+// differ, so change both together.
 import type { CreateTableCommandInput } from '@aws-sdk/client-dynamodb';
 
 const stringAttributes = ['PK', 'SK', 'GSI1PK', 'GSI1SK', 'GSI2PK', 'GSI2SK', 'GSI3PK', 'GSI3SK'];

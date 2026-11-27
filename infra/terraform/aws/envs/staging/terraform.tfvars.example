@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (git-ignored) in this directory. Secrets go in TF_VAR_* environment variables, not here.
+aws_account_id = "REPLACE_WITH_THE_STAGING_ACCOUNT_ID"
+
+# Optional: custom domain (DNS stays with the current provider, O3). Apply once with the names, create the
+# certificate_validation_records output at the DNS provider, wait for ISSUED, then set certificate_validated = true.
+# domain_names          = ["staging.courtmastr.com"]
+# certificate_validated = false
+
+# google_client_id             = "<id>.apps.googleusercontent.com"   # secret: export TF_VAR_google_client_secret=...
+# firebase_web_api_key         = "<Firebase web API key of the staging Firebase project>"
+# github_bug_report_repository = "courtmastr/courtmastr-app"

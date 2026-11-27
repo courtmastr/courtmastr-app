@@ -34,14 +34,18 @@ interface CfResponse {
 
 const gateway = JSON.parse(readFileSync(path.join(MODULES, 'http-api', 'routes.gen.json'), 'utf8')) as GatewayDoc;
 const rewriteSource = readFileSync(path.join(MODULES, 'cdn', 'readmodel-rewrite.gen.js'), 'utf8');
+const spaFallbackSource = readFileSync(path.join(MODULES, 'cdn', 'spa-fallback.js'), 'utf8');
 
-const rewrite = (method: string, uri: string, query: Record<string, string> = {}): CfRequest | CfResponse => {
-  const sandbox: { event: { request: CfRequest }; result?: CfRequest | CfResponse } = {
-    event: { request: { method, uri, querystring: Object.fromEntries(Object.entries(query).map(([k, v]) => [k, { value: v }])) } },
-  };
-  runInNewContext(`${rewriteSource}\nresult = handler(event);`, sandbox);
+const runFunction = (source: string, request: CfRequest): CfRequest | CfResponse => {
+  const sandbox: { event: { request: CfRequest }; result?: CfRequest | CfResponse } = { event: { request } };
+  runInNewContext(`${source}\nresult = handler(event);`, sandbox);
   if (!sandbox.result) throw new Error('handler returned nothing');
   return sandbox.result;
+};
+
+const rewrite = (method: string, uri: string, query: Record<string, string> = {}): CfRequest | CfResponse => {
+  const querystring = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, { value: v }]));
+  return runFunction(rewriteSource, { method, uri, querystring });
 };
 
 const folder = (tag: string | null): string => (tag ?? 'untagged').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -113,5 +117,18 @@ describe('CloudFront read-model rewrite (modules/cdn/readmodel-rewrite.gen.js)',
     expect((rewrite('GET', '/v1/public/tournaments/a%2F..%2Fb/live') as CfResponse).statusCode).toBe(404);
     expect((rewrite('GET', '/v1/public/tournaments/s/categories/c/bracket', { levelId: '../x' }) as CfResponse).statusCode).toBe(404);
     expect((rewrite('POST', '/v1/public/tournaments/s/live') as CfResponse).statusCode).toBe(404);
+  });
+});
+
+describe('CloudFront SPA fallback (modules/cdn/spa-fallback.js)', () => {
+  const uriFor = (uri: string): string => (runFunction(spaFallbackSource, { method: 'GET', uri, querystring: {} }) as CfRequest).uri;
+
+  it('serves index.html for app routes and leaves files alone', () => {
+    expect(uriFor('/')).toBe('/index.html');
+    expect(uriFor('/t/tnf')).toBe('/index.html');
+    expect(uriFor('/tournaments/abc/bracket')).toBe('/index.html');
+    expect(uriFor('/assets/index-abc.js')).toBe('/assets/index-abc.js');
+    expect(uriFor('/manifest.webmanifest')).toBe('/manifest.webmanifest');
+    expect(uriFor('/v1.2/route')).toBe('/index.html');
   });
 });

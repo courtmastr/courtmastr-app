@@ -1,0 +1,42 @@
+# CourtMastr staging (its own AWS account, us-east-1). Cheaper ceilings and shorter log retention than prod; no
+# deletion protection, so the stack can be rebuilt for migration rehearsals (ADR-001 6.2).
+
+locals {
+  lambda_artifacts = var.artifact_bucket != "" ? {
+    local_dir = null
+    s3_bucket = var.artifact_bucket
+    version   = var.artifact_version
+    } : {
+    local_dir = var.lambda_artifacts_dir != "" ? var.lambda_artifacts_dir : abspath("${path.root}/../../../../../build/lambda")
+    s3_bucket = null
+    version   = null
+  }
+}
+
+module "courtmastr" {
+  source = "../../modules/courtmastr"
+
+  environment      = "staging"
+  lambda_artifacts = local.lambda_artifacts
+  spa_release      = var.spa_release
+
+  domain_names          = var.domain_names
+  certificate_validated = var.certificate_validated
+  extra_app_origins     = var.extra_app_origins
+
+  cognito_domain_prefix        = var.cognito_domain_prefix
+  google_client_id             = var.google_client_id
+  google_client_secret         = var.google_client_secret
+  firebase_web_api_key         = var.firebase_web_api_key
+  github_bug_report_repository = var.github_bug_report_repository
+
+  deletion_protection           = false
+  table_max_read_request_units  = 500
+  table_max_write_request_units = 200
+  log_retention_days            = 14
+
+  api_throttling_rate_limit  = 50
+  api_throttling_burst_limit = 100
+  ws_throttling_rate_limit   = 50
+  ws_throttling_burst_limit  = 100
+}

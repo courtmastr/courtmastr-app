@@ -1,0 +1,19 @@
+{
+  "_source": "DYNAMODB_DESIGN.md sections 0 and 2. services/api/src/data/table-schema.ts mirrors this file for DynamoDB Local; tests/unit/infra-aws-schema.test.ts fails when they differ.",
+  "hashKey": "PK",
+  "rangeKey": "SK",
+  "attributes": ["PK", "SK", "GSI1PK", "GSI1SK", "GSI2PK", "GSI2SK", "GSI3PK", "GSI3SK"],
+  "globalSecondaryIndexes": [
+    { "name": "GSI1", "hashKey": "GSI1PK", "rangeKey": "GSI1SK", "projectionType": "ALL", "nonKeyAttributes": [] },
+    { "name": "GSI2", "hashKey": "GSI2PK", "rangeKey": "GSI2SK", "projectionType": "ALL", "nonKeyAttributes": [] },
+    {
+      "name": "GSI3",
+      "hashKey": "GSI3PK",
+      "rangeKey": "GSI3SK",
+      "projectionType": "INCLUDE",
+      "nonKeyAttributes": ["firstName", "lastName", "isVerified", "identityStatus", "mergedIntoPlayerId", "type"]
+    }
+  ],
+  "ttlAttribute": "expiresAt",
+  "streamViewType": "NEW_AND_OLD_IMAGES"
+}

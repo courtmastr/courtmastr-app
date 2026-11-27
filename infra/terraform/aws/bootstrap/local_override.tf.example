@@ -1,0 +1,5 @@
+# First bootstrap apply only: cp local_override.tf.example local_override.tf (git-ignored). Override files replace the
+# S3 backend with local state until the state bucket exists; delete local_override.tf before `init -migrate-state`.
+terraform {
+  backend "local" {}
+}

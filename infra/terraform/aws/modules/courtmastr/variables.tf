@@ -1,0 +1,152 @@
+variable "environment" {
+  description = "staging or prod; one environment per AWS account (O2)."
+  type        = string
+
+  validation {
+    condition     = contains(["staging", "prod"], var.environment)
+    error_message = "environment is staging or prod."
+  }
+}
+
+variable "lambda_artifacts" {
+  description = "Where the Lambda zips come from: local_dir (npm run bundle:lambdas output) or s3_bucket + version (<version>/<artifact>.zip in the artifacts bucket)."
+  type = object({
+    local_dir = optional(string)
+    s3_bucket = optional(string)
+    version   = optional(string)
+  })
+
+  validation {
+    condition     = (var.lambda_artifacts.local_dir != null) != (var.lambda_artifacts.s3_bucket != null && var.lambda_artifacts.version != null)
+    error_message = "Set lambda_artifacts.local_dir, or both lambda_artifacts.s3_bucket and lambda_artifacts.version."
+  }
+}
+
+variable "spa_release" {
+  description = "SPA release prefix under s3://<spa bucket>/releases/ that CloudFront serves."
+  type        = string
+}
+
+variable "domain_names" {
+  description = "Custom host names for the distribution (first one is the app URL). Empty: use the cloudfront.net name."
+  type        = list(string)
+  default     = []
+}
+
+variable "certificate_validated" {
+  description = "Set true after the ACM DNS validation records are in place and the certificate is ISSUED; only then are the aliases attached."
+  type        = bool
+  default     = false
+}
+
+variable "extra_app_origins" {
+  description = "More https origins allowed for OAuth redirects, uploads CORS and bug report page URLs (e.g. the cloudfront.net name next to the custom domain)."
+  type        = list(string)
+  default     = []
+}
+
+variable "cognito_domain_prefix" {
+  description = "Cognito hosted domain prefix; must be unique in the region."
+  type        = string
+}
+
+variable "google_client_id" {
+  description = "Google OAuth client id (empty: Google sign-in off)."
+  type        = string
+  default     = ""
+}
+
+variable "google_client_secret" {
+  description = "Google OAuth client secret (set TF_VAR_google_client_secret)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "password_minimum_length" {
+  description = "Cognito password minimum length."
+  type        = number
+  default     = 6
+}
+
+variable "firebase_web_api_key" {
+  description = "Firebase web API key used by the Migrate User trigger (the public web key, not a service account). Empty disables lazy migration."
+  type        = string
+  default     = ""
+}
+
+variable "github_bug_report_repository" {
+  description = "owner/name that bug reports are filed in (empty: reports are stored, not forwarded)."
+  type        = string
+  default     = ""
+}
+
+variable "public_ws_enabled" {
+  description = "Public live tickets over WebSocket (O4: off; public viewers poll CloudFront)."
+  type        = bool
+  default     = false
+}
+
+variable "deletion_protection" {
+  description = "Deletion protection on the table and the user pool."
+  type        = bool
+}
+
+variable "table_max_read_request_units" {
+  description = "DynamoDB on-demand read ceiling (RRU/s) per table and GSI."
+  type        = number
+}
+
+variable "table_max_write_request_units" {
+  description = "DynamoDB on-demand write ceiling (WRU/s) per table and GSI."
+  type        = number
+}
+
+variable "log_retention_days" {
+  description = "Log retention for every function and API (O13: 30 days in prod, 14 in staging)."
+  type        = number
+}
+
+variable "api_throttling_rate_limit" {
+  description = "HTTP API stage rate limit (requests/s)."
+  type        = number
+}
+
+variable "api_throttling_burst_limit" {
+  description = "HTTP API stage burst."
+  type        = number
+}
+
+variable "ws_throttling_rate_limit" {
+  description = "WebSocket stage rate limit."
+  type        = number
+}
+
+variable "ws_throttling_burst_limit" {
+  description = "WebSocket stage burst."
+  type        = number
+}
+
+variable "api_memory_overrides" {
+  description = "Memory (MB) per API tag function, over the defaults (512; match-commands 1024)."
+  type        = map(number)
+  default     = {}
+}
+
+variable "public_reserved_concurrency" {
+  description = "Reserved concurrency of the unauthenticated `public` function (-1: none). Needs account concurrency headroom."
+  type        = number
+  default     = -1
+}
+
+variable "tracing" {
+  description = "X-Ray active tracing on every function."
+  type        = bool
+  default     = false
+}
+
+variable "cloudfront_price_class" {
+  description = "CloudFront price class."
+  type        = string
+  default     = "PriceClass_100"
+}
