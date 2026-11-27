@@ -64,7 +64,7 @@ data "aws_iam_policy_document" "trust_plan" {
 }
 
 resource "aws_iam_role" "deploy" {
-  name                 = "${local.prefix}-gha-deploy"
+  name                 = coalesce(var.deploy_role_name, "${local.prefix}-gha-deploy")
   path                 = var.ci_role_path
   assume_role_policy   = data.aws_iam_policy_document.trust_deploy.json
   max_session_duration = 3600
@@ -72,7 +72,7 @@ resource "aws_iam_role" "deploy" {
 }
 
 resource "aws_iam_role" "plan" {
-  name                 = "${local.prefix}-gha-plan"
+  name                 = coalesce(var.plan_role_name, "${local.prefix}-gha-plan")
   path                 = var.ci_role_path
   assume_role_policy   = data.aws_iam_policy_document.trust_plan.json
   max_session_duration = 3600

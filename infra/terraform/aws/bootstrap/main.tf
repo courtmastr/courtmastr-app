@@ -7,7 +7,8 @@ data "aws_caller_identity" "current" {}
 locals {
   account = data.aws_caller_identity.current.account_id
   # Not under the courtmastr-<env>-* prefix the deploy role administers, so CI cannot delete or repoint them.
-  state_bucket     = "courtmastr-tfstate-${var.environment}-${local.account}"
+  # Names match /mnt/project-files/courtmastr-ga/aws-account-contract.md (one environment per account).
+  state_bucket     = "courtmastr-tfstate-${local.account}"
   artifacts_bucket = "courtmastr-artifacts-${var.environment}-${local.account}"
 }
 
@@ -65,6 +66,8 @@ module "github_oidc" {
   source = "../modules/github-oidc"
 
   name_prefix          = "courtmastr-${var.environment}"
+  deploy_role_name     = "courtmastr-gha-deploy"
+  plan_role_name       = "courtmastr-gha-plan"
   github_repository    = var.github_repository
   github_environment   = var.environment
   state_bucket_arn     = module.state_bucket.arn

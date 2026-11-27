@@ -50,3 +50,15 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "deploy_role_name" {
+  description = "Name of the CI deploy role. Defaults to <name_prefix>-gha-deploy."
+  type        = string
+  default     = null
+}
+
+variable "plan_role_name" {
+  description = "Name of the CI plan role. Defaults to <name_prefix>-gha-plan."
+  type        = string
+  default     = null
+}
