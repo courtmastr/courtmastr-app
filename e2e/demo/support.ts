@@ -52,31 +52,24 @@ export interface Result {
 }
 
 export const call = async (method: string, apiPath: string, token?: string, body?: unknown, headers: Record<string, string> = {}): Promise<Result> => {
-  for (let attempt = 0; ; attempt += 1) {
-    const res = await fetch(`${API_ROOT}${apiPath}`, {
-      method,
-      headers: {
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(method !== 'GET' ? { 'idempotency-key': crypto.randomUUID() } : {}),
-        ...headers,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    // Per-credential limits: wait and retry a few times, never hide a real status.
-    if (res.status === 429 && attempt < 5) {
-      await new Promise((resolve) => setTimeout(resolve, 1_000 * (attempt + 1)));
-      continue;
-    }
-    const text = await res.text();
-    let parsed: unknown = text;
-    try {
-      parsed = text ? JSON.parse(text) : undefined;
-    } catch {
-      // keep raw text
-    }
-    return { status: res.status, body: parsed };
+  const res = await fetch(`${API_ROOT}${apiPath}`, {
+    method,
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(method !== 'GET' ? { 'idempotency-key': crypto.randomUUID() } : {}),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let parsed: unknown = text;
+  try {
+    parsed = text ? JSON.parse(text) : undefined;
+  } catch {
+    // keep raw text
   }
+  return { status: res.status, body: parsed };
 };
 
 export const ok = <T>(label: string, result: Result, statuses: readonly number[] = [200]): T => {
