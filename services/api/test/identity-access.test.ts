@@ -151,6 +151,27 @@ describe('addTournamentMember by email (identity directory lookup)', () => {
     expect((await add(`${disabled.sub}@example.test`)).status).toBe(404);
   });
 
+  it('matches only a verified directory email: an unverified copy is neither a match nor ambiguous (A-01)', async () => {
+    const owner = await h.user('email-owner4');
+    const orgId = await h.org(owner);
+    const t = await h.tournament(owner, orgId);
+    const add = (email: string) => h.call<{ userId: string }>('POST', `/v1/tournaments/${t.id}/members`, { token: owner.token, body: { email, role: 'organizer' } });
+
+    const squatter = await h.user('email-squatter');
+    h.runtime.identity.upsert({ sub: squatter.sub, email: 'coach@club.example.test', emailVerified: false });
+    const unverified = await add('coach@club.example.test');
+    expect(unverified.status).toBe(404);
+    expect(codeOf(unverified.body)).toBe('USER_NOT_FOUND');
+    const orgAdd = await h.call('POST', `/v1/orgs/${orgId}/members`, { token: owner.token, body: { email: 'coach@club.example.test', role: 'admin' } });
+    expect(orgAdd.status).toBe(404);
+
+    const coach = await h.user('email-coach');
+    h.runtime.identity.upsert({ sub: coach.sub, email: 'coach@club.example.test', emailVerified: true });
+    const verified = await add('coach@club.example.test');
+    expect(verified.status).toBe(201);
+    expect(verified.body.userId).toBe(coach.id);
+  });
+
   it('a directory user without a profile cannot be added yet (404)', async () => {
     const owner = await h.user('email-owner3');
     const orgId = await h.org(owner);
