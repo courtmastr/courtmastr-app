@@ -7162,6 +7162,62 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/court-blocks:
+    get:
+      operationId: listCourtBlocks
+      summary: Court time to hold in the facility calendar
+      description: Coarse court blocks derived from the published schedule (ARCH-10), for a facility system to reserve its
+        courts. Matches on one court that are less than `mergeGapMinutes` apart form one block, padded by `padMinutes` on both
+        ends; a match without a planned court holds every court of the tournament. A block's `id` is the court and its first
+        planned start, so a schedule change shows up as new, moved or vanished
+        blocks; the connector creates, moves or cancels its reservations to match. Each block carries the court's external IDs.
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - partner:read
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - name: padMinutes
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 120
+          default: 15
+      - name: mergeGapMinutes
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 240
+          default: 60
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourtBlockList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/schedule:
     get:
       operationId: getSchedule
@@ -9916,6 +9972,48 @@ components:
           type: string
           description: API path of the record. Absent for a player (`/players` is not a partner route); use the player's
             registrations instead.
+      additionalProperties: false
+    CourtBlock:
+      type: object
+      required:
+      - id
+      - courtId
+      - startAt
+      - endAt
+      - matchCount
+      properties:
+        id:
+          type: string
+          description: '`<courtId>@<first planned start>`.'
+        courtId:
+          $ref: '#/components/schemas/Id'
+        courtExternalRefs:
+          $ref: '#/components/schemas/ExternalRefList'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        matchCount:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+    CourtBlockList:
+      type: object
+      required:
+      - items
+      - scheduleVersion
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourtBlock'
+        scheduleVersion:
+          type:
+          - integer
+          - 'null'
+          description: The newest published schedule version the blocks come from.
       additionalProperties: false
     OrgEvent:
       type: object

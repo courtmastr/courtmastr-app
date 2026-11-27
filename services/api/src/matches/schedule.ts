@@ -66,6 +66,58 @@ export const getSchedule = async (
   return json(200, body);
 };
 
+// ------------------------------------------------------------------ GET /court-blocks (ARCH-10)
+
+/** Planned matches without an end are held for this long. */
+const DEFAULT_MATCH_MINUTES = 30;
+
+/**
+ * Coarse court blocks from the published schedule: per court, matches less than `mergeGapMinutes` apart form one
+ * block, padded on both ends. A match without a planned court (the generator plans times; courts are assigned on the
+ * day) holds every court of the tournament. What a facility calendar holds, not per-match reservations.
+ */
+export const listCourtBlocks = async (ctx: RequestContext, tournamentId: string, options: { padMinutes: number; mergeGapMinutes: number }): Promise<ApiResponse> => {
+  await loadTournament(ctx, tournamentId);
+  const planned = (await listMatchStates(ctx, tournamentId, {}))
+    .filter((ms) => isPlanned(ms) && ms.scheduleStatus === 'published')
+    .sort(byPlannedStart);
+  const courts = new Map((await ctx.deps.repos.courts.list(tournamentId)).map((c) => [c.id, c]));
+  const minute = 60_000;
+  const blocks: Schema<'CourtBlock'>[] = [];
+  const open = new Map<string, { courtId: string; first: string; start: number; end: number; count: number }>();
+  const close = (b: { courtId: string; first: string; start: number; end: number; count: number }): void => {
+    const refs = courts.get(b.courtId)?.externalRefs;
+    blocks.push({
+      id: `${b.courtId}@${b.first}`,
+      courtId: b.courtId,
+      ...(refs && refs.length > 0 ? { courtExternalRefs: refs.map((r) => ({ system: r.system, externalId: r.externalId })) } : {}),
+      startAt: new Date(b.start - options.padMinutes * minute).toISOString(),
+      endAt: new Date(b.end + options.padMinutes * minute).toISOString(),
+      matchCount: b.count,
+    });
+  };
+  for (const ms of planned) {
+    const start = Date.parse(ms.plannedStartAt as string);
+    const end = typeof ms.plannedEndAt === 'string' ? Date.parse(ms.plannedEndAt) : start + DEFAULT_MATCH_MINUTES * minute;
+    const courtIds = ms.plannedCourtId ? [ms.plannedCourtId] : [...courts.keys()];
+    for (const courtId of courtIds) {
+      const current = open.get(courtId);
+      if (current && start - current.end <= options.mergeGapMinutes * minute) {
+        current.end = Math.max(current.end, end);
+        current.count += 1;
+        continue;
+      }
+      if (current) close(current);
+      open.set(courtId, { courtId, first: ms.plannedStartAt as string, start, end, count: 1 });
+    }
+  }
+  for (const b of open.values()) close(b);
+  blocks.sort((a, b) => a.startAt.localeCompare(b.startAt) || a.courtId.localeCompare(b.courtId));
+  const versions = planned.map((ms) => ms.scheduleVersion ?? 0).filter((v) => v > 0);
+  const body: Schema<'CourtBlockList'> = { items: blocks, scheduleVersion: versions.length > 0 ? Math.max(...versions) : null };
+  return json(200, body);
+};
+
 // ------------------------------------------------------------------ POST /schedule/publish
 
 /**

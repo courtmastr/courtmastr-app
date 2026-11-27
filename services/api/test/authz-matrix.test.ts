@@ -283,6 +283,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     body: { categoryIds: [f.categoryId], courtIds: [f.courtId], startTime: '2026-12-05T09:00:00Z' },
   }),
   // ---- E6: schedule, queue, standings, timeline, consistency and the offline outbox (allowed callers may meet 404/409/422)
+  listCourtBlocks: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/court-blocks` }),
   getSchedule: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/schedule` }),
   publishSchedule: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/schedule/publish`, body: { scheduleVersion: 999 } }),
   clearSchedule: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/schedule?categoryId=no-category` }),

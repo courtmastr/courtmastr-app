@@ -108,6 +108,12 @@ curl -s "$CM/orgs/$ORG/external-refs?entityType=registration&entityId=$REG" -H "
 
 A record has at most one ID per system. Players have no `href`: partner keys read players through registrations.
 
+## 6. Hold your courts for the event
+
+`GET /tournaments/{tournamentId}/court-blocks` turns the published schedule into coarse court blocks (per court,
+padded, with your court IDs), so your calendar can hold the courts instead of taking one reservation per match.
+Diff the blocks on each `court.*`, `match.*` or `schedule.*` event and create, move or cancel your reservations.
+
 ## Keeping in sync without webhooks
 
 CourtMastr webhooks are not available yet. Poll the org change feed instead: one call returns every change to the

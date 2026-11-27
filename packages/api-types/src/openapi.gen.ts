@@ -2053,6 +2053,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/court-blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Court time to hold in the facility calendar
+         * @description Coarse court blocks derived from the published schedule (ARCH-10), for a facility system to reserve its courts. Matches on one court that are less than `mergeGapMinutes` apart form one block, padded by `padMinutes` on both ends; a match without a planned court holds every court of the tournament. A block's `id` is the court and its first planned start, so a schedule change shows up as new, moved or vanished blocks; the connector creates, moves or cancels its reservations to match. Each block carries the court's external IDs.
+         */
+        get: operations["listCourtBlocks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tournaments/{tournamentId}/schedule": {
         parameters: {
             query?: never;
@@ -2882,6 +2902,22 @@ export interface components {
             tournamentId?: components["schemas"]["Id"];
             /** @description API path of the record. Absent for a player (`/players` is not a partner route); use the player's registrations instead. */
             href?: string;
+        };
+        CourtBlock: {
+            /** @description `<courtId>@<first planned start>`. */
+            id: string;
+            courtId: components["schemas"]["Id"];
+            courtExternalRefs?: components["schemas"]["ExternalRefList"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            matchCount: number;
+        };
+        CourtBlockList: {
+            items: components["schemas"]["CourtBlock"][];
+            /** @description The newest published schedule version the blocks come from. */
+            scheduleVersion: number | null;
         };
         OrgEvent: {
             /** @description Unique and ordered within the feed. */
@@ -10760,6 +10796,37 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listCourtBlocks: {
+        parameters: {
+            query?: {
+                padMinutes?: number;
+                mergeGapMinutes?: number;
+            };
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtBlockList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

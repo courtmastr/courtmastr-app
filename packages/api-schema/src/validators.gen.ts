@@ -109,6 +109,7 @@ export const requestValidators = {
   listBugReports: () => import('./validators/listBugReports.gen.js'),
   listCategories: () => import('./validators/listCategories.gen.js'),
   listCategoryMatches: () => import('./validators/listCategoryMatches.gen.js'),
+  listCourtBlocks: () => import('./validators/listCourtBlocks.gen.js'),
   listCourtMatches: () => import('./validators/listCourtMatches.gen.js'),
   listCourts: () => import('./validators/listCourts.gen.js'),
   listExternalRefs: () => import('./validators/listExternalRefs.gen.js'),
