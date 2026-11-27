@@ -62,15 +62,26 @@ const filtered = computed(() => {
   );
 });
 
-// Group by date
+// Matches without a planned time group by status, not under "Unscheduled" (#250).
+const STATUS_GROUPS: Record<MatchSnapshot['status'], string> = {
+  in_progress: 'Live',
+  upcoming: 'Up next',
+  completed: 'Completed',
+};
+const STATUS_GROUP_ORDER = ['Live', 'Up next', 'Completed'];
+
+// Group by date; then the status groups, in order
 const groupedByDate = computed(() => {
-  const map = new Map<string, MatchSnapshot[]>();
+  const dated = new Map<string, MatchSnapshot[]>();
+  const byStatus = new Map<string, MatchSnapshot[]>();
   for (const m of filtered.value) {
-    const key = extractDate(m.time);
-    if (!map.has(key)) map.set(key, []);
-    map.get(key)!.push(m);
+    const target = m.time ? dated : byStatus;
+    const key = m.time ? extractDate(m.time) : STATUS_GROUPS[m.status] ?? 'Up next';
+    if (!target.has(key)) target.set(key, []);
+    target.get(key)!.push(m);
   }
-  return [...map.entries()];
+  const statusEntries = STATUS_GROUP_ORDER.filter((k) => byStatus.has(k)).map((k): [string, MatchSnapshot[]] => [k, byStatus.get(k)!]);
+  return [...dated.entries(), ...statusEntries];
 });
 </script>
 

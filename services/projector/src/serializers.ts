@@ -346,9 +346,19 @@ export const toPublicBracket = (index: ProjectionIndex, scope: Scope): Schema<'P
   };
 };
 
-/** PlayerStanding rows: the staff standings without registration ids or pool labels. */
+/**
+ * PlayerStanding rows: the staff standings without registration ids. Only this category's matches go in:
+ * computeStandings ranks everyone who plays in the matches it is given (#251).
+ */
 export const toPlayerStandings = (index: ProjectionIndex, scope: Scope): Schema<'PlayerStanding'>[] =>
-  computeStandings({ category: scope.category, levelId: scope.levelId, phase: null, matches: index.source.matches, registrations: index.source.registrations, players: index.players }).rows.map((r) => ({
+  computeStandings({
+    category: scope.category,
+    levelId: scope.levelId,
+    phase: null,
+    matches: index.source.matches.filter((ms) => ms.categoryId === scope.category.id),
+    registrations: index.source.registrations,
+    players: index.players,
+  }).rows.map((r) => ({
     rank: r.rank,
     name: r.name,
     mp: r.mp,
@@ -359,6 +369,7 @@ export const toPlayerStandings = (index: ProjectionIndex, scope: Scope): Schema<
     ptsFor: r.ptsFor,
     ptsAgainst: r.ptsAgainst,
     pointsDiff: r.pointsDiff,
+    ...(r.poolLabel ? { poolLabel: r.poolLabel } : {}),
   }));
 
 export const toPublicStandings = (index: ProjectionIndex, scope: Scope, computedAt: string): Schema<'PublicStandings'> => ({

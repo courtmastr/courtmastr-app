@@ -13414,6 +13414,9 @@ components:
           type: integer
         pointsDiff:
           type: integer
+        poolLabel:
+          type: string
+          description: The pool the row ranks in ("Pool A"), when the category plays pools. Rows of one pool share a label.
       additionalProperties: false
     CategoryStanding:
       type: object

@@ -4200,6 +4200,8 @@ export interface components {
             ptsFor: number;
             ptsAgainst: number;
             pointsDiff: number;
+            /** @description The pool the row ranks in ("Pool A"), when the category plays pools. Rows of one pool share a label. */
+            poolLabel?: string;
         };
         /** @description A PlayerStanding row plus the registration it belongs to. Flat and closed rather than an allOf over the closed PlayerStanding (CP-123). */
         CategoryStanding: {
