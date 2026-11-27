@@ -75,8 +75,20 @@ describe('parity through the API', () => {
     const checks = new Set(result.mismatches.map((m) => m.check));
     for (const c of ['tournament_name', 'match_winner', 'match_scores', 'count_courts', 'standings_wins_losses', 'tournament_http']) expect(checks).toContain(c);
     expect((await checkParity(snapshot.docs, api, { tournaments: ['t2'] })).tournaments).toBe(1);
-    // Without the dry-run rejects, the two rejected registrations show up as a count mismatch.
-    expect((await checkParity(snapshot.docs, api)).mismatches.map((m) => m.check)).toEqual(['count_registrations']);
+    // Without the dry-run rejects, the two rejected registrations show up as a count mismatch and as missing rows.
+    expect((await checkParity(snapshot.docs, api)).mismatches.map((m) => m.check)).toEqual(['count_registrations', 'registration_fields', 'registration_fields']);
+  });
+
+  it('catches a corrupted registration, player or court, not only a missing one', async () => {
+    const reg = snapshot.docs.find((d) => /^tournaments\/t1\/registrations\/[^/]+$/.test(d.path) && !rejected.has(d.path) && d.data);
+    const player = snapshot.docs.find((d) => /^tournaments\/t1\/players\/[^/]+$/.test(d.path) && !rejected.has(d.path) && d.data);
+    const court = snapshot.docs.find((d) => /^tournaments\/t1\/courts\/[^/]+$/.test(d.path) && !rejected.has(d.path) && d.data);
+    expect(reg && player && court).toBeTruthy();
+    const docs = snapshot.docs.map((d) =>
+      d === reg ? { ...d, data: { ...d.data, playerId: 'someoneElse' } } : d === player ? { ...d, data: { ...d.data, lastName: 'Changed' } } : d === court ? { ...d, data: { ...d.data, name: 'Changed' } } : d,
+    );
+    const result = await checkParity(docs, api, { excludePaths: rejected });
+    expect(result.mismatches.map((m) => m.check).sort()).toEqual(['court_name', 'player_name', 'registration_fields']);
   });
 
   it('pages list endpoints and stops on errors', async () => {

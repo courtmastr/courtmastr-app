@@ -47,6 +47,12 @@ const live = (docs: readonly SourceDoc[]): SourceDoc[] =>
   docs.filter((d) => d.data !== null);
 
 const FINAL = new Set(["completed", "walkover", "cancelled"]);
+const REGISTRATION_STATUSES = new Set(["pending", "approved", "rejected", "withdrawn", "no_show"]);
+/** checked_in is a day's CheckIn in the API and approved in the stored item, so both sides compare as approved. */
+const registrationStatus = (v: unknown): string => {
+  const s = v === "checked_in" ? "approved" : String(v);
+  return REGISTRATION_STATUSES.has(s) ? s : "pending";
+};
 const WON = new Set(["completed", "walkover"]);
 
 /** Every page of a `{items, nextCursor}` list. */
@@ -203,27 +209,39 @@ export const checkParity = async (
       liveCategories.length,
       categories.items.length,
     );
-    expect(
-      t.id,
-      "count_registrations",
-      t.id,
-      live(t.registrations).length,
-      (await listAll(api, `/tournaments/${t.id}/registrations`)).items.length,
-    );
-    expect(
-      t.id,
-      "count_players",
-      t.id,
-      live(t.players).length,
-      (await listAll(api, `/tournaments/${t.id}/players`)).items.length,
-    );
-    expect(
-      t.id,
-      "count_courts",
-      t.id,
-      live(t.courts).length,
-      (await listAll(api, `/tournaments/${t.id}/courts`)).items.length,
-    );
+    const registrations = (await listAll(api, `/tournaments/${t.id}/registrations`)).items;
+    const players = (await listAll(api, `/tournaments/${t.id}/players`)).items;
+    const courts = (await listAll(api, `/tournaments/${t.id}/courts`)).items;
+    expect(t.id, "count_registrations", t.id, live(t.registrations).length, registrations.length);
+    expect(t.id, "count_players", t.id, live(t.players).length, players.length);
+    expect(t.id, "count_courts", t.id, live(t.courts).length, courts.length);
+    // Field checks per entity, so a corrupted item is caught, not only a missing one.
+    const byId = (items: Json[]): Map<string, Json> => new Map(items.map((i) => [String(i.id), i]));
+    const apiRegs = byId(registrations);
+    for (const d of live(t.registrations)) {
+      const r = d.data as SourceData;
+      const a = apiRegs.get(docId(d));
+      expect(
+        t.id,
+        "registration_fields",
+        docId(d),
+        [strOf(r.categoryId), strOf(r.playerId), strOf(r.partnerPlayerId), registrationStatus(r.status)],
+        a ? [strOf(a.categoryId), strOf(a.playerId), strOf(a.partnerPlayerId), registrationStatus(a.status)] : null,
+      );
+    }
+    const apiPlayers = byId(players);
+    for (const d of live(t.players)) {
+      const p = d.data as SourceData;
+      const a = apiPlayers.get(docId(d));
+      expect(t.id, "player_name", docId(d), [strOf(p.firstName) ?? "", strOf(p.lastName) ?? ""], a ? [a.firstName, a.lastName] : null);
+    }
+    const apiCourts = byId(courts);
+    for (const d of live(t.courts)) {
+      const a = apiCourts.get(docId(d));
+      const c = d.data as SourceData;
+      const name = strOf(c.name) ?? `Court ${typeof c.number === "number" ? c.number : ""}`.trim();
+      expect(t.id, "court_name", docId(d), name, a ? strOf(a.name) : null);
+    }
 
     const apiMatches = (await listAll(api, `/tournaments/${t.id}/matches`))
       .items;
