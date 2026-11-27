@@ -22,6 +22,5 @@ describe('gateway smoke test', () => {
     const checks = await runGatewaySmoke(h.call, admin.token, 'local');
     expect(checks.length).toBeGreaterThanOrEqual(13);
     expect(checks.filter((c) => c.actual !== c.expected)).toEqual([]);
-    // One test runs every check in sequence: about 18 s on CI's DynamoDB Local, against the 20 s default there.
-  }, 60_000);
+  });
 });
