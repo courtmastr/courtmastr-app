@@ -151,8 +151,11 @@ resource "aws_cognito_user_pool_client" "spa" {
   refresh_token_validity = 30
   # Refresh token rotation (ADR-001 4.4) stays off for now: with it on, Cognito refuses InitiateAuth
   # REFRESH_TOKEN_AUTH, which the SPA's refreshSession uses; turn it on together with a GetTokensFromRefreshToken client.
+  # AWS returns 0 for the grace period even when rotation is off; leaving it unset makes provider 6.72 fail the
+  # apply with "inconsistent result after apply".
   refresh_token_rotation {
-    feature = "DISABLED"
+    feature                    = "DISABLED"
+    retry_grace_period_seconds = 0
   }
 
   token_validity_units {
