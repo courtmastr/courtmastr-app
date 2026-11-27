@@ -21,6 +21,9 @@ const AUTH_STORAGE = 'e2e/.auth/admin.json';
 /** Base URL of a deployed environment for the read-only smoke (e2e/deployed); unset means the local stack. */
 const smokeBaseUrl = process.env.SMOKE_BASE_URL;
 
+/** Base URL of a deployed environment for the multi-club demo checks (e2e/demo); unset means the local stack. */
+const demoBaseUrl = process.env.DEMO_BASE_URL;
+
 /**
  * Every run starts the local API stack (E8): `npm run api:dev` (in-process DynamoDB fake, dev token issuer, /ws,
  * static public read models) plus Vite with VITE_BACKEND=local, seeded through the API by scripts/seed/api-e2e.ts.
@@ -177,6 +180,16 @@ export default defineConfig({
       testMatch: [/deployed\/.+\.readonly\.spec\.ts$/],
     },
     {
+      // Multi-club demo checks (docs/testing/DEMO_TESTER_GUIDE.md): isolation, roles, concurrent scoring, public pages.
+      // Staging with DEMO_BASE_URL; otherwise the local stack, seeded by scripts/seed/demo-api.ts. No setup project.
+      name: 'demo-multiclub',
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(demoBaseUrl ? { baseURL: demoBaseUrl } : {}),
+      },
+      testMatch: [/demo\/.+\.demo\.spec\.ts$/],
+    },
+    {
       name: 'compat-desktop-chrome',
       use: {
         ...devices['Desktop Chrome'],
@@ -235,6 +248,6 @@ export default defineConfig({
       testMatch: [/browser-compat-cache-recovery\.spec\.ts$/],
     },
   ],
-  // A deployed-environment smoke run needs no local stack.
-  webServer: isProduction || smokeBaseUrl ? undefined : apiStackServers,
+  // A deployed-environment run (smoke or demo checks) needs no local stack.
+  webServer: isProduction || smokeBaseUrl || demoBaseUrl ? undefined : apiStackServers,
 });
