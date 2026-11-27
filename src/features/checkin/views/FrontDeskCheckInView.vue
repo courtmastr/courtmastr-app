@@ -312,19 +312,23 @@ onUnmounted(() => {
         class="frontdesk-checkin__stats d-flex flex-wrap align-center ga-2 mb-3"
         data-testid="checkin-stats"
       >
-        <v-chip
-          size="small"
-          :color="statsTone"
-          variant="tonal"
-        >
-          {{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%
-        </v-chip>
-        <v-chip
-          size="small"
-          variant="outlined"
-        >
-          {{ stats.noShow }} no-show
-        </v-chip>
+        <!-- A volunteer desk may not list the roster (SEC-08), so its counts would read 0/0: show none instead. -->
+        <template v-if="!isVolunteerDesk">
+          <v-chip
+            size="small"
+            :color="statsTone"
+            variant="tonal"
+            data-testid="checkin-rate"
+          >
+            {{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%
+          </v-chip>
+          <v-chip
+            size="small"
+            variant="outlined"
+          >
+            {{ stats.noShow }} no-show
+          </v-chip>
+        </template>
         <v-chip
           size="small"
           variant="outlined"

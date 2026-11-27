@@ -35,8 +35,14 @@ test('the API is healthy', async ({ request }) => {
 });
 
 test('the dev token issuer does not exist outside local', async ({ request }) => {
+  // CloudFront answers unknown paths with the SPA's index.html (200, text/html), so a 200 alone proves nothing.
+  // What matters is that no token comes back: a refusal (4xx/5xx) or the HTML fallback passes, any JSON 200 fails.
   const res = await request.get(`${API.replace(/\/v1$/, '')}/__dev/token`);
-  expect(res.ok(), `${res.status()} from /__dev/token`).toBe(false);
+  const contentType = res.headers()['content-type'] ?? '';
+  const body = await res.text();
+  const label = `${res.status()} ${contentType} from /__dev/token`;
+  expect(body, label).not.toMatch(/"(accessToken|idToken|access_token|id_token|token)"\s*:/);
+  if (res.ok()) expect(contentType, label).toMatch(/^text\/html\b/);
 });
 
 test('the SPA shell loads and the sign-in page renders', async ({ page }) => {

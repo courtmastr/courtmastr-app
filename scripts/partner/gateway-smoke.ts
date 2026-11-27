@@ -4,6 +4,7 @@
 //     npm run partner:smoke
 //
 // The admin token is read from the environment only (AGENTS.md secrets rule). Exits 1 when any check differs.
+// A non-local host is treated as a deployed gateway, whose Lambda authorizer refuses with 403 (see gateway-smoke.ts).
 import { runGatewaySmoke, type SmokeCall } from '../../services/api/dev/gateway-smoke';
 
 const baseUrl = (process.env.COURTMASTR_API_URL ?? '').replace(/\/+$/, '').replace(/\/v1$/, '');
@@ -23,7 +24,9 @@ const call: SmokeCall = async <T>(method: string, path: string, options: { token
   return { status: res.status, body: (text ? JSON.parse(text) : undefined) as T };
 };
 
-runGatewaySmoke(call, token)
+const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseUrl).hostname);
+
+runGatewaySmoke(call, token, undefined, isLocal ? 401 : 403)
   .then((checks) => {
     for (const c of checks) console.log(`${c.actual === c.expected ? 'ok  ' : 'FAIL'} ${c.name}: expected ${c.expected}, got ${c.actual}`);
     if (checks.some((c) => c.actual !== c.expected)) process.exit(1);

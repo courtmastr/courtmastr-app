@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
@@ -7,6 +7,7 @@ import { useTournamentStore } from '@/stores/tournaments';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { useAuthStore } from '@/stores/auth';
 import { setRealtimeTokenOverride } from '@/services/realtime';
+import { fetchPublicTournament, resolveSlugForTournamentId } from '@/services/publicReadModels';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -20,6 +21,9 @@ setRealtimeTokenOverride(() => (authStore.isAuthenticated ? null : volunteerAcce
 const tournament = computed(() => tournamentStore.currentTournament);
 const { tournamentLogoUrl } = useTournamentBranding(tournament);
 
+/** Before sign-in there is no staff or volunteer token: the name comes from the public read model, if any. */
+const publicName = ref<{ tournamentId: string; name: string } | null>(null);
+
 const tournamentName = computed(() => {
   const routeTournamentId = route.params.tournamentId as string | undefined;
   const currentTournament = tournamentStore.currentTournament;
@@ -27,9 +31,20 @@ const tournamentName = computed(() => {
   if (currentTournament && currentTournament.id === routeTournamentId) {
     return currentTournament.name;
   }
+  if (publicName.value && publicName.value.tournamentId === routeTournamentId) {
+    return publicName.value.name;
+  }
 
-  return routeTournamentId ? `Tournament ${routeTournamentId}` : 'Tournament';
+  // Never the raw tournament id: it means nothing to a volunteer.
+  return route.meta.volunteerAccessPage ? 'Volunteer sign-in' : 'Tournament';
 });
+
+const loadPublicName = async (routeTournamentId: string): Promise<void> => {
+  const slug = await resolveSlugForTournamentId(routeTournamentId);
+  if (!slug) return;
+  const result = await fetchPublicTournament(slug);
+  if (result.kind === 'fresh') publicName.value = { tournamentId: routeTournamentId, name: result.data.name };
+};
 
 watch(
   () => [route.params.tournamentId as string | undefined, volunteerAccessStore.currentSession?.sessionToken] as const,
@@ -43,6 +58,8 @@ watch(
         await tournamentStore.fetchTournament(routeTournamentId);
       } else if (volunteerSession && volunteerSession.tournamentId === routeTournamentId) {
         await tournamentStore.loadVolunteerTournament(routeTournamentId, volunteerSession);
+      } else if (publicName.value?.tournamentId !== routeTournamentId) {
+        await loadPublicName(routeTournamentId);
       }
     } catch (error) {
       logger.error('Error loading tournament branding for volunteer layout:', error);
