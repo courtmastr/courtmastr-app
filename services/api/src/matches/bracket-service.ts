@@ -270,7 +270,7 @@ export const generateCategoryBracket = async (ctx: RequestContext, input: Genera
   const now = ctx.now.toISOString();
   return withScopeRetry(async () => {
     const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
-    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
+    const session = await BracketSession.loadForWrite(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId), now);
     session.assertReady(now, { allowExpiredLease: true });
     let released: MatchStateRecord[] = [];
     if (options.regenerate) {
@@ -323,7 +323,7 @@ export const deleteCategoryBracket = async (
   const now = ctx.now.toISOString();
   await withScopeRetry(async () => {
     const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
-    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
+    const session = await BracketSession.loadForWrite(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId), now);
     if (!session.hasBracket) throw errors.notFound('BRACKET_NOT_FOUND', 'No bracket has been generated.');
     session.assertReady(now, { allowExpiredLease: true });
     if (ctx.ifMatch !== null && ctx.ifMatch !== session.version) throw errors.preconditionFailed('The bracket changed since it was read.');
@@ -471,7 +471,7 @@ export const generateEliminationFromPool = async (
     if ((await ctx.deps.repos.levels.list(input.tournamentId, input.categoryId)).some((l) => l.stageId)) {
       throw errors.conflict('LEVEL_BRACKETS_EXIST', 'Delete the level brackets before generating a category elimination stage.');
     }
-    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
+    const session = await BracketSession.loadForWrite(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId), now);
     session.assertReady(now);
     const ranking = await rankPoolStage(ctx, session, poolStageId);
     if (ranking.pendingMatches > 0 && !input.request.allowIncompletePools) {
@@ -540,7 +540,7 @@ export const deleteEliminationStage = async (ctx: RequestContext, input: { tourn
     const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
     if (!category.eliminationStageId) throw errors.notFound('ELIMINATION_NOT_FOUND', 'This category has no elimination stage.');
     const stageId = category.eliminationStageId;
-    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId));
+    const session = await BracketSession.loadForWrite(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId), now);
     session.assertReady(now, { allowExpiredLease: true });
     const stageMatches = session.matchStates().filter((ms) => ms.stageId === stageId);
     if (stageMatches.some(started)) throw errors.conflict('MATCHES_IN_PROGRESS', 'Elimination matches have started; correct or reset them first.');
@@ -585,7 +585,7 @@ export const generateLevelBracket = async (
       .filter((a) => a.levelId === level.id)
       .sort((a, b) => (a.levelSeed ?? a.globalRank ?? 0) - (b.levelSeed ?? b.globalRank ?? 0) || a.registrationId.localeCompare(b.registrationId));
     if (assignments.length < 2) throw errors.unprocessable('NOT_ENOUGH_PARTICIPANTS', 'A level bracket needs at least 2 assigned registrations.');
-    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId, level.id));
+    const session = await BracketSession.loadForWrite(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId, level.id), now);
     session.assertReady(now, { allowExpiredLease: true });
     if (session.hasBracket) throw errors.conflict('BRACKET_EXISTS', 'This level already has a bracket. Delete it first.');
     const tournamentKey = bracketTournamentId(input.categoryId, level.id);
@@ -624,7 +624,7 @@ export const deleteLevelBracket = async (ctx: RequestContext, input: { tournamen
   await withScopeRetry(async () => {
     const level = await levels.get(input.tournamentId, input.categoryId, input.levelId);
     if (!level) throw errors.notFound('LEVEL_NOT_FOUND', 'Level not found.');
-    const session = await BracketSession.load(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId, level.id));
+    const session = await BracketSession.loadForWrite(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId, level.id), now);
     if (!session.hasBracket) throw errors.notFound('BRACKET_NOT_FOUND', 'This level has no bracket.');
     session.assertReady(now, { allowExpiredLease: true });
     if (session.matchStates().some((ms) => ms.status === 'in_progress')) throw errors.conflict('MATCHES_IN_PROGRESS', 'Matches of this level are in progress.');

@@ -96,6 +96,9 @@ describe('bulk bracket flush vs direct MatchState writers', () => {
     const during: Record<string, { status: number; code?: string }> = {};
     const original = table.batchWrite.bind(table);
     table.batchWrite = async (requests) => {
+      // Probe once, at the first batch write of the flush (the undo journal, after the fences). The journal cleanup
+      // after the finalize is another batch write, when the lease is already gone.
+      if (during.point) return original(requests);
       const scored = await point(semi1.id, 1);
       during.point = { status: scored.status, code: scored.body.code as string | undefined };
       const v = (await getMatch(h, owner, tournamentId, semi2.id)).version;
