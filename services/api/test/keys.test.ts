@@ -16,6 +16,10 @@ describe('key builders (DYNAMODB_DESIGN.md section 1)', () => {
     expect(keys.auditEntry('t1', '2026-11-26T10:00:00.000Z', 'a1')).toEqual({ PK: 'TOURN#t1#LOG', SK: 'AUDIT#2026-11-26T10:00:00.000Z#a1' });
     expect(keys.idempotency('u1', '6f1c1f2e-8a4b-4c1d-9e2f-3a4b5c6d7e8f')).toEqual({ PK: 'IDEMP#u1#6f1c1f2e-8a4b-4c1d-9e2f-3a4b5c6d7e8f', SK: 'IDEMP' });
     expect(keys.idempotency('vol:s1', '6f1c1f2e-8a4b-4c1d-9e2f-3a4b5c6d7e8f').PK).toBe('IDEMP#vol:s1#6f1c1f2e-8a4b-4c1d-9e2f-3a4b5c6d7e8f');
+    expect(keys.partnerCredential('o1', 'c1')).toEqual({ PK: 'ORG#o1#PCRED', SK: 'CRED#c1' });
+    expect(keys.partnerSecret('c1')).toEqual({ PK: 'PCRED#c1', SK: 'SECRET' });
+    expect(keys.idempotency('partner:c1', '6f1c1f2e-8a4b-4c1d-9e2f-3a4b5c6d7e8f').PK).toBe('IDEMP#partner:c1#6f1c1f2e-8a4b-4c1d-9e2f-3a4b5c6d7e8f');
+    expect(keys.rateCounter('partnerKey', 'partner:c1', 1764151200)).toEqual({ PK: 'RL#partnerKey#partner:c1', SK: 'W#1764151200' });
     expect(keys.rateCounter('createTournament', 'u1', 1764151200)).toEqual({ PK: 'RL#createTournament#u1', SK: 'W#1764151200' });
   });
 
@@ -36,6 +40,8 @@ describe('key builders (DYNAMODB_DESIGN.md section 1)', () => {
     expect(() => keys.idempotency('u1', 'not-a-uuid')).toThrow(KeyPartError);
     expect(() => keys.idempotency('u#1', '6f1c1f2e-8a4b-4c1d-9e2f-3a4b5c6d7e8f')).toThrow(KeyPartError);
     expect(() => keys.cognitoLink('sub#x')).toThrow(KeyPartError);
+    expect(() => keys.partnerSecret('c#SECRET')).toThrow(KeyPartError);
+    expect(() => keys.partnerCredential('o1', '../c')).toThrow(KeyPartError);
     expect(() => gsiKeys.tournamentByOrg('o1', 'garbage', 't1')).toThrow(KeyPartError);
   });
 

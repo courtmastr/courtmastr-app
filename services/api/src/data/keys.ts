@@ -191,6 +191,17 @@ export const keys = {
   /** Org-level audit entries (org membership changes); same shape as the tournament AuditEntry. */
   orgAuditEntry: (o: string, at: string, entryId: string): TableKey => ({ PK: `ORG#${id(o)}#LOG`, SK: `AUDIT#${time(at)}#${id(entryId)}` }),
   orgLogPartition: (o: string): string => `ORG#${id(o)}#LOG`,
+  /**
+   * PartnerCredential (INT-01): the listable metadata of one partner API key (name, scope, status). It never holds
+   * the secret or its hash, so list and get reads cannot leak them.
+   */
+  partnerCredential: (o: string, c: string): TableKey => ({ PK: `ORG#${id(o)}#PCRED`, SK: `CRED#${id(c)}` }),
+  partnerCredentialPartition: (o: string): string => `ORG#${id(o)}#PCRED`,
+  /**
+   * PartnerCredentialSecret: `{orgId, scope, secretHash}` of an active credential, read by one GetItem per partner
+   * request. Deleted on revoke and overwritten on rotate. Never returned by any route and never projected.
+   */
+  partnerSecret: (c: string): TableKey => ({ PK: `PCRED#${id(c)}`, SK: 'SECRET' }),
 
   // ---- platform
   /** Platform-level audit entries (platform role and user administration). Low write volume. */

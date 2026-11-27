@@ -18,7 +18,7 @@ import { authenticate } from './middleware/authenticate';
 import { AuthzContext, authorize, resolveResource } from './middleware/authorize';
 import { parseIfMatch } from './middleware/conditional';
 import { beginIdempotency } from './middleware/idempotency';
-import { effectiveRateLimit, enforceRateLimit } from './middleware/rate-limit';
+import { effectiveRateLimit, enforcePartnerQuota, enforceRateLimit } from './middleware/rate-limit';
 import { validatePath, validateRequest } from './middleware/validate';
 
 const operations = OPERATIONS as Record<OperationId, OperationAuthz>;
@@ -70,7 +70,8 @@ export const createApp = (deps: AppDeps, routes: RouteLoaders): App => {
     // 4. resource, 5. authz (default deny)
     ctx.authz = new AuthzContext(ctx.principal, resolveResource(operation.authz.resource, request), deps, request, operation.authz.resource);
     await authorize(operation, ctx.authz);
-    // 6. rate limit
+    // 6. rate limit: the per-credential partner quota first, then the operation's own limit
+    await enforcePartnerQuota(ctx.principal, request, deps);
     await enforceRateLimit(operationId, effectiveRateLimit(operationId, operation.rateLimit, deps), ctx.principal, request, deps);
     // 7. If-Match, idempotency
     ctx.ifMatch = parseIfMatch(request, operation.ifMatch);

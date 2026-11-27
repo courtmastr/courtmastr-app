@@ -362,6 +362,70 @@ export interface paths {
         patch: operations["updateOrgMember"];
         trace?: never;
     };
+    "/orgs/{orgId}/partner-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization's partner API credentials
+         * @description Metadata only. The secret of a credential is shown once, when it is created or rotated; neither the secret nor its hash is ever returned by this or any other read.
+         */
+        get: operations["listPartnerCredentials"];
+        put?: never;
+        /**
+         * Create a partner API credential
+         * @description Issues an API key for a partner system (facility software). The response carries the key (`cmk_<credentialId>.<secret>`) exactly once; only a SHA-256 hash of the secret is stored. The request is not replayable (no Idempotency-Key), so the key is never written to an idempotency record.
+         */
+        post: operations["createPartnerCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/partner-credentials/{credentialId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a partner API credential
+         * @description The key answers 401 from the next request on. Revoking a revoked credential is a no-op.
+         */
+        delete: operations["revokePartnerCredential"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/partner-credentials/{credentialId}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate the secret of a partner API credential
+         * @description Replaces the secret. The previous key answers 401 from the next request on; the new key is shown only in this response. The request is not replayable (no Idempotency-Key).
+         */
+        post: operations["rotatePartnerCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{orgId}/tournaments": {
         parameters: {
             query?: never;
@@ -2901,6 +2965,45 @@ export interface components {
             userId?: components["schemas"]["Id"];
             role: components["schemas"]["OrgMemberRole"];
         } & (unknown | unknown);
+        /**
+         * @description `read`: read operations on the organization's data. `write`: additionally organizer-equivalent writes inside the organization.
+         * @enum {string}
+         */
+        PartnerCredentialScope: "read" | "write";
+        /** @enum {string} */
+        PartnerCredentialStatus: "active" | "revoked";
+        PartnerCredentialCreate: {
+            /** @description A label for the partner system, for example "CourtReserve". */
+            name: string;
+            scope: components["schemas"]["PartnerCredentialScope"];
+        };
+        /** @description Metadata of a partner API credential. Never contains the secret or its hash. */
+        PartnerCredential: {
+            id: components["schemas"]["Id"];
+            orgId: components["schemas"]["Id"];
+            name: string;
+            scope: components["schemas"]["PartnerCredentialScope"];
+            status: components["schemas"]["PartnerCredentialStatus"];
+            createdBy: components["schemas"]["Id"];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the secret was last rotated.
+             */
+            rotatedAt?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            revokedBy?: components["schemas"]["Id"];
+        };
+        PartnerCredentialIssued: {
+            credential: components["schemas"]["PartnerCredential"];
+            /** @description The API key, `cmk_<credentialId>.<secret>`, sent as `Authorization` bearer token. Shown once; it cannot be retrieved later. */
+            token: string;
+        };
+        PartnerCredentialList: {
+            items: components["schemas"]["PartnerCredential"][];
+        };
         OrgMemberUpdate: {
             role: components["schemas"]["OrgMemberRole"];
         };
@@ -4674,14 +4777,14 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.generated";
+        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.generated";
         /** @enum {string} */
-        AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access" | "category" | "level" | "level_assignment" | "player" | "merge_request" | "org" | "review" | "snapshot" | "schedule";
+        AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access" | "category" | "level" | "level_assignment" | "player" | "merge_request" | "org" | "partner_credential" | "review" | "snapshot" | "schedule";
         /** @description Written only by the server as a side effect of commands; there is no client write path. */
         AuditLog: {
             id: components["schemas"]["Id"];
             tournamentId: components["schemas"]["Id"];
-            /** @description Internal userId (never the Cognito sub, R1), or the volunteer sessionId when actorRole is volunteer:<VolunteerRole>. */
+            /** @description Internal userId (never the Cognito sub, R1), the volunteer sessionId when actorRole is volunteer:<VolunteerRole>, or `partner-<credentialId>` when actorRole is partner:write. */
             actorId: components["schemas"]["Id"];
             actorName: string;
             /** @description UserRole, TournamentMemberRole or volunteer:<VolunteerRole>. */
@@ -5191,6 +5294,7 @@ export interface components {
         PlayerId: components["schemas"]["Id"];
         UserId: components["schemas"]["Id"];
         OrgId: components["schemas"]["Id"];
+        PartnerCredentialId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
         ReviewId: components["schemas"]["Id"];
@@ -6118,6 +6222,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizationMember"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listPartnerCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerCredentialList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createPartnerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerCredentialCreate"];
+            };
+        };
+        responses: {
+            /** @description Created. `token` is shown only in this response. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerCredentialIssued"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    revokePartnerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                credentialId: components["parameters"]["PartnerCredentialId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    rotatePartnerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                credentialId: components["parameters"]["PartnerCredentialId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. `token` is shown only in this response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerCredentialIssued"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -210,9 +210,11 @@ export class TournamentRepository {
 
   /**
    * One transaction: org exists, META, slug claim, and the creator's owner membership (ADR-001 4.4, DDB section 1).
-   * `decorate` lets the caller add items (the idempotency record) to the same commit.
+   * `decorate` lets the caller add items (the idempotency record) to the same commit. `owner: false` writes no
+   * membership: a tournament created with a partner API key has no user to own it and is managed by the org's
+   * admins and organizers through their org role (INT-02).
    */
-  async create(record: TournamentRecord, decorate?: Decorate): Promise<TournamentRecord> {
+  async create(record: TournamentRecord, decorate?: Decorate, options: { owner?: boolean } = {}): Promise<TournamentRecord> {
     const input = record;
     const tx = transaction(this.table)
       .conditionCheck(keys.org(input.orgId), { condition: 'attribute_exists(PK)' }, () =>
@@ -223,11 +225,13 @@ export class TournamentRepository {
       )
       .put({ ...keys.tournamentSlug(input.slug), type: 'SlugClaim', tournamentId: input.id, createdAt: input.createdAt }, { condition: 'attribute_not_exists(PK)' }, () =>
         errors.conflict('SLUG_TAKEN', 'The slug is already used by another tournament.'),
-      )
-      .put(
+      );
+    if (options.owner !== false) {
+      tx.put(
         tournamentMemberItem({ tournamentId: input.id, userId: input.createdBy, role: 'organizer', isOwner: true, addedBy: input.createdBy, now: input.createdAt }),
         { condition: 'attribute_not_exists(PK)' },
       );
+    }
     decorate?.(tx);
     await tx.commit();
     return record;

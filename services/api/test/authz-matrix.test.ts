@@ -5,6 +5,8 @@
 // with the route registry. Allowed means "not 401/403" (the handler may still answer 404/409/422 on its own rules).
 // Volunteer personas get a fresh session through the real PIN exchange for every case, because some operations
 // (sign-out, PIN rotation, revocation) end the session they are called with.
+// Partner personas (INT-02) call with a partner API key: `partnerRead` and `partnerWrite` belong to the fixture org O,
+// `otherPartner` is a write key of another org. A partner key is 401 wherever `partnerKey` is not a listed scheme.
 import { OPERATIONS, type AuthzTerm, type OperationAuthz, type OperationId } from '@courtmastr/api-schema';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IMPLEMENTED_OPERATIONS } from '../src/routes.gen';
@@ -25,7 +27,8 @@ type UserPersona =
   | 'scorekeeper'
   | 'checkin';
 type VolunteerPersona = 'volunteerScorekeeper' | 'volunteerCheckin' | 'volunteerKiosk' | 'otherVolunteer';
-type PersonaName = 'anonymous' | 'garbageToken' | UserPersona | VolunteerPersona;
+type PartnerPersona = 'partnerRead' | 'partnerWrite' | 'otherPartner';
+type PersonaName = 'anonymous' | 'garbageToken' | UserPersona | VolunteerPersona | PartnerPersona;
 
 /** Terms each persona satisfies, relative to the fixture tournament T in org O. */
 const PERSONA_TERMS: Record<PersonaName, readonly AuthzTerm[]> = {
@@ -45,6 +48,10 @@ const PERSONA_TERMS: Record<PersonaName, readonly AuthzTerm[]> = {
   volunteerKiosk: ['volunteer:kiosk'],
   // A scorekeeper session of another tournament: nothing on T, but it owns its own session routes.
   otherVolunteer: [],
+  partnerRead: ['partner:read'],
+  partnerWrite: ['partner:read', 'partner:write'],
+  // A write key of another org: nothing on O or T.
+  otherPartner: [],
 };
 
 const VOLUNTEER_PERSONAS: Record<VolunteerPersona, { role: 'scorekeeper' | 'checkin'; mode: 'staff' | 'kiosk'; own: AuthzTerm; other?: true }> = {
@@ -54,6 +61,8 @@ const VOLUNTEER_PERSONAS: Record<VolunteerPersona, { role: 'scorekeeper' | 'chec
   otherVolunteer: { role: 'scorekeeper', mode: 'staff', own: 'volunteer:scorekeeper', other: true },
 };
 const isVolunteerPersona = (p: PersonaName): p is VolunteerPersona => p in VOLUNTEER_PERSONAS;
+const PARTNER_PERSONAS: readonly PartnerPersona[] = ['partnerRead', 'partnerWrite', 'otherPartner'];
+const isPartnerPersona = (p: PersonaName): p is PartnerPersona => (PARTNER_PERSONAS as readonly string[]).includes(p);
 
 const PINS = { scorekeeper: '480315', checkin: '729046', other: '615273' } as const;
 
@@ -62,6 +71,8 @@ interface Fixture {
   readonly otherTournamentId: string;
   readonly orgId: string;
   readonly users: Record<UserPersona, TestUser>;
+  /** Partner API keys: read and write keys of O, and a write key of another org. */
+  readonly partnerKeys: Record<PartnerPersona, string>;
   /** E6 resources on T: a two-player category with a generated bracket (one match), a court and a registration. */
   readonly categoryId: string;
   readonly matchId: string;
@@ -185,6 +196,11 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     await h.runtime.deps.repos.memberships.putOrgMember({ orgId: f.orgId, userId: target.id, role: 'organizer', addedBy: f.users.orgAdmin.id, now: h.clock.now().toISOString() });
     return { method: 'DELETE', path: `/v1/orgs/${f.orgId}/members/${target.id}` };
   },
+  // ---- INT-01: partner credentials (org admins only; rotate and revoke name a credential that does not exist)
+  listPartnerCredentials: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/partner-credentials` }),
+  createPartnerCredential: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/partner-credentials`, body: { name: 'Matrix partner', scope: 'read' } }),
+  rotatePartnerCredential: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/partner-credentials/no-credential/rotate` }),
+  revokePartnerCredential: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/partner-credentials/no-credential` }),
   getVolunteerAccess: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/volunteer-access` }),
   setVolunteerPin: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/volunteer-access/checkin`, body: { enabled: true, pin: PINS.checkin } }),
   revokeVolunteerSessions: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/volunteer-access/scorekeeper/sessions` }),
@@ -417,7 +433,7 @@ const SELF_SCOPED = new Set(['GET /merge-requests', 'POST /merge-requests', 'GET
 
 const operations = OPERATIONS as Record<OperationId, OperationAuthz>;
 
-const accepts = (op: OperationAuthz, scheme: 'cognitoJwt' | 'volunteerSession'): boolean => op.security.some((schemes) => schemes.includes(scheme));
+const accepts = (op: OperationAuthz, scheme: 'cognitoJwt' | 'volunteerSession' | 'partnerKey'): boolean => op.security.some((schemes) => schemes.includes(scheme));
 
 /** Expected decision from the generated table alone: 'allow', or the status of the denial (401 or 403). */
 const expected = (operationId: OperationId, persona: PersonaName): 'allow' | 401 | 403 => {
@@ -425,6 +441,13 @@ const expected = (operationId: OperationId, persona: PersonaName): 'allow' | 401
   if (op.security.length === 0) return 'allow'; // public: credentials are ignored
   if (persona === 'anonymous' || persona === 'garbageToken') return 401;
   const volunteer = isVolunteerPersona(persona);
+  if (isPartnerPersona(persona)) {
+    // A partner key is refused (401) wherever the operation does not list the partnerKey scheme. Where it does, only
+    // the partner terms count, and only for the key's own org: the fixture resources all belong to O.
+    if (!accepts(op, 'partnerKey')) return 401;
+    const partnerTerms = new Set<AuthzTerm>(PERSONA_TERMS[persona]);
+    return op.authz.anyOf.some((term) => partnerTerms.has(term)) ? 'allow' : 403;
+  }
   if (!accepts(op, volunteer ? 'volunteerSession' : 'cognitoJwt')) return 401;
 
   const terms = new Set<AuthzTerm>(PERSONA_TERMS[persona]);
@@ -480,7 +503,12 @@ beforeAll(async () => {
   const ws = await workspace(h, users.tournamentOwner, t.id, 2);
   const bracket = await generate(h, users.tournamentOwner, ws);
   const courtId = await createCourt(h, users.tournamentOwner, t.id, 1);
-  fixture = { tournamentId: t.id, otherTournamentId: t2.id, orgId, users, categoryId: ws.categoryId, matchId: bracket.matches[0].id, courtId, registrationIds: ws.registrationIds };
+  const partnerKeys: Fixture['partnerKeys'] = {
+    partnerRead: (await h.partnerKey(users.orgAdmin, orgId, 'read')).token,
+    partnerWrite: (await h.partnerKey(users.orgAdmin, orgId, 'write')).token,
+    otherPartner: (await h.partnerKey(users.otherTournamentOrganizer, otherOrg, 'write')).token,
+  };
+  fixture = { tournamentId: t.id, otherTournamentId: t2.id, orgId, users, partnerKeys, categoryId: ws.categoryId, matchId: bracket.matches[0].id, courtId, registrationIds: ws.registrationIds };
 });
 
 afterAll(async () => {
@@ -490,6 +518,7 @@ afterAll(async () => {
 const tokenFor = async (persona: PersonaName, caseIndex: number): Promise<string | undefined> => {
   if (persona === 'anonymous') return undefined;
   if (persona === 'garbageToken') return 'cmv1~opaque~token';
+  if (isPartnerPersona(persona)) return fixture.partnerKeys[persona];
   if (!isVolunteerPersona(persona)) return fixture.users[persona].token;
   const v = VOLUNTEER_PERSONAS[persona];
   const tournamentId = v.other ? fixture.otherTournamentId : fixture.tournamentId;
@@ -521,6 +550,8 @@ describe('authz matrix (generated from authz.gen.ts)', () => {
           if (op.idempotency !== 'none') headers['idempotency-key'] = uuid();
           if (op.ifMatch !== 'none') headers['if-match'] = '"1"';
           const res = await h.call(request.method, request.path, { token, body: request.body, headers });
+          // A partner key reaches handlers written for users: none may fail on the missing user (no 5xx).
+          if (isPartnerPersona(persona)) expect(res.status, `${persona} ${operationId}: ${JSON.stringify(res.body)}`).toBeLessThan(500);
           if (decision === 'allow') expect([401, 403], `${persona} ${operationId}: ${JSON.stringify(res.body)}`).not.toContain(res.status);
           else expect(res.status, `${persona} ${operationId}: ${JSON.stringify(res.body)}`).toBe(decision);
         });

@@ -3,7 +3,9 @@
 //   ADD n :1  SET expiresAt = :windowEnd + 3600
 //   CONDITION attribute_not_exists(n) OR n < :limit
 // The bucket is the operationId; the subject follows the spec's `key` (sub, session, credential, credential+ip,
-// tournament, ip). Over the limit -> 429 with Retry-After.
+// tournament, ip, partner). Over the limit -> 429 with Retry-After.
+// Partner keys (INT-02, #232) additionally get one quota per credential across all operations (bucket `partnerKey`,
+// subject `partner:<credentialId>`), so one partner cannot starve the others; no other caller touches that counter.
 import { createHash } from 'node:crypto';
 import type { OperationId, RateLimit } from '@courtmastr/api-schema';
 import { principalScope, type Principal } from '../auth/principal';
@@ -30,6 +32,9 @@ export const rateLimitSubject = (key: string, principal: Principal, request: Api
       return credential === ip ? ip : `${credential}:${ip}`;
     case 'tournament':
       return request.pathParams.tournamentId ? `t:${request.pathParams.tournamentId}` : credential;
+    case 'partner':
+      // Per credential. Any other caller falls back to its own credential scope (never a shared subject).
+      return principal.kind === 'partner' ? `partner:${principal.credentialId}` : credential;
     case 'ip':
       return ip;
     default:
@@ -44,8 +49,20 @@ export const effectiveRateLimit = (operationId: OperationId, specLimit: RateLimi
   return specLimit;
 };
 
+/** Default quota of one partner credential: 600 requests per minute over all operations. */
+export const PARTNER_RATE_LIMIT: RateLimit = { key: 'partner', limit: 600, windowSeconds: 60 };
+/** The counter bucket of the per-credential partner quota (not an operationId, so it never collides with one). */
+export const PARTNER_RATE_BUCKET = 'partnerKey';
+
+/** The per-credential quota of a partner principal; no-op for every other caller. */
+export const enforcePartnerQuota = async (principal: Principal, request: ApiRequest, deps: AppDeps): Promise<void> => {
+  if (principal.kind !== 'partner') return;
+  const limit = deps.partnerRateLimit === undefined ? PARTNER_RATE_LIMIT : deps.partnerRateLimit;
+  await enforceRateLimit(PARTNER_RATE_BUCKET, limit, principal, request, deps);
+};
+
 export const enforceRateLimit = async (
-  operationId: OperationId,
+  operationId: OperationId | typeof PARTNER_RATE_BUCKET,
   limit: RateLimit | null,
   principal: Principal,
   request: ApiRequest,

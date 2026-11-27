@@ -19,6 +19,7 @@ info:
 
     ## Security model
     - `cognitoJwt`: Cognito user pool JWT. The only platform group that grants authority is `admin` (platform:admin).
+    - `partnerKey`: API key of a partner system (`cmk_<credentialId>.<secret>`), bound to one organization. Every partner credential also has a quota of 600 requests per minute across all operations (429 with Retry-After).
     - `volunteerSession`: short-lived (2h) opaque bearer token from the PIN exchange, scoped to one tournament and one VolunteerRole. Never stored in data items.
     - Public routes live only under `/public/*` and are the only operations with `security: []`. CI fails if any other operation has empty security.
     - Every operation declares `x-courtmastr-authz`. The middleware grants access if the caller satisfies ANY entry of `anyOf` for `resource`. Vocabulary:
@@ -29,6 +30,7 @@ info:
       - `tournament:organizer`, `tournament:scorekeeper`, `tournament:checkin`: server-owned TournamentMembership item (PK TOURN#id, SK MEMBER#<internal userId>; the Cognito sub is mapped to the internal userId first). organizer implies the other two. An organizer membership may carry `isOwner`; only owners (or org:admin / platform:admin) can add, change or remove other organizers.
       - `volunteer:scorekeeper`, `volunteer:checkin`: volunteerSession in `staff` mode whose tournament claim equals the path tournamentId and whose pinRevision is current.
       - `volunteer:kiosk`: a check-in volunteerSession started in `kiosk` mode. It is accepted only by the `/kiosk/*` routes, so an unattended kiosk device cannot use staff check-in or undo routes (SEC-08).
+      - `partner:read`, `partner:write`: a `partnerKey` credential whose organization owns the resource (the org itself, or the tournament's org). `partner:read` (GET operations) is met by both scopes; `partner:write` needs scope `write` and is organizer-equivalent inside that organization. A partner key satisfies no other term, so an operation that does not list a partner term refuses it (default deny). No partner term may appear on membership, partner-credential, volunteer-access, kiosk, platform or caller-owned (`/me`, `/users`, `/players`, `/uploads`, ...) routes.
       - `audit: true` means the command writes an AuditLog entry in the same transaction.
     - `x-courtmastr-rate-limit` declares per-key throttles enforced with a DynamoDB TTL counter, on top of API Gateway stage and route throttling. No WAF by default (fixed monthly cost; optional owner decision). `counts: failures` means only failed attempts count (the handler keeps the counters, for example the PIN exchange lockout buckets); the default counts every request.
     - `x-courtmastr-cache` declares CloudFront caching for public read models. `origin: s3-readmodel` means CloudFront serves the projector-written S3 object named in `objectKey` (a CloudFront Function rewrites the path) and no Lambda or DynamoDB call happens; query strings are not part of the cache key and filtering happens in the client. `origin: lambda` is used only where the handler does not read tournament partitions (health, global player search and profile).
@@ -650,11 +652,13 @@ paths:
       - Organizations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - org:organizer
+        - partner:read
         resource: org:{orgId}
       parameters:
       - $ref: '#/components/parameters/OrgId'
@@ -1225,6 +1229,170 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /orgs/{orgId}/partner-credentials:
+    get:
+      operationId: listPartnerCredentials
+      summary: List the organization's partner API credentials
+      description: Metadata only. The secret of a credential is shown once, when it is created or rotated; neither the secret nor its hash
+        is ever returned by this or any other read.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - org:admin
+        resource: org:{orgId}
+        notes: Signed-in org admins only. A partner key can never read or manage credentials.
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerCredentialList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createPartnerCredential
+      summary: Create a partner API credential
+      description: Issues an API key for a partner system (facility software). The response carries the key
+        (`cmk_<credentialId>.<secret>`) exactly once; only a SHA-256 hash of the secret is stored. The request is not replayable (no
+        Idempotency-Key), so the key is never written to an idempotency record.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - org:admin
+        resource: org:{orgId}
+        audit: true
+        notes: Signed-in org admins only. A partner key can never read or manage credentials.
+      x-courtmastr-rate-limit:
+        key: sub
+        limit: 20
+        windowSeconds: 3600
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerCredentialCreate'
+      responses:
+        '201':
+          description: Created. `token` is shown only in this response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerCredentialIssued'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /orgs/{orgId}/partner-credentials/{credentialId}:
+    delete:
+      operationId: revokePartnerCredential
+      summary: Revoke a partner API credential
+      description: The key answers 401 from the next request on. Revoking a revoked credential is a no-op.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - org:admin
+        resource: org:{orgId}
+        audit: true
+        notes: Signed-in org admins only. A partner key can never read or manage credentials.
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/PartnerCredentialId'
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /orgs/{orgId}/partner-credentials/{credentialId}/rotate:
+    post:
+      operationId: rotatePartnerCredential
+      summary: Rotate the secret of a partner API credential
+      description: Replaces the secret. The previous key answers 401 from the next request on; the new key is shown only in this
+        response. The request is not replayable (no Idempotency-Key).
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - org:admin
+        resource: org:{orgId}
+        audit: true
+        notes: Signed-in org admins only. A partner key can never read or manage credentials.
+      x-courtmastr-rate-limit:
+        key: sub
+        limit: 20
+        windowSeconds: 3600
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/PartnerCredentialId'
+      responses:
+        '200':
+          description: OK. `token` is shown only in this response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerCredentialIssued'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /orgs/{orgId}/tournaments:
     get:
       operationId: listOrgTournaments
@@ -1233,11 +1401,13 @@ paths:
       - Organizations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - org:organizer
+        - partner:read
         resource: org:{orgId}
       parameters:
       - $ref: '#/components/parameters/OrgId'
@@ -1281,11 +1451,13 @@ paths:
       - Organizations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - org:organizer
+        - partner:read
         resource: org:{orgId}
       parameters:
       - $ref: '#/components/parameters/OrgId'
@@ -1398,11 +1570,13 @@ paths:
       - Tournaments
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - org:organizer
+        - partner:write
         resource: org:{body.orgId}
       parameters:
       - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1446,6 +1620,7 @@ paths:
       - Tournaments
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -1453,6 +1628,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -1488,11 +1664,13 @@ paths:
       - Tournaments
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -1536,11 +1714,13 @@ paths:
       - Tournaments
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -1573,11 +1753,13 @@ paths:
       - Tournaments
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -1619,11 +1801,13 @@ paths:
       - Tournaments
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -2270,6 +2454,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -2279,6 +2464,7 @@ paths:
         - tournament:checkin
         - volunteer:checkin
         - volunteer:scorekeeper
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2310,11 +2496,13 @@ paths:
       - Categories
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2360,6 +2548,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -2369,6 +2558,7 @@ paths:
         - tournament:checkin
         - volunteer:checkin
         - volunteer:scorekeeper
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2402,11 +2592,13 @@ paths:
       - Categories
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2451,11 +2643,13 @@ paths:
       - Categories
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -2491,12 +2685,14 @@ paths:
       - Categories
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:checkin
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2538,11 +2734,13 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2587,6 +2785,7 @@ paths:
       - Levels
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -2594,6 +2793,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2626,11 +2826,13 @@ paths:
       - Levels
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -2674,6 +2876,7 @@ paths:
       - Levels
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -2681,6 +2884,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2712,6 +2916,7 @@ paths:
       - Levels
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -2719,6 +2924,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2754,11 +2960,13 @@ paths:
       description: Rejected with 409 once the target level's bracket exists.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -2804,6 +3012,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -2812,6 +3021,7 @@ paths:
         - tournament:scorekeeper
         - tournament:checkin
         - volunteer:scorekeeper
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2843,11 +3053,13 @@ paths:
       - Courts
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2890,6 +3102,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -2898,6 +3111,7 @@ paths:
         - tournament:scorekeeper
         - tournament:checkin
         - volunteer:scorekeeper
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2931,11 +3145,13 @@ paths:
       - Courts
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -2981,11 +3197,13 @@ paths:
       description: 409 COURT_IN_USE while a match is assigned.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3015,11 +3233,13 @@ paths:
       - Courts
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -3062,11 +3282,13 @@ paths:
       - Courts
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -3102,12 +3324,14 @@ paths:
       description: Sends the match back to the queue unless it is completed.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -3146,6 +3370,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -3153,6 +3378,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3190,12 +3416,14 @@ paths:
       - Players
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
         notes: tournament:checkin receives the records with email and phone removed; contact data is for organizers only (SEC-09).
       parameters:
@@ -3229,11 +3457,13 @@ paths:
       - Players
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3275,11 +3505,13 @@ paths:
       - Players
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3319,11 +3551,13 @@ paths:
       description: 409 PLAYER_HAS_REGISTRATIONS while registrations reference the player.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3920,6 +4154,7 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -3927,6 +4162,7 @@ paths:
         - tournament:organizer
         - tournament:checkin
         - tournament:scorekeeper
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -3969,11 +4205,13 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4118,6 +4356,7 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -4126,6 +4365,7 @@ paths:
         - tournament:checkin
         - tournament:scorekeeper
         - self
+        - partner:read
         resource: tournament:{tournamentId}
         notes: self = the caller's player is the registrant or partner.
       parameters:
@@ -4160,11 +4400,13 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4210,11 +4452,13 @@ paths:
       description: 409 IN_BRACKET when the registration is a bracket participant; withdraw instead.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4245,11 +4489,13 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4290,11 +4536,13 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4341,12 +4589,14 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - self
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
         notes: self = the registrant.
@@ -4394,11 +4644,13 @@ paths:
       - Registrations
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4443,6 +4695,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -4450,6 +4703,7 @@ paths:
         - tournament:organizer
         - tournament:checkin
         - volunteer:checkin
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       x-courtmastr-rate-limit:
@@ -4500,6 +4754,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -4507,6 +4762,7 @@ paths:
         - tournament:organizer
         - tournament:checkin
         - volunteer:checkin
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4546,12 +4802,14 @@ paths:
       - Check-in
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:checkin
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4588,12 +4846,14 @@ paths:
       - Check-in
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:checkin
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4744,6 +5004,7 @@ paths:
       - Brackets
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -4751,6 +5012,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4785,11 +5047,13 @@ paths:
       description: 409 BRACKET_EXISTS if one exists. Large brackets run as an Operation (202).
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4835,11 +5099,13 @@ paths:
       description: Also clears court assignments and queue entries of the deleted matches. 409 MATCHES_IN_PROGRESS unless ?force=true.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4884,11 +5150,13 @@ paths:
       description: 409 POOL_PLAY_STARTED once any pool match has started.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -4982,11 +5250,13 @@ paths:
       - Brackets
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5031,11 +5301,13 @@ paths:
       - Brackets
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5069,6 +5341,7 @@ paths:
       - Brackets
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -5076,6 +5349,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -5110,11 +5384,13 @@ paths:
       - Brackets
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5160,11 +5436,13 @@ paths:
       - Brackets
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5272,6 +5550,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -5280,6 +5559,7 @@ paths:
         - tournament:scorekeeper
         - volunteer:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -5344,6 +5624,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -5352,6 +5633,7 @@ paths:
         - tournament:scorekeeper
         - volunteer:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -5396,6 +5678,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -5404,6 +5687,7 @@ paths:
         - tournament:scorekeeper
         - volunteer:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -5483,12 +5767,14 @@ paths:
       description: 409 COURT_BUSY / PLAYER_BUSY with `errors` listing AssignmentBlocker codes.
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5539,12 +5825,14 @@ paths:
       - Match commands
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -5590,12 +5878,14 @@ paths:
       - Match commands
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -5640,12 +5930,14 @@ paths:
       - Match commands
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -5690,11 +5982,13 @@ paths:
       - Match commands
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -5746,6 +6040,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -5753,6 +6048,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       x-courtmastr-rate-limit:
@@ -5814,6 +6110,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -5821,6 +6118,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
       x-courtmastr-rate-limit:
         key: credential
@@ -5878,6 +6176,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -5885,6 +6184,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
         notes: Audited when the match completes.
@@ -5942,6 +6242,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -5949,6 +6250,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       x-courtmastr-rate-limit:
@@ -6007,6 +6309,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -6014,6 +6317,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6065,12 +6369,14 @@ paths:
       - Match commands
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6122,11 +6428,13 @@ paths:
       - Match commands
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6216,11 +6524,13 @@ paths:
       - Match commands
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6272,11 +6582,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6326,11 +6638,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6377,6 +6691,7 @@ paths:
       security:
       - cognitoJwt: []
       - volunteerSession: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -6384,6 +6699,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - volunteer:scorekeeper
+        - partner:write
         resource: tournament:{tournamentId}
       x-courtmastr-rate-limit:
         key: credential
@@ -6429,11 +6745,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6475,11 +6793,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6567,6 +6887,7 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -6574,6 +6895,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6613,11 +6935,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6661,11 +6985,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6704,11 +7030,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -6751,6 +7079,7 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -6758,6 +7087,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6789,11 +7119,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6835,11 +7167,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6878,11 +7212,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:write
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6912,6 +7248,7 @@ paths:
       - Standings
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -6919,6 +7256,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -6953,6 +7291,7 @@ paths:
       - Standings
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -6960,6 +7299,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -8852,6 +9192,13 @@ components:
       bearerFormat: CourtMastr-Volunteer
       description: Opaque HMAC-signed token from POST /public/volunteer-sessions. 2h lifetime, refreshable up to 12h, revoked by a pinRevision
         bump. Validated by a cached Lambda authorizer before any handler runs. The signing key is in SSM SecureString.
+    partnerKey:
+      type: http
+      scheme: bearer
+      bearerFormat: CourtMastr-PartnerKey
+      description: Partner API key `cmk_<credentialId>.<secret>` (INT-01), issued to one organization with scope `read` or `write` by an org
+        admin. Only a SHA-256 hash of the secret is stored. Validated by the cached Lambda authorizer and again by the API function on every
+        request, so a revoked or rotated-out key answers 401 immediately.
   parameters:
     TournamentId:
       name: tournamentId
@@ -8904,6 +9251,12 @@ components:
         $ref: '#/components/schemas/Id'
     OrgId:
       name: orgId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    PartnerCredentialId:
+      name: credentialId
       in: path
       required: true
       schema:
@@ -9750,6 +10103,92 @@ components:
         - email
       - required:
         - userId
+    PartnerCredentialScope:
+      type: string
+      enum:
+      - read
+      - write
+      description: '`read`: read operations on the organization''s data. `write`: additionally organizer-equivalent writes inside the
+        organization.'
+    PartnerCredentialStatus:
+      type: string
+      enum:
+      - active
+      - revoked
+    PartnerCredentialCreate:
+      type: object
+      required:
+      - name
+      - scope
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: A label for the partner system, for example "CourtReserve".
+        scope:
+          $ref: '#/components/schemas/PartnerCredentialScope'
+      additionalProperties: false
+    PartnerCredential:
+      type: object
+      description: Metadata of a partner API credential. Never contains the secret or its hash.
+      required:
+      - id
+      - orgId
+      - name
+      - scope
+      - status
+      - createdBy
+      - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        orgId:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        scope:
+          $ref: '#/components/schemas/PartnerCredentialScope'
+        status:
+          $ref: '#/components/schemas/PartnerCredentialStatus'
+        createdBy:
+          $ref: '#/components/schemas/Id'
+        createdAt:
+          type: string
+          format: date-time
+        rotatedAt:
+          type: string
+          format: date-time
+          description: When the secret was last rotated.
+        revokedAt:
+          type: string
+          format: date-time
+        revokedBy:
+          $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    PartnerCredentialIssued:
+      type: object
+      required:
+      - credential
+      - token
+      properties:
+        credential:
+          $ref: '#/components/schemas/PartnerCredential'
+        token:
+          type: string
+          description: The API key, `cmk_<credentialId>.<secret>`, sent as `Authorization` bearer token. Shown once; it cannot be
+            retrieved later.
+      additionalProperties: false
+    PartnerCredentialList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartnerCredential'
+      additionalProperties: false
     OrgMemberUpdate:
       type: object
       required:
@@ -14725,6 +15164,9 @@ components:
       - org_slug_change
       - org_suspend
       - org_unsuspend
+      - partner_credential_create
+      - partner_credential_rotate
+      - partner_credential_revoke
       - review_moderate
       - snapshot_publish
       - bracket.deleted
@@ -14763,6 +15205,7 @@ components:
       - player
       - merge_request
       - org
+      - partner_credential
       - review
       - snapshot
       - schedule
@@ -14787,7 +15230,7 @@ components:
           $ref: '#/components/schemas/Id'
         actorId:
           $ref: '#/components/schemas/Id'
-          description: Internal userId (never the Cognito sub, R1), or the volunteer sessionId when actorRole is volunteer:<VolunteerRole>.
+          description: Internal userId (never the Cognito sub, R1), the volunteer sessionId when actorRole is volunteer:<VolunteerRole>, or `partner-<credentialId>` when actorRole is partner:write.
         actorName:
           type: string
         actorRole:

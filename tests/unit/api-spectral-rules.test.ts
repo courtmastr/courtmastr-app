@@ -28,6 +28,10 @@ describe('api/.spectral.yaml CourtMastr rules', () => {
     expect(has('courtmastr-security', 'must declare `security: []`')).toBe(true);
     expect(has('courtmastr-authz', 'Unknown authz term "tournament:owner"')).toBe(true);
     expect(has('courtmastr-authz', 'resource placeholder {slug} is not a path parameter')).toBe(true);
+    // Partner API keys (INT-02): scheme coupling, read on GET only, never on a membership path.
+    expect(has('courtmastr-authz', 'term requires the "partnerKey" security scheme')).toBe(true);
+    expect(has('courtmastr-authz', '"partner:read" is valid only on GET operations')).toBe(true);
+    expect(has('courtmastr-authz', 'is never allowed on /tournaments/{tournamentId}/members')).toBe(true);
     expect(has('courtmastr-idempotency-key', 'must declare the Idempotency-Key header')).toBe(true);
     expect(has('courtmastr-closed-request-body', 'must be closed')).toBe(true);
     expect(has('courtmastr-public-schemas', 'forbidden property "PublicTournament.email"')).toBe(true);

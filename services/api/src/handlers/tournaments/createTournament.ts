@@ -1,9 +1,10 @@
 // POST /tournaments. Requires platform:admin, org:admin or org:organizer on body.orgId (authz middleware).
 // One transaction writes META, the slug claim and the caller's owner membership (and the idempotency record).
+// A partner API key (partner:write on body.orgId) creates the tournament without an owner membership.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { newTournamentRecord } from '../../data/repositories';
-import { body, callerUserId, json, nowIso, withIdempotency } from '../../handler-support';
+import { body, callerActorId, json, nowIso, withIdempotency } from '../../handler-support';
 import { ApiError, errors } from '../../http/problem';
 import { etag } from '../../middleware/conditional';
 import { cacheKeys } from '../../middleware/membership-cache';
@@ -12,7 +13,8 @@ import { DEFAULT_TOURNAMENT_SETTINGS, datesInOrder, slugSuffix, slugify } from '
 import { assertTimeZone } from '../../workspace/common';
 
 export default defineHandler('createTournament', async (ctx) => {
-  const userId = callerUserId(ctx);
+  const userId = callerActorId(ctx);
+  const isUser = ctx.principal.kind === 'user';
   const input = body<Schema<'TournamentCreate'>>(ctx);
   if (!datesInOrder(input.startDate, input.endDate)) throw errors.unprocessable('INVALID_DATE_RANGE', 'endDate must not be before startDate.');
   assertTimeZone(input.timezone);
@@ -44,13 +46,13 @@ export default defineHandler('createTournament', async (ctx) => {
     });
     const response = json(201, tournamentToApi(record), { etag: etag(record.ver), location: `/v1/tournaments/${id}` });
     try {
-      await ctx.deps.repos.tournaments.create(record, withIdempotency(ctx, response));
+      await ctx.deps.repos.tournaments.create(record, withIdempotency(ctx, response), { owner: isUser });
     } catch (err) {
       // A generated slug may collide; retry with a suffix. A slug the caller chose is a 409.
       if (err instanceof ApiError && err.code === 'SLUG_TAKEN' && !input.slug && attempt < 3) continue;
       throw err;
     }
-    ctx.deps.membershipCache.invalidate(cacheKeys.tournamentMember(id, userId));
+    if (isUser) ctx.deps.membershipCache.invalidate(cacheKeys.tournamentMember(id, userId));
     return response;
   }
 });
