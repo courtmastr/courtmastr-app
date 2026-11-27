@@ -44,6 +44,10 @@ const emit = defineEmits<{
   undoLatestShortcut: [];
 }>();
 
+/** A coarse pointer without hover: a phone or tablet. */
+const isTouch = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
 const scanValue = ref('');
 const {
   activeIndex: activeSuggestionIndex,
@@ -270,7 +274,23 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
           </template>
         </v-list-item>
       </v-list>
-      <div class="text-caption text-medium-emphasis mb-3">
+      <!-- Touch devices have no keyboard shortcut: they get an Undo button (#254). -->
+      <v-btn
+        v-if="isTouch"
+        data-testid="undo-latest-btn"
+        variant="text"
+        size="small"
+        prepend-icon="mdi-undo"
+        class="mb-2"
+        :disabled="props.recentItems.length === 0"
+        @click="emit('undoLatestShortcut')"
+      >
+        Undo last check-in
+      </v-btn>
+      <div
+        v-else
+        class="text-caption text-medium-emphasis mb-3"
+      >
         Tip: Press <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>Z</kbd> to undo latest check-in.
       </div>
       <v-btn

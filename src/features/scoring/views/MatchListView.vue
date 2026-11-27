@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useNotificationStore } from '@/stores/notifications';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
-import { useTournamentBranding } from '@/composables/useTournamentBranding';
-import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
 import FilterBar from '@/components/common/FilterBar.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
 import ScoreCorrectionDialog from '@/features/scoring/components/ScoreCorrectionDialog.vue';
@@ -39,7 +38,9 @@ const tournamentId = computed(() => route.params.tournamentId as string);
 const tournament = computed(() => tournamentStore.currentTournament);
 const courts = computed(() => tournamentStore.courts);
 const allMatches = computed(() => matchStore.matches);
-const { tournamentLogoUrl } = useTournamentBranding(tournament);
+// Filters start open on wide screens and folded on phones (#254).
+const { xs: isPhone } = useDisplay();
+const showFilters = ref(!isPhone.value);
 const isVolunteerScorekeeperMode = computed(() => (
   route.meta.volunteerRole === 'scorekeeper' &&
   volunteerAccessStore.hasValidSession(tournamentId.value, 'scorekeeper')
@@ -229,8 +230,16 @@ const filteredReadyMatches = computed(() =>
   filteredMatches.value.filter((match) => match.status === 'ready')
 );
 
+/** Both players known: the match can be called (#254). */
+const hasBothParticipants = (match: Match): boolean => Boolean(match.participant1Id && match.participant2Id);
+
 const filteredScheduledMatches = computed(() =>
-  filteredMatches.value.filter((match) => match.status === 'scheduled')
+  filteredMatches.value.filter((match) => match.status === 'scheduled' && hasBothParticipants(match))
+);
+
+/** Scheduled matches still waiting for a winner from an earlier round: collapsed under "Not ready". */
+const notReadyMatches = computed(() =>
+  filteredMatches.value.filter((match) => match.status === 'scheduled' && !hasBothParticipants(match))
 );
 
 const filteredCompletedMatches = computed(() =>
@@ -241,6 +250,7 @@ const hasFilteredResults = computed(() => (
   filteredInProgressMatches.value.length > 0 ||
   filteredReadyMatches.value.length > 0 ||
   filteredScheduledMatches.value.length > 0 ||
+  notReadyMatches.value.length > 0 ||
   filteredCompletedMatches.value.length > 0
 ));
 
@@ -259,99 +269,67 @@ function clearFilters() {
     fluid
     class="scorer-match-list pa-0"
   >
-    <div
-      class="scorer-match-list__ambient"
-      aria-hidden="true"
-    />
 
     <div class="scorer-match-list__content px-3 px-sm-6 py-5">
-      <v-card
-        class="scorer-match-list__hero mb-5"
-        elevation="0"
-      >
-        <v-card-text class="pa-5 pa-sm-6">
-          <div class="d-flex align-start flex-wrap ga-4">
-            <div class="scorer-match-list__hero-brand">
-              <v-btn
-                icon="mdi-arrow-left"
-                variant="text"
-                class="scorer-match-list__back-btn"
-                aria-label="Back to previous page"
-                @click="router.back()"
-              />
-              <TournamentBrandMark
-                :tournament-name="tournament?.name || 'Tournament'"
-                :logo-url="tournamentLogoUrl"
-                fallback-icon="mdi-scoreboard"
-                :width="82"
-                :height="82"
-                class="scorer-match-list__hero-mark"
-              />
-              <div>
-                <div class="text-overline scorer-match-list__eyebrow mb-1">
-                  Scorer Console
-                </div>
-                <div class="scorer-match-list__hero-tournament mb-1">
-                  {{ tournament?.name }}
-                </div>
-                <h1 class="text-h4 scorer-match-list__title mb-1">
-                  Match Scoring Queue
-                </h1>
-                <p class="text-body-2 scorer-match-list__subtitle">
-                  Phone-first scoring with tablet-friendly oversight for live courts.
-                </p>
-              </div>
-            </div>
-
-            <div class="flex-grow-1" />
-
-            <div class="d-flex align-center ga-2 flex-wrap scorer-match-list__live-pills">
-              <v-chip
-                size="small"
-                color="success"
-                variant="tonal"
-              >
-                {{ filteredInProgressMatches.length }} Live
-              </v-chip>
-              <v-chip
-                size="small"
-                color="warning"
-                variant="tonal"
-              >
-                {{ filteredReadyMatches.length }} Ready
-              </v-chip>
-              <v-chip
-                size="small"
-                color="info"
-                variant="tonal"
-              >
-                {{ filteredScheduledMatches.length }} Scheduled
-              </v-chip>
-            </div>
+      <!-- One title line and one row of counts (#254, #256); the first scorable match follows. -->
+      <div class="scorer-match-list__header d-flex align-center ga-2 mb-2">
+        <v-btn
+          icon="mdi-arrow-left"
+          variant="text"
+          size="small"
+          aria-label="Back to previous page"
+          @click="router.back()"
+        />
+        <div class="flex-grow-1 min-width-0">
+          <h1 class="text-h6 font-weight-bold mb-0">
+            Score matches
+          </h1>
+          <div class="text-caption text-medium-emphasis text-truncate">
+            {{ tournament?.name }}
           </div>
-
-          <div class="scorer-match-list__kpis mt-5">
-            <div class="scorer-match-list__kpi scorer-match-list__kpi--in-progress px-4 py-3">
-              <span class="text-caption text-medium-emphasis">In Progress</span>
-              <strong class="text-h5">{{ filteredInProgressMatches.length }}</strong>
-            </div>
-            <div class="scorer-match-list__kpi scorer-match-list__kpi--ready px-4 py-3">
-              <span class="text-caption text-medium-emphasis">Ready to Play</span>
-              <strong class="text-h5">{{ filteredReadyMatches.length }}</strong>
-            </div>
-            <div class="scorer-match-list__kpi scorer-match-list__kpi--scheduled px-4 py-3">
-              <span class="text-caption text-medium-emphasis">Scheduled</span>
-              <strong class="text-h5">{{ filteredScheduledMatches.length }}</strong>
-            </div>
-            <div class="scorer-match-list__kpi scorer-match-list__kpi--completed px-4 py-3">
-              <span class="text-caption text-medium-emphasis">Completed</span>
-              <strong class="text-h5">{{ filteredCompletedMatches.length }}</strong>
-            </div>
-          </div>
-        </v-card-text>
-      </v-card>
+        </div>
+        <v-btn
+          variant="text"
+          size="small"
+          prepend-icon="mdi-filter-variant"
+          :aria-expanded="showFilters"
+          data-testid="toggle-filters"
+          @click="showFilters = !showFilters"
+        >
+          Filters
+        </v-btn>
+      </div>
+      <div class="d-flex align-center ga-2 flex-wrap mb-4 scorer-match-list__live-pills">
+        <v-chip
+          size="small"
+          color="success"
+          variant="tonal"
+        >
+          {{ filteredInProgressMatches.length }} live
+        </v-chip>
+        <v-chip
+          size="small"
+          color="warning"
+          variant="tonal"
+        >
+          {{ filteredReadyMatches.length }} ready
+        </v-chip>
+        <v-chip
+          size="small"
+          variant="outlined"
+        >
+          {{ filteredScheduledMatches.length }} scheduled
+        </v-chip>
+        <v-chip
+          size="small"
+          variant="outlined"
+        >
+          {{ filteredCompletedMatches.length }} done
+        </v-chip>
+      </div>
 
       <v-card
+        v-if="showFilters"
         class="scorer-match-list__filters mb-4"
         elevation="0"
       >
@@ -587,6 +565,32 @@ function clearFilters() {
         </v-list>
       </v-card>
 
+      <!-- Not ready: waiting for players from earlier rounds -->
+      <v-expansion-panels
+        v-if="notReadyMatches.length > 0"
+        class="mb-4 scorer-section"
+        flat
+      >
+        <v-expansion-panel data-testid="not-ready-matches">
+          <v-expansion-panel-title>
+            Not ready ({{ notReadyMatches.length }})
+          </v-expansion-panel-title>
+          <v-expansion-panel-text>
+            <v-list
+              density="compact"
+              class="scorer-section__list"
+            >
+              <v-list-item
+                v-for="match in notReadyMatches"
+                :key="match.id"
+                :title="`Match ${match.matchNumber} · Round ${match.round}`"
+                :subtitle="`${getParticipantName(match.participant1Id)} vs ${getParticipantName(match.participant2Id)}`"
+              />
+            </v-list>
+          </v-expansion-panel-text>
+        </v-expansion-panel>
+      </v-expansion-panels>
+
       <!-- Completed Matches -->
       <v-card
         v-if="filteredCompletedMatches.length > 0"
@@ -763,19 +767,9 @@ function clearFilters() {
   position: relative;
   min-height: 100vh;
   overflow: hidden;
-  background:
-    linear-gradient(164deg, rgba(var(--v-theme-primary), 0.07) 0%, rgba(var(--v-theme-surface), 0.95) 44%, rgba(var(--v-theme-info), 0.06) 100%);
+  background: rgb(var(--v-theme-background));
 }
 
-.scorer-match-list__ambient {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 8% 11%, rgba(var(--v-theme-primary), 0.2), transparent 38%),
-    radial-gradient(circle at 88% 20%, rgba(var(--v-theme-secondary), 0.16), transparent 34%),
-    radial-gradient(circle at 52% 96%, rgba(var(--v-theme-info), 0.11), transparent 44%);
-}
 
 .scorer-match-list__content {
   position: relative;
@@ -784,86 +778,20 @@ function clearFilters() {
   margin: 0 auto;
 }
 
-.scorer-match-list__hero {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
-  border-radius: 24px;
-  background: linear-gradient(148deg, rgba(var(--v-theme-surface), 0.97) 0%, rgba(var(--v-theme-surface), 0.9) 100%);
-  box-shadow: 0 22px 36px rgba(15, 23, 42, 0.08);
-}
 
-.scorer-match-list__back-btn {
-  background: rgba(var(--v-theme-primary), 0.08);
-}
 
-.scorer-match-list__hero-brand {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  min-width: 0;
-}
 
-.scorer-match-list__hero-mark {
-  flex-shrink: 0;
-}
 
-.scorer-match-list__eyebrow {
-  letter-spacing: 0.14em;
-  color: rgba(var(--v-theme-primary), 0.88);
-}
 
-.scorer-match-list__hero-tournament {
-  font-size: 0.88rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: rgba(var(--v-theme-on-surface), 0.56);
-}
 
-.scorer-match-list__title {
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
-  font-weight: 700;
-  line-height: 1;
-}
 
-.scorer-match-list__subtitle {
-  color: rgba(var(--v-theme-on-surface), 0.7);
-}
 
-.scorer-match-list__kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
 
-.scorer-match-list__kpi {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  background: rgba(var(--v-theme-surface), 0.93);
-  border-radius: 16px;
-}
 
-.scorer-match-list__kpi strong {
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
-  line-height: 1;
-}
 
-.scorer-match-list__kpi--in-progress {
-  border-color: rgba(var(--v-theme-success), 0.3);
-}
 
-.scorer-match-list__kpi--ready {
-  border-color: rgba(var(--v-theme-warning), 0.32);
-}
 
-.scorer-match-list__kpi--scheduled {
-  border-color: rgba(var(--v-theme-info), 0.3);
-}
 
-.scorer-match-list__kpi--completed {
-  border-color: rgba(var(--v-theme-on-surface), 0.18);
-}
 
 .scorer-match-list__filters {
   border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
@@ -913,41 +841,12 @@ function clearFilters() {
 }
 
 @media (max-width: 960px) {
-  .scorer-match-list__kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .match-item {
     margin: 4px 6px;
   }
 }
 
 @media (max-width: 599px) {
-  .scorer-match-list__hero {
-    border-radius: 18px;
-  }
-
-  .scorer-match-list__hero-brand {
-    gap: 10px;
-  }
-
-  .scorer-match-list__hero-mark {
-    width: 64px;
-    height: 64px;
-  }
-
-  .scorer-match-list__title {
-    font-size: 2rem !important;
-  }
-
-  .scorer-match-list__live-pills {
-    width: 100%;
-  }
-
-  .scorer-match-list__kpis {
-    grid-template-columns: 1fr;
-  }
-
   .scorer-match-list__filters,
   .scorer-section,
   .scorer-match-list__empty {
