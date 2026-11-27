@@ -158,23 +158,9 @@ export const isBracketLocked = (state: TournamentLifecycleState): boolean =>
 export const isScoringLocked = (state: TournamentLifecycleState): boolean =>
   isBracketLocked(state);
 
-export const assertCanEditRoster = (state: TournamentLifecycleState): void => {
-  if (isRosterLocked(state)) {
-    throw new Error('Roster changes are locked after registration closes.');
-  }
-};
-
-export const assertCanEditBracket = (state: TournamentLifecycleState): void => {
-  if (isBracketLocked(state)) {
-    throw new Error('Bracket edits are locked because the bracket is locked.');
-  }
-};
-
 export const assertCanEditScoring = (state: TournamentLifecycleState): void => {
   if (isScoringLocked(state)) {
     throw new Error('Scoring format is locked because the bracket is locked.');
   }
 };
-
-export const canEditEliminationScoring = (_state: TournamentLifecycleState): boolean => true;
 

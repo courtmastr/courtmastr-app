@@ -44,6 +44,19 @@ module.exports = {
       },
     },
     {
+      files: ['services/*/src/**/*.ts', 'packages/*/src/**/*.ts'],
+      rules: {
+        '@typescript-eslint/no-explicit-any': 'error',
+      },
+    },
+    {
+      files: ['src/**/*.{ts,vue}'],
+      excludedFiles: ['src/types/brackets-viewer.d.ts'],
+      rules: {
+        '@typescript-eslint/no-explicit-any': 'warn',
+      },
+    },
+    {
       files: ['**/*.cjs'],
       rules: {
         '@typescript-eslint/no-var-requires': 'off',

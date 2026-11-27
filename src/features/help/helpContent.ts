@@ -567,7 +567,6 @@ export const helpTopics: HelpTopic[] = [
           'src/features/tournaments/views/MatchControlView.vue',
           'src/features/tournaments/components/ReadyQueue.vue',
           'src/features/tournaments/components/AlertsPanel.vue',
-          'src/composables/useAutoAssignment.ts',
           'docs/coding-patterns/CODING_PATTERNS.md',
         ],
       },

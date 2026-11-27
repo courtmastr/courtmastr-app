@@ -130,14 +130,14 @@ const completionPercent = computed(() => {
             :color="isRosterLocked(state) ? 'warning' : 'success'"
             variant="elevated"
           >
-            Roster {{ isRosterLocked(state) ? 'Locked' : 'Editable' }}
+            Roster {{ isRosterLocked(state) ? 'Registration closed' : 'Registration open' }}
           </v-chip>
           <v-chip
             size="x-small"
             :color="isBracketLocked(state) ? 'warning' : 'success'"
             variant="elevated"
           >
-            Bracket {{ isBracketLocked(state) ? 'Locked' : 'Editable' }}
+            Bracket {{ isBracketLocked(state) ? 'Finalized' : 'Not finalized' }}
           </v-chip>
           <v-chip
             size="x-small"
@@ -190,14 +190,14 @@ const completionPercent = computed(() => {
             :color="isRosterLocked(state) ? 'warning' : 'success'"
             variant="tonal"
           >
-            Roster {{ isRosterLocked(state) ? 'Locked' : 'Editable' }}
+            Roster {{ isRosterLocked(state) ? 'Registration closed' : 'Registration open' }}
           </v-chip>
           <v-chip
             size="x-small"
             :color="isBracketLocked(state) ? 'warning' : 'success'"
             variant="tonal"
           >
-            Bracket {{ isBracketLocked(state) ? 'Locked' : 'Editable' }}
+            Bracket {{ isBracketLocked(state) ? 'Finalized' : 'Not finalized' }}
           </v-chip>
           <v-chip
             size="x-small"

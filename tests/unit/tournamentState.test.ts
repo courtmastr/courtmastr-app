@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  assertCanEditBracket,
-  assertCanEditRoster,
   assertCanEditScoring,
   canTransitionTournamentState,
   getNextTournamentState,
@@ -66,13 +64,9 @@ describe('tournamentState guards', () => {
     expect(isScoringLocked('LIVE')).toBe(true);
   });
 
-  it('throws lock-specific edit errors once boundaries are crossed', () => {
-    expect(() => assertCanEditRoster('REG_OPEN')).not.toThrow();
-    expect(() => assertCanEditBracket('BRACKET_GENERATED')).not.toThrow();
+  it('throws a scoring lock error once the bracket is locked', () => {
     expect(() => assertCanEditScoring('SEEDING')).not.toThrow();
 
-    expect(() => assertCanEditRoster('REG_CLOSED')).toThrow(/Roster changes are locked/i);
-    expect(() => assertCanEditBracket('BRACKET_LOCKED')).toThrow(/Bracket edits are locked/i);
     expect(() => assertCanEditScoring('LIVE')).toThrow(/Scoring format is locked/i);
   });
 });

@@ -81,7 +81,6 @@ const mountView = () =>
         'v-divider',
         'v-spacer',
         'v-card-actions',
-        'ActivityFeed',
       ],
     },
   });
