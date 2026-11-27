@@ -506,6 +506,7 @@ const main = async (): Promise<void> => {
   const clubUser = (club: string, role: Account['role']): User[] => [...users.values()].filter((u) => u.account.club === club && u.account.role === role);
 
   const summary: SeedSummary = { clubs: [] };
+  let publishing = true;
   const secrets: Record<string, string> = {};
 
   for (const club of CLUBS) {
@@ -571,7 +572,16 @@ const main = async (): Promise<void> => {
         }
       }
       // The public page (/t/:slug) shows "Not published yet" until the organizer publishes a snapshot.
-      if (plan.stage !== 'DRAFT') expectOk('publish public snapshot', await request('POST', `/v1/tournaments/${t.id}/public-snapshot`, creator.token, undefined, idem()));
+      // A deployment without the publishing path answers 503 PUBLISHING_UNAVAILABLE: warn once and keep seeding.
+      if (plan.stage !== 'DRAFT' && publishing) {
+        const published = await request('POST', `/v1/tournaments/${t.id}/public-snapshot`, creator.token, undefined, idem());
+        if (published.status === 503 && (published.body as { code?: string } | undefined)?.code === 'PUBLISHING_UNAVAILABLE') {
+          publishing = false;
+          console.warn('  public snapshots are not available in this deployment: /t/:slug pages will show "Not published yet"');
+        } else {
+          expectOk('publish public snapshot', published);
+        }
+      }
       const detail = expectOk<{ slug?: string }>('read tournament', await request('GET', `/v1/tournaments/${t.id}`, admin.token), [200]);
       clubSummary.tournaments.push({ name: plan.name, id: t.id, stage: plan.stage, slug: detail.slug });
     }
