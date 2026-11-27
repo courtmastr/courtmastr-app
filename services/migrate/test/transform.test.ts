@@ -190,6 +190,14 @@ describe('brackets and match state', () => {
     expect(mergeLegacyMatchScore({ status: 'scheduled' }, { status: 'completed' }).conflicts).toEqual(['status']);
   });
 
+  it('mergeLegacyMatchScore never fills a legacy result into a category doc that has its own result', () => {
+    const merged = mergeLegacyMatchScore({ status: 'ready' }, { status: 'completed', winnerId: 'r2', scores: [{ score1: 21, score2: 3 }], courtId: 'k1' });
+    expect(merged.data).toEqual({ status: 'ready', courtId: 'k1' });
+    expect(merged.filled).toEqual(['courtId']);
+    expect(merged.conflicts).toEqual(['status', 'scores', 'winnerId']);
+    expect(mergeLegacyMatchScore({ courtId: 'k1' }, { status: 'completed', winnerId: 'r2' }).filled).toEqual(['status', 'winnerId']);
+  });
+
   it('maps corrections with legacy before/after fields and rejects orphans', () => {
     const corr = result.items.find((i) => i.type === 'Correction');
     expect(JSON.stringify(corr)).toContain('"winnerId":"r2"');

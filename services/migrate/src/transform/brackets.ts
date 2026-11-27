@@ -83,13 +83,23 @@ const gameScores = (value: unknown): MatchStateRecord['scores'] | undefined => {
 /** Fields of a legacy root match_scores doc that may fill gaps in the category doc (schedule data, generateSchedule). */
 const MERGEABLE = ['courtId', 'scheduledTime', 'plannedStartAt', 'plannedEndAt', 'plannedCourtId', 'scheduleVersion', 'scheduleStatus', 'publishedAt', 'publishedBy', 'queuePosition', 'queuedAt', 'status', 'scores', 'winnerId', 'startedAt', 'completedAt'];
 
+/** The result of a match: one unit. Filling a winner or scores into a category doc with its own status would mix two states. */
+const RESULT_FIELDS = new Set(['status', 'winnerId', 'scores', 'startedAt', 'completedAt']);
+
 /** Category doc wins; the legacy doc fills only fields the category doc lacks. Differences are reported, not hidden. */
 export const mergeLegacyMatchScore = (category: SourceData | null, legacy: SourceData): { data: SourceData; filled: string[]; conflicts: string[] } => {
   const data: SourceData = { ...(category ?? {}) };
   const filled: string[] = [];
   const conflicts: string[] = [];
+  const isSet = (v: unknown): boolean => v !== undefined && v !== null;
+  // The legacy result fields fill in only when the category doc has no result of its own.
+  const categoryHasResult = [...RESULT_FIELDS].some((f) => isSet(data[f]));
   for (const field of MERGEABLE) {
     if (legacy[field] === undefined || legacy[field] === null) continue;
+    if (categoryHasResult && RESULT_FIELDS.has(field)) {
+      if (JSON.stringify(data[field] ?? null) !== JSON.stringify(legacy[field])) conflicts.push(field);
+      continue;
+    }
     if (data[field] === undefined || data[field] === null) {
       data[field] = legacy[field];
       filled.push(field);
