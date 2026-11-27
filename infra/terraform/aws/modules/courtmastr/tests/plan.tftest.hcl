@@ -119,6 +119,86 @@ run "prod_with_custom_domain" {
   }
 }
 
+run "observability_defaults" {
+  command = plan
+
+  variables {
+    alert_emails = ["ops@courtmastr.example"]
+  }
+
+  assert {
+    condition     = length(module.observability.alarm_names) == 29
+    error_message = "Critical set: 10 error, 1 throttle and 6 duration alarms, plus 12 environment alarms (account Lambda, API, WebSocket, DynamoDB, streams, DLQs, CloudFront)."
+  }
+
+  assert {
+    condition     = contains(module.observability.alarm_names, "courtmastr-staging-lambda-errors-api-match-commands") && contains(module.observability.alarm_names, "courtmastr-staging-dlq-depth-projector")
+    error_message = "Alarms are named courtmastr-<env>-<kind>-<function short name or consumer>."
+  }
+
+  assert {
+    condition     = module.observability.email_subscription_count == 1
+    error_message = "One email subscription per alert address."
+  }
+
+  assert {
+    condition     = module.observability.budget == { name = "courtmastr-staging-monthly", limit_amount = "10.00" }
+    error_message = "The monthly budget defaults to $10 (ADR-001 4.9)."
+  }
+
+  assert {
+    condition     = module.observability.cost_anomaly == { monitor_created = true, subscription_created = true }
+    error_message = "A services anomaly monitor and its subscription are created by default."
+  }
+
+  assert {
+    condition     = !anytrue([for fn in module.api : fn.tracing]) && !module.projector.tracing
+    error_message = "Tracing stays off unless asked for."
+  }
+}
+
+run "observability_all_functions" {
+  command = plan
+
+  variables {
+    function_alarms          = "all"
+    tracing_functions        = ["api-match-commands", "projector"]
+    monthly_budget_usd       = 0
+    cost_anomaly_detection   = "existing"
+    cost_anomaly_monitor_arn = "arn:aws:ce::000000000000:anomalymonitor/00000000-0000-0000-0000-000000000000"
+  }
+
+  assert {
+    condition     = length(module.observability.function_alarms.errors) == length(module.api) + 8
+    error_message = "function_alarms = all alarms on every function."
+  }
+
+  assert {
+    condition     = module.observability.function_alarms.duration_p95_ms["api-courts"] == 14000 && module.observability.function_alarms.duration_p95_ms["api-match-commands"] == 2000
+    error_message = "Without a critical ceiling the p95 alarm is half the timeout."
+  }
+
+  assert {
+    condition     = module.api["match-commands"].tracing && module.projector.tracing && !module.api["courts"].tracing
+    error_message = "tracing_functions turns X-Ray on for the named functions only."
+  }
+
+  assert {
+    condition     = module.observability.budget == null && module.observability.cost_anomaly == { monitor_created = false, subscription_created = true }
+    error_message = "monthly_budget_usd = 0 drops the budget; existing reuses the account's monitor."
+  }
+}
+
+run "rejects_unknown_traced_function" {
+  command = plan
+
+  variables {
+    tracing_functions = ["api-nope"]
+  }
+
+  expect_failures = [check.alarmed_functions_exist]
+}
+
 run "rejects_two_artifact_sources" {
   command = plan
 

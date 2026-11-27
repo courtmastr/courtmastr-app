@@ -101,19 +101,24 @@ resource "aws_lambda_function" "this" {
   environment {
     variables = merge(
       {
-        NODE_OPTIONS            = "--enable-source-maps"
-        POWERTOOLS_SERVICE_NAME = var.service_name
-        POWERTOOLS_LOG_LEVEL    = var.log_level
+        NODE_OPTIONS                 = "--enable-source-maps"
+        POWERTOOLS_SERVICE_NAME      = var.service_name
+        POWERTOOLS_LOG_LEVEL         = var.log_level
+        POWERTOOLS_METRICS_NAMESPACE = "CourtMastr"
+        COURTMASTR_ENV               = var.deployment_environment
       },
       var.environment,
     )
   }
 
+  # Text: the Powertools JSON lines and the EMF metric lines reach CloudWatch unwrapped (the JSON log format would
+  # wrap EMF lines in a message field, and CloudWatch would no longer extract the metrics).
   logging_config {
     log_format = "Text"
     log_group  = aws_cloudwatch_log_group.this.name
   }
 
+  # Active: Lambda samples the first request each second and 5% of the rest (ADR-001 4.9).
   tracing_config {
     mode = var.tracing ? "Active" : "PassThrough"
   }

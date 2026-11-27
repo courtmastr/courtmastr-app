@@ -3,6 +3,11 @@ output "dlq_arn" {
   value       = aws_sqs_queue.dlq.arn
 }
 
+output "dlq_name" {
+  description = "On-failure SQS queue name (depth alarm)."
+  value       = aws_sqs_queue.dlq.name
+}
+
 output "dlq_url" {
   description = "On-failure SQS queue URL (redrive runbook)."
   value       = aws_sqs_queue.dlq.url

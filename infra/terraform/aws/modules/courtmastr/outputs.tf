@@ -86,3 +86,18 @@ output "spa_build_env" {
     VITE_PUBLIC_WS_ENABLED    = var.public_ws_enabled ? "true" : "false"
   }
 }
+
+output "alerts_topic_arn" {
+  description = "SNS topic of every alarm, budget and cost anomaly alert (email subscriptions need confirming)."
+  value       = module.observability.alerts_topic_arn
+}
+
+output "dashboard_name" {
+  description = "CloudWatch dashboard of the environment."
+  value       = module.observability.dashboard_name
+}
+
+output "alarm_names" {
+  description = "Every CloudWatch alarm of the environment."
+  value       = module.observability.alarm_names
+}

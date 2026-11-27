@@ -30,6 +30,14 @@ module "courtmastr" {
   firebase_web_api_key         = var.firebase_web_api_key
   github_bug_report_repository = var.github_bug_report_repository
 
+  alert_emails             = var.alert_emails
+  monthly_budget_usd       = var.monthly_budget_usd
+  forecast_alert_usd       = var.forecast_alert_usd
+  cost_anomaly_detection   = var.cost_anomaly_detection
+  cost_anomaly_monitor_arn = var.cost_anomaly_monitor_arn
+  function_alarms          = var.function_alarms
+  tracing_functions        = var.tracing_functions
+
   deletion_protection           = true
   table_max_read_request_units  = 2000
   table_max_write_request_units = 500

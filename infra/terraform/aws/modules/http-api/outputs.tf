@@ -22,3 +22,8 @@ output "route_count" {
   description = "Number of routes from routes.gen.json."
   value       = length(local.routes)
 }
+
+output "stage_name" {
+  description = "Stage name (the ApiId + Stage metric dimensions)."
+  value       = aws_apigatewayv2_stage.this.name
+}

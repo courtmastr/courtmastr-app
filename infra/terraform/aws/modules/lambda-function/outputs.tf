@@ -42,3 +42,8 @@ output "role_permissions_boundary" {
   description = "Permissions boundary of the function role."
   value       = aws_iam_role.this.permissions_boundary
 }
+
+output "tracing" {
+  description = "Whether X-Ray active tracing is on."
+  value       = aws_lambda_function.this.tracing_config[0].mode == "Active"
+}

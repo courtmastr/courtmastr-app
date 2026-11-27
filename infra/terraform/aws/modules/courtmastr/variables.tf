@@ -140,9 +140,56 @@ variable "public_reserved_concurrency" {
 }
 
 variable "tracing" {
-  description = "X-Ray active tracing on every function."
+  description = "X-Ray active tracing on every function (Lambda samples 1 request/s plus 5%; for incident debugging)."
   type        = bool
   default     = false
+}
+
+variable "tracing_functions" {
+  description = "X-Ray active tracing on these functions only, by short name: api-<tag>, authorizer, realtime-ws, broadcaster, projector, cognito-<trigger>."
+  type        = list(string)
+  default     = []
+}
+
+variable "alert_emails" {
+  description = "Email addresses subscribed to the environment's alerts topic (alarms, budget, cost anomalies)."
+  type        = list(string)
+  default     = []
+}
+
+variable "function_alarms" {
+  description = "Per-function Lambda alarms: critical (the functions ADR-001 4.9 names, about 17 alarms) or all (errors, throttles and p95 duration on every function, about 110 alarms, roughly $11/month more). The account-wide error and throttle alarms cover every function either way."
+  type        = string
+  default     = "critical"
+
+  validation {
+    condition     = contains(["critical", "all"], var.function_alarms)
+    error_message = "function_alarms is critical or all."
+  }
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly AWS Budgets cost budget of the account (alerts at 80% and 100% of actual). 0 disables it."
+  type        = number
+  default     = 10
+}
+
+variable "forecast_alert_usd" {
+  description = "Alert when the month's forecast spend exceeds this amount."
+  type        = number
+  default     = 5
+}
+
+variable "cost_anomaly_detection" {
+  description = "create (a new AWS-services anomaly monitor), existing (subscribe to cost_anomaly_monitor_arn) or off."
+  type        = string
+  default     = "create"
+}
+
+variable "cost_anomaly_monitor_arn" {
+  description = "The account's existing services anomaly monitor, for cost_anomaly_detection = existing."
+  type        = string
+  default     = ""
 }
 
 variable "cloudfront_price_class" {

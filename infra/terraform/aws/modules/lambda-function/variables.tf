@@ -90,6 +90,11 @@ variable "log_level" {
   default     = "INFO"
 }
 
+variable "deployment_environment" {
+  description = "staging or prod: COURTMASTR_ENV, the Environment dimension of the EMF custom metrics (namespace CourtMastr)."
+  type        = string
+}
+
 variable "tracing" {
   description = "X-Ray active tracing (off by default; switch on for incident debugging)."
   type        = bool

@@ -29,6 +29,7 @@ modules/
   cdn/                    CloudFront + OAC, SPA fallback and read-model rewrite functions, cache and header policies
   ssm-secrets/            SecureString parameters whose values are set outside Terraform
   github-oidc/            GitHub OIDC provider, deploy role (per GitHub Environment), plan role, app permissions boundary
+  observability/          alarms, alerts SNS topic (email), dashboard, monthly budget, Cost Anomaly Detection (E10)
 ```
 
 ### What an environment contains
@@ -44,7 +45,12 @@ modules/
 | Edge | One CloudFront distribution: `/v1/public/{tournaments,orgs,tid}/*` -> public bucket through the generated rewrite function; `/v1/*` -> HTTP API (not cached); `/branding/*` -> uploads; `/assets/*` and the SPA -> SPA bucket with an index.html fallback function. Security headers (HSTS, CSP, nosniff, frame and referrer policy) on every response; only `/tournaments/*/bracket` (the iframe embed) may be framed |
 | Secrets | SSM SecureString `/courtmastr/<env>/volunteer-pin-pepper`, `/volunteer-session-secret`, `/github-bug-report-token` (placeholders; values set by the owner) |
 | Failure handling | One SQS DLQ per stream consumer (`courtmastr-<env>-projector-dlq`, `-broadcaster-dlq`), 14 days |
-| Logs | Every function and API has its own log group: 14 days (staging), 30 days (prod) |
+| Logs | Every function and API has its own log group: 14 days (staging), 30 days (prod). Functions log JSON lines (Powertools) with `requestId` (= the `correlationId` of a problem response), `awsRequestId`, `operationId`, `principalKind`, `tournamentId`, `matchId`, `status`, `outcome`, `latencyMs`; a redaction list in `services/api/src/logging.ts` masks emails, tokens, PINs, names and raw IPs |
+| Metrics | EMF lines (no `PutMetricData`), namespace `CourtMastr`, dimensions `Environment` + `OperationId`: `ScoringCommand`, `ScoringCommandError`, `Conflict409`, `PreconditionFailed412`, `PreconditionRequired428`, `IdempotentReplay`, `RateLimited`; `ClientError` (dimension `Environment`) from `POST /v1/public/client-errors` |
+| Alarms | SNS topic `courtmastr-<env>-alerts` (email per `alert_emails`). Lambda errors on the critical set (match-commands, public, authorizer, realtime-ws, broadcaster, projector, 4 Cognito triggers), throttles on `public`, p95 duration on match-commands, public, authorizer, realtime-ws, user-migration and pre-token-generation (`function_alarms = "all"`: errors, throttles and p95 on every function); account-wide Lambda errors and throttles (the account is the environment, O2); HTTP API 5xx > 1% (at least 20 requests in 5 min) and p95 latency; WebSocket `ExecutionError`; DynamoDB `ThrottledRequests` and `SystemErrors` (Metrics Insights over every operation); stream `IteratorAge` > 30 s; DLQ depth > 0; CloudFront 5xx rate > 5%. 29 alarms by default |
+| Dashboard | `courtmastr-<env>`: alarm status, API, WebSocket, Lambda per function, DynamoDB, streams and DLQs, CloudFront, and the custom metrics |
+| Cost guardrails | AWS Budgets `courtmastr-<env>-monthly`: $10, alerts at 80% and 100% actual and at a $5 forecast. Cost Anomaly Detection: an AWS-services monitor with an immediate SNS alert at $3 impact (`cost_anomaly_detection = "existing"` reuses a monitor the account already has: an account allows one). Table max throughput and `public_reserved_concurrency` as hard ceilings |
+| Tracing | X-Ray off; `tracing_functions = ["api-match-commands", ...]` (or `tracing = true`) turns on active tracing, which Lambda samples at 1 request/s plus 5% |
 
 Every function role grants only what that code calls: for example only `uploads` may put objects, only `users` may
 change Cognito groups, only `bug-reports` reads the GitHub token, and the authorizer and the projector read the table
@@ -105,8 +111,10 @@ shell at the repository root.
 4. In each member account (Service Quotas, us-east-1):
    - check **Lambda concurrent executions**. New accounts can start at 10; request **1,000**, or the stack cannot run
      29 API functions under load (and `public_reserved_concurrency` cannot be set at all).
-   - Billing: create a **monthly budget** (for example $10 actual, $5 forecast) with email alerts, and enable **Cost
-     Anomaly Detection** (both free; E10 later adds them to Terraform).
+   - Billing: nothing to create by hand. The env stack creates the monthly budget and the anomaly alerts (E10). If
+     Billing > Cost Anomaly Detection already shows a monitor of type **AWS services** (AWS creates one in some new
+     accounts, and an account may have only one), put its ARN in `cost_anomaly_monitor_arn` with
+     `cost_anomaly_detection = "existing"`.
 
 ### 2. Bootstrap each account (state bucket, artifacts bucket, OIDC, CI roles)
 
@@ -177,7 +185,9 @@ terraform apply staging.tfplan
 terraform output spa_build_env                          # VITE_* values for the SPA build
 ```
 
-Then do step 5 (secrets).
+Then do step 5 (secrets), and confirm the "AWS Notification - Subscription Confirmation" email that each
+`alert_emails` address receives (alarms reach nobody until then). Budgets and Cost Explorer data take up to a day to
+appear.
 
 ### 8. Publish the SPA
 
@@ -224,7 +234,10 @@ Further admins go through `PUT /users/{userId}/platform-role` (audited).
 ## Known gaps (later epics)
 
 - No `terraform plan` / `apply` jobs in CI yet; they need the accounts and the roles above (ADR-001 4.8 release path).
-- Alarms, dashboard, budgets and anomaly detection in Terraform are E10.
+- Alarm cost: the default 29 alarms are about $2 to $3 a month per account after the 10 free ones (ADR-001 4.9
+  estimated $1 for 8 to 10). `function_alarms = "all"` adds about $11 a month. The bootstrap deploy role needs its
+  E10 permissions (CloudWatch alarms and dashboards, SNS, Budgets, Cost Explorer): re-apply bootstrap first.
+- Runbooks for the alarms (`docs/runbooks/aws/`, ADR-001 4.9) are not written yet.
 - `publishPublicSnapshot` still answers 503: the API has no projector trigger wired yet (E7 follow-up), so no grant
   to invoke the projector is defined.
 - Refresh token rotation is off until the SPA refreshes with `GetTokensFromRefreshToken`.

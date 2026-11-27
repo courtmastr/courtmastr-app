@@ -67,3 +67,13 @@ output "spa_build_env" {
   description = "VITE_* values for this environment's SPA build."
   value       = module.courtmastr.spa_build_env
 }
+
+output "alerts_topic_arn" {
+  description = "SNS alerts topic (alarms, budget, cost anomalies)."
+  value       = module.courtmastr.alerts_topic_arn
+}
+
+output "dashboard_name" {
+  description = "CloudWatch dashboard."
+  value       = module.courtmastr.dashboard_name
+}

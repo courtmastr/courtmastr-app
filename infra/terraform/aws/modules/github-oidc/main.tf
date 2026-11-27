@@ -337,6 +337,42 @@ data "aws_iam_policy_document" "deploy" {
     actions   = ["sqs:*"]
     resources = ["arn:${local.partition}:sqs:${local.region}:${local.account}:${local.prefix}-*"]
   }
+  # Observability (E10): alarms, the dashboard and the alerts topic carry the environment prefix; the budget and the
+  # Cost Explorer anomaly monitor and subscription are account-level (their ARNs end in generated ids).
+  statement {
+    sid       = "Alarms"
+    actions   = ["cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:TagResource", "cloudwatch:UntagResource", "cloudwatch:ListTagsForResource"]
+    resources = ["arn:${local.partition}:cloudwatch:${local.region}:${local.account}:alarm:${local.prefix}-*"]
+  }
+  statement {
+    sid       = "Dashboards"
+    actions   = ["cloudwatch:PutDashboard", "cloudwatch:GetDashboard", "cloudwatch:DeleteDashboards"]
+    resources = ["arn:${local.partition}:cloudwatch::${local.account}:dashboard/${local.prefix}"]
+  }
+  statement {
+    sid       = "CloudWatchDescribe"
+    actions   = ["cloudwatch:DescribeAlarms", "cloudwatch:ListDashboards"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "AlertsTopic"
+    actions   = ["sns:*"]
+    resources = ["arn:${local.partition}:sns:${local.region}:${local.account}:${local.prefix}-*"]
+  }
+  statement {
+    sid       = "Budgets"
+    actions   = ["budgets:ViewBudget", "budgets:ModifyBudget", "budgets:ListTagsForResource", "budgets:TagResource", "budgets:UntagResource"]
+    resources = ["arn:${local.partition}:budgets::${local.account}:budget/${local.prefix}-*"]
+  }
+  statement {
+    sid = "CostAnomalyDetection"
+    actions = [
+      "ce:CreateAnomalyMonitor", "ce:GetAnomalyMonitors", "ce:UpdateAnomalyMonitor", "ce:DeleteAnomalyMonitor",
+      "ce:CreateAnomalySubscription", "ce:GetAnomalySubscriptions", "ce:UpdateAnomalySubscription",
+      "ce:DeleteAnomalySubscription", "ce:TagResource", "ce:UntagResource", "ce:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
   statement {
     sid = "AppRoles"
     actions = [

@@ -97,3 +97,45 @@ variable "github_bug_report_repository" {
   type        = string
   default     = ""
 }
+
+variable "alert_emails" {
+  description = "Email addresses that get alarms, budget and cost anomaly alerts (each confirms an AWS subscription email). Set in terraform.tfvars."
+  type        = list(string)
+  default     = []
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly cost budget of this account in USD (ADR-001 4.9: 10). Alerts at 80% and 100% of actual spend."
+  type        = number
+  default     = 10
+}
+
+variable "forecast_alert_usd" {
+  description = "Alert when the month's forecast spend is above this many USD (ADR-001 4.9: 5)."
+  type        = number
+  default     = 5
+}
+
+variable "cost_anomaly_detection" {
+  description = "create a services anomaly monitor, subscribe to an existing one (existing + cost_anomaly_monitor_arn), or off."
+  type        = string
+  default     = "create"
+}
+
+variable "cost_anomaly_monitor_arn" {
+  description = "Existing services anomaly monitor ARN (Billing > Cost Anomaly Detection), for cost_anomaly_detection = existing."
+  type        = string
+  default     = ""
+}
+
+variable "function_alarms" {
+  description = "Per-function Lambda alarms: critical (default, about 17 alarms) or all (about 110 alarms, roughly $11/month more)."
+  type        = string
+  default     = "critical"
+}
+
+variable "tracing_functions" {
+  description = "Function short names with X-Ray active tracing (incident debugging), e.g. [\"api-match-commands\", \"projector\"]."
+  type        = list(string)
+  default     = []
+}

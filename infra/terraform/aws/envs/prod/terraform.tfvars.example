@@ -9,3 +9,11 @@ aws_account_id = "REPLACE_WITH_THE_PROD_ACCOUNT_ID"
 # google_client_id             = "<id>.apps.googleusercontent.com"   # secret: export TF_VAR_google_client_secret=...
 # firebase_web_api_key         = "<Firebase web API key of the prod Firebase project>"
 # github_bug_report_repository = "courtmastr/courtmastr-app"
+
+# Alerts (E10): alarms, the monthly budget and cost anomalies go to an SNS topic; each address confirms an AWS email.
+# alert_emails = ["ops@example.com"]
+# monthly_budget_usd = 10   # forecast alert at forecast_alert_usd = 5
+# If Billing > Cost Anomaly Detection already lists an "AWS services" monitor, subscribe to it instead of creating one:
+# cost_anomaly_detection   = "existing"
+# cost_anomaly_monitor_arn = "arn:aws:ce::<account>:anomalymonitor/<id>"
+# tracing_functions = ["api-match-commands"]   # X-Ray for incident debugging (1 request/s + 5% sampled)
