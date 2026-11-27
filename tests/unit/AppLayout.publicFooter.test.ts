@@ -72,6 +72,7 @@ vi.mock('firebase/storage', () => ({
 
 vi.mock('vuetify', () => ({
   useDisplay: () => ({
+    xs: { value: false },
     smAndDown: { value: false },
     mdAndDown: { value: false },
   }),

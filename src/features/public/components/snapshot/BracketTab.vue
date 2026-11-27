@@ -117,8 +117,12 @@ function matchColor(match: MatchSnapshot): string {
   overflow: hidden;
   margin-bottom: 6px;
 }
+/* Status dot, not a side stripe (AGENTS.md 14.5). */
 .bracket-match__accent {
-  width: 3px;
+  width: 8px;
+  height: 8px;
+  margin: 14px 0 0 10px;
+  border-radius: 50%;
   flex-shrink: 0;
 }
 .bracket-match__body {

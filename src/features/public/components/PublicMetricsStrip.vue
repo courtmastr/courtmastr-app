@@ -6,7 +6,7 @@ interface MetricItem {
 
 interface PublicMetricsStripProps {
   metrics: MetricItem[];
-  helperText: string;
+  helperText?: string;
 }
 
 defineProps<PublicMetricsStripProps>();
@@ -31,7 +31,10 @@ defineProps<PublicMetricsStripProps>();
         </v-card-text>
       </v-card>
     </div>
-    <p class="public-metrics-strip__helper text-medium-emphasis mt-3 mb-0">
+    <p
+      v-if="helperText"
+      class="public-metrics-strip__helper text-medium-emphasis mt-3 mb-0"
+    >
       {{ helperText }}
     </p>
   </section>

@@ -341,7 +341,7 @@ function getScoreDisplay(match: Match): string {
   text-align: center;
   padding: 12px;
   margin-bottom: 24px;
-  background: linear-gradient(135deg, rgba(var(--v-theme-primary), 0.1), rgba(var(--v-theme-primary), 0.05));
+  background: rgba(var(--v-theme-primary), 0.06);
   border-radius: 12px;
   border: 1px solid rgba(var(--v-theme-primary), 0.1);
 }
@@ -424,7 +424,7 @@ function getScoreDisplay(match: Match): string {
 }
 
 .participant.winner {
-  background: linear-gradient(90deg, rgba(var(--v-theme-success), 0.1), rgba(var(--v-theme-success), 0.05));
+  background: rgba(var(--v-theme-success), 0.08);
   border-left: 3px solid rgb(var(--v-theme-success));
 }
 

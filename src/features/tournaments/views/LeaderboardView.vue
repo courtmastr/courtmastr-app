@@ -559,58 +559,29 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* ---- Hero Header ---- */
+/* ---- Title row (#256: flat, one line, no hero card) ---- */
 .leaderboard-hero {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 20px 24px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 50%, #1E40AF 100%);
-  box-shadow: 0 8px 32px rgba(29, 78, 216, 0.25), 0 2px 8px rgba(29, 78, 216, 0.15);
-  overflow: hidden;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
-/* Subtle decorative glow blob in the corner */
-.leaderboard-hero::before {
-  content: '';
-  position: absolute;
-  top: -40px;
-  right: -40px;
-  width: 180px;
-  height: 180px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.07);
-  pointer-events: none;
-}
-
 .back-btn {
-  color: rgba(255, 255, 255, 0.85) !important;
   flex-shrink: 0;
 }
 
 .hero-content {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex: 1;
   min-width: 0;
 }
 
 .hero-icon-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  flex-shrink: 0;
-  backdrop-filter: blur(8px);
+  display: none;
 }
 
 .hero-text {
@@ -618,17 +589,15 @@ onMounted(() => {
 }
 
 .hero-title {
-  font-size: clamp(1.2rem, 2.5vw, 1.6rem);
+  font-size: clamp(1.15rem, 2.2vw, 1.4rem);
   font-weight: 700;
-  letter-spacing: -0.3px;
-  line-height: 1.15;
-  color: #ffffff;
-  margin: 0 0 4px;
+  line-height: 1.2;
+  margin: 0 0 2px;
 }
 
 .hero-subtitle {
   font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(var(--v-theme-on-surface), 0.64);
   margin: 0;
   display: flex;
   align-items: center;
@@ -639,25 +608,5 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-}
-
-.action-icon-btn {
-  color: rgba(255, 255, 255, 0.82) !important;
-}
-
-.export-btn {
-  color: rgba(255, 255, 255, 0.9) !important;
-  border-color: rgba(255, 255, 255, 0.35) !important;
-}
-
-.refresh-btn {
-  background: rgba(255, 255, 255, 0.18) !important;
-  color: #ffffff !important;
-  border: 1px solid rgba(255, 255, 255, 0.25) !important;
-  backdrop-filter: blur(8px);
-}
-
-.refresh-btn:hover {
-  background: rgba(255, 255, 255, 0.28) !important;
 }
 </style>

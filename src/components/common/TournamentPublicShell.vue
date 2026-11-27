@@ -151,81 +151,63 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="tournament-public-shell">
-    <div
-      class="tournament-public-shell__ambient"
-      aria-hidden="true"
-    />
-    <div
-      class="tournament-public-shell__mesh"
-      aria-hidden="true"
-    />
-
+  <!-- Public pages share the dark /t/:slug style (#256): dark theme, flat surfaces, one title line. -->
+  <v-theme-provider
+    theme="courtmasterDarkTheme"
+    with-background
+    tag="section"
+    class="tournament-public-shell"
+  >
     <v-container
       fluid
       class="tournament-public-shell__container px-3 px-sm-6 py-5 py-sm-6"
       :style="containerStyle"
     >
       <div class="tournament-public-shell__stack">
-        <v-card
-          class="tournament-public-shell__hero"
-          elevation="0"
-        >
-          <v-card-text class="pa-5 pa-sm-6">
-            <div class="text-overline tournament-public-shell__eyebrow mb-2">
-              {{ eyebrow }}
-            </div>
+        <header class="tournament-public-shell__hero">
+          <div class="tournament-public-shell__hero-main">
+            <div class="tournament-public-shell__brand">
+              <TournamentBrandMark
+                :tournament-name="tournamentName"
+                :logo-url="tournamentLogoUrl"
+                :fallback-icon="fallbackIcon"
+                :width="40"
+                :height="40"
+                class="tournament-public-shell__brand-mark"
+              />
 
-            <div class="tournament-public-shell__hero-main">
-              <div class="tournament-public-shell__brand">
-                <TournamentBrandMark
-                  :tournament-name="tournamentName"
-                  :logo-url="tournamentLogoUrl"
-                  :fallback-icon="fallbackIcon"
-                  :width="82"
-                  :height="82"
-                  class="tournament-public-shell__brand-mark"
-                />
-
-                <div class="tournament-public-shell__copy">
-                  <div class="tournament-public-shell__tournament-name">
-                    {{ tournamentName }}
-                  </div>
-                  <h1 class="tournament-public-shell__page-title">
-                    {{ pageTitle }}
-                  </h1>
-                  <p
-                    v-if="pageSubtitle"
-                    class="tournament-public-shell__page-subtitle"
-                  >
-                    {{ pageSubtitle }}
-                  </p>
+              <div class="tournament-public-shell__copy">
+                <div class="tournament-public-shell__tournament-name">
+                  {{ tournamentName }}
                 </div>
-              </div>
-
-              <div
-                v-if="$slots.actions"
-                class="tournament-public-shell__actions"
-              >
-                <slot name="actions" />
+                <h1 class="tournament-public-shell__page-title">
+                  {{ pageTitle }}
+                </h1>
               </div>
             </div>
 
             <div
-              v-if="$slots.metrics"
-              class="tournament-public-shell__metrics"
+              v-if="$slots.actions"
+              class="tournament-public-shell__actions"
             >
-              <slot name="metrics" />
+              <slot name="actions" />
             </div>
+          </div>
 
-            <TournamentSponsorStrip
-              v-if="showSponsors && normalizedSponsors.length > 0"
-              :sponsors="normalizedSponsors"
-              dense
-              class="mt-4"
-            />
-          </v-card-text>
-        </v-card>
+          <div
+            v-if="$slots.metrics"
+            class="tournament-public-shell__metrics"
+          >
+            <slot name="metrics" />
+          </div>
+
+          <TournamentSponsorStrip
+            v-if="showSponsors && normalizedSponsors.length > 0"
+            :sponsors="normalizedSponsors"
+            dense
+            class="mt-3"
+          />
+        </header>
 
         <div class="tournament-public-shell__content">
           <slot />
@@ -296,94 +278,44 @@ onUnmounted(() => {
       :tournament-name="tournamentName"
       @submitted="showReviewDialog = false"
     />
-  </section>
+  </v-theme-provider>
 </template>
 
 <style scoped>
 .tournament-public-shell {
   position: relative;
   min-height: 100vh;
-  background:
-    linear-gradient(150deg, #f8fbff 0%, #eef4ff 26%, #fdfcf9 58%, #ecf8f2 100%);
-  isolation: isolate;
-}
-
-.tournament-public-shell__ambient,
-.tournament-public-shell__mesh {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.tournament-public-shell__ambient {
-  background:
-    radial-gradient(circle at 10% 12%, rgba(var(--v-theme-primary), 0.22), transparent 34%),
-    radial-gradient(circle at 88% 9%, rgba(var(--v-theme-secondary), 0.18), transparent 30%),
-    radial-gradient(circle at 78% 68%, rgba(var(--v-theme-success), 0.14), transparent 32%),
-    radial-gradient(circle at 20% 100%, rgba(var(--v-theme-info), 0.13), transparent 36%);
-  z-index: -2;
-}
-
-.tournament-public-shell__mesh {
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.32) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.24) 1px, transparent 1px);
-  background-size: 42px 42px;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.34) 0%, rgba(0, 0, 0, 0.08) 42%, transparent 100%);
-  opacity: 0.5;
-  z-index: -1;
+  background: #0f172a;
+  color: #f8fafc;
 }
 
 .tournament-public-shell__container {
   position: relative;
-  z-index: 1;
   margin: 0 auto;
 }
 
 .tournament-public-shell__stack {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
 }
 
 .tournament-public-shell__hero {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 30px;
-  background:
-    linear-gradient(136deg, rgba(255, 255, 255, 0.92) 0%, rgba(249, 252, 255, 0.95) 48%, rgba(244, 250, 247, 0.92) 100%);
-  box-shadow:
-    0 24px 48px rgba(15, 23, 42, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
-}
-
-.tournament-public-shell__hero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 84% 18%, rgba(var(--v-theme-primary), 0.12), transparent 24%),
-    linear-gradient(120deg, rgba(var(--v-theme-primary), 0.04) 0%, transparent 35%, rgba(var(--v-theme-success), 0.05) 100%);
-}
-
-.tournament-public-shell__eyebrow {
-  letter-spacing: 0.16em;
-  color: rgba(var(--v-theme-primary), 0.9);
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .tournament-public-shell__hero-main {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
 }
 
 .tournament-public-shell__brand {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -396,42 +328,34 @@ onUnmounted(() => {
 }
 
 .tournament-public-shell__tournament-name {
-  font-size: 0.92rem;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(var(--v-theme-on-surface), 0.58);
+  color: rgba(255, 255, 255, 0.64);
 }
 
 .tournament-public-shell__page-title {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
-  font-size: clamp(2rem, 4vw, 3.4rem);
-  line-height: 0.95;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  line-height: 1.05;
   letter-spacing: 0.01em;
-}
-
-.tournament-public-shell__page-subtitle {
-  margin: 10px 0 0;
-  max-width: 720px;
-  font-size: 1rem;
-  line-height: 1.5;
-  color: rgba(var(--v-theme-on-surface), 0.7);
 }
 
 .tournament-public-shell__actions {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
 }
 
 .tournament-public-shell__metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
-  margin-top: 22px;
+  margin-top: 12px;
 }
 
 .tournament-public-shell__content {
@@ -445,9 +369,9 @@ onUnmounted(() => {
 }
 
 .tournament-public-shell__review-prompt {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  background: #1e293b;
 }
 
 .tournament-public-shell__powered-by {
@@ -511,11 +435,7 @@ onUnmounted(() => {
     font-size: 2.1rem;
   }
 
-  .tournament-public-shell__page-subtitle {
-    font-size: 0.92rem;
-  }
-
-  .tournament-public-shell__metrics {
+    .tournament-public-shell__metrics {
     grid-template-columns: 1fr;
   }
 }

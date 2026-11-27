@@ -110,7 +110,7 @@ describe('PlayersListView', () => {
     });
 
     expect(wrapper.find('[data-testid="players-page-merge-link"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Player ID: p1');
+    expect(wrapper.text()).toContain('Skill level 5');
     expect(wrapper.text()).toContain('Merged into: p1');
     expect(wrapper.text()).toContain('Merged');
 

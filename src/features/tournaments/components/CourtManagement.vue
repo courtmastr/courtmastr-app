@@ -4,6 +4,7 @@ import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
 import { useDialogManager } from '@/composables/useDialogManager';
 import type { Court, CourtStatus } from '@/types';
+import { courtStatusLabel } from '@/constants/statusLabels';
 
 const props = defineProps<{
   tournamentId: string;
@@ -218,7 +219,7 @@ function getStatusColor(status: CourtStatus): string {
                 :color="getStatusColor(court.status)"
                 size="x-small"
               >
-                {{ court.status }}
+                {{ courtStatusLabel(court.status) }}
               </v-chip>
             </v-card-subtitle>
           </v-card-item>

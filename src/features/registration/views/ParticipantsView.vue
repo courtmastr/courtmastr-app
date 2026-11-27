@@ -330,27 +330,6 @@ function clearFilters() {
     <div class="compact-header mb-6">
       <div class="d-flex align-center justify-space-between flex-wrap gap-4">
         <div>
-          <div class="d-flex align-center text-grey-darken-1 text-caption mb-1">
-            <v-icon
-              size="small"
-              class="mr-1"
-            >
-              mdi-home
-            </v-icon>
-            Home <v-icon
-              size="small"
-              class="mx-1"
-            >
-              mdi-chevron-right
-            </v-icon>
-            Tournaments <v-icon
-              size="small"
-              class="mx-1"
-            >
-              mdi-chevron-right
-            </v-icon>
-            {{ tournament?.name }}
-          </div>
           <div class="d-flex align-center">
             <v-btn
               icon="mdi-arrow-left"

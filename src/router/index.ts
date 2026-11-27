@@ -1,7 +1,8 @@
 // Vue Router Configuration
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
+import { useNotificationStore } from '@/stores/notifications';
 import { hasTournamentAccess } from '@/guards/tournamentAccess';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
@@ -368,7 +369,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/brackets',
     name: 'tournament-brackets',
     component: () => import('@/features/tournaments/views/BracketsView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
   {
     path: '/tournaments/:tournamentId/categories/:categoryId/smart-bracket',
@@ -378,7 +379,7 @@ const routes: RouteRecordRaw[] = [
       tournamentId: route.params.tournamentId as string,
       categoryId: route.params.categoryId as string,
     }),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
 
   {
@@ -439,13 +440,13 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/leaderboard',
     name: 'tournament-leaderboard',
     component: Leaderboard,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
   {
     path: '/tournaments/:tournamentId/categories/:categoryId/leaderboard',
     name: 'category-leaderboard',
     component: Leaderboard,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
   {
     path: '/tournaments/:tournamentId/reports',
@@ -455,11 +456,13 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/profile',
-    redirect: '/tournaments',
+    // No separate profile page yet: the dashboard shows what the signed-in role can do (#248).
+    redirect: '/dashboard',
   },
   {
     path: '/preferences',
-    redirect: '/tournaments',
+    // No separate profile page yet: the dashboard shows what the signed-in role can do (#248).
+    redirect: '/dashboard',
   },
 
   // OBS Overlay routes (no auth, transparent background)
@@ -579,6 +582,25 @@ const router = createRouter({
 });
 
 // Navigation guards
+/**
+ * A route the user may not open (#248): say why, and send them where their role works instead of a silent
+ * redirect. Scorekeepers go to the match list, check-in volunteers to check-in, everyone else on a tournament
+ * route to its public bracket.
+ */
+const denyRoute = (tournamentId: string): RouteLocationRaw => {
+  const role = tournamentId ? useAuthStore().tournamentRole(tournamentId) : null;
+  useNotificationStore().showToast(
+    'info',
+    role
+      ? 'That page is for tournament organizers. Here is what your role can do.'
+      : tournamentId ? 'That page is for tournament staff.' : 'You do not have access to that page.',
+  );
+  if (role === 'scorekeeper') return { name: 'match-list', params: { tournamentId } };
+  if (role === 'checkin') return { name: 'tournament-checkin', params: { tournamentId } };
+  if (tournamentId) return { name: 'public-bracket', params: { tournamentId } };
+  return { name: 'dashboard' };
+};
+
 router.beforeEach(async (to, _from, next) => {
   const authStore = useAuthStore();
   const volunteerAccessStore = useVolunteerAccessStore();
@@ -656,13 +678,13 @@ router.beforeEach(async (to, _from, next) => {
       ? await hasTournamentAccess(tournamentId, 'manage')
       : authStore.isOrganizer;
     if (!permitted) {
-      next({ name: 'dashboard' });
+      next(denyRoute(tournamentId));
       return;
     }
   }
 
   if (requiresWebAdmin && !authStore.isSuperAdmin) {
-    next({ name: 'dashboard' });
+    next(denyRoute(tournamentId));
     return;
   }
 
@@ -671,7 +693,7 @@ router.beforeEach(async (to, _from, next) => {
       ? await hasTournamentAccess(tournamentId, 'score')
       : authStore.isScorekeeper;
     if (!permitted) {
-      next({ name: 'dashboard' });
+      next(denyRoute(tournamentId));
       return;
     }
   }
@@ -680,7 +702,7 @@ router.beforeEach(async (to, _from, next) => {
   if (requiresTournamentStaff && tournamentId) {
     const permitted = (await hasTournamentAccess(tournamentId, 'score')) || (await hasTournamentAccess(tournamentId, 'checkin'));
     if (!permitted) {
-      next({ name: 'dashboard' });
+      next(denyRoute(tournamentId));
       return;
     }
   }
@@ -690,7 +712,7 @@ router.beforeEach(async (to, _from, next) => {
       ? await hasTournamentAccess(tournamentId, 'checkin')
       : authStore.isScorekeeper;
     if (!permitted) {
-      next({ name: 'dashboard' });
+      next(denyRoute(tournamentId));
       return;
     }
   }

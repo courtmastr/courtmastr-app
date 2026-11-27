@@ -7,6 +7,7 @@ import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { useNotificationStore } from '@/stores/notifications';
 import type { Organization, OrganizationMember, OrgSponsor } from '@/types';
 import { validateBrandingFile } from '@/services/uploads';
+import { tournamentStatusLabel } from '@/constants/statusLabels';
 
 const orgStore = useOrganizationsStore();
 const authStore = useAuthStore();
@@ -632,7 +633,7 @@ onMounted(loadOrg);
                 {{ t.name }}
               </div>
               <div style="font-size:12px;color:#64748b;">
-                {{ t.sport ?? '—' }} · {{ t.status }}
+                {{ t.sport ?? '—' }} · {{ tournamentStatusLabel(t.status) }}
               </div>
             </div>
             <div class="d-flex align-center ga-2">

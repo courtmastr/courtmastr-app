@@ -127,8 +127,9 @@ describe('TournamentPublicPageView', () => {
 
     expect(current()).toEqual(['Schedule']);
 
+    // No pools in this snapshot, so the Pools tab is hidden (#251) and Standings is the second tab.
     await wrapper.findAll('.pub-tab')[1].trigger('click');
-    expect(current()).toEqual(['Pools']);
+    expect(current()).toEqual(['Standings']);
     wrapper.unmount();
   });
 });

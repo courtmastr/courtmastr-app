@@ -157,11 +157,7 @@ const hasCandidates = computed(() => props.candidates.length > 0);
 <style scoped>
 .player-candidate-suggestions {
   border-color: rgba(var(--v-theme-primary), 0.18);
-  background: linear-gradient(
-    180deg,
-    rgba(var(--v-theme-surface), 0.98) 0%,
-    rgba(var(--v-theme-primary), 0.03) 100%
-  );
+  background: rgb(var(--v-theme-surface));
 }
 
 .player-candidate-suggestions__list {

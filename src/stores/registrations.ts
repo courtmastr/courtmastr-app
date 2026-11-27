@@ -2,7 +2,7 @@
 // check-in (staff or volunteer session), no-show, seeds, payment and bib numbers. The server writes the audit trail.
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { api, call, collectPages, newIdempotencyKey, volunteerAuth, type Schema } from '@/services/api';
+import { api, call, collectPages, isApiError, newIdempotencyKey, volunteerAuth, type Schema } from '@/services/api';
 import { mapPlayer, mapRegistration } from '@/services/apiMappers';
 import type { Registration, RegistrationStatus, Player } from '@/types';
 import { useAuthStore } from '@/stores/auth';
@@ -61,6 +61,14 @@ export const useRegistrationStore = defineStore('registrations', () => {
     const token = useVolunteerAccessStore().tokenFor(tournamentId, 'checkin');
     return token ? volunteerAuth(token) : undefined;
   };
+
+  /**
+   * Background roster loads: a refusal is expected for roles the spec does not let list them (scorekeepers on
+   * players, players and visitors on both). The server decides; the client stays quiet and shows an empty list (#246).
+   */
+  const QUIET_REFUSALS = [401, 403] as const;
+  const isQuietRefusal = (err: unknown): boolean =>
+    isApiError(err) && (QUIET_REFUSALS as readonly number[]).includes(err.status);
 
   const remember = (registration: Registration): Registration => {
     const index = registrations.value.findIndex((r) => r.id === registration.id);
@@ -146,7 +154,8 @@ export const useRegistrationStore = defineStore('registrations', () => {
     error.value = null;
     try {
       if (volunteerHeaders(tournamentId)) {
-        // Volunteer sessions cannot list registrations (SEC-08); the kiosk search covers lookups.
+        // Volunteer sessions cannot list registrations (SEC-08); the kiosk search covers lookups. Match responses
+        // carry participant names (#241) for roles that cannot list them.
         registrations.value = [];
         return;
       }
@@ -155,7 +164,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
           api.GET('/tournaments/{tournamentId}/registrations', {
             params: { path: { tournamentId }, query: { cursor, limit: 100, categoryId } },
           }),
-          { toast: 'Failed to load registrations' },
+          { toast: 'Failed to load registrations', quietStatuses: QUIET_REFUSALS },
         ),
       );
       loadedTournamentId.value = tournamentId;
@@ -163,6 +172,10 @@ export const useRegistrationStore = defineStore('registrations', () => {
         .map(mapRegistration)
         .sort((a, b) => b.registeredAt.getTime() - a.registeredAt.getTime());
     } catch (err) {
+      if (isQuietRefusal(err)) {
+        registrations.value = [];
+        return;
+      }
       logger.error('Error fetching registrations:', err);
       error.value = 'Failed to load registrations';
     } finally {
@@ -440,6 +453,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
       const items = await collectPages((cursor) =>
         call(api.GET('/tournaments/{tournamentId}/players', { params: { path: { tournamentId }, query: { cursor, limit: 100 } } }), {
           toast: 'Failed to load players',
+          quietStatuses: QUIET_REFUSALS,
         }),
       );
       loadedTournamentId.value = tournamentId;
@@ -447,6 +461,10 @@ export const useRegistrationStore = defineStore('registrations', () => {
         .map(mapPlayer)
         .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
     } catch (err) {
+      if (isQuietRefusal(err)) {
+        players.value = [];
+        return;
+      }
       logger.error('Error fetching players:', err);
       error.value = 'Failed to load players';
     } finally {

@@ -204,13 +204,11 @@ describe('FrontDeskCheckInView', () => {
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Last check-in undone');
   });
 
-  it('renders app logo and tournament date in the branded header', () => {
+  it('opens with one task line and the counts, not a hero card (#254)', () => {
     const wrapper = mountView();
-    const expectedDate = new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(
-      new Date('2026-03-15T00:00:00.000Z')
-    );
 
     expect(wrapper.find('.frontdesk-checkin__app-logo').exists()).toBe(true);
-    expect(wrapper.text()).toContain(expectedDate);
+    expect(wrapper.text()).toContain('Check-in');
+    expect(wrapper.find('[data-testid="checkin-stats"]').exists()).toBe(true);
   });
 });

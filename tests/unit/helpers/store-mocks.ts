@@ -15,6 +15,7 @@ export interface MockAuthStore {
   canManageTournament: ReturnType<typeof vi.fn>;
   canScoreTournament: ReturnType<typeof vi.fn>;
   canCheckInTournament: ReturnType<typeof vi.fn>;
+  tournamentRole: ReturnType<typeof vi.fn>;
   initAuth: ReturnType<typeof vi.fn>;
   signIn: ReturnType<typeof vi.fn>;
   signOut: ReturnType<typeof vi.fn>;
@@ -65,6 +66,8 @@ export const createAuthStoreMock = (
     canManageTournament: overrides.canManageTournament ?? vi.fn().mockReturnValue(isAuthenticated && isAdmin),
     canScoreTournament: overrides.canScoreTournament ?? vi.fn().mockReturnValue(isAuthenticated && isScorekeeper),
     canCheckInTournament: overrides.canCheckInTournament ?? vi.fn().mockReturnValue(isAuthenticated && isScorekeeper),
+    tournamentRole: overrides.tournamentRole ?? vi.fn((tournamentId: string) =>
+      (overrides.tournamentMemberships ?? []).find((t) => t.tournamentId === tournamentId)?.role ?? null),
     initAuth: overrides.initAuth ?? vi.fn().mockResolvedValue(undefined),
     signIn: overrides.signIn ?? vi.fn().mockResolvedValue(undefined),
     signOut: overrides.signOut ?? vi.fn().mockResolvedValue(undefined),

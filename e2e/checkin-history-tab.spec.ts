@@ -11,7 +11,7 @@ test.describe('Check-In History Tab', () => {
   test.beforeEach(async ({ page }) => {
     // The auth fixture signs in as the organizer on the local API stack.
     await page.goto(`/tournaments/${tournamentId}/checkin`);
-    await page.waitForSelector('text=Check-In Command Center', { timeout: 15000 });
+    await page.waitForSelector('[data-testid="checkin-stats"]', { timeout: 15000 });
   });
 
   test('History tab is visible alongside Check In tab', async ({ page }) => {

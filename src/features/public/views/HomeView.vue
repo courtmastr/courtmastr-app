@@ -6,7 +6,6 @@ import PublicMetricsStrip from '@/features/public/components/PublicMetricsStrip.
 import PublicTrustReviewsSection from '@/features/public/components/PublicTrustReviewsSection.vue';
 import ReviewSubmissionDialog from '@/features/reviews/components/ReviewSubmissionDialog.vue';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
-import { useFeaturedTournamentMetrics } from '@/composables/useFeaturedTournamentMetrics';
 import { useI18n } from '@/i18n';
 import { useAuthStore } from '@/stores/auth';
 import { useReviewStore } from '@/stores/reviews';
@@ -31,13 +30,6 @@ const reviewStore = useReviewStore();
 const showReviewDialog = ref(false);
 
 const isAuthenticated = computed(() => authStore.isAuthenticated);
-
-const {
-  hasFeaturedTournament,
-  loading: featuredMetricsLoading,
-  metrics: featuredMetrics,
-  loadMetrics,
-} = useFeaturedTournamentMetrics();
 
 const features = [
   {
@@ -98,37 +90,12 @@ const fallbackReviews: ReviewRecord[] = [
   },
 ];
 
-const credibilityStats = computed(() => {
-  if (!featuredMetrics.value) {
-    return [
-      { label: 'Player Registration', value: 'Live Roster' },
-      { label: 'Match Operations', value: 'Real-Time Scores' },
-      { label: 'Check-In Workflow', value: 'Self + Front Desk' },
-    ];
-  }
-
-  return [
-    { label: 'Registered', value: String(featuredMetrics.value.registered) },
-    { label: 'Completed Matches', value: String(featuredMetrics.value.completedMatches) },
-    { label: 'Check-In Rate', value: `${featuredMetrics.value.checkInRate}%` },
-  ];
-});
-
-const featuredMetricsFallbackMessage = computed(() => {
-  if (featuredMetricsLoading.value) {
-    return 'Loading live featured tournament metrics...';
-  }
-
-  if (featuredMetrics.value) {
-    return `Featured metrics from ${featuredMetrics.value.tournamentName}.`;
-  }
-
-  if (!hasFeaturedTournament.value) {
-    return 'Featured event metrics will appear here once a tournament is selected.';
-  }
-
-  return 'Live featured tournament metrics are temporarily unavailable. Showing core workflow highlights instead.';
-});
+// Product capabilities, not live numbers: visitors cannot read a tournament's staff data (#255).
+const credibilityStats = [
+  { label: 'Player Registration', value: 'Live Roster' },
+  { label: 'Match Operations', value: 'Real-Time Scores' },
+  { label: 'Check-In Workflow', value: 'Self + Front Desk' },
+];
 
 const reviewsForDisplay = computed(() => (
   reviewStore.approvedReviews.length > 0
@@ -143,7 +110,6 @@ const reviewFallbackMarker = computed(() => (
 ));
 
 onMounted(() => {
-  void loadMetrics();
   reviewStore.subscribeApprovedReviews({ featuredOnly: false, limitCount: 6 });
 });
 
@@ -159,10 +125,7 @@ onUnmounted(() => {
 
       <v-divider class="my-8" />
 
-      <PublicMetricsStrip
-        :metrics="credibilityStats"
-        :helper-text="featuredMetricsFallbackMessage"
-      />
+      <PublicMetricsStrip :metrics="credibilityStats" />
 
       <v-divider class="my-8" />
 
