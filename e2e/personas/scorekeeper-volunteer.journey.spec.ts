@@ -45,11 +45,11 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
 
   // PIN access lands on the volunteer's match list.
   await page.goto(`/tournaments/${tournamentId}/scoring-access`);
-  await expect(page.getByText('Scorekeeper PIN Access')).toBeVisible();
+  await expect(page.getByText('Scorekeeper PIN', { exact: true })).toBeVisible();
   await page.getByLabel('PIN').fill(PIN);
   await page.getByRole('button', { name: 'Enter Volunteer Mode' }).click();
   await expect(page).toHaveURL(/scoring-kiosk/);
-  await expect(page.getByRole('heading', { name: 'Match Scoring Queue' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Score matches' })).toBeVisible();
 
   // Open the match on Court 1 and start it.
   const queued = page.getByRole('listitem').filter({ hasText: 'Court 1 | Round 1' });
@@ -113,7 +113,10 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
   try {
     const staffPage = await organizer.newPage();
     await staffPage.goto(`/tournaments/${tournamentId}/matches`);
-    await expect(staffPage.getByRole('listitem').filter({ hasText: 'Round 2' }).filter({ hasText: t.teamNames[0] })).toBeVisible({ timeout: 15_000 });
+    // The final still waits for its second player, so it is folded under 'Not ready' (#254).
+    const notReady = staffPage.getByTestId('not-ready-matches');
+    await notReady.getByRole('button', { name: /Not ready \(1\)/ }).click({ timeout: 15_000 });
+    await expect(notReady.getByRole('listitem').filter({ hasText: 'Round 2' }).filter({ hasText: t.teamNames[0] })).toBeVisible({ timeout: 15_000 });
   } finally {
     await organizer.close();
   }

@@ -10,7 +10,7 @@ import type { Item, Table } from '../src/data/table';
 import { TransactionConflictError } from '../src/data/transaction';
 import { BracketSession } from '../src/matches/bracket-session';
 import { startHarness, uuid, type ApiResult, type Harness, type TestUser } from './support/harness';
-import { afterFlushBatches, afterRestoreWrites, countFlushBatches, FaultInjector, isJournalBatch } from './support/faults';
+import { afterFlushBatches, afterRestoreWrites, countFlushBatches, FaultInjector, isJournalBatch, type FaultSession } from './support/faults';
 import { cmd, completeWith, createPlayer, expectStatus, playable, register, type BracketView, type Workspace } from './support/workspace';
 
 let h: Harness;
@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
-  faults.revive();
+  faults.endTest();
 });
 
 afterAll(async () => {
@@ -113,10 +113,12 @@ interface BulkCase {
   /** The operation that goes through the bulk flush; resolves to its HTTP result. */
   readonly act: (ws: Workspace) => Promise<ApiResult<BracketView>>;
   readonly ok: number;
+  /** Flush batches of an uninterrupted run (asserted against the reference run, so a drift fails loudly). */
+  readonly batches: number;
 }
 
 const cases: BulkCase[] = [
-  { name: 'generating a 32-player bracket', arrange: () => fixture(32), act: (ws) => generateCall(ws), ok: 201 },
+  { name: 'generating a 32-player bracket', arrange: () => fixture(32), act: (ws) => generateCall(ws), ok: 201, batches: 6 },
   {
     name: 'generating elimination from completed pools (32 qualifiers)',
     arrange: async () => {
@@ -127,6 +129,7 @@ const cases: BulkCase[] = [
     },
     act: (ws) => eliminationCall(ws),
     ok: 201,
+    batches: 4,
   },
   {
     name: 'regenerating 32-player pools (deletes and fences existing items)',
@@ -137,67 +140,87 @@ const cases: BulkCase[] = [
     },
     act: (ws) => regenerateCall(ws),
     ok: 200,
+    batches: 17,
   },
 ];
 
 /** The uninterrupted run: its normalized result and how many flush batches it sends. */
-const reference = async (c: BulkCase): Promise<{ result: string[]; batches: number }> => {
+const reference = async (c: BulkCase, f: FaultSession): Promise<{ result: string[]; batches: number }> => {
   const ws = await c.arrange();
-  const counter = countFlushBatches(faults);
+  const counter = countFlushBatches(f);
   const res = await c.act(ws);
-  faults.revive();
+  f.revive();
   expectStatus(res, c.ok);
   expect(await journalChunks(ws.tournamentId)).toEqual([]);
   return { result: normalized(await readBracket(ws), ws), batches: counter.count() };
 };
 
 /** Arranges the case and kills its bulk flush with `rule`; returns the workspace and the pre-flush partition. */
-const killed = async (c: BulkCase, rule: Parameters<FaultInjector['killWhen']>[0]): Promise<{ ws: Workspace; before: Item[] }> => {
+const killed = async (c: BulkCase, f: FaultSession, rule: Parameters<FaultSession['killWhen']>[0]): Promise<{ ws: Workspace; before: Item[] }> => {
   const ws = await c.arrange();
   const before = await partition(ws.tournamentId);
-  faults.killWhen(rule);
+  f.killWhen(rule);
   const res = await c.act(ws);
-  expect(faults.killed).toBe(true);
-  faults.revive();
+  expect(f.killed).toBe(true);
+  f.revive();
   expect(res.status).toBeGreaterThanOrEqual(500);
   expect((await meta(ws))?.state).toBe('generating');
   return { ws, before };
 };
 
-// Each test builds several 32-player tournaments over HTTP (and plays out pool stages): far above the 5 s default.
-vi.setConfig({ testTimeout: 120_000 });
+// The tests build 32-player tournaments over HTTP (and play out pool stages); on DynamoDB Local one boundary of the
+// slowest case takes a few seconds, so each boundary is its own test with room to spare under a loaded CI run.
+vi.setConfig({ testTimeout: 60_000 });
+
+/**
+ * Every boundary on the in-process table. On DynamoDB Local (DDB_ENDPOINT, the CI integration job) a representative
+ * subset: no batch written, the first batch, the middle, the last batch, and all batches written (finalize killed).
+ */
+const boundariesOf = (c: BulkCase): number[] => {
+  const all = Array.from({ length: c.batches + 1 }, (_, i) => i);
+  if (!process.env.DDB_ENDPOINT) return all;
+  return [...new Set([0, 1, Math.floor(c.batches / 2), c.batches - 1, c.batches])];
+};
 
 describe.each(cases)('a bulk flush killed at every batch boundary: $name', (c) => {
-  it('is BRACKET_BUSY while the lease lives, then the next command restores the pre-flush scope and the operation reruns', async () => {
-    const ref = await reference(c);
-    expect(ref.batches).toBeGreaterThan(1);
-    for (let boundary = 0; boundary <= ref.batches; boundary += 1) {
-      const label = `${c.name}, killed after ${boundary}/${ref.batches} batches`;
-      const { ws, before } = await killed(c, afterFlushBatches(boundary));
-      expect((await journalChunks(ws.tournamentId)).length, label).toBeGreaterThan(0);
+  let ref: { result: string[]; batches: number };
 
-      // A live lease still answers 409 BRACKET_BUSY, exactly as before.
-      expectBusy(await c.act(ws));
+  beforeAll(async () => {
+    ref = await reference(c, faults.session());
+  });
 
-      h.clock.advance(PAST_LEASE);
-      const session = await BracketSession.loadForWrite(table, ws.tournamentId, scopeOf(ws.categoryId), now());
-      session.assertReady(now());
-      expect(await partition(ws.tournamentId), label).toEqual(before);
-      expect(session.version, label).toBe((before.find((i) => i.type === 'BracketScope')?.ver as number | undefined) ?? 0);
-      expect(await journalChunks(ws.tournamentId), label).toEqual([]);
+  it('sends the number of flush batches the boundaries below are built from', () => {
+    expect(ref.batches).toBe(c.batches);
+  });
 
-      const rerun = await c.act(ws);
-      expect(rerun.status, `${label}: ${JSON.stringify(rerun.body)}`).toBe(c.ok);
-      expect(normalized(await readBracket(ws), ws), label).toEqual(ref.result);
-    }
+  it.each(boundariesOf(c))('killed after %i batch(es): BRACKET_BUSY while the lease lives, then the next command restores the pre-flush scope and the operation reruns', async (boundary) => {
+    const f = faults.session();
+    const label = `${c.name}, killed after ${boundary}/${c.batches} batches`;
+    const { ws, before } = await killed(c, f, afterFlushBatches(boundary));
+    expect((await journalChunks(ws.tournamentId)).length, label).toBeGreaterThan(0);
+
+    // A live lease still answers 409 BRACKET_BUSY, exactly as before.
+    expectBusy(await c.act(ws));
+
+    h.clock.advance(PAST_LEASE);
+    const session = await BracketSession.loadForWrite(table, ws.tournamentId, scopeOf(ws.categoryId), now());
+    session.assertReady(now());
+    expect(await partition(ws.tournamentId), label).toEqual(before);
+    expect(session.version, label).toBe((before.find((i) => i.type === 'BracketScope')?.ver as number | undefined) ?? 0);
+    expect(await journalChunks(ws.tournamentId), label).toEqual([]);
+
+    const rerun = await c.act(ws);
+    expect(rerun.status, `${label}: ${JSON.stringify(rerun.body)}`).toBe(c.ok);
+    expect(normalized(await readBracket(ws), ws), label).toEqual(ref.result);
   });
 });
 
 describe('undo journal recovery', () => {
   it('recovers on the next HTTP command by itself (no direct call)', async () => {
+    const f = faults.session();
     const c = cases[1];
-    const ref = await reference(c);
-    const { ws } = await killed(c, afterFlushBatches(2));
+    const ref = await reference(c, f);
+    const { ws } = await killed(c, f, afterFlushBatches(2));
     h.clock.advance(PAST_LEASE);
     expectStatus(await c.act(ws), 201);
     expect(normalized(await readBracket(ws), ws)).toEqual(ref.result);
@@ -205,8 +228,9 @@ describe('undo journal recovery', () => {
   });
 
   it('releases a flush that died before its journal was armed (fences removed, nothing restored)', async () => {
+    const f = faults.session();
     const c = cases[2];
-    const { ws, before } = await killed(c, isJournalBatch);
+    const { ws, before } = await killed(c, f, isJournalBatch);
     const fenced = (await partition(ws.tournamentId)).filter((item) => item.bulkLease !== undefined);
     expect(fenced.length).toBeGreaterThan(0);
     h.clock.advance(PAST_LEASE);
@@ -216,13 +240,14 @@ describe('undo journal recovery', () => {
   });
 
   it('converges when the recovery itself dies part way, again and again', async () => {
+    const f = faults.session();
     const c = cases[2];
-    const { ws, before } = await killed(c, afterFlushBatches(5));
+    const { ws, before } = await killed(c, f, afterFlushBatches(5));
     for (const writes of [0, 3, 20, 60]) {
       h.clock.advance(PAST_LEASE);
-      faults.killWhen(afterRestoreWrites(writes));
+      f.killWhen(afterRestoreWrites(writes));
       await expect(BracketSession.loadForWrite(table, ws.tournamentId, scopeOf(ws.categoryId), now())).rejects.toThrow(/injected fault/);
-      faults.revive();
+      f.revive();
       // The dead recoverer's claim is a live lease too.
       expectBusy(await c.act(ws));
     }
@@ -234,13 +259,14 @@ describe('undo journal recovery', () => {
   });
 
   it('splits a large journal into several chunks under the item limit and restores from all of them', async () => {
+    const f = faults.session();
     // 128 players in 32 pools: 192 pool matches, so deleting the bracket journals ~800 KB of originals.
     const ws = await fixture(128, { format: 'pool_to_elimination' });
     expectStatus(await generateCall(ws, { poolGroupCount: 32 }), 201);
     const before = await partition(ws.tournamentId);
-    faults.killWhen(afterFlushBatches(7));
+    f.killWhen(afterFlushBatches(7));
     expect((await h.call('DELETE', bracketPath(ws), { token: owner.token, headers: cmd() })).status).toBeGreaterThanOrEqual(500);
-    faults.revive();
+    f.revive();
     const chunks = await journalChunks(ws.tournamentId);
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) expect(Buffer.byteLength(chunk.entries as string)).toBeLessThan(390 * 1024);
@@ -252,8 +278,9 @@ describe('undo journal recovery', () => {
   });
 
   it('lets exactly one of two concurrent recoverers win', async () => {
+    const f = faults.session();
     const c = cases[2];
-    const { ws, before } = await killed(c, afterFlushBatches(3));
+    const { ws, before } = await killed(c, f, afterFlushBatches(3));
     h.clock.advance(PAST_LEASE);
     const scope = scopeOf(ws.categoryId);
     const [a, b] = await Promise.all([BracketSession.load(table, ws.tournamentId, scope), BracketSession.load(table, ws.tournamentId, scope)]);
@@ -266,8 +293,9 @@ describe('undo journal recovery', () => {
   });
 
   it('keeps BRACKET_BUSY when a journaled match moved after the crash (no guessed recovery); DELETE still works', async () => {
+    const f = faults.session();
     const c = cases[2];
-    const { ws } = await killed(c, afterFlushBatches(5));
+    const { ws } = await killed(c, f, afterFlushBatches(5));
     h.clock.advance(PAST_LEASE);
     // A direct writer (the fence expired with the lease) moved a MatchState the dead flush had journaled.
     const { bulkLease: _fence, ...ms } = (await partition(ws.tournamentId)).find((item) => item.type === 'MatchState') as Item;
@@ -310,11 +338,12 @@ describe('a correction-shaped bulk flush (existing MatchStates and records rewri
   };
 
   it('restores the pre-flush scope, then the next command and the rerun succeed', async () => {
+    const f = faults.session();
     const counterWs = await fixture(32);
     expectStatus(await generateCall(counterWs), 201);
-    const counter = countFlushBatches(faults);
+    const counter = countFlushBatches(f);
     await rewrite(counterWs, uuid());
-    faults.revive();
+    f.revive();
     const batches = counter.count();
     expect(batches).toBeGreaterThan(1);
 
@@ -323,9 +352,9 @@ describe('a correction-shaped bulk flush (existing MatchStates and records rewri
       const ws = await fixture(32);
       const bracket = expectStatus(await generateCall(ws), 201).body;
       const before = await partition(ws.tournamentId);
-      faults.killWhen(afterFlushBatches(boundary));
+      f.killWhen(afterFlushBatches(boundary));
       await expect(rewrite(ws, uuid()), label).rejects.toThrow(/injected fault/);
-      faults.revive();
+      f.revive();
       await expect(rewrite(ws, uuid()), label).rejects.toMatchObject({ code: 'BRACKET_BUSY' });
 
       h.clock.advance(PAST_LEASE);
@@ -340,14 +369,27 @@ describe('a correction-shaped bulk flush (existing MatchStates and records rewri
   });
 
   it('restores exactly the pre-flush items (deep-equal) before the rerun', async () => {
+    const f = faults.session();
     const ws = await fixture(32);
     expectStatus(await generateCall(ws), 201);
     const before = await partition(ws.tournamentId);
-    faults.killWhen(afterFlushBatches(2));
+    f.killWhen(afterFlushBatches(2));
     await expect(rewrite(ws, uuid())).rejects.toThrow(/injected fault/);
-    faults.revive();
+    f.revive();
     h.clock.advance(PAST_LEASE);
     await BracketSession.loadForWrite(table, ws.tournamentId, scopeOf(ws.categoryId), now());
     expect(await partition(ws.tournamentId)).toEqual(before);
+  });
+});
+
+describe('fault injector', () => {
+  it('refuses a session of a finished test, so a timed-out test cannot arm kills inside the next one', () => {
+    const stale = faults.session();
+    faults.endTest();
+    expect(() => stale.killWhen(() => true)).toThrow(/after its test finished/);
+    expect(() => stale.revive()).toThrow(/after its test finished/);
+    const current = faults.session();
+    current.killWhen(() => false);
+    expect(current.killed).toBe(false);
   });
 });

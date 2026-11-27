@@ -11,9 +11,22 @@ export interface SentCommand {
 
 type Send = (command: object) => Promise<unknown>;
 
+/**
+ * What one test may do with the injector. Bound to the test that opened it: once `FaultInjector.endTest()` ran (in
+ * `afterEach`), every call throws. A test that timed out keeps running in the background; without this its next
+ * `killWhen` would arm a kill rule inside the NEXT test and fail that test's requests (CI, DynamoDB Local).
+ */
+export interface FaultSession {
+  /** From the first command the rule matches on, every command fails. */
+  killWhen(rule: (command: SentCommand) => boolean): void;
+  readonly killed: boolean;
+  revive(): void;
+}
+
 export class FaultInjector {
   private rule: ((command: SentCommand) => boolean) | null = null;
   private dead = false;
+  private epoch = 0;
   private readonly original: Send;
 
   constructor(private readonly table: Table) {
@@ -27,17 +40,34 @@ export class FaultInjector {
     };
   }
 
-  /** From the first command the rule matches on, every command fails. */
-  killWhen(rule: (command: SentCommand) => boolean): void {
-    this.rule = rule;
-    this.dead = false;
+  /** Opens the calling test's session (call it inside the test body, keep it in a local). */
+  session(): FaultSession {
+    const epoch = this.epoch;
+    const isDead = (): boolean => this.dead;
+    const live = (): void => {
+      if (epoch !== this.epoch) throw new Error('fault session used after its test finished (the test timed out?)');
+    };
+    return {
+      killWhen: (rule) => {
+        live();
+        this.rule = rule;
+        this.dead = false;
+      },
+      get killed() {
+        live();
+        return isDead();
+      },
+      revive: () => {
+        live();
+        this.rule = null;
+        this.dead = false;
+      },
+    };
   }
 
-  get killed(): boolean {
-    return this.dead;
-  }
-
-  revive(): void {
+  /** afterEach: disarms any rule and invalidates every session opened so far. */
+  endTest(): void {
+    this.epoch += 1;
     this.rule = null;
     this.dead = false;
   }
@@ -78,7 +108,7 @@ export const afterFlushBatches = (boundary: number): ((command: SentCommand) => 
 };
 
 /** Counts the flush batches a unit of work sends (to parametrise the boundaries). */
-export const countFlushBatches = (faults: FaultInjector): { readonly count: () => number } => {
+export const countFlushBatches = (faults: FaultSession): { readonly count: () => number } => {
   let batches = 0;
   faults.killWhen((command) => {
     if (isFlushBatch(command)) batches += 1;
