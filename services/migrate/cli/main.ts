@@ -76,11 +76,23 @@ const readApproved = async (args: ParsedArgs): Promise<string[] | undefined> => 
     .filter(Boolean);
 };
 
+const snapshotTime = async (dir: string): Promise<string | undefined> => {
+  try {
+    const manifest = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')) as { extractedAt?: unknown };
+    return typeof manifest.extractedAt === 'string' && !Number.isNaN(Date.parse(manifest.extractedAt)) ? manifest.extractedAt : undefined;
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ENOENT') return undefined;
+    throw err;
+  }
+};
+
 const transformCommand = async (args: ParsedArgs): Promise<number> => {
   const snapshotDir = requireFlag(args, 'snapshot');
   const out = requireFlag(args, 'out');
   const snapshot = await readSnapshot(snapshotDir);
-  const runAt = flagString(args, 'run-at') ?? new Date().toISOString();
+  // The snapshot's extraction time by default, so re-transforming one snapshot writes identical items (a rerun of
+  // load then counts them unchanged instead of a PLATFORM/COUNTERS conflict).
+  const runAt = flagString(args, 'run-at') ?? (await snapshotTime(snapshotDir)) ?? new Date().toISOString();
   const result = transform(snapshot, {
     runAt,
     pinSecret: await resolveSecret(flagString(args, 'pin-secret')),
