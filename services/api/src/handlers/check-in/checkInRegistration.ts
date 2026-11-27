@@ -7,8 +7,8 @@ import { body, json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { loadTournament } from '../../matches/support';
 import { etag } from '../../middleware/conditional';
-import { todayKey } from '../../workspace/common';
-import { assertCheckInable, loadRegistration, playersOf, registrationView, sourceOf, writePresence } from '../../workspace/registrations';
+import { todayKey, tournamentAudit } from '../../workspace/common';
+import { assertCheckInable, loadRegistration, playersOf, registrationLabel, registrationView, sourceOf, writePresence } from '../../workspace/registrations';
 
 export default defineHandler('checkInRegistration', async (ctx) => {
   const { tournamentId, registrationId } = ctx.request.pathParams;
@@ -21,6 +21,25 @@ export default defineHandler('checkInRegistration', async (ctx) => {
   const unknown = playerIds.filter((p) => !players.includes(p));
   if (unknown.length > 0) throw errors.unprocessable('NOT_A_PARTICIPANT', `Not a player of this registration: ${unknown.join(', ')}.`);
   const day = input.dateKey ?? (await todayKey(ctx, tournament));
-  const checkIn = await writePresence(ctx, { tournament, registration, day, playerIds, present: true, source: sourceOf(ctx) });
+  const source = sourceOf(ctx);
+  const label = await registrationLabel(ctx, tournamentId, registration);
+  const checkIn = await writePresence(ctx, {
+    tournament,
+    registration,
+    day,
+    playerIds,
+    present: true,
+    source,
+    decorate: (tx) =>
+      tx.put(
+        tournamentAudit(ctx, tournamentId, {
+          action: 'check_in',
+          entityType: 'registration',
+          entityId: registration.id,
+          description: `Checked in ${label}`,
+          metadata: { dateKey: day, playerIds, source },
+        }),
+      ),
+  });
   return json(200, registrationView(registration, checkIn), { etag: etag(checkIn.ver) });
 });

@@ -13,6 +13,7 @@ import {
   cacheControlFor,
   changesOf,
   coalesceRequests,
+  indexSource,
   loadTournamentSource,
   MemoryPublicStore,
   objectKeyFor,
@@ -20,6 +21,8 @@ import {
   projectionRequestOf,
   Projector,
   PublicKeyError,
+  scopesOf,
+  toPublicBracket,
   validateReadModels,
   type ReadModelFile,
 } from '../src';
@@ -184,6 +187,61 @@ describe('champions of a double grand final (B-02)', () => {
   it('the losers-bracket champion wins GF1: the reset decides', async () => {
     const { categoryId, gf1 } = await play('participant2', 'participant2');
     expect(await championsOf(categoryId)).toMatchObject({ champion: gf1.participant2Name, runnerUp: gf1.participant1Name });
+  });
+});
+
+describe('public bracket order (#122)', () => {
+  /** The category's public bracket, built from a source whose matches are fed in a scrambled order. */
+  const publicBracket = async (categoryId: string) => {
+    const source = await loadTournamentSource(h.runtime.deps.table, tournamentId);
+    if (!source) throw new Error('no source');
+    // Deterministic scramble: reversed, then odd positions before even ones (storage order must not matter).
+    const reversed = [...source.matches].reverse();
+    const scrambled = [...reversed.filter((_, i) => i % 2 === 1), ...reversed.filter((_, i) => i % 2 === 0)];
+    const index = indexSource({ ...source, matches: scrambled });
+    const scope = scopesOf(index).find((s) => s.category.id === categoryId && s.levelId === null);
+    if (!scope) throw new Error('no scope');
+    return toPublicBracket(index, scope);
+  };
+  const roundLabels = (b: Awaited<ReturnType<typeof publicBracket>>): string[] => (b.bracket?.rounds ?? []).map((r) => r.label);
+
+  it('single elimination: rounds in round order, no pools', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'single_elimination' } });
+    await generate(h, owner, ws);
+    const b = await publicBracket(ws.categoryId);
+    expect(b.pools).toEqual([]);
+    expect(roundLabels(b)).toEqual(['Round 1', 'Round 2', 'Round 3']);
+  });
+
+  it('double elimination: winners rounds, then losers rounds, then the grand final', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'double_elimination' } });
+    await generate(h, owner, ws);
+    const b = await publicBracket(ws.categoryId);
+    expect(b.pools).toEqual([]);
+    expect(roundLabels(b)).toEqual(['Round 1', 'Round 2', 'Round 3', 'Losers round 1', 'Losers round 2', 'Losers round 3', 'Losers round 4', 'Grand final']);
+  });
+
+  it('pool to elimination: pools sorted by label, then the elimination rounds in order', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
+    await generate(h, owner, ws, { poolGroupCount: 2 });
+    const bracketPath = `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/bracket`;
+    for (let guard = 0; guard < 20; guard += 1) {
+      const open = playable(expectStatus(await h.call<Awaited<ReturnType<typeof generate>>>('GET', bracketPath, { token: owner.token }), 200).body);
+      if (open.length === 0) break;
+      for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m), 200);
+    }
+    expectStatus(
+      await h.call('POST', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`, {
+        token: owner.token,
+        body: { qualifierCutMode: 'top_n_per_pool', qualifiersPerPool: 2 },
+        headers: cmd(),
+      }),
+      201,
+    );
+    const b = await publicBracket(ws.categoryId);
+    expect((b.pools ?? []).map((p) => p.label)).toEqual(['Pool A', 'Pool B']);
+    expect((b.pools ?? []).map((p) => p.matches.length)).toEqual([6, 6]);
+    expect(roundLabels(b)).toEqual(['Round 1', 'Round 2']);
   });
 });
 

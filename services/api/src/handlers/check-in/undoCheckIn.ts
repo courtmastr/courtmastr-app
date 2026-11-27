@@ -8,8 +8,8 @@ import { json, queryString } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { loadTournament } from '../../matches/support';
 import { assertVersion, etag } from '../../middleware/conditional';
-import { todayKey } from '../../workspace/common';
-import { getCheckIn, loadRegistration, registrationView, type CheckInRecord } from '../../workspace/registrations';
+import { todayKey, tournamentAudit } from '../../workspace/common';
+import { getCheckIn, loadRegistration, registrationLabel, registrationView, type CheckInRecord } from '../../workspace/registrations';
 
 export default defineHandler('undoCheckIn', async (ctx) => {
   const { tournamentId, registrationId } = ctx.request.pathParams;
@@ -21,6 +21,7 @@ export default defineHandler('undoCheckIn', async (ctx) => {
   if (!current) return json(200, registrationView(registration, null), { etag: etag(0) });
   const presence = Object.fromEntries(Object.keys(current.presence ?? {}).map((p) => [p, false]));
   const cleared: CheckInRecord = { ...current, presence, allPresent: false, ver: current.ver + 1 };
+  const label = await registrationLabel(ctx, tournamentId, registration);
   await transaction(ctx.deps.table)
     .update(
       keys.checkIn(tournamentId, day, registrationId),
@@ -31,6 +32,15 @@ export default defineHandler('undoCheckIn', async (ctx) => {
         values: { ':presence': presence, ':all': false, ':next': cleared.ver, ':ver': current.ver, ':now': ctx.now.toISOString() },
       },
       () => errors.preconditionFailed('The check-in changed since it was read.'),
+    )
+    .put(
+      tournamentAudit(ctx, tournamentId, {
+        action: 'check_in_undo',
+        entityType: 'registration',
+        entityId: registration.id,
+        description: `Undid check-in of ${label}`,
+        metadata: { dateKey: day },
+      }),
     )
     .commit();
   return json(200, registrationView(registration, cleared), { etag: etag(cleared.ver) });
