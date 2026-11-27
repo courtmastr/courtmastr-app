@@ -167,7 +167,7 @@ const completeInScope = async (
   const ref = await resolveMatchRef(ctx.deps.table, tournamentId, matchId);
   const cache: { scoring?: ScoringContext } = {};
   const outcome = await withScopeRetry(async () => {
-    const session = await BracketSession.load(ctx.deps.table, tournamentId, ref.scope);
+    const session = await BracketSession.loadForWrite(ctx.deps.table, tournamentId, ref.scope, now);
     session.assertReady(now);
     const ms = session.matchState(ref.bracketMatchId);
     if (!ms || ms.apiMatchId !== matchId) throw errors.notFound('MATCH_NOT_FOUND', 'Match not found.');

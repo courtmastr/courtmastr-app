@@ -83,7 +83,7 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
   const tournament = await loadTournament(ctx, tournamentId);
   const ref = await resolveMatchRef(ctx.deps.table, tournamentId, matchId);
   return withScopeRetry(async () => {
-    const session = await BracketSession.load(ctx.deps.table, tournamentId, ref.scope);
+    const session = await BracketSession.loadForWrite(ctx.deps.table, tournamentId, ref.scope, now);
     session.assertReady(now);
     const ms = session.matchState(ref.bracketMatchId);
     if (!ms || ms.apiMatchId !== matchId) throw errors.notFound('MATCH_NOT_FOUND', 'Match not found.');
@@ -210,7 +210,7 @@ export const resetMatch = async (ctx: RequestContext, tournamentId: string, matc
   const revertBracket = request.revertBracket !== false;
   const ref = await resolveMatchRef(ctx.deps.table, tournamentId, matchId);
   return withScopeRetry(async () => {
-    const session = await BracketSession.load(ctx.deps.table, tournamentId, ref.scope);
+    const session = await BracketSession.loadForWrite(ctx.deps.table, tournamentId, ref.scope, now);
     session.assertReady(now);
     const ms = session.matchState(ref.bracketMatchId);
     if (!ms || ms.apiMatchId !== matchId) throw errors.notFound('MATCH_NOT_FOUND', 'Match not found.');

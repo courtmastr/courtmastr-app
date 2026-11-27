@@ -6807,3 +6807,11 @@ const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u
 **Correct pattern:** exclude the files in `workbox.globIgnores` (`vite.config.ts`) and run `node scripts/aws/check-precache.mjs dist` after any post-build change to `dist/`.
 
 **Detection:** `grep -n "rm -f dist/" .github/workflows/*.yml`, then confirm each removed file is in `globIgnores`.
+
+### CP-140: A Multi-Step Non-Transactional Write Needs an Undo Journal
+
+**Anti-pattern:** take a lease, run unconditioned `BatchWrite`s, then finalize, with no way back. A crash part way leaves the resource locked for good (`BRACKET_BUSY`).
+
+**Correct pattern:** before the first destructive batch, persist an undo journal (each original item or "absent", plus a fingerprint of each new item) and arm a marker on the lease. Clear the marker in the same atomic step that releases the lease. Recover only after the lease has expired: claim it, restore with conditioned writes, and refuse to guess when a key has moved. Write sites use `BracketSession.loadForWrite(..., now)`; reads keep `load`.
+
+**Detection:** `grep -rn "batchWrite(" services/*/src | grep -v "bracket-session.ts\|data/table.ts"`
