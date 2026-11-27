@@ -73,32 +73,35 @@ export const prepareClaims = async (
 ): Promise<(tx: Transaction) => void> => {
   if (!refs || refs.length === 0) return () => undefined;
   assertDistinctSystems(refs);
-  const puts: { item: Item; previous: string | null; ref: ExternalRef }[] = [];
+  const puts: { previous: string | null; ref: ExternalRef }[] = [];
   for (const ref of refs) {
     const existing = await readClaim(ctx, orgId, target.entityType, ref);
     if (existing && existing.entityId !== target.entityId && (await targetExists(ctx, existing))) throw refTaken(ref);
-    puts.push({
-      ref,
-      previous: existing ? existing.entityId : null,
-      item: {
-        ...keys.externalRef(orgId, target.entityType, ref.system, ref.externalId),
-        type: 'ExternalRefClaim',
-        orgId,
-        system: ref.system,
-        externalId: ref.externalId,
-        entityType: target.entityType,
-        entityId: target.entityId,
-        ...(target.tournamentId ? { tournamentId: target.tournamentId } : {}),
-        claimedAt: ctx.now.toISOString(),
-      },
-    });
+    puts.push({ ref, previous: existing ? existing.entityId : null });
   }
   return (tx) => {
-    for (const put of puts) {
-      if (put.previous === null) tx.put(put.item, { condition: 'attribute_not_exists(PK)' }, () => refTaken(put.ref));
-      else tx.put(put.item, { condition: 'entityId = :previous', values: { ':previous': put.previous } }, () => refTaken(put.ref));
-    }
+    for (const put of puts) addClaimPut(ctx, tx, orgId, target, put.ref, put.previous);
   };
+};
+
+/**
+ * Adds one claim put to `tx` for a ref the caller already read: `previous` is the stale claim's entityId, or null
+ * when there was no claim. A concurrent claim fails the transaction with 409 EXTERNAL_REF_TAKEN.
+ */
+export const addClaimPut = (ctx: RequestContext, tx: Transaction, orgId: string, target: ExternalRefTargetRecord, ref: ExternalRef, previous: string | null): void => {
+  const item: Item = {
+    ...keys.externalRef(orgId, target.entityType, ref.system, ref.externalId),
+    type: 'ExternalRefClaim',
+    orgId,
+    system: ref.system,
+    externalId: ref.externalId,
+    entityType: target.entityType,
+    entityId: target.entityId,
+    ...(target.tournamentId ? { tournamentId: target.tournamentId } : {}),
+    claimedAt: ctx.now.toISOString(),
+  };
+  if (previous === null) tx.put(item, { condition: 'attribute_not_exists(PK)' }, () => refTaken(ref));
+  else tx.put(item, { condition: 'entityId = :previous', values: { ':previous': previous } }, () => refTaken(ref));
 };
 
 export const hrefOf = (target: ExternalRefTargetRecord): string => {

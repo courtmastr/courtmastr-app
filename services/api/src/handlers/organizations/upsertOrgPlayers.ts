@@ -3,8 +3,9 @@
 //   - a live claim names the global player: names and skill are updated unless the player has claimed their own
 //     identity (a linked user keeps their name); email is the identity key and is not changed by a sync;
 //   - no claim: the player holding the email claim is linked, or a new global player is created, and the claim is put.
-// Reads are batched up front (claims, then the players they name), and rows are written with bounded concurrency,
-// so a 500-row sync stays well inside the API Lambda timeout on real DynamoDB. Rows are independent (duplicate refs
+// Reads are batched up front (claims, the players they name, then the email claims of unclaimed rows), a new player
+// and its ref claim are one transaction, and rows are written with bounded concurrency, so a 500-row sync stays well
+// inside the API Lambda timeout on real DynamoDB. Rows are independent (duplicate refs
 // are refused before any write); one row's failure never stops the batch. dryRun reads only. No contact data is
 // ever returned.
 import type { Schema } from '@courtmastr/api-types';
@@ -15,8 +16,10 @@ import { transaction } from '../../data/transaction';
 import { body, callerActorId, json } from '../../handler-support';
 import { ApiError } from '../../http/problem';
 import { orgAudit, withoutKeys } from '../../workspace/common';
-import { prepareClaims } from '../../workspace/external-refs';
+import { addClaimPut, prepareClaims } from '../../workspace/external-refs';
 import { claimableEmail, findOrCreateGlobalPlayer, getGlobalPlayer, playerIdByEmail, profileItem, type GlobalPlayerRecord } from '../../workspace/global-players';
+import { isClaimableEmail } from '../../data/keys';
+import { normalizeEmailAddress } from '../../workspace/common';
 
 type Row = Schema<'OrgPlayerUpsertRow'>;
 type RowResult = Schema<'OrgPlayerUpsertRowResult'>;
@@ -78,6 +81,19 @@ export default defineHandler('upsertOrgPlayers', async (ctx) => {
   const claims = new Map<string, string>(claimItems.map((item) => [`${String(item.system)}#${String(item.externalId)}`, String(item.entityId)]));
   const playerItems = await ctx.deps.table.batchGet([...new Set(claims.values())].map((p) => keys.globalPlayer(p)), { consistent: true });
   const players = new Map<string, GlobalPlayerRecord>(playerItems.map((item: Item) => [String(item.id), withoutKeys(item) as unknown as GlobalPlayerRecord]));
+  // Email owners of the rows with no live claim (null: looked up, no owner).
+  const emailOwners = new Map<string, string | null>();
+  for (const i of firstIndex.values()) {
+    const claimed = claims.get(refKey(rows[i].externalRef));
+    if (claimed && players.has(claimed)) continue;
+    const email = normalizeEmailAddress(rows[i].email);
+    if (isClaimableEmail(email)) emailOwners.set(email, null);
+  }
+  const ownerItems = await ctx.deps.table.batchGet([...emailOwners.keys()].map((e) => keys.emailClaim(e)), { consistent: true });
+  for (const item of ownerItems) {
+    if (typeof item.playerId === 'string') emailOwners.set(String(item.PK).replace(/^EMAIL#/, ''), item.playerId);
+  }
+  const ownerOf = async (email: string): Promise<string | null> => (emailOwners.has(email) ? (emailOwners.get(email) ?? null) : playerIdByEmail(ctx, email));
 
   const runRow = async (row: Row, index: number): Promise<RowResult> => {
     const ref = row.externalRef;
@@ -110,16 +126,22 @@ export default defineHandler('upsertOrgPlayers', async (ctx) => {
     }
 
     const email = claimableEmail(row.email);
-    if (dryRun) {
-      const existingId = await playerIdByEmail(ctx, email);
-      return existingId ? { ...base, status: 'linked', playerId: existingId } : { ...base, status: 'created' };
-    }
-    const found = await findOrCreateGlobalPlayer(ctx, { firstName, lastName, email, phone: row.phone, skillLevel: row.skillLevel }, actorId);
+    const ownerId = await ownerOf(email);
+    if (dryRun) return ownerId ? { ...base, status: 'linked', playerId: ownerId } : { ...base, status: 'created' };
+    // A stale claim (its player is gone) is taken over on the condition that it still names that player.
+    const previous = claimedId ?? null;
+    const found = await findOrCreateGlobalPlayer(
+      ctx,
+      { firstName, lastName, email, phone: row.phone, skillLevel: row.skillLevel },
+      actorId,
+      ownerId ? undefined : (tx, playerId) => addClaimPut(ctx, tx, orgId, { entityType: 'player', entityId: playerId }, ref, previous),
+    );
+    if (found.created) return { ...base, status: 'created', playerId: found.player.id };
     const decorate = await prepareClaims(ctx, orgId, { entityType: 'player', entityId: found.player.id }, [ref]);
     const tx = transaction(ctx.deps.table).conditionCheck(keys.globalPlayer(found.player.id), { condition: 'attribute_exists(PK)' });
     decorate(tx);
     await tx.commit();
-    return { ...base, status: found.created ? 'created' : 'linked', playerId: found.player.id };
+    return { ...base, status: 'linked', playerId: found.player.id };
   };
 
   const results = await mapLimited(rows, UPSERT_CONCURRENCY, async (row, index): Promise<RowResult> => {

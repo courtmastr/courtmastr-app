@@ -169,6 +169,8 @@ export const findOrCreateGlobalPlayer = async (
   ctx: RequestContext,
   input: NewGlobalPlayer,
   createdBy: string,
+  /** Adds writes to the create transaction only (not applied when an existing player is found). */
+  decorate?: (tx: Transaction, playerId: string) => void,
 ): Promise<{ player: GlobalPlayerRecord; created: boolean }> => {
   const normalized = claimableEmail(input.email);
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -223,6 +225,7 @@ export const findOrCreateGlobalPlayer = async (
         playerId: record.id,
         linkedAt: now,
       });
+    decorate?.(tx, record.id);
     try {
       await tx.commit();
       return { player: record, created: true };
