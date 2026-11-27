@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useMatchStore, VolunteerSessionExpiredError } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useTournamentStore } from '@/stores/tournaments';
@@ -24,6 +25,8 @@ const notificationStore = useNotificationStore();
 const authStore = useAuthStore();
 const volunteerAccessStore = useVolunteerAccessStore();
 const { getParticipantName } = useParticipantResolver();
+// Under 600 px the score buttons own the screen (#244): one header line, no summary cards.
+const { xs: isPhone } = useDisplay();
 
 const tournamentId = computed(() => route.params.tournamentId as string);
 const matchId = computed(() => route.params.matchId as string);
@@ -115,14 +118,15 @@ const manualEntryLabel = computed(() => isVolunteerScorekeeperMode.value ? 'Manu
 const manualEntryVariant = computed(() => isVolunteerScorekeeperMode.value ? 'text' : 'outlined');
 
 // Get participant names using composable
+// The match response carries the names for every role (#241, #245); the roster lookup is the fallback.
 const participant1Name = computed(() => {
   if (!match.value?.participant1Id) return 'TBD';
-  return getParticipantName(match.value.participant1Id);
+  return match.value.participant1Name || getParticipantName(match.value.participant1Id);
 });
 
 const participant2Name = computed(() => {
   if (!match.value?.participant2Id) return 'TBD';
-  return getParticipantName(match.value.participant2Id);
+  return match.value.participant2Name || getParticipantName(match.value.participant2Id);
 });
 const currentCategory = computed(() => {
   const currentCategoryId = match.value?.categoryId ?? (route.query.category as string | undefined);
@@ -518,8 +522,70 @@ const goBack = (): void => {
         md="10"
         lg="8"
       >
+        <!-- Phone header: one line for court, event, games and sync state (#244) -->
+        <div
+          v-if="isPhone"
+          class="scoring-shell__phone-bar mb-2"
+          data-testid="scoring-phone-bar"
+        >
+          <v-btn
+            icon="mdi-arrow-left"
+            variant="text"
+            size="small"
+            aria-label="Back to match list"
+            @click="goBack()"
+          />
+          <div class="scoring-shell__phone-line">
+            <span class="font-weight-bold">{{ courtName }}</span>
+            <span v-if="categoryName"> · {{ categoryName }}</span>
+            <span v-if="match.scores.length > 0"> · Games {{ gamesWon.p1 }}-{{ gamesWon.p2 }}</span>
+          </div>
+          <v-icon
+            v-if="pendingPoints > 0"
+            color="warning"
+            size="20"
+            :aria-label="`${pendingPoints} pending sync`"
+          >
+            mdi-cloud-upload-outline
+          </v-icon>
+          <v-menu v-if="match.status === 'in_progress' || match.status === 'ready'">
+            <template #activator="{ props }">
+              <v-btn
+                v-bind="props"
+                icon="mdi-dots-vertical"
+                variant="text"
+                size="small"
+                aria-label="More scoring actions"
+              />
+            </template>
+            <v-list density="compact">
+              <v-list-item
+                prepend-icon="mdi-clipboard-edit"
+                @click="openManualScoreDialog"
+              >
+                {{ manualEntryLabel }}
+              </v-list-item>
+              <template v-if="match.status === 'in_progress' && currentGame">
+                <v-list-item
+                  prepend-icon="mdi-flag"
+                  @click="requestWalkover(match.participant1Id!)"
+                >
+                  {{ participant1Name }} wins (walkover)
+                </v-list-item>
+                <v-list-item
+                  prepend-icon="mdi-flag"
+                  @click="requestWalkover(match.participant2Id!)"
+                >
+                  {{ participant2Name }} wins (walkover)
+                </v-list-item>
+              </template>
+            </v-list>
+          </v-menu>
+        </div>
+
         <!-- Header -->
         <v-card
+          v-else
           class="scoring-shell__header mb-4"
           elevation="0"
         >
@@ -592,7 +658,7 @@ const goBack = (): void => {
 
         <!-- Game Score Summary -->
         <v-card
-          v-if="match.scores.length > 0"
+          v-if="match.scores.length > 0 && !isPhone"
           class="mb-4 scoring-shell__games-summary"
           elevation="0"
         >
@@ -608,7 +674,7 @@ const goBack = (): void => {
 
         <!-- Previous Games -->
         <v-card
-          v-if="match.scores.filter((s: any) => s.isComplete).length > 0"
+          v-if="match.scores.filter((s: any) => s.isComplete).length > 0 && !isPhone"
           class="mb-4 scoring-shell__history"
           elevation="0"
         >
@@ -665,7 +731,10 @@ const goBack = (): void => {
         >
           <v-card-text>
             <!-- Current Game Score -->
-            <div class="text-center mb-4">
+            <div
+              class="text-center"
+              :class="isPhone ? 'mb-1' : 'mb-4'"
+            >
               <p class="text-overline text-grey">
                 Game {{ currentGame.gameNumber }}
               </p>
@@ -724,6 +793,7 @@ const goBack = (): void => {
 
               <!-- VS -->
               <v-col
+                v-if="!isPhone"
                 cols="12"
                 sm="2"
                 class="d-flex align-center justify-center score-divider"
@@ -780,13 +850,13 @@ const goBack = (): void => {
               Game point reached. Complete the game or undo the last point.
             </p>
             <p
-              v-else
+              v-else-if="!isPhone"
               class="text-center text-body-2 text-grey mt-4"
             >
               Tap on a player's score to add a point
             </p>
             <p
-              v-if="isVolunteerScorekeeperMode"
+              v-if="isVolunteerScorekeeperMode && !isPhone"
               class="text-center text-caption text-grey mt-2"
             >
               Use Manual Fallback only if point-by-point scoring is unavailable.
@@ -812,10 +882,13 @@ const goBack = (): void => {
             </p>
           </v-card-text>
 
-          <v-divider />
+          <v-divider v-if="!isPhone" />
 
-          <!-- Actions -->
-          <v-card-actions class="justify-center">
+          <!-- Actions (on a phone they sit in the header menu) -->
+          <v-card-actions
+            v-if="!isPhone"
+            class="justify-center"
+          >
             <v-menu>
               <template #activator="{ props }">
                 <v-btn
@@ -1256,6 +1329,22 @@ const goBack = (): void => {
   justify-content: flex-end;
 }
 
+.scoring-shell__phone-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+}
+
+.scoring-shell__phone-line {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.95rem;
+}
+
 .scoring-shell__status-chip {
   text-transform: capitalize;
   letter-spacing: 0.03em;
@@ -1319,7 +1408,9 @@ const goBack = (): void => {
 }
 
 .score-card__undo {
+  flex: 0 0 auto;
   min-height: 48px;
+  max-height: 56px;
   border-radius: 12px;
 }
 
@@ -1335,6 +1426,14 @@ const goBack = (): void => {
   .scoring-shell__row {
     min-height: auto;
     align-items: flex-start !important;
+    margin: 0;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .scoring-shell__row > .v-col {
+    padding: 0;
+    min-width: 0;
   }
 
   .scoring-shell__header,
@@ -1369,13 +1468,26 @@ const goBack = (): void => {
     margin-top: 6px;
   }
 
+  /* Two stacked score buttons share the space under the app bar and the one-line header (#244). */
   .score-card {
-    min-height: 156px;
-    padding: 16px 12px;
+    min-height: max(120px, calc((100dvh - 64px - 48px - 56px - 64px) / 2));
+    padding: 8px 12px;
   }
 
   .score-card__score {
-    font-size: 3.6rem !important;
+    font-size: 4.5rem !important;
+  }
+
+  .scoring-shell__live :deep(.v-card-text) {
+    padding: 8px;
+  }
+
+  .scoring-shell__live .v-col {
+    padding-block: 4px;
+  }
+
+  .score-card__undo {
+    margin-top: 8px !important;
   }
 
   .manual-entry-button {

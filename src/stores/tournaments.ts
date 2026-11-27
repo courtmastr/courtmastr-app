@@ -8,6 +8,7 @@ import { mapCategory, mapCourt, mapTournament } from '@/services/apiMappers';
 import { uploadFile } from '@/services/uploads';
 import { useAuthStore } from '@/stores/auth';
 import { useOrganizationsStore } from '@/stores/organizations';
+import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { getTournamentStateIndex } from '@/guards/tournamentState';
 import type {
   Tournament,
@@ -191,6 +192,14 @@ export const useTournamentStore = defineStore('tournaments', () => {
 
   /** The tournament with its categories and courts. Team members load when the caller may manage the tournament. */
   async function fetchTournament(tournamentId: string): Promise<void> {
+    // A PIN volunteer has no staff token: the staff read would answer 401 and raise a toast (#246).
+    if (!useAuthStore().isAuthenticated) {
+      const session = useVolunteerAccessStore().currentSession;
+      if (session?.tournamentId === tournamentId) {
+        await loadVolunteerTournament(tournamentId, session);
+        return;
+      }
+    }
     loading.value = true;
     error.value = null;
     try {

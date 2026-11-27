@@ -43,12 +43,15 @@ const isAuthenticatedAppRoute = computed(() =>
   isAuthenticated.value && route.meta.requiresAuth === true
 );
 const isSmallScreen = computed(() => display.smAndDown.value);
+/** Under 600 px the signed-out header must fit one row (#255): compact buttons, no bug button for visitors. */
+const isPhone = computed(() => display.xs.value);
 const currentUser = computed(() => authStore.currentUser);
 const unreadCount = computed(() => notificationStore.unreadCount);
 
 // Determine when to show different navigation elements
 const showBreadcrumbs = computed(() => {
-  return isAuthenticatedAppRoute.value && !['/', '/tournaments'].includes(route.path);
+  // The scoring screen has its own one-line header with a back button (#244): every pixel goes to the score buttons.
+  return isAuthenticatedAppRoute.value && !['/', '/tournaments'].includes(route.path) && route.name !== 'scoring-interface';
 });
 
 const showContextualNav = computed(() => {
@@ -370,6 +373,7 @@ async function submitBugReport() {
 
       <!-- Bug Report Button -->
       <v-tooltip
+        v-if="isAuthenticated || !isPhone"
         text="Report a Bug"
         location="bottom"
       >
@@ -484,12 +488,13 @@ async function submitBugReport() {
           </v-btn>
           <div
             v-else-if="!route.meta.publicViewPage"
-            class="auth-buttons d-flex flex-column flex-sm-row"
+            class="auth-buttons"
           >
             <v-btn
               variant="text"
               to="/login"
               class="text-none"
+              :size="isPhone ? 'small' : 'default'"
             >
               {{ t('common.login') }}
             </v-btn>
@@ -498,6 +503,7 @@ async function submitBugReport() {
               to="/register"
               class="text-none"
               elevation="0"
+              :size="isPhone ? 'small' : 'default'"
             >
               {{ t('common.register') }}
             </v-btn>
@@ -801,6 +807,33 @@ async function submitBugReport() {
   text-transform: none;
   letter-spacing: 0.02em;
   font-weight: 600;
+}
+
+@media (max-width: 599px) {
+  .app-bar :deep(.v-toolbar-title) {
+    flex: 0 0 auto;
+    margin-inline-start: 8px;
+  }
+
+  .app-logo {
+    height: 30px;
+    max-width: 120px;
+  }
+
+  .app-language-toggle {
+    min-width: 0;
+    margin-right: 4px !important;
+  }
+
+  .app-language-toggle :deep(.v-btn) {
+    min-width: 36px;
+    padding-inline: 6px;
+  }
+
+  .auth-buttons {
+    gap: 2px;
+    padding-right: 4px;
+  }
 }
 
 .public-marketing-nav {

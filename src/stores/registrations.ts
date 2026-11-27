@@ -62,6 +62,24 @@ export const useRegistrationStore = defineStore('registrations', () => {
     return token ? volunteerAuth(token) : undefined;
   };
 
+  /**
+   * Whether the signed-in user may list this tournament's players or registrations (x-courtmastr-authz in
+   * api/openapi.yaml). Scorekeepers may list registrations but not players; players and visitors may list neither.
+   * An org admin passes here even when the tournament belongs to another org: that rare 403 is quiet (#246).
+   */
+  const mayList = (tournamentId: string, list: 'players' | 'registrations'): boolean => {
+    const authStore = useAuthStore();
+    if (!authStore.isAuthenticated) return false;
+    if (authStore.isSuperAdmin) return true;
+    const role = authStore.tournamentRole(tournamentId);
+    if (role === 'organizer' || role === 'checkin') return true;
+    if (role === 'scorekeeper') return list === 'registrations';
+    return authStore.orgMemberships.some((o) => o.role === 'admin');
+  };
+
+  /** Background roster loads: a refusal is expected for some roles and must not raise a toast (#246). */
+  const QUIET_REFUSALS = [401, 403] as const;
+
   const remember = (registration: Registration): Registration => {
     const index = registrations.value.findIndex((r) => r.id === registration.id);
     if (index === -1) registrations.value = [registration, ...registrations.value];
@@ -145,8 +163,9 @@ export const useRegistrationStore = defineStore('registrations', () => {
     loading.value = true;
     error.value = null;
     try {
-      if (volunteerHeaders(tournamentId)) {
-        // Volunteer sessions cannot list registrations (SEC-08); the kiosk search covers lookups.
+      if (volunteerHeaders(tournamentId) || !mayList(tournamentId, 'registrations')) {
+        // Volunteer sessions cannot list registrations (SEC-08); the kiosk search covers lookups. Match responses
+        // carry participant names (#241) for roles that cannot list them.
         registrations.value = [];
         return;
       }
@@ -155,7 +174,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
           api.GET('/tournaments/{tournamentId}/registrations', {
             params: { path: { tournamentId }, query: { cursor, limit: 100, categoryId } },
           }),
-          { toast: 'Failed to load registrations' },
+          { toast: 'Failed to load registrations', quietStatuses: QUIET_REFUSALS },
         ),
       );
       loadedTournamentId.value = tournamentId;
@@ -433,13 +452,14 @@ export const useRegistrationStore = defineStore('registrations', () => {
     loading.value = true;
     error.value = null;
     try {
-      if (volunteerHeaders(tournamentId)) {
+      if (volunteerHeaders(tournamentId) || !mayList(tournamentId, 'players')) {
         players.value = [];
         return;
       }
       const items = await collectPages((cursor) =>
         call(api.GET('/tournaments/{tournamentId}/players', { params: { path: { tournamentId }, query: { cursor, limit: 100 } } }), {
           toast: 'Failed to load players',
+          quietStatuses: QUIET_REFUSALS,
         }),
       );
       loadedTournamentId.value = tournamentId;

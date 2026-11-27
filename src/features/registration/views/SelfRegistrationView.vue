@@ -101,19 +101,29 @@ const loadPublicTournament = async (): Promise<void> => {
   publicCategories.value = result.data.categories.map((c) => ({ id: c.id, name: c.name, type: c.type ?? 'singles' }));
 };
 
+/** Set when neither view of the tournament could be read: the page shows a message instead of a spinner. */
+const loadFailed = ref(false);
+
+/** Staff of this tournament can read the staff view (settings included); everyone else uses the public read model. */
+const hasStaffRole = (): boolean =>
+  authStore.isSuperAdmin || authStore.tournamentRole(tournamentId.value) !== null || authStore.orgMemberships.some((o) => o.role === 'admin');
+
 onMounted(async () => {
-  try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-  } catch (err) {
-    // Players without a staff role cannot read the staff tournament view (see docs/migration/E8_BACKEND_SPLIT.md).
-    logger.warn('Tournament details unavailable for self-registration, using the public view', err);
+  if (hasStaffRole()) {
     try {
-      await loadPublicTournament();
-    } catch (publicErr) {
-      logger.error('Error loading the public tournament for self-registration:', publicErr);
-      notificationStore.showToast('error', 'Could not load this tournament');
+      await tournamentStore.fetchTournament(tournamentId.value);
+      return;
+    } catch (err) {
+      // An org admin of another club has no rights here: fall through to the public view.
+      logger.warn('Tournament details unavailable for self-registration, using the public view', err);
     }
   }
+  try {
+    await loadPublicTournament();
+  } catch (publicErr) {
+    logger.error('Error loading the public tournament for self-registration:', publicErr);
+  }
+  if (!tournament.value) loadFailed.value = true;
 });
 
 function parseFullName(value: string): { firstName: string; lastName: string } | null {
@@ -427,6 +437,27 @@ function formatDate(date: Date): string {
                 Submit Registration
               </v-btn>
             </v-form>
+          </v-card-text>
+        </v-card>
+
+        <!-- Not available: private, not published, or not found -->
+        <v-card
+          v-else-if="loadFailed"
+          class="text-center py-8"
+        >
+          <v-card-text>
+            <h2 class="text-h6 font-weight-bold mb-2">
+              Registration is not available
+            </h2>
+            <p class="text-body-2 text-medium-emphasis mb-4">
+              This tournament is private, not published yet, or does not exist.
+            </p>
+            <v-btn
+              color="primary"
+              to="/tournaments"
+            >
+              Back to tournaments
+            </v-btn>
           </v-card-text>
         </v-card>
 
