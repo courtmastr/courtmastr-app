@@ -201,6 +201,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   createPartnerCredential: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/partner-credentials`, body: { name: 'Matrix partner', scope: 'read' } }),
   rotatePartnerCredential: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/partner-credentials/no-credential/rotate` }),
   revokePartnerCredential: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/partner-credentials/no-credential` }),
+  getPartnerCredentialUsage: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/partner-credentials/no-credential/usage` }),
   // ---- INT-03 / INT-05: external IDs and the member sync (a ref that names nothing is 404; the sync is a dry run)
   resolveExternalRef: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/external-refs/court/matrix/no-such-ref` }),
   upsertOrgPlayers: async (f) => ({

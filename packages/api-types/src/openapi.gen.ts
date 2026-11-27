@@ -406,6 +406,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{orgId}/partner-credentials/{credentialId}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Daily request counts of a partner API credential
+         * @description Requests served and requests refused by the per-credential quota (429), per UTC day, for the last `days` days (#232). Days without traffic are listed with zeros. Counters are kept for 400 days.
+         */
+        get: operations["getPartnerCredentialUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{orgId}/partner-credentials/{credentialId}/rotate": {
         parameters: {
             query?: never;
@@ -2787,6 +2807,20 @@ export interface components {
     schemas: {
         /** @description String identifier. All IDs are strings, including brackets-manager numeric IDs. The pattern is enforced on every path parameter so IDs cannot inject key paths (SEC-08, SEC-13). */
         Id: string;
+        PartnerUsageDay: {
+            date: components["schemas"]["DateKey"];
+            requests: number;
+            throttled: number;
+        };
+        PartnerCredentialUsage: {
+            credentialId: components["schemas"]["Id"];
+            totals: {
+                requests: number;
+                throttled: number;
+            };
+            /** @description Oldest first, one entry per UTC day, today last. */
+            days: components["schemas"]["PartnerUsageDay"][];
+        };
         /** @description Partner system name, lower-case (for example `courtreserve`). */
         ExternalSystem: string;
         /** @description The partner system's own ID for the record. */
@@ -6432,6 +6466,37 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getPartnerCredentialUsage: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                credentialId: components["parameters"]["PartnerCredentialId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerCredentialUsage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

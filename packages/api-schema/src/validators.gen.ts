@@ -73,6 +73,7 @@ export const requestValidators = {
   getOperation: () => import('./validators/getOperation.gen.js'),
   getOrganization: () => import('./validators/getOrganization.gen.js'),
   getOrgDashboard: () => import('./validators/getOrgDashboard.gen.js'),
+  getPartnerCredentialUsage: () => import('./validators/getPartnerCredentialUsage.gen.js'),
   getPlatformOperation: () => import('./validators/getPlatformOperation.gen.js'),
   getPlatformOverview: () => import('./validators/getPlatformOverview.gen.js'),
   getPlayer: () => import('./validators/getPlayer.gen.js'),

@@ -1349,6 +1349,50 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /orgs/{orgId}/partner-credentials/{credentialId}/usage:
+    get:
+      operationId: getPartnerCredentialUsage
+      summary: Daily request counts of a partner API credential
+      description: Requests served and requests refused by the per-credential quota (429), per UTC day, for the last `days` days
+        (#232). Days without traffic are listed with zeros. Counters are kept for 400 days.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - org:admin
+        resource: org:{orgId}
+        notes: Signed-in org admins only. A partner key can never read or manage credentials.
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/PartnerCredentialId'
+      - name: days
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 90
+          default: 30
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerCredentialUsage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /orgs/{orgId}/partner-credentials/{credentialId}/rotate:
     post:
       operationId: rotatePartnerCredential
@@ -9643,6 +9687,50 @@ components:
       pattern: ^[A-Za-z0-9_-]{1,64}$
       description: String identifier. All IDs are strings, including brackets-manager numeric IDs. The pattern is enforced on every path parameter
         so IDs cannot inject key paths (SEC-08, SEC-13).
+    PartnerUsageDay:
+      type: object
+      required:
+      - date
+      - requests
+      - throttled
+      properties:
+        date:
+          $ref: '#/components/schemas/DateKey'
+        requests:
+          type: integer
+          minimum: 0
+        throttled:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    PartnerCredentialUsage:
+      type: object
+      required:
+      - credentialId
+      - totals
+      - days
+      properties:
+        credentialId:
+          $ref: '#/components/schemas/Id'
+        totals:
+          type: object
+          required:
+          - requests
+          - throttled
+          properties:
+            requests:
+              type: integer
+              minimum: 0
+            throttled:
+              type: integer
+              minimum: 0
+          additionalProperties: false
+        days:
+          type: array
+          description: Oldest first, one entry per UTC day, today last.
+          items:
+            $ref: '#/components/schemas/PartnerUsageDay'
+      additionalProperties: false
     ExternalSystem:
       type: string
       pattern: ^[a-z][a-z0-9-]{1,31}$

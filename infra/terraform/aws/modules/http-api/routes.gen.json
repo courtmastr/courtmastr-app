@@ -68,7 +68,7 @@
     },
     "organizations": {
       "tag": "Organizations",
-      "operations": 26,
+      "operations": 27,
       "volunteerSession": false
     },
     "platform-admin": {
@@ -390,6 +390,12 @@
     },
     "GET /orgs/{orgId}/partner-credentials": {
       "operationId": "listPartnerCredentials",
+      "function": "organizations",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /orgs/{orgId}/partner-credentials/{credentialId}/usage": {
+      "operationId": "getPartnerCredentialUsage",
       "function": "organizations",
       "authorizer": "jwt",
       "publicWrite": false

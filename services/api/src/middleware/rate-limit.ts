@@ -54,11 +54,39 @@ export const PARTNER_RATE_LIMIT: RateLimit = { key: 'partner', limit: 600, windo
 /** The counter bucket of the per-credential partner quota (not an operationId, so it never collides with one). */
 export const PARTNER_RATE_BUCKET = 'partnerKey';
 
-/** The per-credential quota of a partner principal; no-op for every other caller. */
+/** Days a partner usage counter is kept (TTL). */
+export const PARTNER_USAGE_RETENTION_DAYS = 400;
+
+/**
+ * Counts one partner request on the credential's daily usage item (#232): `requests`, or `throttled` when the quota
+ * refused it. Best effort: a failed counter write is logged and never fails the request.
+ */
+export const recordPartnerUsage = async (credentialId: string, outcome: 'requests' | 'throttled', deps: AppDeps): Promise<void> => {
+  const now = deps.clock.now();
+  const day = now.toISOString().slice(0, 10);
+  try {
+    await deps.table.update({
+      Key: { ...keys.partnerUsage(credentialId, day) },
+      UpdateExpression: 'ADD #n :one SET #exp = if_not_exists(#exp, :exp), #type = :type, #day = :day',
+      ExpressionAttributeNames: { '#n': outcome, '#exp': 'expiresAt', '#type': 'type', '#day': 'day' },
+      ExpressionAttributeValues: { ':one': 1, ':exp': Math.floor(now.getTime() / 1000) + PARTNER_USAGE_RETENTION_DAYS * 86400, ':type': 'PartnerUsage', ':day': day },
+    });
+  } catch (err) {
+    deps.logger.warn('partner usage counter write failed', { credentialId, error: err instanceof Error ? err.message : String(err) });
+  }
+};
+
+/** The per-credential quota of a partner principal, and its daily usage counter; no-op for every other caller. */
 export const enforcePartnerQuota = async (principal: Principal, request: ApiRequest, deps: AppDeps): Promise<void> => {
   if (principal.kind !== 'partner') return;
   const limit = deps.partnerRateLimit === undefined ? PARTNER_RATE_LIMIT : deps.partnerRateLimit;
-  await enforceRateLimit(PARTNER_RATE_BUCKET, limit, principal, request, deps);
+  try {
+    await enforceRateLimit(PARTNER_RATE_BUCKET, limit, principal, request, deps);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 429) await recordPartnerUsage(principal.credentialId, 'throttled', deps);
+    throw err;
+  }
+  await recordPartnerUsage(principal.credentialId, 'requests', deps);
 };
 
 export const enforceRateLimit = async (

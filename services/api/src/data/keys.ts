@@ -213,6 +213,10 @@ export const keys = {
    * request. Deleted on revoke and overwritten on rotate. Never returned by any route and never projected.
    */
   partnerSecret: (c: string): TableKey => ({ PK: `PCRED#${id(c)}`, SK: 'SECRET' }),
+  /** PartnerUsage (#232): one counter item per credential per UTC day (`requests`, `throttled`), TTL 400 days. */
+  partnerUsage: (c: string, day: string): TableKey => ({ PK: `PCRED#${id(c)}`, SK: `USAGE#${dateKey(day)}` }),
+  partnerUsagePartition: (c: string): string => `PCRED#${id(c)}`,
+  partnerUsagePrefix: 'USAGE#',
   /**
    * ExternalRefClaim (INT-03): one partner ID of one record, unique per (org, entity type, system, external id). Holds
    * the CourtMastr id it names; written with attribute_not_exists, or over a claim whose record was deleted.
