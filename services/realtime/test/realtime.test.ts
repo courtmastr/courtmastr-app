@@ -174,6 +174,13 @@ describe('gateway messages', () => {
       h.clock.advance(-3601);
     }
   });
+  it('drops the connection instead of throwing when the client left before the reply', async () => {
+    const { gw, poster, store } = gateway();
+    await gw.connect('c-gone', owner.token);
+    poster.gone.add('c-gone');
+    await expect(gw.message('c-gone', JSON.stringify({ action: 'ping' }))).resolves.toBeUndefined();
+    expect(await store.get('c-gone')).toBeNull();
+  });
 });
 
 describe('broadcaster', () => {
