@@ -6,7 +6,7 @@ Open README divergences found by drift reports. Full detail in `docs/egm/drift/`
 
 - [ ] [stale-not-built] "Pending API endpoints" section is outdated; endpoints are in the spec and typed client.
 - [ ] [stale-not-built] README mentions a "coming soon" card that does not exist.
-- [ ] [stale-not-built] README does not say native `ios/` and `android/` projects are committed.
+- [x] [stale-not-built] README does not say native `ios/` and `android/` projects are committed.
 - [ ] [undocumented] Native plugins (push, device, scanner, haptics, keep-awake).
 - [ ] [undocumented] Notification preferences and player self check-in.
 - [ ] [undocumented] Build-time env vars and scripts (`type-check`, `cap:sync`, `mobile:build`).
