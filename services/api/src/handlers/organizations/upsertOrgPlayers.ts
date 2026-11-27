@@ -3,51 +3,99 @@
 //   - a live claim names the global player: names and skill are updated unless the player has claimed their own
 //     identity (a linked user keeps their name); email is the identity key and is not changed by a sync;
 //   - no claim: the player holding the email claim is linked, or a new global player is created, and the claim is put.
-// Rows run in order; one row's failure never stops the batch. dryRun reads only. Contact data is never returned.
+// Reads are batched up front (claims, then the players they name), and rows are written with bounded concurrency,
+// so a 500-row sync stays well inside the API Lambda timeout on real DynamoDB. Rows are independent (duplicate refs
+// are refused before any write); one row's failure never stops the batch. dryRun reads only. No contact data is
+// ever returned.
 import type { Schema } from '@courtmastr/api-types';
-import { defineHandler } from '../../context';
+import { defineHandler, type RequestContext } from '../../context';
 import { keys } from '../../data/keys';
+import type { Item } from '../../data/table';
 import { transaction } from '../../data/transaction';
 import { body, callerActorId, json } from '../../handler-support';
 import { ApiError } from '../../http/problem';
-import { orgAudit } from '../../workspace/common';
-import { liveClaim, prepareClaims } from '../../workspace/external-refs';
+import { orgAudit, withoutKeys } from '../../workspace/common';
+import { prepareClaims } from '../../workspace/external-refs';
 import { claimableEmail, findOrCreateGlobalPlayer, getGlobalPlayer, playerIdByEmail, profileItem, type GlobalPlayerRecord } from '../../workspace/global-players';
 
 type Row = Schema<'OrgPlayerUpsertRow'>;
 type RowResult = Schema<'OrgPlayerUpsertRowResult'>;
 type Result = Schema<'OrgPlayerUpsertResult'>;
 
-/** The survivor of a merged identity (one hop is enough: executeMerge always points at an active player). */
-const resolvePlayer = async (ctx: Parameters<typeof getGlobalPlayer>[0], playerId: string): Promise<GlobalPlayerRecord | null> => {
-  const player = await getGlobalPlayer(ctx, playerId);
-  if (player?.identityStatus === 'merged' && player.mergedIntoPlayerId) return getGlobalPlayer(ctx, player.mergedIntoPlayerId);
-  return player;
+/** Rows written at once. Each row is one or two small transactions. */
+export const UPSERT_CONCURRENCY = 16;
+
+const refKey = (ref: Schema<'ExternalRef'>): string => `${ref.system}#${ref.externalId}`;
+
+/** Runs `work` over `items` with at most `limit` in flight; results keep the input order. */
+const mapLimited = async <T, R>(items: readonly T[], limit: number, work: (item: T, index: number) => Promise<R>): Promise<R[]> => {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      out[index] = await work(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return out;
 };
+
+/** Points a player claim at the survivor of a merge (the claimed id was merged away). */
+const repointClaim = (ctx: RequestContext, orgId: string, ref: Schema<'ExternalRef'>, playerId: string): Promise<void> =>
+  transaction(ctx.deps.table)
+    .put({
+      ...keys.externalRef(orgId, 'player', ref.system, ref.externalId),
+      type: 'ExternalRefClaim',
+      orgId,
+      system: ref.system,
+      externalId: ref.externalId,
+      entityType: 'player',
+      entityId: playerId,
+      claimedAt: ctx.now.toISOString(),
+    })
+    .commit();
 
 export default defineHandler('upsertOrgPlayers', async (ctx) => {
   const { orgId } = ctx.request.pathParams;
   const input = body<Schema<'OrgPlayerUpsertRequest'>>(ctx);
   const dryRun = input.dryRun === true;
   const actorId = callerActorId(ctx);
-  const result: Result = { dryRun, created: 0, linked: 0, updated: 0, unchanged: 0, failed: 0, results: [] };
-  const seen = new Set<string>();
+  const rows = input.players;
+
+  // Duplicate refs in one batch: the first row wins, later ones fail before anything is written.
+  const firstIndex = new Map<string, number>();
+  rows.forEach((row, index) => {
+    if (!firstIndex.has(refKey(row.externalRef))) firstIndex.set(refKey(row.externalRef), index);
+  });
+
+  // Batched reads: every claim, then every player a claim names.
+  const claimItems = await ctx.deps.table.batchGet(
+    [...firstIndex.values()].map((i) => keys.externalRef(orgId, 'player', rows[i].externalRef.system, rows[i].externalRef.externalId)),
+    { consistent: true },
+  );
+  const claims = new Map<string, string>(claimItems.map((item) => [`${String(item.system)}#${String(item.externalId)}`, String(item.entityId)]));
+  const playerItems = await ctx.deps.table.batchGet([...new Set(claims.values())].map((p) => keys.globalPlayer(p)), { consistent: true });
+  const players = new Map<string, GlobalPlayerRecord>(playerItems.map((item: Item) => [String(item.id), withoutKeys(item) as unknown as GlobalPlayerRecord]));
 
   const runRow = async (row: Row, index: number): Promise<RowResult> => {
     const ref = row.externalRef;
     const base = { index, externalId: ref.externalId };
-    const seenKey = `${ref.system}#${ref.externalId}`;
-    if (seen.has(seenKey)) return { ...base, status: 'failed', code: 'DUPLICATE_ROW', detail: 'The batch already has a row with this externalRef.' };
-    seen.add(seenKey);
+    if (firstIndex.get(refKey(ref)) !== index) return { ...base, status: 'failed', code: 'DUPLICATE_ROW', detail: 'The batch already has a row with this externalRef.' };
     const firstName = row.firstName.trim();
     const lastName = row.lastName.trim();
     if (!firstName || !lastName) return { ...base, status: 'failed', code: 'EMPTY_NAME', detail: 'firstName and lastName must not be blank.' };
 
-    const claim = await liveClaim(ctx, orgId, 'player', ref);
-    if (claim) {
-      const player = await resolvePlayer(ctx, claim.entityId);
-      if (!player) return { ...base, status: 'failed', code: 'PLAYER_NOT_FOUND', detail: 'The linked player no longer exists.' };
-      if (player.id !== claim.entityId && !dryRun) await transaction(ctx.deps.table).put(...claimRepoint(orgId, ref, player.id, ctx.now.toISOString())).commit();
+    const claimedId = claims.get(refKey(ref));
+    let player = claimedId ? players.get(claimedId) : undefined;
+    // A claim whose player is gone is stale: the row is treated as unclaimed and the claim is taken over below.
+    if (player?.identityStatus === 'merged' && player.mergedIntoPlayerId) {
+      const survivor = await getGlobalPlayer(ctx, player.mergedIntoPlayerId);
+      if (survivor && !dryRun) await repointClaim(ctx, orgId, ref, survivor.id);
+      player = survivor ?? undefined;
+    }
+    if (player) {
       const skillLevel = row.skillLevel ?? player.skillLevel ?? undefined;
       const same = player.firstName === firstName && player.lastName === lastName && (player.skillLevel ?? undefined) === skillLevel;
       // A player who claimed their identity owns their name; the sync never overwrites it.
@@ -66,25 +114,24 @@ export default defineHandler('upsertOrgPlayers', async (ctx) => {
       const existingId = await playerIdByEmail(ctx, email);
       return existingId ? { ...base, status: 'linked', playerId: existingId } : { ...base, status: 'created' };
     }
-    const { player, created } = await findOrCreateGlobalPlayer(ctx, { firstName, lastName, email, phone: row.phone, skillLevel: row.skillLevel }, actorId);
-    const decorate = await prepareClaims(ctx, orgId, { entityType: 'player', entityId: player.id }, [ref]);
-    const tx = transaction(ctx.deps.table).conditionCheck(keys.globalPlayer(player.id), { condition: 'attribute_exists(PK)' });
+    const found = await findOrCreateGlobalPlayer(ctx, { firstName, lastName, email, phone: row.phone, skillLevel: row.skillLevel }, actorId);
+    const decorate = await prepareClaims(ctx, orgId, { entityType: 'player', entityId: found.player.id }, [ref]);
+    const tx = transaction(ctx.deps.table).conditionCheck(keys.globalPlayer(found.player.id), { condition: 'attribute_exists(PK)' });
     decorate(tx);
     await tx.commit();
-    return { ...base, status: created ? 'created' : 'linked', playerId: player.id };
+    return { ...base, status: found.created ? 'created' : 'linked', playerId: found.player.id };
   };
 
-  for (const [index, row] of input.players.entries()) {
-    let rowResult: RowResult;
+  const results = await mapLimited(rows, UPSERT_CONCURRENCY, async (row, index): Promise<RowResult> => {
     try {
-      rowResult = await runRow(row, index);
+      return await runRow(row, index);
     } catch (err) {
       if (!(err instanceof ApiError)) throw err;
-      rowResult = { index, externalId: row.externalRef.externalId, status: 'failed', code: err.code, detail: err.detail ?? err.message };
+      return { index, externalId: row.externalRef.externalId, status: 'failed', code: err.code, detail: err.detail ?? err.message };
     }
-    result.results.push(rowResult);
-    result[rowResult.status] += 1;
-  }
+  });
+  const result: Result = { dryRun, created: 0, linked: 0, updated: 0, unchanged: 0, failed: 0, results };
+  for (const r of results) result[r.status] += 1;
 
   if (!dryRun) {
     await transaction(ctx.deps.table)
@@ -101,17 +148,3 @@ export default defineHandler('upsertOrgPlayers', async (ctx) => {
   }
   return json(200, result);
 });
-
-/** Points a player claim at the survivor of a merge (the claimed id was merged away). */
-const claimRepoint = (orgId: string, ref: Schema<'ExternalRef'>, playerId: string, now: string): Parameters<ReturnType<typeof transaction>['put']> => [
-  {
-    ...keys.externalRef(orgId, 'player', ref.system, ref.externalId),
-    type: 'ExternalRefClaim',
-    orgId,
-    system: ref.system,
-    externalId: ref.externalId,
-    entityType: 'player',
-    entityId: playerId,
-    claimedAt: now,
-  },
-];
