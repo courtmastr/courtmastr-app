@@ -1,6 +1,7 @@
 // POST /tournaments/{tournamentId}/self-registrations (O19: sign-in required). The registrant is the caller's own
 // global player (linked, or created from their verified email); status is server-set from requireApproval
 // (SEC-12); a SELFREG claim per category and player makes a double registration impossible, even concurrently.
+// The claim passes to a new registration once its registration is withdrawn, rejected or deleted.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { keys } from '../../data/keys';
@@ -16,6 +17,8 @@ import { findOrCreateGlobalPlayer } from '../../workspace/global-players';
 import { registrationView } from '../../workspace/registrations';
 
 const OPEN_STATES = new Set(['REG_OPEN']);
+/** Registration states that no longer hold the player's self-registration claim in the category (B-06). */
+const RELEASED_STATES = new Set(['withdrawn', 'rejected']);
 
 export default defineHandler('selfRegister', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
@@ -85,11 +88,27 @@ export default defineHandler('selfRegister', async (ctx) => {
     createdAt: now,
     ver: 1,
   };
+  // B-06: a claim whose registration was withdrawn, rejected or deleted is taken over, atomically: the claim must
+  // still point at that registration, and the registration must be unchanged (same version) or still gone.
+  const alreadyRegistered = (): Error => errors.conflict('ALREADY_REGISTERED', 'You are already registered in this category.');
+  const claimKey = { PK: keys.tournamentPartition(tournamentId), SK: `SELFREG#${category.id}#${global.id}` };
+  const claim = await ctx.deps.table.get(claimKey, { consistent: true });
+  const claimedId = typeof claim?.registrationId === 'string' ? claim.registrationId : null;
+  if (claim && !claimedId) throw alreadyRegistered();
+  const claimed = claimedId ? await ctx.deps.repos.registrations.get(tournamentId, claimedId) : null;
+  if (claimed && !RELEASED_STATES.has(claimed.status)) throw alreadyRegistered();
   writes.push((tx) => tx.put(
-    { PK: keys.tournamentPartition(tournamentId), SK: `SELFREG#${category.id}#${global.id}`, type: 'SelfRegistrationClaim', registrationId: record.id, userId, createdAt: now },
-    { condition: 'attribute_not_exists(PK)' },
-    () => errors.conflict('ALREADY_REGISTERED', 'You are already registered in this category.'),
+    { ...claimKey, type: 'SelfRegistrationClaim', registrationId: record.id, userId, createdAt: now },
+    claimedId ? { condition: '#reg = :prev', names: { '#reg': 'registrationId' }, values: { ':prev': claimedId } } : { condition: 'attribute_not_exists(PK)' },
+    alreadyRegistered,
   ));
+  if (claimedId) {
+    writes.push((tx) => tx.conditionCheck(
+      keys.registration(tournamentId, claimedId),
+      claimed ? { condition: '#ver = :ver', names: { '#ver': 'ver' }, values: { ':ver': claimed.ver } } : { condition: 'attribute_not_exists(PK)' },
+      alreadyRegistered,
+    ));
+  }
   writes.push((tx) => tx.put(tournamentAudit(ctx, tournamentId, { action: 'registration_create', entityType: 'registration', entityId: record.id, description: `Self-registration in ${category.name}` })));
   const response = json(201, registrationView(record, null), { etag: etag(record.ver), location: `/v1/tournaments/${tournamentId}/registrations/${record.id}` });
   writes.push(withIdempotency(ctx, response));

@@ -363,6 +363,25 @@ describe('submitScoreEvents (offline outbox replay)', () => {
     expect(afterFinal[0]).toMatchObject({ status: 'rejected', code: 'MATCH_FINAL' });
   });
 
+  it('B-09: a retried full batch reports its own applied events as duplicates, and a foreign event at a used sequence stays stale', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0, gamesPerMatch: 1, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 } })).id;
+    const { semi1 } = await semis(t);
+    expectStatus(await assign(semi1.id, await newCourt(t), { t }), 200);
+    // A full 50-event outbox: start, then 49 points alternating sides so no game ends.
+    const batch = [event(semi1.id, 1, 'start'), ...Array.from({ length: 49 }, (_v, i) => pointEvent(semi1.id, i + 2, i % 2 === 0 ? 'participant1' : 'participant2'))];
+    const first = expectStatus(await submit(owner.token, batch, t), 200).body.results;
+    expect(first.every((r) => r.status === 'applied')).toBe(true);
+
+    // The response was lost; the device retries the same events under a new Idempotency-Key.
+    const retry = expectStatus(await submit(owner.token, batch, t), 200).body.results;
+    expect(retry.map((r) => r.status)).toEqual(batch.map(() => 'duplicate'));
+    const foreign = expectStatus(await submit(owner.token, [pointEvent(semi1.id, 2)], t), 200).body.results;
+    expect(foreign[0]).toMatchObject({ status: 'stale', code: 'SEQ_CONFLICT' });
+    const ms = await getMatch(h, owner, t, semi1.id);
+    expect(ms.lastSeq).toBe(50);
+    expect(ms.scores[0]).toMatchObject({ score1: 25, score2: 24 });
+  });
+
   it('authorizes each event as its command: a volunteer scorekeeper cannot record a walkover', async () => {
     const vol = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0, gamesPerMatch: 1, pointsToWin: 5, mustWinBy: 1, maxPoints: 5 } })).id;
     const { semi1, semi2 } = await semis(vol);
