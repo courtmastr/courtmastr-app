@@ -52,6 +52,7 @@ Get one: `aws ssm get-parameter --with-decryption --name /courtmastr/staging/dem
 Volunteer PINs (no account needed) for each live tournament:
 `/courtmastr/staging/demo/<club>-scorekeeper-pin` and `/courtmastr/staging/demo/<club>-checkin-pin`.
 Use them on `/tournaments/<id>/scoring-access` and `/tournaments/<id>/checkin-access`.
+Each re-seed rotates these PINs (section 4): fetch them again from SSM after a re-seed.
 
 **Suggested split for a group session:** one tester per club owner, one per scorekeeper, one outsider.
 Nobody shares a login. Then concurrent tests are real.
@@ -119,6 +120,8 @@ Expected "denied" means 403 or 404 from the API, or no data in the UI.
 
 Re-seed: add the `seed-staging-demo` label to the staging PR.
 The run seeds, keeps existing passwords, then runs the `demo-multiclub` checks.
+Volunteer PINs are not kept: every re-seed sets new ones for each live tournament, so read the current PINs
+from SSM (`/courtmastr/staging/demo/<club>-scorekeeper-pin` and `<club>-checkin-pin`, see section 2) after each run.
 Existing tournaments are kept, so live matches keep any scores testers added.
 
 To reset one tournament: delete it in the app as the club owner, then re-run the seed.

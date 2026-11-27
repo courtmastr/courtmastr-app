@@ -6959,3 +6959,65 @@ grep -rn -B10 "reset\.matchResults(" services/api/src | grep -E "reset\.matchRes
 # Breadth-first downstream lists reversed as a reset order.
 grep -rn "collectDownstreamMatchIds" services/api/src
 ```
+
+---
+
+### CP-154: Do Not Show Counts Over a List the Current Session Cannot Load
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | Staging test run: the check-in desk in volunteer PIN mode showed "0/0 checked in · 0%" and "0 no-show" on a live tournament. A volunteer session may not list registrations (SEC-08, CP-131), so the roster store stays empty and every count computed from it reads zero |
+| **Severity** | Medium (a live desk looked like nobody had registered) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<v-chip>{{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%</v-chip>
+<!-- stats come from registrationStore.registrations, which is empty for a volunteer session -->
+```
+
+**Correct Pattern (✅):**
+```vue
+<template v-if="!isVolunteerDesk">
+  <v-chip data-testid="checkin-rate">{{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%</v-chip>
+</template>
+```
+
+**Rule:** A total, rate or count is shown only when the session can load the list it is computed from. When it cannot, hide the figure instead of showing zeros (an empty list is not "none").
+
+**Detection:**
+```bash
+# Views that run under a volunteer session: review each count/rate they render.
+grep -rln "isVolunteerDesk\|!authStore.isAuthenticated" src/features --include=*.vue | xargs grep -n "stats\.\|\.length }}"
+```
+
+---
+
+### CP-155: Never Show a Raw Id as a Display Name Fallback
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | Staging test run: the volunteer PIN page's top bar showed "Tournament 01M8F0…" before sign-in, because `VolunteerLayout` fell back to `` `Tournament ${routeTournamentId}` `` when no tournament was loaded |
+| **Severity** | Low (cosmetic, but the first thing a volunteer sees) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+return routeTournamentId ? `Tournament ${routeTournamentId}` : 'Tournament';
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Use a name the page may read without a token (the public read model), else a neutral title.
+if (publicName.value?.tournamentId === routeTournamentId) return publicName.value.name;
+return route.meta.volunteerAccessPage ? 'Volunteer sign-in' : 'Tournament';
+```
+
+**Rule:** Ids are for URLs and logs. A label shown to people uses the entity's name from a source the current session may read, or a neutral word, never the id.
+
+**Detection:**
+```bash
+grep -rnE '`(Tournament|Match|Player|Court|Category) \$\{[A-Za-z.]*[Ii]d\}`' src --include=*.vue --include=*.ts
+```
