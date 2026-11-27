@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 .terraform/
+# Lambda bundles (npm run bundle:lambdas)
+/build/lambda/
+# Terraform local-state override for the AWS bootstrap root (infra/terraform/aws/README.md)
+local_override.tf
 *.tfstate
 *.tfstate.*
 *.tfvars

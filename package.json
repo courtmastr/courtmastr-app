@@ -32,6 +32,7 @@
     "type-check": "vue-tsc --noEmit",
     "api:lint": "spectral lint api/openapi.yaml --ruleset api/.spectral.yaml --fail-severity error",
     "api:gen": "node scripts/api/generate.mjs",
+    "bundle:lambdas": "node scripts/aws/bundle-lambdas.mjs",
     "api:dev": "npm run dev -w @courtmastr/services-api",
     "api:seed": "npm run seed -w @courtmastr/services-api",
     "emulators": "npm run build --prefix functions && firebase emulators:start --project demo-courtmaster",
