@@ -1,6 +1,8 @@
 # Partner quickstart
 
-For facility and booking systems (CourtReserve first) that sync members and event rosters into CourtMastr.
+For facility, booking and middleware systems that push members and event rosters into CourtMastr. CourtReserve
+clubs connect through a CourtMastr-side connector that pulls from CourtReserve with the club's key instead
+(design: `docs/integrations/COURTRESERVE_CONNECTOR.md`); that connector uses the same rules as this API.
 
 - Reference: `https://<web app host>/developers/` (operations a partner key can call, generated from the spec)
 - Machine-readable spec: `https://<web app host>/developers/openapi.yaml`
