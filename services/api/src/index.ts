@@ -28,6 +28,6 @@ export { courtToApi } from './matches/courts';
 export { registrationName } from './workspace/stats';
 export { authenticate, bearerToken } from './middleware/authenticate';
 export { AuthzContext, authorize, resolveResource } from './middleware/authorize';
-export { LOCAL_WORKSPACE_CONFIG, liveTicketConfigFromEnv, type WorkspaceConfig } from './integrations';
+export { LOCAL_WORKSPACE_CONFIG, liveTicketConfigFromEnv, workspaceConfigFromEnv, type WorkspaceConfig } from './integrations';
 export * from './realtime/live-ticket';
 export * from './realtime/visibility';

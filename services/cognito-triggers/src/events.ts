@@ -34,4 +34,32 @@ export interface UserMigrationEvent extends TriggerEventBase<'UserMigration_Auth
   };
 }
 
+/** Pre Token Generation, event version 2 (V2_0 trigger config; needs the Essentials tier for access token claims). */
+export interface PreTokenGenerationV2Event
+  extends TriggerEventBase<
+    | 'TokenGeneration_HostedAuth'
+    | 'TokenGeneration_Authentication'
+    | 'TokenGeneration_NewPasswordChallenge'
+    | 'TokenGeneration_AuthenticateDevice'
+    | 'TokenGeneration_RefreshTokens'
+  > {
+  readonly request: {
+    readonly userAttributes: UserAttributes;
+    readonly groupConfiguration?: { readonly groupsToOverride?: readonly string[] };
+    readonly scopes?: readonly string[];
+    readonly clientMetadata?: UserAttributes;
+  };
+  response: {
+    claimsAndScopeOverrideDetails?: {
+      idTokenGeneration?: { claimsToAddOrOverride?: Record<string, string>; claimsToSuppress?: string[] };
+      accessTokenGeneration?: {
+        claimsToAddOrOverride?: Record<string, string>;
+        claimsToSuppress?: string[];
+        scopesToAdd?: string[];
+        scopesToSuppress?: string[];
+      };
+    } | null;
+  };
+}
+
 export const isTrue = (value: string | undefined): boolean => value === 'true';

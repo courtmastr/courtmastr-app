@@ -9,11 +9,12 @@ import {
   ulidSource,
   CognitoIdentityDirectory,
 } from '@courtmastr/services-api';
-import type { PostConfirmationEvent, PreSignUpEvent, UserMigrationEvent } from './events';
+import type { PostConfirmationEvent, PreSignUpEvent, PreTokenGenerationV2Event, UserMigrationEvent } from './events';
 import { RestFirebaseAuthVerifier } from './firebase-auth';
 import { createMigrateUserHandler } from './migrate-user';
 import { createPostConfirmationHandler } from './post-confirmation';
 import { createPreSignUpHandler } from './pre-signup';
+import { preTokenGeneration } from './pre-token-generation';
 
 const required = (name: string): string => {
   const value = process.env[name];
@@ -48,3 +49,6 @@ export const migrateUserHandler = (event: UserMigrationEvent): Promise<UserMigra
   migrateUser ??= createMigrateUserHandler({ firebase: new RestFirebaseAuthVerifier(required('FIREBASE_WEB_API_KEY')), logger: createLogger() });
   return migrateUser(event);
 };
+
+/** Pre Token Generation (V2_0): custom:uid and the verified email in the access token. No I/O. */
+export const preTokenGenerationHandler = async (event: PreTokenGenerationV2Event): Promise<PreTokenGenerationV2Event> => preTokenGeneration(event);

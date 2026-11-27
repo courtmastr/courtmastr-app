@@ -278,3 +278,31 @@ export const liveTicketConfigFromEnv = (env: NodeJS.ProcessEnv): Pick<WorkspaceC
   publicWsEnabled: env.PUBLIC_WS_ENABLED === '1' || env.PUBLIC_WS_ENABLED === 'true',
   wsUrl: env.WS_URL ?? LOCAL_WORKSPACE_CONFIG.wsUrl,
 });
+
+const csv = (value: string | undefined): string[] =>
+  (value ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0);
+
+/**
+ * Deployed configuration (Terraform sets these on every API function): APP_ORIGINS (comma-separated https origins),
+ * PUBLIC_BASE_URL, ASSET_BASE_URL, WS_URL, PUBLIC_WS_ENABLED. Throws when one is missing, so a deployed function never
+ * falls back to the localhost values of LOCAL_WORKSPACE_CONFIG.
+ */
+export const workspaceConfigFromEnv = (env: NodeJS.ProcessEnv): WorkspaceConfig => {
+  const need = (name: string): string => {
+    const value = env[name]?.trim();
+    if (!value) throw new Error(`Missing environment variable ${name}`);
+    return value.replace(/\/$/, '');
+  };
+  const appOrigins = csv(env.APP_ORIGINS);
+  if (appOrigins.length === 0) throw new Error('Missing environment variable APP_ORIGINS');
+  return {
+    appOrigins,
+    publicBaseUrl: need('PUBLIC_BASE_URL'),
+    assetBaseUrl: need('ASSET_BASE_URL'),
+    publicWsEnabled: liveTicketConfigFromEnv(env).publicWsEnabled,
+    wsUrl: need('WS_URL'),
+  };
+};

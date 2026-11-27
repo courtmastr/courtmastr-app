@@ -15,11 +15,13 @@ import {
   type IdentityDirectory,
 } from '@courtmastr/services-api';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { PostConfirmationEvent, PreSignUpEvent, UserMigrationEvent } from '../src/events';
+import type { PostConfirmationEvent, PreSignUpEvent, PreTokenGenerationV2Event, UserMigrationEvent } from '../src/events';
 import { FirebaseLookupUnsupported, InMemoryFirebaseAuth, RestFirebaseAuthVerifier } from '../src/firebase-auth';
 import { createMigrateUserHandler, MigrationRejected } from '../src/migrate-user';
 import { createPostConfirmationHandler, displayNameFrom, ensureProfile } from '../src/post-confirmation';
 import { createPreSignUpHandler, linkExternalUser } from '../src/pre-signup';
+import { accessTokenClaims, preTokenGeneration } from '../src/pre-token-generation';
+import { preTokenGenerationHandler } from '../src/lambda';
 
 const base = { version: '1', region: 'eu-west-1', userPoolId: 'eu-west-1_test', callerContext: { awsSdkVersion: 'x', clientId: 'client' } };
 
@@ -235,5 +237,32 @@ describe('RestFirebaseAuthVerifier', () => {
     const tooMany = new RestFirebaseAuthVerifier('k', async () => respond(400, { error: { message: 'TOO_MANY_ATTEMPTS_TRY_LATER' } }));
     await expect(tooMany.verifyPassword('p@example.test', 'pw')).rejects.toThrow(/TOO_MANY/);
     expect(() => new RestFirebaseAuthVerifier('')).toThrow();
+  });
+});
+
+describe('Pre Token Generation: custom:uid and only a verified email', () => {
+  const tokenEvent = (attributes: Record<string, string>): PreTokenGenerationV2Event => ({
+    ...base,
+    version: '2',
+    triggerSource: 'TokenGeneration_Authentication',
+    userName: 'native-user',
+    request: { userAttributes: attributes, groupConfiguration: { groupsToOverride: ['admin'] }, scopes: ['openid'] },
+    response: { claimsAndScopeOverrideDetails: null },
+  });
+
+  it('adds custom:uid and the email when Cognito reports it verified', async () => {
+    const event = await preTokenGenerationHandler(tokenEvent({ sub: 's', email: 'ana@example.test', email_verified: 'true', 'custom:uid': 'legacy-uid' }));
+    expect(event.response.claimsAndScopeOverrideDetails).toEqual({
+      accessTokenGeneration: { claimsToAddOrOverride: { 'custom:uid': 'legacy-uid', email: 'ana@example.test' }, claimsToSuppress: [] },
+    });
+  });
+
+  it('never puts an unverified or missing email into the token, and leaves groups to Cognito', () => {
+    expect(accessTokenClaims({ email: 'ana@example.test', email_verified: 'false' })).toEqual({});
+    expect(accessTokenClaims({ email: 'ana@example.test' })).toEqual({});
+    expect(accessTokenClaims({ email_verified: 'true', 'custom:uid': 'u1' })).toEqual({ 'custom:uid': 'u1' });
+    const event = preTokenGeneration(tokenEvent({ email: 'ana@example.test', email_verified: 'false' }));
+    expect(event.response.claimsAndScopeOverrideDetails?.accessTokenGeneration).toEqual({ claimsToAddOrOverride: {}, claimsToSuppress: ['email'] });
+    expect(event.response.claimsAndScopeOverrideDetails).not.toHaveProperty('groupOverrideDetails');
   });
 });
