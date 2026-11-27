@@ -88,7 +88,7 @@ export const listCourtBlocks = async (ctx: RequestContext, tournamentId: string,
   const close = (b: { courtId: string; first: string; start: number; end: number; count: number }): void => {
     const refs = courts.get(b.courtId)?.externalRefs;
     blocks.push({
-      id: `${b.courtId}@${b.first}`,
+      blockKey: `${b.courtId}@${b.first}`,
       courtId: b.courtId,
       ...(refs && refs.length > 0 ? { courtExternalRefs: refs.map((r) => ({ system: r.system, externalId: r.externalId })) } : {}),
       startAt: new Date(b.start - options.padMinutes * minute).toISOString(),

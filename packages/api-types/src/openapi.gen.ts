@@ -495,7 +495,7 @@ export interface paths {
         };
         /**
          * Poll an organization's change feed
-         * @description The org change feed (ARCH-09). One event per change to a tournament, category, court, registration, match or schedule entry of the organization's tournaments, including deletes, oldest first, kept 30 days. Poll with the `nextCursor` of the previous page as `after`; an empty page still returns a cursor to keep. Events appear a few seconds after the change (the feed only hands out settled events, so a cursor never skips a late write). An event names the record; read the record for its current state. The same change can appear twice; dedupe on `id`.
+         * @description The org change feed (ARCH-09). One event per change to a tournament, category, court, registration, match or schedule entry of the organization's tournaments, including deletes, oldest first, kept 30 days. Poll with the `nextCursor` of the previous page as `after`; an empty page still returns a cursor to keep. Events appear a few seconds after the change (the feed only hands out settled events, so a cursor never skips a late write). An event names the record; read the record for its current state. The same change can appear twice; dedupe on `eventKey`.
          */
         get: operations["listOrgEvents"];
         put?: never;
@@ -2062,7 +2062,7 @@ export interface paths {
         };
         /**
          * Court time to hold in the facility calendar
-         * @description Coarse court blocks derived from the published schedule (ARCH-10), for a facility system to reserve its courts. Matches on one court that are less than `mergeGapMinutes` apart form one block, padded by `padMinutes` on both ends; a match without a planned court holds every court of the tournament. A block's `id` is the court and its first planned start, so a schedule change shows up as new, moved or vanished blocks; the connector creates, moves or cancels its reservations to match. Each block carries the court's external IDs.
+         * @description Coarse court blocks derived from the published schedule (ARCH-10), for a facility system to reserve its courts. Matches on one court that are less than `mergeGapMinutes` apart form one block, padded by `padMinutes` on both ends; a match without a planned court holds every court of the tournament. A block's `blockKey` is the court and its first planned start, so a schedule change shows up as new, moved or vanished blocks; the connector creates, moves or cancels its reservations to match. Each block carries the court's external IDs.
          */
         get: operations["listCourtBlocks"];
         put?: never;
@@ -2905,7 +2905,7 @@ export interface components {
         };
         CourtBlock: {
             /** @description `<courtId>@<first planned start>`. */
-            id: string;
+            blockKey: string;
             courtId: components["schemas"]["Id"];
             courtExternalRefs?: components["schemas"]["ExternalRefList"];
             /** Format: date-time */
@@ -2921,7 +2921,7 @@ export interface components {
         };
         OrgEvent: {
             /** @description Unique and ordered within the feed. */
-            id: string;
+            eventKey: string;
             /** @description `<entityType>.<created|updated|deleted>`, for example `registration.updated`. */
             type: string;
             entityType: string;

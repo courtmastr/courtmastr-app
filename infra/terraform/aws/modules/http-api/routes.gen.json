@@ -113,7 +113,7 @@
     },
     "scheduling": {
       "tag": "Scheduling",
-      "operations": 12,
+      "operations": 13,
       "volunteerSession": false
     },
     "standings": {
@@ -577,6 +577,12 @@
     "GET /tournaments/{tournamentId}/categories/{categoryId}/standings": {
       "operationId": "getCategoryStandings",
       "function": "standings",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/court-blocks": {
+      "operationId": "listCourtBlocks",
+      "function": "scheduling",
       "authorizer": "lambda",
       "publicWrite": false
     },

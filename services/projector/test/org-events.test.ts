@@ -64,7 +64,7 @@ describe('org change feed (ARCH-09)', () => {
     await writeOrgEvents(table, batch, now);
 
     const path = `/v1/orgs/${orgId}/events`;
-    const first = await h.call<{ items: { id: string; type: string; entityId: string }[]; nextCursor: string }>('GET', `${path}?limit=2`, { token: read.token });
+    const first = await h.call<{ items: { eventKey: string; type: string; entityId: string }[]; nextCursor: string }>('GET', `${path}?limit=2`, { token: read.token });
     expect(first.status).toBe(200);
     expect(first.body.items.map((e) => [e.type, e.entityId])).toEqual([
       ['registration.created', 'regA'],

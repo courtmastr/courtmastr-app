@@ -35,7 +35,7 @@ export default defineHandler('listOrgEvents', async (ctx) => {
   const lastRead = page.lastKey ? String(page.lastKey.SK) : settled;
   const result: Schema<'OrgEventPage'> = {
     items: items.map((item) => ({
-      id: String(item.SK),
+      eventKey: String(item.SK),
       type: String(item.eventType),
       entityType: String(item.entityType),
       entityId: String(item.entityId),

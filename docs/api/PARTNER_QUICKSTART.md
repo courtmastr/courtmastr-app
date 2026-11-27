@@ -120,12 +120,12 @@ Diff the blocks on each `court.*`, `match.*` or `schedule.*` event and create, m
 
 CourtMastr webhooks are not available yet. Poll the org change feed instead: one call returns every change to the
 organization's tournaments, categories, courts, registrations, matches and schedule, deletes included, oldest
-first. Keep `nextCursor` and pass it as `after` next time; dedupe on `id`. Events are kept 30 days and appear a few
+first. Keep `nextCursor` and pass it as `after` next time; dedupe on `eventKey`. Events are kept 30 days and appear a few
 seconds after the change.
 
 ```bash
 curl -s "$CM/orgs/$ORG/events?after=$CURSOR&limit=100" -H "Authorization: Bearer $KEY"
-# {"items":[{"id":"...","type":"registration.updated","entityType":"registration","entityId":"01J...","tournamentId":"01J...","at":"..."}],"nextCursor":"..."}
+# {"items":[{"eventKey":"...","type":"registration.updated","entityType":"registration","entityId":"01J...","tournamentId":"01J...","at":"..."}],"nextCursor":"..."}
 ```
 
 Then read only what changed. Without the feed:

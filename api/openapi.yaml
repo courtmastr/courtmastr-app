@@ -1568,7 +1568,7 @@ paths:
         schedule entry of the organization's tournaments, including deletes, oldest first, kept 30 days. Poll with the
         `nextCursor` of the previous page as `after`; an empty page still returns a cursor to keep. Events appear a few seconds
         after the change (the feed only hands out settled events, so a cursor never skips a late write). An event names the
-        record; read the record for its current state. The same change can appear twice; dedupe on `id`.
+        record; read the record for its current state. The same change can appear twice; dedupe on `eventKey`.
       tags:
       - Organizations
       security:
@@ -7168,7 +7168,7 @@ paths:
       summary: Court time to hold in the facility calendar
       description: Coarse court blocks derived from the published schedule (ARCH-10), for a facility system to reserve its
         courts. Matches on one court that are less than `mergeGapMinutes` apart form one block, padded by `padMinutes` on both
-        ends; a match without a planned court holds every court of the tournament. A block's `id` is the court and its first
+        ends; a match without a planned court holds every court of the tournament. A block's `blockKey` is the court and its first
         planned start, so a schedule change shows up as new, moved or vanished
         blocks; the connector creates, moves or cancels its reservations to match. Each block carries the court's external IDs.
       tags:
@@ -9976,13 +9976,13 @@ components:
     CourtBlock:
       type: object
       required:
-      - id
+      - blockKey
       - courtId
       - startAt
       - endAt
       - matchCount
       properties:
-        id:
+        blockKey:
           type: string
           description: '`<courtId>@<first planned start>`.'
         courtId:
@@ -10018,14 +10018,14 @@ components:
     OrgEvent:
       type: object
       required:
-      - id
+      - eventKey
       - type
       - entityType
       - entityId
       - tournamentId
       - at
       properties:
-        id:
+        eventKey:
           type: string
           description: Unique and ordered within the feed.
         type:
