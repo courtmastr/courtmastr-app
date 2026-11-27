@@ -64,6 +64,8 @@ const REGISTRATION_FIELDS = [
   'status',
   'paymentStatus',
   'paymentNote',
+  'payment',
+  'externalRefs',
   'seed',
   'bibNumber',
   'registeredBy',

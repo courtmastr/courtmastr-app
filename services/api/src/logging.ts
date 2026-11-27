@@ -22,6 +22,8 @@ const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/g;
 const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
 const VOLUNTEER_TOKEN = /\bcmv1~[A-Za-z0-9_~-]+/g;
+/** Partner API keys (`cmk_<credentialId>.<secret>`); a truncated key is masked too. */
+const PARTNER_KEY = /\bcmk_[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?/g;
 
 const isSensitiveKey = (key: string): boolean => {
   const normalized = key.toLowerCase().replace(/[-_]/g, '');
@@ -30,7 +32,7 @@ const isSensitiveKey = (key: string): boolean => {
 
 /** Masks emails and credentials inside free text (error messages, client reports). */
 export const redactText = (text: string): string =>
-  text.replace(BEARER, '$1 [REDACTED]').replace(JWT, '[jwt]').replace(VOLUNTEER_TOKEN, '[volunteer-token]').replace(EMAIL, '[email]');
+  text.replace(BEARER, '$1 [REDACTED]').replace(JWT, '[jwt]').replace(VOLUNTEER_TOKEN, '[volunteer-token]').replace(PARTNER_KEY, '[partner-key]').replace(EMAIL, '[email]');
 
 const MAX_DEPTH = 6;
 

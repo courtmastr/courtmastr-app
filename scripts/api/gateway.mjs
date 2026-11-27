@@ -7,10 +7,15 @@ import { tagFolder } from './routes.mjs';
 
 const SAFE_SEGMENT = '^[A-Za-z0-9_-]{1,64}$';
 
-/** none: public (`security: []`); jwt: the built-in Cognito JWT authorizer; lambda: the volunteer REQUEST authorizer. */
+/**
+ * none: public (`security: []`); jwt: the built-in Cognito JWT authorizer; lambda: the REQUEST authorizer, for every
+ * route that also accepts a volunteer session or a partner API key (the JWT authorizer would refuse both).
+ */
+const LAMBDA_SCHEMES = ['volunteerSession', 'partnerKey'];
+const accepts = (security, scheme) => security.some((requirement) => requirement.includes(scheme));
 const authorizerOf = (security) => {
   if (security.length === 0) return 'none';
-  if (security.some((requirement) => requirement.includes('volunteerSession'))) return 'lambda';
+  if (LAMBDA_SCHEMES.some((scheme) => accepts(security, scheme))) return 'lambda';
   return 'jwt';
 };
 
@@ -30,7 +35,8 @@ export const renderGatewayRoutes = (operations, readModels, defaultSecurity) => 
     const authorizer = authorizerOf(security);
     functions[fn] ??= { tag, operations: 0, volunteerSession: false };
     functions[fn].operations += 1;
-    if (authorizer === 'lambda') functions[fn].volunteerSession = true;
+    // Only volunteer tokens need the session signing key; a partner key is checked against the table alone.
+    if (accepts(security, 'volunteerSession')) functions[fn].volunteerSession = true;
     routes[`${method.toUpperCase()} ${routePath}`] = {
       operationId: operation.operationId,
       function: fn,

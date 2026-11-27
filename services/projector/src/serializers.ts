@@ -386,7 +386,13 @@ const championOf = (index: ProjectionIndex, scope: Scope): { champion: string | 
   if (elimination.length > 0) {
     const finals = elimination.filter((ms) => ms.bracket === 'finals');
     const pool = finals.length > 0 ? finals : elimination.filter((ms) => ms.bracket !== 'losers');
-    const last = [...pool].sort((a, b) => b.round - a.round || b.matchNumber - a.matchNumber)[0];
+    let last = [...pool].sort((a, b) => b.round - a.round || b.matchNumber - a.matchNumber)[0];
+    // Double grand final (B-02): the reset (GF2) decides only when the losers-bracket champion won GF1
+    // (brackets-manager getGrandFinalDecisiveMatch); when the winners-bracket champion (participant 1) won GF1, GF1 decides.
+    const grandFinal1 = finals.length > 1 ? [...finals].sort((a, b) => a.round - b.round || a.matchNumber - b.matchNumber)[0] : undefined;
+    if (grandFinal1 && (grandFinal1.status === 'completed' || grandFinal1.status === 'walkover') && grandFinal1.winnerId !== null && grandFinal1.winnerId === grandFinal1.participant1Id) {
+      last = grandFinal1;
+    }
     if (!last || !last.winnerId || (last.status !== 'completed' && last.status !== 'walkover')) return { champion: null, runnerUp: null };
     const loser = last.winnerId === last.participant1Id ? last.participant2Id : last.participant1Id;
     return { champion: displayName(index, last.winnerId), runnerUp: loser ? displayName(index, loser) : null };

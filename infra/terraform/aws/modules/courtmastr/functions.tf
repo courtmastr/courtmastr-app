@@ -253,6 +253,13 @@ module "projector" {
   }
   policy_statements = [
     { sid = "TableRead", actions = local.ddb_read, resources = local.table_arns },
+    # The org change feed (ARCH-09): the projector writes OrgEvent items, and only in ORG#<o>#EVT partitions.
+    {
+      sid        = "OrgEventsWrite"
+      actions    = ["dynamodb:BatchWriteItem", "dynamodb:PutItem"]
+      resources  = [module.table.arn]
+      conditions = [{ test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = ["ORG#*#EVT"] }]
+    },
     { sid = "PublicReadModels", actions = ["s3:PutObject"], resources = ["${module.public_bucket.arn}/public/*"] },
   ]
   log_retention_days     = var.log_retention_days

@@ -56,6 +56,7 @@ export const tournamentToApi = (t: TournamentRecord): Tournament =>
     sponsors: t.sponsors ? [...t.sponsors].sort((a, b) => a.displayOrder - b.displayOrder).map(sponsorToApi) : undefined,
     slug: t.slug,
     publicSnapshot: t.publicSnapshot === undefined ? undefined : t.publicSnapshot ? defined({ pushedAt: t.publicSnapshot.pushedAt, pushedBy: t.publicSnapshot.pushedBy, storageUrl: t.publicSnapshot.storageUrl }) : null,
+    externalRefs: t.externalRefs?.length ? [...t.externalRefs] : undefined,
     version: t.ver,
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,

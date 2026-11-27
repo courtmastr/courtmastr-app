@@ -13,6 +13,7 @@ import type { MetricsSink } from './metrics';
 import type { AuthzContext } from './middleware/authorize';
 import type { IdempotencyHandle } from './middleware/idempotency';
 import type { MembershipCache } from './middleware/membership-cache';
+import type { PartnerCredentials, PartnerKeyVerifier } from './partner/credentials';
 import type { SecretProvider } from './secrets';
 import type { PinHasher } from './volunteer/pin';
 import type { VolunteerSessions } from './volunteer/sessions';
@@ -27,6 +28,10 @@ export interface AppDeps {
   readonly metrics: MetricsSink;
   readonly accessTokens: AccessTokenVerifier;
   readonly volunteerTokens: VolunteerTokenVerifier;
+  /** Verifies partner API keys (`cmk_...`, INT-01): one consistent read per request, never cached. */
+  readonly partnerKeys: PartnerKeyVerifier;
+  /** Partner credential management (create, list, rotate, revoke). */
+  readonly partnerCredentials: PartnerCredentials;
   readonly membershipCache: MembershipCache;
   /** The user directory (Cognito in AWS; in-memory locally). */
   readonly identity: IdentityDirectory;
@@ -39,6 +44,11 @@ export interface AppDeps {
    * Production uses exactly the spec's x-courtmastr-rate-limit values.
    */
   readonly rateLimitOverrides?: Partial<Record<OperationId, RateLimit | null>>;
+  /**
+   * The per-credential quota of partner keys (every partner request counts, whatever the operation). Unset: the
+   * default PARTNER_RATE_LIMIT; `null` disables it (tests only).
+   */
+  readonly partnerRateLimit?: RateLimit | null;
   /** Salt for hashing source IPs in rate-limit subjects. */
   readonly ipHashSalt: string;
   /** The private uploads bucket (presigned PUT, validation on complete). */

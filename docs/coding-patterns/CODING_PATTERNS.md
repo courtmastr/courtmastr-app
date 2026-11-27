@@ -6721,7 +6721,7 @@ rg -n "color: #(3b82f6|8b5cf6|a78bfa|4caf50|f87171|ef4444)" src/features/public 
 
 ---
 
-### CP-136: A Background List Load Lets the Server Decide and Stays Quiet on 401/403
+### CP-140: A Background List Load Lets the Server Decide and Stays Quiet on 401/403
 
 | Field | Value |
 |-------|-------|
@@ -6769,3 +6769,41 @@ Use `TEMPLATE.md` in this directory. Every pattern needs:
 4. **Anti-Pattern** (bad code)
 5. **Correct Pattern** (good code)
 6. **Detection** (grep/script to find violations)
+
+### CP-136: An Email Is an Identity Key Only When It Is Verified
+
+**Anti-pattern:** a lookup or update that trusts any email attribute or input.
+```typescript
+const matches = (await identity.findByEmail(email)).filter((u) => u.enabled);
+```
+
+**Correct pattern:** match only verified directory emails. For a self-service change, the new address must equal the caller's verified token email. Platform admin is the only bypass. The user pool sets `attributes_require_verification_before_update = ["email"]`.
+```typescript
+const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u.emailVerified);
+```
+
+**Detection:** `grep -rn "findByEmail(" services/*/src | grep -v emailVerified`
+
+### CP-137: Bracket Record Ids Keep Their Stored Type
+
+**Anti-pattern:** `manager.update.match({ id: Number(ms.bracketMatchId) })`, `Number(stageId) === category.eliminationStageId`. Migrated brackets carry Firestore string ids, so these become NaN: "Match not found", or a silently ignored setting.
+
+**Correct pattern:** pass the record's own id (`session.bracketMatchRecordId(id)`), and compare ids as strings.
+
+**Detection:** `grep -rnE "Number\([^)]*[iI]d\)|num\(stageId\)" services/api/src/matches packages/domain/src`
+
+### CP-138: A Token Refresh Must Not Sign Out on a Transient Error
+
+**Anti-pattern:** `try { session = await refresh(rt) } catch { await signOut(); }`. Poor venue Wi-Fi then wipes the scorer's session.
+
+**Correct pattern:** sign out only on a definitive auth failure (`isDefinitiveAuthFailure(err)`). Otherwise keep the session and refresh token and retry on the next call.
+
+**Detection:** `grep -rnE "catch" -A2 src/services/auth | grep signOut`
+
+### CP-139: Precache Only What Gets Uploaded
+
+**Anti-pattern:** removing files from `dist/` after `vite build` while `sw.js` still precaches them. Workbox then fails the whole install.
+
+**Correct pattern:** exclude the files in `workbox.globIgnores` (`vite.config.ts`) and run `node scripts/aws/check-precache.mjs dist` after any post-build change to `dist/`.
+
+**Detection:** `grep -n "rm -f dist/" .github/workflows/*.yml`, then confirm each removed file is in `globIgnores`.

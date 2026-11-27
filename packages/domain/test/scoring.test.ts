@@ -7,6 +7,7 @@ import {
   getGamesNeeded,
   getPendingGameCompletion,
   getScoreInputMax,
+  resolveMatchScoringConfig,
   resolveScoringConfig,
   sanitizeScoringConfig,
   validateCompletedGameScore,
@@ -61,6 +62,14 @@ describe('sanitizeScoringConfig / resolveScoringConfig', () => {
 
   it('treats null or empty maxPoints as no cap', () => {
     expect(sanitizeScoringConfig({ maxPoints: null }).maxPoints).toBeNull();
+  });
+
+  it('applies the elimination override for a migrated (string) stage id as well as a numeric one', () => {
+    const settings = { gamesPerMatch: 3, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 };
+    const override = { eliminationScoringEnabled: true, eliminationScoringConfig: { pointsToWin: 15 } };
+    expect(resolveMatchScoringConfig(settings, { ...override, eliminationStageId: 'aB3dE5fG7hJ9kL1mN2pQ' }, 'aB3dE5fG7hJ9kL1mN2pQ').pointsToWin).toBe(15);
+    expect(resolveMatchScoringConfig(settings, { ...override, eliminationStageId: 4 }, '4').pointsToWin).toBe(15);
+    expect(resolveMatchScoringConfig(settings, { ...override, eliminationStageId: 'aB3dE5fG7hJ9kL1mN2pQ' }, 'other').pointsToWin).toBe(21);
   });
 
   it('uses the category override only when the override flag is on', () => {

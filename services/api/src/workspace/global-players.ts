@@ -22,6 +22,8 @@ export interface GlobalPlayerRecord {
   /** The normalized email the EMAIL# claim points at (server-internal; contact reads use PII#CONTACT). */
   readonly emailClaim?: string;
   readonly createdBy: string;
+  /** The org whose member sync created the player (INT-05); only that org's sync may change the names. */
+  readonly sourceOrgId?: string;
   readonly ver: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -159,6 +161,7 @@ export interface NewGlobalPlayer {
   readonly phone?: string;
   readonly skillLevel?: number;
   readonly userId?: string;
+  readonly sourceOrgId?: string;
 }
 
 /**
@@ -169,6 +172,8 @@ export const findOrCreateGlobalPlayer = async (
   ctx: RequestContext,
   input: NewGlobalPlayer,
   createdBy: string,
+  /** Adds writes to the create transaction only (not applied when an existing player is found). */
+  decorate?: (tx: Transaction, playerId: string) => void,
 ): Promise<{ player: GlobalPlayerRecord; created: boolean }> => {
   const normalized = claimableEmail(input.email);
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -192,6 +197,7 @@ export const findOrCreateGlobalPlayer = async (
       identityStatus: 'active',
       emailClaim: normalized,
       createdBy,
+      ...(input.sourceOrgId ? { sourceOrgId: input.sourceOrgId } : {}),
       ver: 1,
       createdAt: now,
       updatedAt: now,
@@ -223,6 +229,7 @@ export const findOrCreateGlobalPlayer = async (
         playerId: record.id,
         linkedAt: now,
       });
+    decorate?.(tx, record.id);
     try {
       await tx.commit();
       return { player: record, created: true };
@@ -232,6 +239,47 @@ export const findOrCreateGlobalPlayer = async (
     }
   }
   throw errors.conflict('EMAIL_CLAIM_CONTENDED', 'The email is being claimed concurrently; retry.');
+};
+
+/**
+ * Creates a player that holds no EMAIL# claim (ARCH-05): a facility member with no email, or one whose email already
+ * names another member of this org's sync (family accounts). The contact keeps the email for organizers.
+ */
+export const createUnclaimedGlobalPlayer = async (
+  ctx: RequestContext,
+  input: Omit<NewGlobalPlayer, 'email' | 'userId'> & { readonly email?: string },
+  createdBy: string,
+  decorate: (tx: Transaction, playerId: string) => void,
+): Promise<GlobalPlayerRecord> => {
+  const now = ctx.now.toISOString();
+  const record: GlobalPlayerRecord = {
+    id: ctx.deps.ids.next(),
+    firstName: input.firstName.trim(),
+    lastName: input.lastName.trim(),
+    ...(input.skillLevel !== undefined ? { skillLevel: input.skillLevel } : {}),
+    userId: null,
+    isActive: true,
+    isVerified: false,
+    identityStatus: 'active',
+    createdBy,
+    ...(input.sourceOrgId ? { sourceOrgId: input.sourceOrgId } : {}),
+    ver: 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const tx = transaction(ctx.deps.table).put(profileItem(record), { condition: 'attribute_not_exists(PK)' });
+  if (input.email || input.phone) {
+    tx.put({
+      ...keys.globalPlayerContact(record.id),
+      type: 'GlobalPlayerContact',
+      playerId: record.id,
+      ...(input.email ? { email: normalizeEmailAddress(input.email) } : {}),
+      ...(input.phone ? { phone: input.phone } : {}),
+    });
+  }
+  decorate(tx, record.id);
+  await tx.commit();
+  return record;
 };
 
 /** Directory search on GSI3 (AP16): only the projected names and identity flags can come back (SEC-09). */

@@ -220,3 +220,9 @@ export const mutateItem = async <R extends { ver: number }>(
     await tx.commit();
     return { next, response };
   });
+
+/** The org a record's external IDs are scoped to; an org-less legacy tournament cannot carry external IDs (INT-03). */
+export const orgRequiredForRefs = (orgId: string | undefined | null): string => {
+  if (!orgId) throw errors.unprocessable('ORG_REQUIRED', 'External IDs need a tournament that belongs to an organization.');
+  return orgId;
+};

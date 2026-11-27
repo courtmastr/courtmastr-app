@@ -145,6 +145,55 @@ describe('CognitoAuthProvider', () => {
     expect(await tokenStore.load()).toBeNull();
   });
 
+  it('keeps the session and refresh token when a token refresh fails on the network (C-03)', async () => {
+    let nowMs = 0;
+    const tokenStore = createMemoryRefreshTokenStore();
+    sdk.authenticate.mockImplementation((_u, _p, cb) => cb.onSuccess(fakeSession({ access: 'access-1', exp: 100, refresh: 'refresh-1' })));
+    sdk.refresh.mockImplementationOnce((_t, cb) => cb({ code: 'NetworkError', message: 'Network error' }, null));
+    const provider = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => nowMs });
+    await provider.signInWithPassword('a@b.co', 'pw');
+
+    nowMs = 90_000; // inside the refresh margin, access token still valid
+    expect(await provider.getAccessToken()).toBe('access-1');
+    nowMs = 200_000; // access token expired, still offline
+    sdk.refresh.mockImplementationOnce((_t, cb) => cb({ code: 'NetworkError', message: 'Network error' }, null));
+    expect(await provider.getAccessToken()).toBeNull();
+    expect(sdk.userSignOut).not.toHaveBeenCalled();
+    expect(await tokenStore.load()).toEqual({ username: 'a@b.co', refreshToken: 'refresh-1' });
+
+    // Signal is back: the next call refreshes with the kept refresh token.
+    sdk.refresh.mockImplementationOnce((_t, cb) => cb(null, fakeSession({ access: 'access-2', exp: 10_000, refresh: 'refresh-1' })));
+    expect(await provider.getAccessToken()).toBe('access-2');
+    expect(sdk.refresh).toHaveBeenLastCalledWith('refresh-1', expect.any(Function));
+  });
+
+  it('signs out when a token refresh is refused by Cognito (C-03)', async () => {
+    let nowMs = 0;
+    const tokenStore = createMemoryRefreshTokenStore();
+    sdk.authenticate.mockImplementation((_u, _p, cb) => cb.onSuccess(fakeSession({ access: 'access-1', exp: 100, refresh: 'refresh-1' })));
+    sdk.refresh.mockImplementationOnce((_t, cb) => cb({ code: 'NotAuthorizedException', message: 'Refresh Token has been revoked' }, null));
+    const provider = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => nowMs });
+    await provider.signInWithPassword('a@b.co', 'pw');
+
+    nowMs = 90_000;
+    expect(await provider.getAccessToken()).toBeNull();
+    expect(await tokenStore.load()).toBeNull();
+    expect(await provider.getAccessToken()).toBeNull();
+  });
+
+  it('keeps the stored refresh token when restoring offline (C-03)', async () => {
+    const tokenStore = createMemoryRefreshTokenStore();
+    await tokenStore.save({ username: 'a@b.co', refreshToken: 'stored' });
+    sdk.refresh.mockImplementationOnce((_t, cb) => cb({ code: 'NetworkError', message: 'Network error' }, null));
+    const offline = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => 0 });
+    expect(await offline.restore()).toBeNull();
+    expect(await tokenStore.load()).toEqual({ username: 'a@b.co', refreshToken: 'stored' });
+
+    sdk.refresh.mockImplementationOnce((_t, cb) => cb(null, fakeSession({ access: 'restored', exp: 10_000, refresh: 'stored' })));
+    const online = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => 0 });
+    expect((await online.restore())?.accessToken).toBe('restored');
+  });
+
   it('reports a sign-up that needs an emailed confirmation code', async () => {
     sdk.signUp.mockImplementation((_u, _p, _a, cb) => cb(null, { userConfirmed: false }));
     sdk.confirm.mockImplementation((_c, cb) => cb(null));

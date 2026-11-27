@@ -18,7 +18,8 @@ export interface CategoryScoringSource extends ScoringSource {
   scoringConfig?: Partial<ScoringConfig> | null;
   eliminationScoringEnabled?: boolean;
   eliminationScoringConfig?: Partial<ScoringConfig> | null;
-  eliminationStageId?: number | null;
+  /** Stored stage id: a number for API-generated brackets, a string for migrated ones. */
+  eliminationStageId?: number | string | null;
 }
 
 export interface TournamentScoringSource {
@@ -98,7 +99,7 @@ export const resolveMatchScoringConfig = (
     stageId != null &&
     category?.eliminationScoringEnabled &&
     category?.eliminationStageId != null &&
-    Number(stageId) === category.eliminationStageId &&
+    String(stageId) === String(category.eliminationStageId) &&
     category.eliminationScoringConfig
   ) {
     return sanitizeScoringConfig(category.eliminationScoringConfig, tournamentConfig);

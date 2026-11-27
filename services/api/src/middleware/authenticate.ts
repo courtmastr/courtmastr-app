@@ -1,6 +1,7 @@
 // Step 1 (ADR-001 4.4): build the principal from the bearer credential the operation's `security` allows.
 // Cognito access tokens are verified with aws-jwt-verify (the verifier is injected: Cognito JWKS in AWS, the local
-// issuer's JWKS in dev and tests). Volunteer tokens go to the injected volunteer verifier. Missing or invalid -> 401.
+// issuer's JWKS in dev and tests). Volunteer tokens go to the injected volunteer verifier. Partner API keys (`cmk_...`)
+// go to the partner key verifier, and only on operations whose `security` lists `partnerKey`. Missing or invalid -> 401.
 import type { OperationAuthz } from '@courtmastr/api-schema';
 import { PLATFORM_ADMIN_GROUP, type Principal } from '../auth/principal';
 import type { AppDeps } from '../context';
@@ -8,6 +9,7 @@ import { ID_PATTERN } from '../data/keys';
 import { errors } from '../http/problem';
 import type { ApiRequest } from '../http/types';
 import type { AppLogger } from '../logging';
+import { InvalidPartnerKey, looksLikePartnerKey } from '../partner/credentials';
 import { cacheKeys } from './membership-cache';
 
 const SUB_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -26,8 +28,26 @@ export const authenticate = async (operation: OperationAuthz, request: ApiReques
   const allowsJwt = alternatives.some((schemes) => schemes.includes('cognitoJwt'));
   const allowsVolunteer = alternatives.some((schemes) => schemes.includes('volunteerSession'));
 
+  const allowsPartner = alternatives.some((schemes) => schemes.includes('partnerKey'));
+
   const token = bearerToken(request);
   if (!token) throw errors.unauthorized();
+
+  // A partner key is recognised by its prefix and never handed to another verifier. On an operation that does not
+  // list `partnerKey` it is refused before any lookup (default deny).
+  if (looksLikePartnerKey(token)) {
+    if (!allowsPartner) throw errors.unauthorized('This operation does not accept this kind of credential.');
+    try {
+      const claims = await deps.partnerKeys.verify(token);
+      return { kind: 'partner', credentialId: claims.credentialId, orgId: claims.orgId, scope: claims.scope };
+    } catch (err) {
+      // Only a bad key is a 401; a failed lookup stays a server error, so an outage never reads as "revoked".
+      if (!(err instanceof InvalidPartnerKey)) throw err;
+      // The reason is a fixed phrase from the verifier; the key itself is never logged.
+      logger.info('partner key rejected', { reason: err.message });
+      throw errors.unauthorized('The partner key is invalid or revoked.');
+    }
+  }
 
   if (allowsJwt && JWT_SHAPE.test(token)) {
     let claims;

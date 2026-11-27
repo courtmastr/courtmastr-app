@@ -1,5 +1,5 @@
 // Small helpers shared by handlers.
-import type { UserPrincipal, VolunteerPrincipal } from './auth/principal';
+import { partnerActorId, type UserPrincipal, type VolunteerPrincipal } from './auth/principal';
 import type { RequestContext } from './context';
 import { errors } from './http/problem';
 import type { ApiResponse } from './http/types';
@@ -26,6 +26,13 @@ export const callerUserId = (ctx: RequestContext): string => {
   if (!userId) throw errors.forbidden('PROFILE_NOT_CREATED', 'Create your profile with POST /me before using this operation.');
   return userId;
 };
+
+/**
+ * The id recorded as creator or owner of what the caller writes: the user id (as callerUserId), or
+ * `partner-<credentialId>` for a partner API key. Only for operations whose authz admits a partner (INT-02).
+ */
+export const callerActorId = (ctx: RequestContext): string =>
+  ctx.principal.kind === 'partner' ? partnerActorId(ctx.principal.credentialId) : callerUserId(ctx);
 
 export const nowIso = (ctx: RequestContext): string => ctx.now.toISOString();
 

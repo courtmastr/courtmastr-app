@@ -215,7 +215,7 @@ describe('request authorizer', () => {
     expect((await decide('POST /public/volunteer-sessions', undefined)).isAuthorized).toBe(true);
   });
 
-  it('denies a revoked session, and the adapter never throws', async () => {
+  it('denies a revoked session, and the adapter throws (uncached) on an internal failure', async () => {
     const token = await h.volunteer(tournamentId, 'scorekeeper', '480319');
     await h.call('DELETE', '/v1/volunteer-sessions/current', { token });
     expect((await decide('GET /volunteer-sessions/current', token)).isAuthorized).toBe(false);
@@ -225,5 +225,14 @@ describe('request authorizer', () => {
     expect(allowed.isAuthorized).toBe(true);
     const denied = await authorizer({ type: 'REQUEST', routeKey: 'GET /volunteer-sessions/current', headers: { Authorization: `Bearer ${token}` } });
     expect(denied).toEqual({ isAuthorized: false });
+
+    // A-04: a failed lookup is thrown, so API Gateway caches no deny for this token.
+    const broken = createRequestAuthorizer({
+      ...h.runtime.deps,
+      partnerKeys: { ...h.runtime.deps.partnerKeys, verify: async () => Promise.reject(new Error('DynamoDB unavailable')) },
+    });
+    const a04Admin = await h.user('a04Admin');
+    const partner = await h.partnerKey(a04Admin, await h.org(a04Admin), 'read');
+    await expect(broken({ type: 'REQUEST', routeKey: 'GET /tournaments/{tournamentId}', headers: { authorization: `Bearer ${partner.token}` } })).rejects.toThrow('DynamoDB unavailable');
   });
 });
