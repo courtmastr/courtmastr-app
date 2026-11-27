@@ -35,6 +35,7 @@ import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
 import { isFinal, matchToApi, type MatchStateRecord } from './match-state';
 import { actorOf, commandAudit } from './support';
+import { matchParticipantNames } from '../workspace/stats';
 
 type Bracket = Schema<'Bracket'>;
 type GenerationRequest = Schema<'BracketGenerationRequest'>;
@@ -54,7 +55,7 @@ const num = (value: unknown): number => (typeof value === 'number' ? value : Num
 export const projectedMatchStates = (session: BracketSession): MatchStateRecord[] =>
   session.matchStates().map((ms) => ({ ...ms, ver: session.projectedVersion(ms.bracketMatchId) }));
 
-export const bracketToApi = (session: BracketSession, version: number, generated?: { at?: string; by?: string }): Bracket => {
+export const bracketToApi = (session: BracketSession, version: number, generated?: { at?: string; by?: string }, names?: ReadonlyMap<string, string>): Bracket => {
   const store = session.store;
   const stageView = (s: BracketRecord): Schema<'BracketStage'> => ({
     id: String(s.id),
@@ -72,7 +73,7 @@ export const bracketToApi = (session: BracketSession, version: number, generated
   const matches = session
     .matchStates()
     .sort((a, b) => a.queueOrder - b.queueOrder)
-    .map((ms) => matchToApi(ms));
+    .map((ms) => matchToApi(ms, { names }));
   const view: Bracket = {
     tournamentId: session.tournamentId,
     categoryId: session.categoryId,
@@ -99,7 +100,9 @@ const projectedBracket = (session: BracketSession, ctx: RequestContext): Bracket
 export const loadBracketView = async (ctx: RequestContext, tournamentId: string, scope: string): Promise<Bracket> => {
   const session = await BracketSession.load(ctx.deps.table, tournamentId, scope);
   if (!session.hasBracket) throw errors.notFound('BRACKET_NOT_FOUND', 'No bracket has been generated.');
-  return bracketToApi(session, session.version, { at: session.meta?.generatedAt, by: session.meta?.generatedBy });
+  // The bracket page renders from this read alone, so its matches carry the participant display names.
+  const names = await matchParticipantNames(ctx, tournamentId, session.matchStates());
+  return bracketToApi(session, session.version, { at: session.meta?.generatedAt, by: session.meta?.generatedBy }, names);
 };
 
 // ------------------------------------------------------------------ participants and seeding

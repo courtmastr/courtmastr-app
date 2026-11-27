@@ -2,6 +2,7 @@
 import { defineHandler } from '../../context';
 import { json, pageLimit, queryList, queryString } from '../../handler-support';
 import { listMatchStates, matchPage } from '../../matches/match-list';
+import { matchParticipantNames } from '../../workspace/stats';
 
 export default defineHandler('listMatches', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
@@ -14,5 +15,5 @@ export default defineHandler('listMatches', async (ctx) => {
     registrationId: queryString(ctx, 'registrationId'),
     updatedSince: queryString(ctx, 'updatedSince'),
   });
-  return json(200, matchPage(states, queryString(ctx, 'cursor'), pageLimit(ctx)));
+  return json(200, matchPage(states, queryString(ctx, 'cursor'), pageLimit(ctx), await matchParticipantNames(ctx, tournamentId, states)));
 });
