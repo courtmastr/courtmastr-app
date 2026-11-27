@@ -29,14 +29,14 @@ locals {
     "cognito-pre-token-generation" = { throttles = false, duration_p95_ms = 3000 }
   }
 
-  # function_alarms = all: every function, with a p95 ceiling of half its timeout unless the critical set has one.
+  # alarm_profile = all: every function, with a p95 ceiling of half its timeout unless the critical set has one.
   function_timeouts = merge(
     { for tag, _ in module.api : "api-${tag}" => 28 },
     { "authorizer" = 10, "realtime-ws" = 10, "broadcaster" = 60, "projector" = 120 },
     { for key, _ in module.trigger : "cognito-${replace(key, "_", "-")}" => 5 },
   )
 
-  function_alarms = var.function_alarms == "all" ? {
+  function_alarms = var.alarm_profile == "minimal" ? {} : var.alarm_profile == "all" ? {
     for key, name in local.function_names : key => {
       function_name   = name
       errors          = true
@@ -66,10 +66,11 @@ module "observability" {
   name                = local.prefix
   environment         = var.environment
   alert_emails        = var.alert_emails
+  alarm_profile       = var.alarm_profile == "minimal" ? "minimal" : "full"
   functions           = local.function_alarms
   dashboard_functions = sort(values(local.function_names))
   stream_consumers = {
-    projector   = { function_name = module.projector.function_name, dlq_name = module.projector_stream.dlq_name }
+    projector   = { function_name = module.projector.function_name, dlq_name = module.projector_stream.dlq_name, dlq_alarm_when_minimal = true }
     broadcaster = { function_name = module.broadcaster.function_name, dlq_name = module.broadcaster_stream.dlq_name }
   }
   http_api                   = { api_id = module.http_api.api_id, stage = module.http_api.stage_name }
