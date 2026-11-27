@@ -60,6 +60,9 @@ export default defineConfig({
       // precache; only GETs are runtime-cached (Workbox matches GET by default), so writes always hit the network.
       workbox: {
         globPatterns: ['**/*.{html,js,css,ico,png,svg,woff2}'],
+        // C-02 / TO-15: the debug pages are removed from dist/ before upload; a precache entry for a missing file
+        // fails the whole service-worker install. scripts/aws/check-precache.mjs checks this after each AWS build.
+        globIgnores: ['**/node_modules/**/*', 'bracket-test.html', 'generate-icons.html'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/v1\//, /^\/__dev\//, /^\/ws/],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,

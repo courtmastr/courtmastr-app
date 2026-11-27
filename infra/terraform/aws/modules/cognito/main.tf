@@ -22,6 +22,12 @@ resource "aws_cognito_user_pool" "this" {
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
 
+  # A changed email stays pending until its code is confirmed; the verified address remains the active one, so a user
+  # cannot put someone else's email on their account (add-member by email matches verified emails only).
+  user_attribute_update_settings {
+    attributes_require_verification_before_update = ["email"]
+  }
+
   username_configuration {
     case_sensitive = false
   }

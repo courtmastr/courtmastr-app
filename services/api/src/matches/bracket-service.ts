@@ -29,7 +29,7 @@ import { levelsLeaseFree } from '../data/repositories/workspace';
 import { keys } from '../data/keys';
 import type { Transaction } from '../data/transaction';
 import { bracketTournamentId, scopeOf } from '../data/bracket/scope';
-import type { BracketRecord } from '../data/bracket/uow-storage';
+import type { BracketId, BracketRecord } from '../data/bracket/uow-storage';
 import { errors } from '../http/problem';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
@@ -137,7 +137,7 @@ const insertParticipants = (session: BracketSession, tournamentKey: string, orde
 
 const createStage = async (
   session: BracketSession,
-  input: { tournamentKey: string; name: string; type: StageType; seeding: (number | null)[]; seedOrdering: SeedOrdering[]; groupCount?: number; grandFinal?: 'double' },
+  input: { tournamentKey: string; name: string; type: StageType; seeding: (BracketId | null)[]; seedOrdering: SeedOrdering[]; groupCount?: number; grandFinal?: 'double' },
 ): Promise<string> => {
   const manager = session.manager();
   const stage = await manager.create.stage({
@@ -364,10 +364,21 @@ export interface PoolRanking {
 /** Pool standings from the bracket records and MatchStates of the pool stage (packages/domain ranking). */
 export const rankPoolStage = async (ctx: RequestContext, session: BracketSession, poolStageId: string): Promise<PoolRanking> => {
   const store = session.store;
-  const matches = store.records('match').filter((m) => String(m.stage_id) === poolStageId) as unknown as PoolStoredMatch[];
+  // The domain ranking keys participants by number; migrated brackets carry Firestore string ids (B-01), so each
+  // participant gets a numeric alias (its position) for the ranking only.
+  const alias = new Map(store.records('participant').map((p, index) => [String(p.id), index]));
+  const aliased = (opponent: unknown): unknown => {
+    if (!opponent || typeof opponent !== 'object') return opponent;
+    const { id } = opponent as { id?: unknown };
+    return id === null || id === undefined ? opponent : { ...opponent, id: alias.get(String(id)) ?? null };
+  };
+  const matches = store
+    .records('match')
+    .filter((m) => String(m.stage_id) === poolStageId)
+    .map((m) => ({ ...m, opponent1: aliased(m.opponent1), opponent2: aliased(m.opponent2) })) as unknown as PoolStoredMatch[];
   const rounds = store.records('round').filter((r) => String(r.stage_id) === poolStageId).map((r) => ({ id: r.id, group_id: r.group_id as number }));
   const groups = store.records('group').filter((g) => String(g.stage_id) === poolStageId).map((g) => ({ id: g.id, number: num(g.number) }));
-  const participantById = new Map<number, string>(store.records('participant').map((p) => [num(p.id), String(p.name)]));
+  const participantById = new Map<number, string>(store.records('participant').map((p, index) => [index, String(p.name)]));
   const scores = new Map<string, PoolStoredScore>(
     session.matchStates().map((ms) => [ms.bracketMatchId, { id: ms.bracketMatchId, status: ms.status, winnerId: ms.winnerId ?? undefined, scores: ms.scores }]),
   );
@@ -468,7 +479,10 @@ export const generateEliminationFromPool = async (
     }
     const { request } = input;
     const { advancing } = applyCut(category, ranking, { mode: request.qualifierCutMode, count: request.qualifierCount, perPool: request.qualifiersPerPool });
-    const participantIdByRegistration = new Map(session.store.records('participant').map((p) => [String(p.name), num(p.id)]));
+    // Seeding is built on numeric positions (packages/domain) and mapped back to the stored participant ids, which
+    // are Firestore strings in a migrated scope (B-01).
+    const storedParticipants = session.store.records('participant');
+    const participantIdByRegistration = new Map(storedParticipants.map((p, index) => [String(p.name), index]));
     const excluded = new Set(request.excludeRegistrationIds ?? []);
     const qualifiers = [...advancing.map((p) => p.registrationId), ...(request.includeRegistrationIds ?? [])].filter(
       (id, index, all) => !excluded.has(id) && all.indexOf(id) === index,
@@ -478,7 +492,9 @@ export const generateEliminationFromPool = async (
     if (qualifiers.length < 2) throw errors.unprocessable('NOT_ENOUGH_QUALIFIERS', 'At least 2 qualifiers are needed for an elimination stage.');
     const participantIds = qualifiers.map((id) => participantIdByRegistration.get(id) as number);
     const format = request.eliminationFormat ?? 'single_elimination';
-    const seeding = (format === 'playoff_8' ? createSeedingArrayWithExistingOrder(participantIds, 8) : createSeedingFromParticipantIds(participantIds)) as (number | null)[];
+    const seeding = (format === 'playoff_8' ? createSeedingArrayWithExistingOrder(participantIds, 8) : createSeedingFromParticipantIds(participantIds)).map((index) =>
+      index === null ? null : storedParticipants[index].id,
+    );
     const stageId = await createStage(session, {
       tournamentKey: bracketTournamentId(category.id, null),
       name: `${category.name} - Elimination`,
@@ -528,7 +544,8 @@ export const deleteEliminationStage = async (ctx: RequestContext, input: { tourn
     session.assertReady(now, { allowExpiredLease: true });
     const stageMatches = session.matchStates().filter((ms) => ms.stageId === stageId);
     if (stageMatches.some(started)) throw errors.conflict('MATCHES_IN_PROGRESS', 'Elimination matches have started; correct or reset them first.');
-    if (session.store.records('stage').some((s) => String(s.id) === stageId)) await session.manager().delete.stage(num(stageId));
+    const stage = session.store.records('stage').find((s) => String(s.id) === stageId);
+    if (stage) await session.manager().delete.stage(stage.id);
     syncMatchStates(session, { now, ids: ctx.deps.ids });
     await commitSession(
       ctx,

@@ -4,6 +4,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { api, call, isApiErrorWith, onUnauthorized, setAccessTokenProvider, toDate, type Schema } from '@/services/api';
+import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { authErrorMessage, getAuthProvider, type AuthProvider, type AuthSession, type DevPersona } from '@/services/auth';
 import type { User, UserRole } from '@/types';
 import { logger } from '@/utils/logger';
@@ -39,6 +40,8 @@ export const effectiveRoleOf = (me: Me): UserRole => {
   if (me.playerId) return 'player';
   return 'viewer';
 };
+
+const SESSION_ENDED_MESSAGE = 'Your session has ended. Please sign in again.';
 
 export const useAuthStore = defineStore('auth', () => {
   let authInitPromise: Promise<void> | null = null;
@@ -123,6 +126,12 @@ export const useAuthStore = defineStore('auth', () => {
       }
       error.value = null;
     } catch (err) {
+      if (isApiErrorWith(err, { status: 401 })) {
+        // C-04: the API refused the new token; there is no session to fall back to.
+        clearSession();
+        error.value = SESSION_ENDED_MESSAGE;
+        return;
+      }
       logger.error('Error fetching user profile:', err);
       me.value = null;
       currentUser.value = buildFallbackUser(active);
@@ -141,6 +150,25 @@ export const useAuthStore = defineStore('auth', () => {
     currentUser.value = null;
   };
 
+  /**
+   * C-04: a 401 on the staff credential ends the session and sends the user to sign in, back to this page after.
+   * On a PIN (volunteer) device the refused credential may be the volunteer token, which the scoring view's re-PIN
+   * flow handles; there the session ends only when the staff token is gone too. The provider keeps its refresh
+   * token (C-03), so a transient failure does not cost the stored session.
+   */
+  const handleUnauthorized = async (): Promise<void> => {
+    if (!session.value) return;
+    if (useVolunteerAccessStore().isVolunteerDevice && (await provider?.getAccessToken())) return;
+    if (!session.value) return;
+    logger.warn('API rejected the session token; the user must sign in again');
+    clearSession();
+    error.value = SESSION_ENDED_MESSAGE;
+    const { default: router } = await import('@/router');
+    const current = router.currentRoute.value;
+    if (current.name === 'login' || current.meta.requiresAuth !== true) return;
+    await router.push({ name: 'login', query: { redirect: current.fullPath } });
+  };
+
   /** Restores the session after a reload — idempotent, safe to call multiple times. */
   function initAuth(): Promise<void> {
     if (authInitPromise) return authInitPromise;
@@ -148,7 +176,7 @@ export const useAuthStore = defineStore('auth', () => {
       try {
         const active = await resolveProvider();
         onUnauthorized(() => {
-          if (session.value) logger.warn('API rejected the session token; the user may need to sign in again');
+          handleUnauthorized().catch((err: unknown) => logger.error('Error ending the refused session:', err));
         });
         const redirected = typeof window !== 'undefined' ? await active.completeRedirect(window.location.href).catch((err: unknown) => {
           error.value = authErrorMessage(err);
