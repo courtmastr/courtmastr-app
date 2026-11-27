@@ -647,6 +647,7 @@ onMounted(loadOrg);
                 variant="text"
                 size="small"
                 icon="mdi-arrow-right"
+                :aria-label="`Open ${t.name}`"
                 :to="`/tournaments/${t.id}`"
               />
             </div>
@@ -855,6 +856,7 @@ onMounted(loadOrg);
               </div>
               <v-btn
                 icon="mdi-delete-outline"
+                :aria-label="`Remove sponsor ${sponsor.name}`"
                 size="small"
                 variant="text"
                 color="error"

@@ -202,6 +202,7 @@ watch(() => props.tournamentId, async (newId) => {
         <input
           v-model="slugDraft"
           class="pub-panel__slug-input"
+          aria-label="Public page URL slug"
           autofocus
           @keydown.enter="saveSlug"
           @keydown.esc="editingSlug = false"
@@ -237,6 +238,7 @@ watch(() => props.tournamentId, async (newId) => {
         <span class="pub-panel__url-text">{{ publicUrl ?? `${origin}/t/…` }}</span>
         <v-btn
           icon="mdi-pencil-outline"
+          aria-label="Edit public URL"
           variant="text"
           size="x-small"
           class="pub-panel__url-edit"
@@ -268,6 +270,7 @@ watch(() => props.tournamentId, async (newId) => {
           variant="outlined"
           size="small"
           icon="mdi-qrcode"
+          aria-label="Show QR code"
           @click="openQr"
         />
         <v-btn
@@ -275,6 +278,7 @@ watch(() => props.tournamentId, async (newId) => {
           variant="outlined"
           size="small"
           icon="mdi-content-copy"
+          aria-label="Copy public link"
           @click="copyLink"
         />
       </div>
@@ -405,6 +409,7 @@ watch(() => props.tournamentId, async (newId) => {
         </div>
         <v-btn
           icon="mdi-delete-outline"
+          :aria-label="`Remove ${entry.roundLabel}`"
           variant="text"
           size="x-small"
           color="error"

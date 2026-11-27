@@ -965,19 +965,11 @@ onMounted(async () => {
   text-decoration: none;
   color: inherit;
   border: 1px solid #334155;
-  border-left: 8px solid transparent;
-  transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 200ms cubic-bezier(0.4, 0, 0.2, 1), transform 200ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 200ms cubic-bezier(0.4, 0, 0.2, 1), border-color 200ms cubic-bezier(0.4, 0, 0.2, 1);
   min-height: 112px;
 }
 
-.org-tournament-card--live {
-  border-left-color: #22C55E;
-}
-.org-tournament-card--upcoming {
-  border-left-color: #3B82F6;
-}
 .org-tournament-card--completed {
-  border-left-color: #475569;
   opacity: 0.85;
 }
 

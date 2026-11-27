@@ -50,16 +50,6 @@ h1, h2, h3, h4 {
   color: $primary-base;
 }
 
-.cm-themed-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: transparent !important;
-  background: linear-gradient(135deg, $primary-base 0%, $info 58%, $secondary-base 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-}
-
 /* Smooth Transitions */
 a,
 button,

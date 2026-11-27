@@ -127,29 +127,65 @@ const poolsWithMeta = computed(() =>
       <div
         v-if="pool.standings.length"
         class="pool-standings"
+        role="table"
+        :aria-label="`${pool.label} standings`"
       >
-        <div class="pool-standings__head">
-          <span class="col-r">#</span>
-          <span class="col-n">Team</span>
-          <span class="col-s">W</span>
-          <span class="col-s">L</span>
-          <span class="col-s">PD</span>
+        <div
+          class="pool-standings__head"
+          role="row"
+        >
+          <span
+            class="col-r"
+            role="columnheader"
+            aria-label="Rank"
+          >#</span>
+          <span
+            class="col-n"
+            role="columnheader"
+          >Team</span>
+          <span
+            class="col-s"
+            role="columnheader"
+            aria-label="Wins"
+          >W</span>
+          <span
+            class="col-s"
+            role="columnheader"
+            aria-label="Losses"
+          >L</span>
+          <span
+            class="col-s"
+            role="columnheader"
+            aria-label="Point difference"
+          >PD</span>
         </div>
         <div
           v-for="(s, i) in pool.standings"
           :key="s.name"
           class="pool-standings__row"
+          role="row"
           :class="{ 'pool-standings__row--leader': i === 0 }"
           :style="{ '--row-delay': `${pi * 60 + i * 40}ms` }"
         >
           <span
+            role="cell"
             class="col-r col-r--val"
             :class="{ 'col-r--leader': i === 0 }"
           >{{ i + 1 }}</span>
-          <span class="col-n col-n--val">{{ s.name }}</span>
-          <span class="col-s col-s--w">{{ s.w }}</span>
-          <span class="col-s col-s--l">{{ s.l }}</span>
           <span
+            role="cell"
+            class="col-n col-n--val"
+          >{{ s.name }}</span>
+          <span
+            role="cell"
+            class="col-s col-s--w"
+          >{{ s.w }}</span>
+          <span
+            role="cell"
+            class="col-s col-s--l"
+          >{{ s.l }}</span>
+          <span
+            role="cell"
             class="col-s"
             :class="s.pd >= 0 ? 'col-s--pos' : 'col-s--neg'"
           >

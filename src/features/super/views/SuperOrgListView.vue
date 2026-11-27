@@ -65,6 +65,7 @@ onMounted(() => {
     <div class="d-flex align-center mb-6">
       <v-btn
         icon="mdi-arrow-left"
+        aria-label="Back to dashboard"
         variant="text"
         class="mr-2"
         to="/super/dashboard"

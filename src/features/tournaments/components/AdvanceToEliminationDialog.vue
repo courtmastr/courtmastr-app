@@ -207,6 +207,7 @@ async function generate() {
         <div class="d-flex align-center gap-2 mb-2">
           <v-btn
             icon="mdi-minus"
+            aria-label="Decrease count"
             size="small"
             variant="tonal"
             @click="adjustCount(-1)"
@@ -219,6 +220,7 @@ async function generate() {
           </div>
           <v-btn
             icon="mdi-plus"
+            aria-label="Increase count"
             size="small"
             variant="tonal"
             @click="adjustCount(1)"

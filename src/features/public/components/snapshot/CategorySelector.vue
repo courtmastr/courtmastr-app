@@ -41,15 +41,24 @@ onUnmounted(() => { ctx?.revert(); });
     ref="selectorRef"
     class="cat-selector"
   >
-    <div class="cat-selector__label">
+    <div
+      id="cat-selector-label"
+      class="cat-selector__label"
+    >
       Division
     </div>
-    <div class="cat-selector__chips">
+    <div
+      class="cat-selector__chips"
+      role="group"
+      aria-labelledby="cat-selector-label"
+    >
       <button
         v-for="cat in categories"
         :key="cat.id"
+        type="button"
         class="cat-chip"
         :class="{ 'cat-chip--active': cat.id === modelValue }"
+        :aria-pressed="cat.id === modelValue"
         @click="emit('update:modelValue', cat.id)"
       >
         {{ cat.name }}

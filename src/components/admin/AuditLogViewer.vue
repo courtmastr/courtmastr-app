@@ -335,6 +335,7 @@ onUnmounted(() => {
             <v-btn
               v-if="item.targetType === 'match'"
               icon="mdi-chevron-right"
+              aria-label="Go to match"
               variant="text"
               color="primary"
               density="comfortable"

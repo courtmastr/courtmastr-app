@@ -75,6 +75,7 @@ onUnmounted(() => { ctx?.revert(); });
         <input
           v-model="search"
           class="standings-search__input"
+          aria-label="Search standings"
           placeholder="Search player..."
           type="search"
         >
@@ -97,16 +98,50 @@ onUnmounted(() => { ctx?.revert(); });
         <p>No players match "{{ search }}"</p>
       </div>
 
-      <div class="standings-table">
+      <div
+        class="standings-table"
+        role="table"
+        aria-label="Standings"
+      >
         <!-- Header -->
-        <div class="s-row s-row--head">
-          <span class="s-col s-col--rank">#</span>
-          <span class="s-col s-col--name">Participant</span>
-          <span class="s-col s-col--num">MP</span>
-          <span class="s-col s-col--wl">W–L</span>
-          <span class="s-col s-col--setwl s-col--desktop">Set W–L</span>
-          <span class="s-col s-col--pts s-col--desktop">Pts</span>
-          <span class="s-col s-col--diff">+/−</span>
+        <div
+          class="s-row s-row--head"
+          role="row"
+        >
+          <span
+            role="columnheader"
+            aria-label="Rank"
+            class="s-col s-col--rank"
+          >#</span>
+          <span
+            role="columnheader"
+            class="s-col s-col--name"
+          >Participant</span>
+          <span
+            role="columnheader"
+            aria-label="Matches played"
+            class="s-col s-col--num"
+          >MP</span>
+          <span
+            role="columnheader"
+            aria-label="Wins and losses"
+            class="s-col s-col--wl"
+          >W–L</span>
+          <span
+            role="columnheader"
+            aria-label="Set wins and losses"
+            class="s-col s-col--setwl s-col--desktop"
+          >Set W–L</span>
+          <span
+            role="columnheader"
+            aria-label="Points for and against"
+            class="s-col s-col--pts s-col--desktop"
+          >Pts</span>
+          <span
+            role="columnheader"
+            aria-label="Point difference"
+            class="s-col s-col--diff"
+          >+/−</span>
         </div>
 
         <!-- Rows -->
@@ -114,28 +149,46 @@ onUnmounted(() => { ctx?.revert(); });
           v-for="entry in filtered"
           :key="entry.rank"
           class="s-row"
+          role="row"
           :class="{ 's-row--top': entry.rank === 1, 's-row--alt': entry.rank % 2 === 0 }"
         >
           <span
+            role="cell"
             class="s-col s-col--rank"
             :class="{ 's-col--gold': entry.rank === 1, 's-col--silver': entry.rank === 2, 's-col--bronze': entry.rank === 3 }"
           >
             {{ entry.rank }}
           </span>
-          <span class="s-col s-col--name s-col--name-val">{{ entry.name }}</span>
-          <span class="s-col s-col--num s-col--val">{{ entry.mp }}</span>
-          <span class="s-col s-col--wl s-col--val">
+          <span
+            role="cell"
+            class="s-col s-col--name s-col--name-val"
+          >{{ entry.name }}</span>
+          <span
+            role="cell"
+            class="s-col s-col--num s-col--val"
+          >{{ entry.mp }}</span>
+          <span
+            role="cell"
+            class="s-col s-col--wl s-col--val"
+          >
             <span class="s-wl-w">{{ entry.wins }}</span>
             <span class="s-wl-sep">–</span>
             <span class="s-wl-l">{{ entry.losses }}</span>
           </span>
-          <span class="s-col s-col--setwl s-col--val s-col--desktop">
+          <span
+            role="cell"
+            class="s-col s-col--setwl s-col--val s-col--desktop"
+          >
             <span class="s-wl-w">{{ entry.setWins }}</span>
             <span class="s-wl-sep">/</span>
             <span class="s-wl-l">{{ entry.setLosses }}</span>
           </span>
-          <span class="s-col s-col--pts s-col--val s-col--desktop">{{ entry.ptsFor }}/{{ entry.ptsAgainst }}</span>
           <span
+            role="cell"
+            class="s-col s-col--pts s-col--val s-col--desktop"
+          >{{ entry.ptsFor }}/{{ entry.ptsAgainst }}</span>
+          <span
+            role="cell"
             class="s-col s-col--diff s-col--val"
             :class="entry.pointsDiff >= 0 ? 's-pos' : 's-neg'"
           >{{ entry.pointsDiff >= 0 ? `+${entry.pointsDiff}` : entry.pointsDiff }}</span>
@@ -172,7 +225,7 @@ onUnmounted(() => { ctx?.revert(); });
 }
 .standings-search:focus-within {
   border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59,130,246,0.2);
+  box-shadow: 0 0 0 2px rgba(59,130,246,0.6);
 }
 .standings-search__icon { flex-shrink: 0; }
 .standings-search__input {
@@ -235,16 +288,6 @@ onUnmounted(() => { ctx?.revert(); });
   background: rgba(240,192,64,0.07);
 }
 
-/* Desktop: show extra columns */
-@media (min-width: 540px) {
-  .s-row {
-    grid-template-columns: 24px 1fr 28px 52px 52px 56px 40px;
-  }
-  .s-col--desktop {
-    display: flex;
-  }
-}
-
 /* Header labels */
 .s-row--head .s-col {
   font-size: 10px;
@@ -256,11 +299,6 @@ onUnmounted(() => { ctx?.revert(); });
 }
 .s-row--head .s-col--rank,
 .s-row--head .s-col--name { text-align: left; }
-
-/* Hide extra columns on mobile */
-.s-col--desktop {
-  display: none;
-}
 
 /* Columns */
 .s-col { font-size: 12px; color: rgba(255,255,255,0.7); text-align: right; }
@@ -293,6 +331,13 @@ onUnmounted(() => { ctx?.revert(); });
 /* Pts diff */
 .s-pos { color: #4caf50; font-weight: 600; }
 .s-neg { color: #ef5350; font-weight: 600; }
+
+/* Extra columns: hidden on mobile, shown from 540px. Must stay last (same specificity as .s-col--setwl). */
+.s-col--desktop { display: none; }
+@media (min-width: 540px) {
+  .s-row { grid-template-columns: 24px 1fr 28px 52px 52px 56px 40px; }
+  .s-col--desktop { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+}
 
 /* reduced-motion handled by gsap.matchMedia() in script */
 </style>
