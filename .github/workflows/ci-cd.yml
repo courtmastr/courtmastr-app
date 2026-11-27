@@ -43,9 +43,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          # workflow_dispatch: always run CI, never deploy
+          # workflow_dispatch: always run the full CI, never deploy. ci_mode must be set too: without it every job
+          # gated on ci_mode == 'full' is skipped and the run looks green while testing nothing.
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             echo "should_ci=true" >> "$GITHUB_OUTPUT"
+            echo "ci_mode=full" >> "$GITHUB_OUTPUT"
             echo "should_deploy=false" >> "$GITHUB_OUTPUT"
             echo "should_terraform=true" >> "$GITHUB_OUTPUT"
             exit 0
