@@ -12,4 +12,5 @@ interface ImportMetaEnv {
   readonly VITE_COGNITO_DOMAIN?: string;
   readonly VITE_COGNITO_REDIRECT_URI?: string;
   readonly VITE_PUBLIC_WEB_ORIGIN?: string;
+  readonly VITE_APNS_SANDBOX?: string;
 }

@@ -17,29 +17,31 @@ const scorer = useScorerStore();
 const error = ref<string | null>(null);
 
 onMounted(async () => {
-  const token = String(route.params.token ?? '');
+  const code = String(route.params.code ?? '');
   try {
-    const target = await resolveAppLink(token);
-    if (target.kind === 'tournament') {
-      window.open(`${publicWebOrigin()}/t/${target.slug}`, '_system');
-      await router.replace('/');
-      return;
-    }
+    const target = await resolveAppLink(code);
     if (target.kind === 'venue_check_in') {
       if (!session.isPlayer) {
         await router.replace({ path: '/sign-in' });
         return;
       }
-      await router.replace({ path: '/tabs/today', query: { checkIn: target.tournamentId, venue: target.venueToken } });
+      // The scanned code itself is the venue code the check-in call needs.
+      await router.replace({ path: '/tabs/today', query: { checkIn: target.tournamentId, venue: code } });
       return;
     }
     // Court QR: open that court's current match, after a PIN when the device has no credential yet.
-    const headers = await session.headersFor(target.tournamentId);
-    if (!headers) {
-      await router.replace({ path: '/scorer/pin', query: { tournamentId: target.tournamentId, courtId: target.courtId, name: target.tournamentName ?? '' } });
+    const courtId = target.courtId;
+    if (!courtId) {
+      window.open(`${publicWebOrigin()}/t/${target.slug}`, '_system');
+      await router.replace('/');
       return;
     }
-    const matchId = await scorer.matchForCourt(target.tournamentId, target.courtId);
+    const headers = await session.headersFor(target.tournamentId);
+    if (!headers) {
+      await router.replace({ path: '/scorer/pin', query: { tournamentId: target.tournamentId, courtId, name: target.tournamentName } });
+      return;
+    }
+    const matchId = await scorer.matchForCourt(target.tournamentId, courtId);
     await router.replace(matchId ? `/score/${target.tournamentId}/${matchId}` : `/tabs/score/${target.tournamentId}`);
   } catch (err) {
     console.error('Error opening a link:', err);

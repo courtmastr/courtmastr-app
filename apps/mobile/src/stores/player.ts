@@ -3,17 +3,19 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { api, call, isApiError, type Schema } from '../services/api';
 import {
+  checkedInRegistrations,
   deleteMyDevice,
   getMyNotificationPreferences,
   listMyMatches,
   putMyDevice,
   selfCheckIn,
+  toMyMatch,
   updateMyNotificationPreferences,
   type AlertType,
   type MyMatch,
   type NotificationPreferences,
 } from '../services/mobileEndpoints';
-import { CLIENT_VERSION, platform } from '../services/config';
+import { APNS_SANDBOX, CLIENT_VERSION, platform } from '../services/config';
 import { groupByDay, nextMatch } from '../logic/myMatches';
 import { DEFAULT_PREFERENCES } from '../logic/alerts';
 import { installId, store } from '../native/device';
@@ -26,11 +28,9 @@ const PUSH_ASKED_KEY = 'courtmastr.mobile.pushAsked';
 export const usePlayerStore = defineStore('player', () => {
   const matches = ref<MyMatch[]>([]);
   const notifications = ref<Notification[]>([]);
-  const preferences = ref<NotificationPreferences>({ ...DEFAULT_PREFERENCES });
+  const preferences = ref<NotificationPreferences>({ push: DEFAULT_PREFERENCES.push, types: { ...DEFAULT_PREFERENCES.types } });
   const loading = ref(false);
   const loadError = ref<string | null>(null);
-  /** The server does not have GET /me/matches yet (spec change in progress): show a plain notice, not an error. */
-  const matchesUnavailable = ref(false);
   const pushToken = ref<string | null>(null);
 
   const next = computed(() => nextMatch(matches.value));
@@ -42,7 +42,12 @@ export const usePlayerStore = defineStore('player', () => {
     loading.value = true;
     loadError.value = null;
     try {
-      const all: MyMatch[] = [];
+      // Check-in state comes from the caller's registrations; a failure there only hides the check-in hint.
+      const checkedIn = checkedInRegistrations().catch((err: unknown) => {
+        console.error('Error loading my registrations:', err);
+        return null;
+      });
+      const all: Parameters<typeof toMyMatch>[0][] = [];
       let cursor: string | undefined;
       for (let page = 0; page < 10; page++) {
         const result = await listMyMatches('all', cursor);
@@ -50,14 +55,9 @@ export const usePlayerStore = defineStore('player', () => {
         if (!result.nextCursor) break;
         cursor = result.nextCursor;
       }
-      matches.value = all;
-      matchesUnavailable.value = false;
+      const ids = await checkedIn;
+      matches.value = all.map((item) => toMyMatch(item, ids ? ids.has(item.registrationId) : undefined));
     } catch (err) {
-      if (isApiError(err) && (err.status === 404 || err.status === 501)) {
-        matchesUnavailable.value = true;
-        matches.value = [];
-        return;
-      }
       console.error('Error loading my matches:', err);
       loadError.value = isApiError(err) ? err.userMessage : 'Could not load your matches.';
     } finally {
@@ -86,40 +86,42 @@ export const usePlayerStore = defineStore('player', () => {
     }
   };
 
-  /** "I am here": checks in the player (and the partner when both are present) with the venue's QR token. */
-  const checkIn = async (match: MyMatch, venueToken: string, withPartner: boolean): Promise<void> => {
-    const result = await selfCheckIn(match.tournamentId, match.registrationId, venueToken, withPartner ? ['player', 'partner'] : ['player']);
-    matches.value = matches.value.map((m) =>
-      m.registrationId === match.registrationId ? { ...m, checkedIn: result.checkedIn, checkInOpen: !result.checkedIn, partnerCheckedIn: withPartner ? true : m.partnerCheckedIn } : m,
-    );
+  /** "I am here": checks in the caller's own linked player(s) on the registration with the venue QR code. */
+  const checkIn = async (match: MyMatch, venueCode: string): Promise<void> => {
+    const result = await selfCheckIn(match.tournamentId, match.registrationId, venueCode);
+    matches.value = matches.value.map((m) => (m.registrationId === match.registrationId ? { ...m, checkedIn: result.checkedIn } : m));
   };
 
   const loadPreferences = async (): Promise<void> => {
     try {
-      preferences.value = { ...DEFAULT_PREFERENCES, ...(await getMyNotificationPreferences()) };
+      preferences.value = await getMyNotificationPreferences();
     } catch (err) {
-      if (!(isApiError(err) && err.status === 404)) console.error('Error loading alert preferences:', err);
+      console.error('Error loading alert preferences:', err);
     }
   };
 
-  const setPreference = async (type: AlertType, on: boolean): Promise<void> => {
-    const previous = preferences.value[type];
-    preferences.value = { ...preferences.value, [type]: on };
+  const savePreferences = async (patch: { push?: boolean; types?: Partial<Record<AlertType, boolean>> }): Promise<void> => {
+    const previous = preferences.value;
+    preferences.value = { push: patch.push ?? previous.push, types: { ...previous.types, ...patch.types } };
     try {
-      preferences.value = { ...DEFAULT_PREFERENCES, ...(await updateMyNotificationPreferences({ [type]: on })) };
+      preferences.value = await updateMyNotificationPreferences(patch);
     } catch (err) {
-      preferences.value = { ...preferences.value, [type]: previous };
-      console.error('Error saving an alert preference:', err);
+      preferences.value = previous;
+      console.error('Error saving alert preferences:', err);
       throw err;
     }
   };
+
+  const setPreference = (type: AlertType, on: boolean): Promise<void> => savePreferences({ types: { [type]: on } });
+
+  const setPush = (on: boolean): Promise<void> => savePreferences({ push: on });
 
   const registerDevice = async (token: string): Promise<void> => {
     pushToken.value = token;
     const p = platform();
     if (p === 'web') return;
     try {
-      await putMyDevice(await installId(), { platform: p, pushToken: token, appVersion: CLIENT_VERSION, locale: navigator.language });
+      await putMyDevice(await installId(), { platform: p, pushToken: token, apnsSandbox: p === 'ios' && APNS_SANDBOX, appVersion: CLIENT_VERSION, locale: navigator.language });
     } catch (err) {
       console.error('Error registering this device for alerts:', err);
     }
@@ -163,7 +165,6 @@ export const usePlayerStore = defineStore('player', () => {
     preferences,
     loading,
     loadError,
-    matchesUnavailable,
     pushToken,
     next,
     upcomingGroups,
@@ -176,6 +177,7 @@ export const usePlayerStore = defineStore('player', () => {
     checkIn,
     loadPreferences,
     setPreference,
+    setPush,
     enableAlerts,
     shouldOfferAlerts,
     resumeAlerts,

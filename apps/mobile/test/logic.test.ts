@@ -115,11 +115,13 @@ describe('wait estimate', () => {
 });
 
 describe('scanned codes', () => {
-  it('reads signed app links, tournament links and bare tokens', () => {
-    expect(parseScannedCode('https://courtmastr.app/a/AbCdEfGh12345678xyz')).toEqual({ kind: 'app_link', token: 'AbCdEfGh12345678xyz' });
-    expect(parseScannedCode('https://courtmastr.app/open?link=AbCdEfGh12345678xyz')).toEqual({ kind: 'app_link', token: 'AbCdEfGh12345678xyz' });
+  it('reads signed app links, tournament links and bare codes', () => {
+    const code = 'cml1.AbCdEfGh1234.sig_-9';
+    expect(parseScannedCode(`https://courtmastr.app/l/${code}`)).toEqual({ kind: 'app_link', code });
+    expect(parseScannedCode(`courtmastr://l/${code}`)).toEqual({ kind: 'app_link', code });
     expect(parseScannedCode('https://courtmastr.app/t/tnf-2026')).toEqual({ kind: 'tournament', slug: 'tnf-2026' });
-    expect(parseScannedCode('AbCdEfGh12345678xyz')).toEqual({ kind: 'app_link', token: 'AbCdEfGh12345678xyz' });
+    expect(parseScannedCode(code)).toEqual({ kind: 'app_link', code });
+    expect(parseScannedCode('https://courtmastr.app/l/not-a-code')).toBeNull();
     expect(parseScannedCode('javascript:alert(1)')).toBeNull();
     expect(parseScannedCode('hello')).toBeNull();
     expect(parseScannedCode('')).toBeNull();

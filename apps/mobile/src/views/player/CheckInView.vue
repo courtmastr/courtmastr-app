@@ -1,25 +1,25 @@
 <script setup lang="ts">
 // Self check-in, allowed inside the organizer's check-in window with the venue QR code (owner decision
-// 2026-11-27). The venue code proves the player is at the venue; one partner can confirm both are present.
+// 2026-11-27). The venue code proves the player is at the venue; the server checks in the caller's linked player(s).
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { IonBackButton, IonButton, IonButtons, IonCheckbox, IonContent, IonHeader, IonInput, IonItem, IonPage, IonSpinner, IonTitle, IonToolbar } from '@ionic/vue';
+import { IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonInput, IonItem, IonPage, IonSpinner, IonTitle, IonToolbar } from '@ionic/vue';
 import MatchCard from '../../components/MatchCard.vue';
 import { usePlayerStore } from '../../stores/player';
 import { parseScannedCode } from '../../logic/appLink';
+import { canCheckIn } from '../../logic/myMatches';
 import { canScan, scanQr } from '../../native/scanner';
 import { buzz } from '../../native/device';
 import { toast } from '../../native/feedback';
-import { isApiError } from '../../services/api';
+import { isApiError, type ApiError } from '../../services/api';
 import { resolveAppLink } from '../../services/mobileEndpoints';
 
 const route = useRoute();
 const router = useRouter();
 const player = usePlayerStore();
 const match = computed(() => player.findMatch(String(route.params.tournamentId), String(route.params.matchId)));
-const venueToken = ref(typeof route.query.venue === 'string' ? route.query.venue : '');
+const venueCode = ref(typeof route.query.venue === 'string' ? route.query.venue : '');
 const typedCode = ref('');
-const withPartner = ref(true);
 const busy = ref(false);
 
 const useCode = async (raw: string): Promise<void> => {
@@ -29,12 +29,12 @@ const useCode = async (raw: string): Promise<void> => {
     return;
   }
   try {
-    const target = await resolveAppLink(code.token);
+    const target = await resolveAppLink(code.code);
     if (target.kind !== 'venue_check_in' || target.tournamentId !== match.value?.tournamentId) {
       await toast('That code is for a different tournament or court.', 'warning');
       return;
     }
-    venueToken.value = target.venueToken;
+    venueCode.value = code.code;
   } catch (err) {
     console.error('Error resolving the venue code:', err);
     await toast(isApiError(err) ? err.userMessage : 'Could not read that code.', 'danger');
@@ -50,22 +50,33 @@ const scan = async (): Promise<void> => {
   }
 };
 
+const checkInError = (err: ApiError): string => {
+  switch (err.code) {
+    case 'CHECK_IN_CLOSED':
+      return 'Check-in is not open for this match right now.';
+    case 'VENUE_CODE_INVALID':
+      venueCode.value = '';
+      return 'The venue code has expired. Scan the QR again.';
+    case 'WRONG_DAY':
+      return 'That venue code is for a different day.';
+    case 'NOT_YOUR_REGISTRATION':
+      return 'This registration is not linked to your account.';
+    default:
+      return err.userMessage;
+  }
+};
+
 const checkIn = async (): Promise<void> => {
-  if (!match.value || !venueToken.value) return;
+  if (!match.value || !venueCode.value) return;
   busy.value = true;
   try {
-    await player.checkIn(match.value, venueToken.value, Boolean(match.value.partnerName) && withPartner.value);
+    await player.checkIn(match.value, venueCode.value);
     void buzz('success');
     await toast('You are checked in.', 'success');
     await router.replace(`/tabs/matches/${match.value.tournamentId}/${match.value.matchId}`);
   } catch (err) {
     console.error('Self check-in failed:', err);
-    const message = isApiError(err)
-      ? err.status === 403 || err.status === 422
-        ? 'Check-in is not open for this match, or the venue code has expired.'
-        : err.userMessage
-      : 'Could not check you in.';
-    await toast(message, 'danger', 4000);
+    await toast(isApiError(err) ? checkInError(err) : 'Could not check you in.', 'danger', 4000);
   } finally {
     busy.value = false;
   }
@@ -95,20 +106,20 @@ const checkIn = async (): Promise<void> => {
       >
         <MatchCard :match="match" />
         <p
-          v-if="!match.checkInOpen && !match.checkedIn"
-          class="cm-card"
-        >
-          Check-in is not open for this match yet. We will tell you when it opens.
-        </p>
-        <p
-          v-else-if="match.checkedIn"
+          v-if="match.checkedIn"
           class="cm-card"
         >
           You are already checked in.
         </p>
+        <p
+          v-else-if="!canCheckIn(match)"
+          class="cm-card"
+        >
+          This match is past check-in.
+        </p>
         <template v-else>
           <section
-            v-if="!venueToken"
+            v-if="!venueCode"
             class="cm-card cm-stack"
           >
             <strong>Scan the venue code</strong>
@@ -145,18 +156,6 @@ const checkIn = async (): Promise<void> => {
             class="cm-accent cm-stack"
           >
             <strong>You are at the venue</strong>
-            <ion-item
-              v-if="match.partnerName"
-              lines="none"
-              class="partner"
-            >
-              <ion-checkbox
-                v-model="withPartner"
-                label-placement="end"
-              >
-                {{ match.partnerName }} is here too
-              </ion-checkbox>
-            </ion-item>
             <ion-button
               expand="block"
               size="large"
@@ -176,10 +175,3 @@ const checkIn = async (): Promise<void> => {
     </ion-content>
   </ion-page>
 </template>
-
-<style scoped>
-.partner {
-  --background: transparent;
-  --color: var(--cm-amber-ink);
-}
-</style>

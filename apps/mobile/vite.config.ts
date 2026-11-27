@@ -22,6 +22,8 @@ export default defineConfig({
     alias: {
       // The web app's sign-in providers (local dev issuer and Cognito) are reused as they are.
       '@web-auth': fileURLToPath(new URL('../../src/services/auth', import.meta.url)),
+      // The Cognito provider logs through the web app's logger.
+      '@/utils/logger': fileURLToPath(new URL('../../src/utils/logger.ts', import.meta.url)),
     },
   },
   server: { port: 3100, host: true, proxy: apiProxy },

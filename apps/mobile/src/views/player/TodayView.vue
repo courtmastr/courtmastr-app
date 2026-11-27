@@ -6,6 +6,7 @@ import MatchCard from '../../components/MatchCard.vue';
 import { usePlayerStore } from '../../stores/player';
 import { useSessionStore } from '../../stores/session';
 import { routeForPush } from '../../logic/alerts';
+import { canCheckIn } from '../../logic/myMatches';
 import { confirm } from '../../native/feedback';
 
 const route = useRoute();
@@ -24,7 +25,7 @@ const load = async (): Promise<void> => {
   const venue = typeof route.query.venue === 'string' ? route.query.venue : null;
   const tournamentId = typeof route.query.checkIn === 'string' ? route.query.checkIn : null;
   if (venue && tournamentId) {
-    const target = player.matches.find((m) => m.tournamentId === tournamentId && m.checkInOpen);
+    const target = player.matches.find((m) => m.tournamentId === tournamentId && canCheckIn(m));
     if (target) await router.replace({ path: `/tabs/check-in/${target.tournamentId}/${target.matchId}`, query: { venue } });
   }
 };
@@ -67,12 +68,6 @@ const askAlerts = async (): Promise<void> => {
         <ion-spinner />
       </div>
       <p
-        v-else-if="player.matchesUnavailable"
-        class="cm-card"
-      >
-        Your match list is coming soon to this server. Check the tournament page for your schedule.
-      </p>
-      <p
         v-else-if="player.loadError"
         class="cm-card"
       >
@@ -90,7 +85,7 @@ const askAlerts = async (): Promise<void> => {
         >
           <div class="actions">
             <ion-button
-              v-if="next.checkInOpen && !next.checkedIn"
+              v-if="canCheckIn(next)"
               color="dark"
               :router-link="`/tabs/check-in/${next.tournamentId}/${next.matchId}`"
             >

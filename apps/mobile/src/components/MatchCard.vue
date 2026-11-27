@@ -39,9 +39,7 @@ const headline = computed(() => {
       vs {{ match.opponentName || 'opponent to be decided' }}
     </p>
     <p class="meta">
-      {{ match.categoryName ?? '' }}<template v-if="match.partnerName">
-        · with {{ match.partnerName }}
-      </template>
+      {{ match.categoryName ?? '' }}
       <template v-if="match.tournamentName">
         · {{ match.tournamentName }}
       </template>
@@ -59,10 +57,10 @@ const headline = computed(() => {
       {{ match.score }}
     </p>
     <p
-      v-if="match.partnerName && match.checkedIn"
+      v-if="match.checkedIn && (match.status === 'scheduled' || match.status === 'ready')"
       class="meta"
     >
-      {{ match.partnerCheckedIn ? 'You and your partner are checked in' : 'You are checked in. Your partner is not yet.' }}
+      You are checked in.
     </p>
     <slot />
   </article>

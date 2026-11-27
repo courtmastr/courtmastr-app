@@ -14,10 +14,10 @@ const session = useSessionStore();
 const player = usePlayerStore();
 
 onMounted(() => {
-  // Deep links (https://<app>/a/<token>, /t/<slug>) open the matching screen.
+  // Deep links (https://<app>/l/<code>, /t/<slug>) open the matching screen.
   void CapApp.addListener('appUrlOpen', (event: URLOpenListenerEvent) => {
     const code = parseScannedCode(event.url);
-    if (code?.kind === 'app_link') void router.push(`/link/${encodeURIComponent(code.token)}`);
+    if (code?.kind === 'app_link') void router.push(`/link/${encodeURIComponent(code.code)}`);
     else if (code?.kind === 'tournament') window.open(`${publicWebOrigin()}/t/${code.slug}`, '_system');
   }).catch(() => undefined);
   if (session.isPlayer) void player.resumeAlerts((data) => void router.push(routeForPush(data)));

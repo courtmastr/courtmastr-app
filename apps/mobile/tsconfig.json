@@ -19,9 +19,10 @@
     "noFallthroughCasesInSwitch": true,
     "baseUrl": ".",
     "paths": {
-      "@web-auth/*": ["../../src/services/auth/*"]
+      "@web-auth/*": ["../../src/services/auth/*"],
+      "@/utils/logger": ["../../src/utils/logger.ts"]
     },
     "types": ["vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "env.d.ts", "capacitor.config.ts", "vite.config.ts", "../../src/services/auth/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "env.d.ts", "capacitor.config.ts", "vite.config.ts", "../../src/services/auth/*.ts", "../../src/utils/logger.ts"]
 }

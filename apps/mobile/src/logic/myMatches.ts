@@ -50,6 +50,9 @@ export const groupByDay = (matches: readonly MyMatch[], now: Date = new Date()):
     .map(([key, list]) => ({ key, label: label(key), matches: [...list].sort((x, y) => startOf(x) - startOf(y)) }));
 };
 
+/** The player may try self check-in: an upcoming match and not checked in yet. The server enforces the window. */
+export const canCheckIn = (m: MyMatch): boolean => (m.status === 'scheduled' || m.status === 'ready') && m.checkedIn !== true;
+
 export const STATUS_LABEL: Record<MyMatch['status'], string> = {
   scheduled: 'Scheduled',
   ready: 'Ready',

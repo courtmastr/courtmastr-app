@@ -21,41 +21,56 @@ const setup = async (handler: (method: string, path: string, body: unknown) => R
 
 afterEach(() => vi.unstubAllGlobals());
 
-const match = { matchId: 'm1', tournamentId: 't1', categoryId: 'c1', registrationId: 'r1', status: 'ready', partnerName: 'Lee', checkInOpen: true, checkedIn: false };
+const wire = (id: string, status: string) => ({
+  match: { id, categoryId: 'c1', status, round: 1, participant1Id: 'r1', participant2Id: 'r2', participant1Name: 'Me', participant2Name: 'Lee' },
+  tournament: { id: 't1', name: 'Open', slug: 'open' },
+  registrationId: 'r1',
+  side: 1,
+  queuePosition: null,
+  estimatedStartAt: null,
+});
+
+const registrations = (checkedIn: boolean) => json(200, { items: [{ id: 'r1', status: checkedIn ? 'checked_in' : 'approved', isCheckedIn: checkedIn }], nextCursor: null });
 
 describe('player store', () => {
   it('loads my matches across pages and picks the next one', async () => {
-    const { player } = await setup((_m, path) =>
-      path.includes('cursor=') ? json(200, { items: [{ ...match, matchId: 'm2', status: 'completed' }], nextCursor: null }) : json(200, { items: [match], nextCursor: 'p2' }),
-    );
+    const { player } = await setup((_m, path) => {
+      if (path.startsWith('/v1/me/registrations')) return registrations(false);
+      return path.includes('cursor=') ? json(200, { items: [wire('m2', 'completed')], nextCursor: null }) : json(200, { items: [wire('m1', 'ready')], nextCursor: 'p2' });
+    });
     await player.loadMatches();
     expect(player.matches.map((m) => m.matchId)).toEqual(['m1', 'm2']);
+    expect(player.matches[0]).toMatchObject({ opponentName: 'Lee', checkedIn: false, tournamentSlug: 'open' });
     expect(player.next?.matchId).toBe('m1');
     expect(player.results).toHaveLength(1);
   });
 
-  it('shows a plain notice while the server has no /me/matches yet', async () => {
-    const { player } = await setup(() => json(404, { status: 404, title: 'Not Found' }));
+  it('keeps matches when the registrations call fails', async () => {
+    const { player } = await setup((_m, path) =>
+      path.startsWith('/v1/me/registrations') ? json(500, { status: 500, title: 'Server error' }) : json(200, { items: [wire('m1', 'ready')], nextCursor: null }),
+    );
     await player.loadMatches();
-    expect(player.matchesUnavailable).toBe(true);
+    expect(player.matches[0].checkedIn).toBeUndefined();
     expect(player.loadError).toBeNull();
   });
 
-  it('self checks in both partners with the venue token', async () => {
-    const { player, calls } = await setup((_m, path) =>
-      path.startsWith('/v1/me/matches') ? json(200, { items: [match], nextCursor: null }) : json(200, { registrationId: 'r1', checkedIn: true }),
-    );
+  it('self checks in with the venue code', async () => {
+    const { player, calls } = await setup((m, path) => {
+      if (path.startsWith('/v1/me/registrations')) return registrations(false);
+      if (m === 'GET') return json(200, { items: [wire('m1', 'ready')], nextCursor: null });
+      return json(200, { registrationId: 'r1', checkedIn: true });
+    });
     await player.loadMatches();
-    await player.checkIn(player.matches[0], 'venue-token', true);
+    await player.checkIn(player.matches[0], 'cml1.abc.def');
     const post = calls.find((c) => c.method === 'POST')!;
     expect(post.path).toBe('/v1/tournaments/t1/registrations/r1/self-check-in');
-    expect(post.body).toEqual({ venueToken: 'venue-token', participants: ['player', 'partner'] });
-    expect(player.matches[0]).toMatchObject({ checkedIn: true, checkInOpen: false, partnerCheckedIn: true });
+    expect(post.body).toEqual({ venueCode: 'cml1.abc.def' });
+    expect(player.matches[0].checkedIn).toBe(true);
   });
 
   it('reverts an alert toggle the server refused', async () => {
     const { player } = await setup(() => json(500, { status: 500, title: 'Server error' }));
-    await expect(player.setPreference('next_up', false)).rejects.toBeTruthy();
-    expect(player.preferences.next_up).toBe(true);
+    await expect(player.setPreference('match_next_up', false)).rejects.toBeTruthy();
+    expect(player.preferences.types.match_next_up).toBe(true);
   });
 });

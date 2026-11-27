@@ -5,6 +5,7 @@ import { IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonPage, I
 import MatchCard from '../../components/MatchCard.vue';
 import { usePlayerStore } from '../../stores/player';
 import { publicWebOrigin } from '../../services/config';
+import { canCheckIn } from '../../logic/myMatches';
 
 // The screen a push opens: one match card, with check-in when it is open.
 const route = useRoute();
@@ -34,7 +35,7 @@ onMounted(() => {
       >
         <div class="actions">
           <ion-button
-            v-if="match.checkInOpen && !match.checkedIn"
+            v-if="canCheckIn(match)"
             color="dark"
             :router-link="`/tabs/check-in/${match.tournamentId}/${match.matchId}`"
           >

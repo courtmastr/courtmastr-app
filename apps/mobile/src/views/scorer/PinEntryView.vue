@@ -26,7 +26,7 @@ const scanCourt = async (): Promise<void> => {
   try {
     const text = await scanQr();
     const code = text ? parseScannedCode(text) : null;
-    if (code?.kind === 'app_link') await router.push(`/link/${encodeURIComponent(code.token)}`);
+    if (code?.kind === 'app_link') await router.push(`/link/${encodeURIComponent(code.code)}`);
     else if (text) await toast('That is not a court code. Ask the desk for the court QR.', 'warning');
   } catch {
     await toast('The camera could not scan. Enter the tournament code instead.', 'warning');

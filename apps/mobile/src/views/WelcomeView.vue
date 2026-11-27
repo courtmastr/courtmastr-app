@@ -18,7 +18,7 @@ const openCode = async (raw: string): Promise<void> => {
     return;
   }
   if (parsed?.kind === 'app_link') {
-    await router.push(`/link/${encodeURIComponent(parsed.token)}`);
+    await router.push(`/link/${encodeURIComponent(parsed.code)}`);
     return;
   }
   // A bare slug typed by hand.

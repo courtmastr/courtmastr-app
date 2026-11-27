@@ -24,6 +24,14 @@ const toggle = async (type: AlertType, event: CustomEvent<{ checked: boolean }>)
   }
 };
 
+const togglePush = async (event: CustomEvent<{ checked: boolean }>): Promise<void> => {
+  try {
+    await player.setPush(event.detail.checked);
+  } catch {
+    await toast('Could not save that setting. Try again.', 'danger');
+  }
+};
+
 const signOut = async (): Promise<void> => {
   if (!(await confirm('Sign out?', 'Alerts stop on this phone until you sign in again.', 'Sign out'))) return;
   await player.unregisterDevice();
@@ -87,12 +95,21 @@ const endPin = async (tournamentId: string): Promise<void> => {
 
         <ion-list>
           <ion-list-header><ion-label>Tell me when</ion-label></ion-list-header>
+          <ion-item>
+            <ion-toggle
+              :checked="player.preferences.push"
+              @ion-change="togglePush($event)"
+            >
+              <ion-label><h3>Push alerts on this account</h3></ion-label>
+            </ion-toggle>
+          </ion-item>
           <ion-item
             v-for="a in ALERTS"
             :key="a.type"
           >
             <ion-toggle
-              :checked="player.preferences[a.type]"
+              :checked="player.preferences.types[a.type]"
+              :disabled="!player.preferences.push"
               @ion-change="toggle(a.type, $event)"
             >
               <ion-label>

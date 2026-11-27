@@ -27,6 +27,9 @@ export const publicWebOrigin = (): string => trimSlash(import.meta.env.VITE_PUBL
 /** Sent as X-CourtMastr-Client so the API can answer 426 to outdated app builds. */
 export const CLIENT_VERSION: string = import.meta.env.VITE_APP_VERSION || 'mobile-0.0.0-dev';
 
+/** iOS development builds register against the APNs sandbox (set VITE_APNS_SANDBOX=1 for Xcode debug builds). */
+export const APNS_SANDBOX: boolean = import.meta.env.VITE_APNS_SANDBOX === '1';
+
 /** True inside the iOS or Android shell, false in a browser. */
 export const isNativeApp = (): boolean => Capacitor.isNativePlatform();
 

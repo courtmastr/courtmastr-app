@@ -8,7 +8,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/welcome', component: () => import('./views/WelcomeView.vue'), meta: { public: true } },
   { path: '/sign-in', component: () => import('./views/SignInView.vue'), meta: { public: true } },
   { path: '/scorer/pin', component: () => import('./views/scorer/PinEntryView.vue'), meta: { public: true } },
-  { path: '/link/:token', component: () => import('./views/LinkView.vue'), meta: { public: true } },
+  { path: '/link/:code', component: () => import('./views/LinkView.vue'), meta: { public: true } },
   // The score pad has no chrome: outside the tab shell.
   { path: '/score/:tournamentId/:matchId', component: () => import('./views/scorer/ScorePadView.vue') },
   {
