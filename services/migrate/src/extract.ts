@@ -1,0 +1,143 @@
+// Extract (DDB 10.2 step 3): pages every collection and subcollection, recursively from the root, into the NDJSON
+// snapshot. Nothing is filtered here: the transform decides what maps where, and the report lists any path it does
+// not know (so a collection nobody modelled cannot disappear silently). Read-only on Firebase.
+import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import type { FetchLike, FirestoreRest } from './firestore/rest';
+import { SNAPSHOT_FILES, writeJsonl, type AuthAccount, type SourceDoc, type StorageObject } from './snapshot';
+
+export interface ExtractStats {
+  readonly documents: number;
+  readonly missingParents: number;
+  readonly collections: Record<string, number>;
+}
+
+/** Collection pattern of a document path: ids replaced by `*` (`tournaments/*\/categories/*\/match/*`). */
+export const collectionPattern = (docPath: string): string =>
+  docPath
+    .split('/')
+    .map((part, index) => (index % 2 === 1 ? '*' : part))
+    .join('/');
+
+/** Depth-first walk of every collection; `concurrency` subcollection listings run at once. */
+export async function* walkFirestore(client: FirestoreRest, options: { concurrency?: number } = {}): AsyncGenerator<SourceDoc> {
+  const concurrency = Math.max(1, options.concurrency ?? 8);
+  const queue: string[] = (await client.listCollectionIds()).map((c) => c);
+  while (queue.length > 0) {
+    const batch = queue.splice(0, concurrency);
+    const results = await Promise.all(
+      batch.map(async (collectionPath) => {
+        const docs: SourceDoc[] = [];
+        for await (const doc of client.listDocuments(collectionPath)) docs.push(doc);
+        const children = await Promise.all(docs.map(async (doc) => (await client.listCollectionIds(doc.path)).map((c) => `${doc.path}/${c}`)));
+        return { docs, children: children.flat() };
+      }),
+    );
+    for (const { docs, children } of results) {
+      for (const doc of docs) yield doc;
+      queue.push(...children);
+    }
+  }
+}
+
+export interface AuthSourceOptions {
+  /** Auth emulator host, e.g. http://127.0.0.1:9099 (uses `Bearer owner`). */
+  readonly emulatorHost: string;
+  readonly projectId: string;
+  readonly fetch?: FetchLike;
+}
+
+/**
+ * Every Firebase Auth account through `accounts:batchGet` (what firebase-admin listUsers calls): the Auth emulator
+ * with `Bearer owner`, or production with an access token of an account allowed to list users. For production the
+ * usual path is `firebase auth:export --format=json` instead (see readAuthExport).
+ */
+export const listEmulatorAuthAccounts = async (options: AuthSourceOptions): Promise<AuthAccount[]> => {
+  const fetchImpl = options.fetch ?? (globalThis.fetch as unknown as FetchLike);
+  const base = `${options.emulatorHost.replace(/\/$/, '')}/identitytoolkit.googleapis.com/v1/projects/${options.projectId}/accounts:batchGet`;
+  const out: AuthAccount[] = [];
+  let pageToken: string | undefined;
+  do {
+    const params = new URLSearchParams({ maxResults: '500' });
+    if (pageToken) params.set('nextPageToken', pageToken);
+    const res = await fetchImpl(`${base}?${params}`, { headers: { authorization: 'Bearer owner' } });
+    if (!res.ok) throw new Error(`Auth accounts:batchGet: HTTP ${res.status}`);
+    const page = JSON.parse(await res.text()) as { users?: (AuthAccount & Record<string, unknown>)[]; nextPageToken?: string };
+    out.push(...(page.users ?? []).map(trimAccount));
+    pageToken = page.users && page.users.length > 0 ? page.nextPageToken || undefined : undefined;
+  } while (pageToken);
+  return out;
+};
+
+/** `firebase auth:export users.json --format=json` -> accounts (password hashes are dropped on read). */
+export const readAuthExport = (json: string): AuthAccount[] =>
+  ((JSON.parse(json) as { users?: (AuthAccount & Record<string, unknown>)[] }).users ?? []).map(trimAccount);
+
+/** Keeps the fields the Cognito export needs. Password hashes and salts are never kept (no passwords leave Firebase). */
+export const trimAccount = (account: AuthAccount & Record<string, unknown>): AuthAccount => ({
+  localId: account.localId,
+  ...(account.email ? { email: account.email } : {}),
+  ...(account.emailVerified !== undefined ? { emailVerified: account.emailVerified } : {}),
+  ...(account.displayName ? { displayName: account.displayName } : {}),
+  ...(account.phoneNumber ? { phoneNumber: account.phoneNumber } : {}),
+  ...(account.disabled ? { disabled: true } : {}),
+  ...(account.createdAt ? { createdAt: String(account.createdAt) } : {}),
+  ...(account.lastLoginAt ? { lastLoginAt: String(account.lastLoginAt) } : {}),
+  providerUserInfo: (account.providerUserInfo ?? []).map((p) => ({ providerId: p.providerId, ...(p.email ? { email: p.email } : {}) })),
+});
+
+/** Objects of a bucket through the GCS JSON API (the Storage emulator serves it too). */
+export const listStorageObjects = async (options: { host: string; bucket: string; token: () => Promise<string>; fetch?: FetchLike }): Promise<StorageObject[]> => {
+  const fetchImpl = options.fetch ?? (globalThis.fetch as unknown as FetchLike);
+  const out: StorageObject[] = [];
+  let pageToken: string | undefined;
+  do {
+    const params = new URLSearchParams({ maxResults: '1000' });
+    if (pageToken) params.set('pageToken', pageToken);
+    const res = await fetchImpl(`${options.host.replace(/\/$/, '')}/storage/v1/b/${encodeURIComponent(options.bucket)}/o?${params}`, {
+      headers: { authorization: `Bearer ${await options.token()}` },
+    });
+    if (res.status === 404) return out;
+    if (!res.ok) throw new Error(`Storage list ${options.bucket}: HTTP ${res.status}`);
+    const page = JSON.parse(await res.text()) as { items?: { name: string; size?: string; contentType?: string; md5Hash?: string }[]; nextPageToken?: string };
+    for (const item of page.items ?? []) {
+      out.push({ bucket: options.bucket, name: item.name, size: Number(item.size ?? 0), ...(item.contentType ? { contentType: item.contentType } : {}), ...(item.md5Hash ? { md5Hash: item.md5Hash } : {}) });
+    }
+    pageToken = page.nextPageToken || undefined;
+  } while (pageToken);
+  return out;
+};
+
+export interface ExtractInput {
+  readonly client: FirestoreRest;
+  readonly outDir: string;
+  readonly auth?: readonly AuthAccount[];
+  readonly storage?: readonly StorageObject[];
+  readonly source: string;
+  readonly now: string;
+}
+
+/** Writes firestore.jsonl, auth.jsonl, storage.jsonl and a manifest with counts per collection pattern. */
+export const extractSnapshot = async (input: ExtractInput): Promise<ExtractStats> => {
+  const collections: Record<string, number> = {};
+  let documents = 0;
+  let missingParents = 0;
+  const counting = async function* (): AsyncGenerator<SourceDoc> {
+    for await (const doc of walkFirestore(input.client)) {
+      documents += 1;
+      if (doc.data === null) missingParents += 1;
+      const pattern = collectionPattern(doc.path);
+      collections[pattern] = (collections[pattern] ?? 0) + 1;
+      yield doc;
+    }
+  };
+  await writeJsonl(path.join(input.outDir, SNAPSHOT_FILES.docs), counting());
+  await writeJsonl(path.join(input.outDir, SNAPSHOT_FILES.auth), input.auth ?? []);
+  await writeJsonl(path.join(input.outDir, SNAPSHOT_FILES.storage), input.storage ?? []);
+  const stats: ExtractStats = { documents, missingParents, collections: Object.fromEntries(Object.entries(collections).sort()) };
+  await writeFile(
+    path.join(input.outDir, SNAPSHOT_FILES.manifest),
+    `${JSON.stringify({ source: input.source, extractedAt: input.now, authAccounts: input.auth?.length ?? 0, storageObjects: input.storage?.length ?? 0, ...stats }, null, 2)}\n`,
+  );
+  return stats;
+};
