@@ -50,9 +50,9 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
   await page.goto(`/tournaments/${t.tournamentId}/registrations`);
   for (const full of names) {
     const row = page.locator('tr', { hasText: full });
-    await expect(row).toContainText('pending');
+    await expect(row).toContainText('Pending');
     await row.getByRole('button', { name: new RegExp(`approve`, 'i') }).first().click();
-    await expect(row).toContainText('approved');
+    await expect(row).toContainText('Approved');
   }
 
   const matchesOf = async (): Promise<{ id: string; round: number; matchNumber: number; bracketPosition?: { bracket?: string }; participant1Id?: string | null; participant2Id?: string | null; status: string; courtId?: string | null; scheduleStatus?: string | null; plannedStartAt?: string | null }[]> =>
