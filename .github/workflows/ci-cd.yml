@@ -13,7 +13,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: ci-cd-${{ github.ref }}
@@ -37,6 +36,10 @@ jobs:
       - name: Detect changed paths
         id: detect
         shell: bash
+        # Untrusted values go through env, never straight into the script text.
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
 
@@ -72,12 +75,12 @@ jobs:
           ci_mode="skip"
 
           is_release_metadata_pr=false
-          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" && "${{ github.head_ref }}" == release-metadata/* ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" && "${HEAD_REF}" == release-metadata/* ]]; then
             is_release_metadata_pr=true
           fi
 
           is_release_metadata_push=false
-          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == "refs/heads/master" && "${{ github.event.head_commit.message }}" == *"[skip release]"* ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == "refs/heads/master" && "${HEAD_COMMIT_MESSAGE}" == *"[skip release]"* ]]; then
             is_release_metadata_push=true
           fi
 
@@ -266,13 +269,13 @@ jobs:
         run: npm run bundle:lambdas
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: 1.10.5
           terraform_wrapper: false
 
       - name: Setup tflint
-        uses: terraform-linters/setup-tflint@v4
+        uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4.1.1
         with:
           tflint_version: v0.59.1
 
@@ -332,6 +335,8 @@ jobs:
       - name: Validate release metadata changes
         if: needs.detect-changes.outputs.ci_mode == 'metadata'
         shell: bash
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           set -euo pipefail
 
@@ -349,7 +354,7 @@ jobs:
 
           if ! git rev-parse --verify "${base_sha}^{commit}" >/dev/null 2>&1; then
             if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
-              git fetch --no-tags origin "${{ github.event.pull_request.base.ref }}"
+              git fetch --no-tags origin "${BASE_REF}"
             else
               git fetch --no-tags origin "${GITHUB_REF_NAME}"
             fi

@@ -59,14 +59,14 @@ jobs:
         run: npm run bundle:lambdas
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: 1.10.5
           terraform_wrapper: false
 
       # The plan role trusts repo:<repo>:pull_request; it is read-only plus the state bucket.
       - name: AWS credentials (plan role)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
@@ -136,7 +136,7 @@ jobs:
         run: npm run bundle:lambdas
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: 1.10.5
           terraform_wrapper: false
@@ -152,7 +152,7 @@ jobs:
           [[ "$DEPLOY_ROLE_ARN" == "arn:aws:iam::${ACCOUNT_ID}:role/"* ]] || { echo '::error::AWS_DEPLOY_ROLE_ARN must be a role in AWS_ACCOUNT_ID.'; exit 1; }
 
       - name: AWS credentials (deploy role)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -250,13 +250,13 @@ jobs:
         run: npm ci
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: 1.10.5
           terraform_wrapper: false
 
       - name: AWS credentials (deploy role)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}

@@ -91,3 +91,8 @@ skills
 screenshots
 !public/help/screenshots/
 !public/help/screenshots/**
+
+# IP-evidence and local tool folders
+copyright-upload/
+courtmastr-ip-evidence*
+.serena/

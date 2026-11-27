@@ -45,6 +45,12 @@ variable "api_origin_domain" {
   type        = string
 }
 
+variable "origin_verify_secret" {
+  description = "Secret CloudFront sends to the HTTP API as the x-origin-verify origin header; the API trusts cloudfront-viewer-address only with it."
+  type        = string
+  sensitive   = true
+}
+
 variable "aliases" {
   description = "Custom host names (need certificate_arn; DNS stays with the current provider, O3)."
   type        = list(string)

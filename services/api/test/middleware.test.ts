@@ -88,6 +88,28 @@ describe('API Gateway v2 adapter', () => {
     expect(toProxyResult({ status: 200, body: { ok: true } }, 'req-1')).toMatchObject({ body: '{"ok":true}', headers: { 'content-type': 'application/json' } });
   });
 
+  // Issue #239: behind CloudFront the API Gateway address is a shared edge; the visitor is in x-viewer-ip (set by the
+  // viewer-ip CloudFront Function) or cloudfront-viewer-address.
+  it('takes the client IP from the CloudFront viewer headers only when the request carries the CloudFront origin secret', () => {
+    const env = { ORIGIN_VERIFY_SECRET: 'origin-secret' };
+    const edge = { requestId: 'req-1', routeKey: 'GET /me', stage: 'v1', timeEpoch: 0, http: { method: 'GET', path: '/v1/me', sourceIp: '130.176.0.1' } };
+    const viaCloudFront = toApiRequest(event({ requestContext: edge, headers: { 'CloudFront-Viewer-Address': '198.51.100.7:4711', 'X-Origin-Verify': 'origin-secret' } }), 'req-1', env);
+    expect(viaCloudFront.sourceIp).toBe('198.51.100.7');
+    expect(viaCloudFront.headers['x-origin-verify']).toBeUndefined();
+    expect(toApiRequest(event({ requestContext: edge, headers: { 'cloudfront-viewer-address': '2001:db8::7:4711', 'x-origin-verify': 'origin-secret' } }), 'req-1', env).sourceIp).toBe('2001:db8::7');
+
+    expect(toApiRequest(event({ requestContext: edge, headers: { 'X-Viewer-Ip': '203.0.113.9', 'x-origin-verify': 'origin-secret' } }), 'req-1', env).sourceIp).toBe('203.0.113.9');
+    expect(toApiRequest(event({ requestContext: edge, headers: { 'x-viewer-ip': '203.0.113.9' } }), 'req-1', env).sourceIp).toBe('130.176.0.1');
+
+    // No header: the address API Gateway saw.
+    expect(toApiRequest(event({ requestContext: edge, headers: { 'x-origin-verify': 'origin-secret' } }), 'req-1', env).sourceIp).toBe('130.176.0.1');
+    // A direct caller of the execute-api endpoint cannot choose its own address: no secret, a wrong one, or none configured.
+    const spoofed = { 'cloudfront-viewer-address': '198.51.100.7:4711', 'x-forwarded-for': '198.51.100.7' };
+    expect(toApiRequest(event({ requestContext: edge, headers: spoofed }), 'req-1', env).sourceIp).toBe('130.176.0.1');
+    expect(toApiRequest(event({ requestContext: edge, headers: { ...spoofed, 'x-origin-verify': 'guess' } }), 'req-1', env).sourceIp).toBe('130.176.0.1');
+    expect(toApiRequest(event({ requestContext: edge, headers: { ...spoofed, 'x-origin-verify': '' } }), 'req-1', {}).sourceIp).toBe('130.176.0.1');
+  });
+
   it('answers unknown route keys with 404 and attaches the request id', async () => {
     const app = createApiApp(await makeDeps(), {});
     const res = await app.handle(event({ routeKey: 'GET /nope' }));

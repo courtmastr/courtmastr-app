@@ -39,6 +39,7 @@ locals {
     COGNITO_USER_POOL_ID           = module.cognito.user_pool_id
     COGNITO_CLIENT_ID              = module.cognito.client_id
     IP_HASH_SALT                   = random_password.ip_hash_salt.result
+    ORIGIN_VERIFY_SECRET           = random_password.origin_verify.result
     VOLUNTEER_PIN_PEPPER_PARAM     = module.secrets.names["volunteer-pin-pepper"]
     VOLUNTEER_SESSION_SECRET_PARAM = module.secrets.names["volunteer-session-secret"]
     APP_ORIGINS                    = join(",", local.app_origins)
