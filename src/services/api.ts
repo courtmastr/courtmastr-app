@@ -169,7 +169,13 @@ export const setApiToaster = (next: Toaster | null): void => {
 
 const report = (error: ApiError, options: CallOptions): void => {
   if (options.quietStatuses?.includes(error.status)) return;
-  logger.error(`API call failed (${error.status} ${error.code ?? error.kind})`, error.correlationId ? { correlationId: error.correlationId } : error);
+  // status, code and correlationId are what a client error report carries to join the server log (src/services/clientErrors.ts).
+  logger.error(`API call failed (${error.status} ${error.code ?? error.kind})`, {
+    status: error.status,
+    code: error.code ?? null,
+    correlationId: error.correlationId ?? null,
+    ...(error.correlationId ? {} : { error }),
+  });
   if (error.status === 401) unauthorizedListeners.forEach((listener) => listener(error));
   const toast = options.toast ?? true;
   if (!toast || !toaster) return;

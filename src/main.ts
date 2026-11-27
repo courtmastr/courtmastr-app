@@ -8,6 +8,7 @@ import vuetify from './plugins/vuetify';
 import { useAuthStore } from './stores/auth';
 import { useNotificationStore } from './stores/notifications';
 import { setApiToaster } from '@/services/api';
+import { installClientErrorReporting } from '@/services/clientErrors';
 import { installI18n } from './i18n';
 import { logger } from '@/utils/logger';
 import './style.scss'; // Import global styles
@@ -24,6 +25,23 @@ if (import.meta.env.DEV && 'serviceWorker' in navigator) {
 
 // Create app
 const app = createApp(App);
+
+// Uncaught errors go through the structured logger; production builds also report error entries to the API (E10).
+app.config.errorHandler = (err, _instance, info) => {
+  logger.error('Unhandled component error', { info }, err);
+};
+window.addEventListener('unhandledrejection', (event) => {
+  logger.error('Unhandled promise rejection', event.reason);
+});
+window.addEventListener('error', (event) => {
+  logger.error('Uncaught error', event.error ?? event.message);
+});
+if (import.meta.env.PROD) {
+  installClientErrorReporting(() => {
+    const matched = router.currentRoute.value.matched;
+    return matched[matched.length - 1]?.path;
+  });
+}
 
 // Install plugins
 const pinia = createPinia();
