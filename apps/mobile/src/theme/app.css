@@ -1,0 +1,122 @@
+/* CourtMastr app theme: dark and sporty, matching the public /t/:slug page. Gyms are bright and screens glare,
+   so contrast is high and the score digits are large. Barlow Condensed carries numbers and headings; the body
+   uses the platform font. No gradient fills, no colored side stripes (AGENTS.md 14.5). */
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap');
+
+/* Matches Ionic's dark palette selectors (:root.md / :root.ios) so these tokens win. */
+:root,
+:root.md,
+:root.ios {
+  --cm-bg: #0b0f14;
+  --cm-surface: #121923;
+  --cm-surface-2: #1a2330;
+  --cm-line: #263244;
+  --cm-text: #e6edf3;
+  --cm-muted: #93a4b8;
+  --cm-blue: #3b82f6;
+  --cm-blue-soft: #93c5fd;
+  --cm-amber: #f59e0b;
+  --cm-amber-ink: #1a1203;
+  --cm-green: #22c55e;
+  --cm-red: #ef4444;
+  --cm-display: 'Barlow Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
+
+  --ion-background-color: var(--cm-bg);
+  --ion-background-color-rgb: 11, 15, 20;
+  --ion-text-color: var(--cm-text);
+  --ion-text-color-rgb: 230, 237, 243;
+  --ion-font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ion-toolbar-background: var(--cm-bg);
+  --ion-toolbar-color: var(--cm-text);
+  --ion-tab-bar-background: var(--cm-surface);
+  --ion-tab-bar-color: var(--cm-muted);
+  --ion-tab-bar-color-selected: var(--cm-blue-soft);
+  --ion-item-background: var(--cm-surface);
+  --ion-card-background: var(--cm-surface);
+  --ion-border-color: var(--cm-line);
+  --ion-color-step-50: #121923;
+  --ion-color-step-100: #1a2330;
+  --ion-color-step-150: #202b3a;
+  --ion-color-step-200: #263244;
+
+  --ion-color-primary: #3b82f6;
+  --ion-color-primary-rgb: 59, 130, 246;
+  --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: #3472d8;
+  --ion-color-primary-tint: #4f8ff7;
+
+  --ion-color-warning: #f59e0b;
+  --ion-color-warning-rgb: 245, 158, 11;
+  --ion-color-warning-contrast: #1a1203;
+  --ion-color-warning-contrast-rgb: 26, 18, 3;
+  --ion-color-warning-shade: #d88b0a;
+  --ion-color-warning-tint: #f6a823;
+
+  --ion-color-success: #22c55e;
+  --ion-color-success-rgb: 34, 197, 94;
+  --ion-color-success-contrast: #04130a;
+  --ion-color-success-contrast-rgb: 4, 19, 10;
+  --ion-color-success-shade: #1ead53;
+  --ion-color-success-tint: #38cb6e;
+
+  --ion-color-danger: #ef4444;
+  --ion-color-danger-rgb: 239, 68, 68;
+  --ion-color-danger-contrast: #ffffff;
+  --ion-color-danger-contrast-rgb: 255, 255, 255;
+  --ion-color-danger-shade: #d23c3c;
+  --ion-color-danger-tint: #f15757;
+}
+
+body {
+  background: var(--cm-bg);
+  color: var(--cm-text);
+}
+
+h1,
+h2,
+.cm-display {
+  font-family: var(--cm-display);
+  letter-spacing: 0.01em;
+}
+
+.cm-page-title {
+  font-family: var(--cm-display);
+  font-size: 30px;
+  font-weight: 800;
+  margin: 8px 0 4px;
+}
+
+.cm-muted {
+  color: var(--cm-muted);
+}
+
+/* The one thing to do next on a screen. */
+.cm-accent {
+  background: var(--cm-amber);
+  color: var(--cm-amber-ink);
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.cm-card {
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.cm-stack > * + * {
+  margin-top: 12px;
+}
+
+/* Sentence case reads faster than Material's all-caps labels. */
+ion-button {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+.cm-toast {
+  --border-radius: 12px;
+}

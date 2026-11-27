@@ -57,6 +57,13 @@ module.exports = {
       },
     },
     {
+      // Ionic web components use the native `slot` attribute (owner decision 2026-11-27, apps/mobile only).
+      files: ['apps/mobile/**/*.vue'],
+      rules: {
+        'vue/no-deprecated-slot-attribute': 'off',
+      },
+    },
+    {
       files: ['**/*.cjs'],
       rules: {
         '@typescript-eslint/no-var-requires': 'off',
