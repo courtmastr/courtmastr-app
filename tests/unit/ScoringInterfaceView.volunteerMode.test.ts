@@ -10,6 +10,9 @@ const routeState = vi.hoisted(() => ({
 }));
 
 const matchRef = ref<Match | null>(null);
+// C-04: the scoring store's "credential refused" signal and whether this is a PIN device.
+const sessionExpiredRef = ref(false);
+const deviceState = { isVolunteerDevice: false };
 
 const mockDeps = vi.hoisted(() => ({
   routerPush: vi.fn(),
@@ -115,6 +118,9 @@ vi.mock('@/stores/matches', () => ({
     isTapInFlight: () => false,
     pendingCount: () => 0,
     resumeOutbox: vi.fn(),
+    get sessionExpiredSignal() {
+      return sessionExpiredRef.value;
+    },
   }),
 }));
 
@@ -167,6 +173,9 @@ vi.mock('@/stores/volunteerAccess', () => ({
   useVolunteerAccessStore: () => ({
     currentSession: volunteerSession,
     hasValidSession: mockDeps.hasValidSession,
+    get isVolunteerDevice() {
+      return deviceState.isVolunteerDevice;
+    },
   }),
 }));
 
@@ -257,6 +266,27 @@ describe('ScoringInterfaceView volunteer mode', () => {
     mockDeps.logMatchStarted.mockReset().mockResolvedValue(undefined);
     mockDeps.showToast.mockReset();
     mockDeps.hasValidSession.mockReset().mockReturnValue(false);
+    sessionExpiredRef.value = false;
+    deviceState.isVolunteerDevice = false;
+  });
+
+  it('asks for the PIN again only on a PIN device when the outbox credential is refused (C-04)', async () => {
+    const staff = mountView();
+    await flushPromises();
+    sessionExpiredRef.value = true;
+    await nextTick();
+    // A staff device: the auth store ends the session and routes to sign-in instead.
+    expect((staff.vm as unknown as { showRepinDialog: boolean }).showRepinDialog).toBe(false);
+    staff.unmount();
+
+    sessionExpiredRef.value = false;
+    deviceState.isVolunteerDevice = true;
+    mockDeps.hasValidSession.mockReturnValue(true);
+    const volunteer = mountView();
+    await flushPromises();
+    sessionExpiredRef.value = true;
+    await nextTick();
+    expect((volunteer.vm as unknown as { showRepinDialog: boolean }).showRepinDialog).toBe(true);
   });
 
   it('loads the tournament through the volunteer session, not the staff API, when nobody is signed in', async () => {

@@ -509,7 +509,11 @@ jobs:
   deploy:
     name: Release and Deploy to Firebase
     needs: [detect-changes, ci]
+    # Hard-disabled: master now builds the API-only (AWS) SPA, which must never be published to Firebase Hosting.
+    # The job runs only when the repository variable FIREBASE_DEPLOY_ENABLED is explicitly 'true' (unset = never).
+    # The AWS workflows (aws-staging.yml, aws-prod.yml) are the release path; full removal is issue #237 at cutover.
     if: >-
+      vars.FIREBASE_DEPLOY_ENABLED == 'true' &&
       always() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&

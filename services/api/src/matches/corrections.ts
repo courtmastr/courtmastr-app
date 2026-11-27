@@ -32,7 +32,7 @@ const downstreamOf = async (session: BracketSession, bracketMatchId: string): Pr
     if (links.has(id)) continue;
     let next: string[] = [];
     try {
-      next = (await manager.find.nextMatches(Number(id))).map((m) => String(m.id));
+      next = (await manager.find.nextMatches(session.bracketMatchRecordId(id))).map((m) => String(m.id));
     } catch {
       next = []; // round-robin matches and finals have no next match
     }
@@ -72,7 +72,7 @@ const resetBracketMatch = async (session: BracketSession, bracketMatchId: string
     return;
   }
   try {
-    await session.manager().reset.matchResults(Number(bracketMatchId));
+    await session.manager().reset.matchResults(record.id);
   } catch (err) {
     throw new ApiError(409, 'BRACKET_LOCKED', { detail: `The bracket refused the reset: ${(err as Error).message}` });
   }
@@ -138,7 +138,7 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
       await resetBracketMatch(session, ms.bracketMatchId);
       try {
         await manager.update.match({
-          id: Number(ms.bracketMatchId),
+          id: session.bracketMatchRecordId(ms.bracketMatchId),
           opponent1: { score: won.score1, result: result.winnerId === p1 ? 'win' : 'loss' },
           opponent2: { score: won.score2, result: result.winnerId === p1 ? 'loss' : 'win' },
         });
@@ -148,7 +148,7 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
     } else {
       // Game counts on the bracket record only while it is not archived (status 5 = a later round already started).
       if (record && record.status === 4) {
-        await manager.update.match({ id: Number(ms.bracketMatchId), opponent1: { score: won.score1 }, opponent2: { score: won.score2 } });
+        await manager.update.match({ id: record.id, opponent1: { score: won.score1 }, opponent2: { score: won.score2 } });
       }
     }
 
@@ -164,6 +164,11 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
     session.setMatchState(corrected);
     const sync = syncMatchStates(session, { now, ids: ctx.deps.ids });
     for (const id of sync.advancedMatchIds) if (!affected.includes(id)) affected.push(id);
+    // A grand-final reset that is no longer needed (B-02) gives its court back.
+    for (const r of sync.releasedCourts) {
+      if (!releases.some((x) => x.apiMatchId === r.apiMatchId)) releases.push(r);
+      if (!affected.includes(r.apiMatchId)) affected.push(r.apiMatchId);
+    }
 
     const correction: ScoreCorrection = {
       id: ctx.deps.ids.next(),

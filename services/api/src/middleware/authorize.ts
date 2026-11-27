@@ -29,6 +29,8 @@ const SELF_SCOPED_ROUTES = new Set(['GET /merge-requests', 'POST /merge-requests
 const REGISTRATION_SELF_ROUTES: Record<string, 'registrant' | 'registrantOrPartner'> = {
   'GET /tournaments/{tournamentId}/registrations/{registrationId}': 'registrantOrPartner',
   'POST /tournaments/{tournamentId}/registrations/{registrationId}/withdraw': 'registrant',
+  // Player self check-in from the app: the registrant or the partner, each for their own player (the handler).
+  'POST /tournaments/{tournamentId}/registrations/{registrationId}/self-check-in': 'registrantOrPartner',
 };
 
 /** Resolves `tournament:{tournamentId}` or `org:{body.orgId}` against validated path params and body. */

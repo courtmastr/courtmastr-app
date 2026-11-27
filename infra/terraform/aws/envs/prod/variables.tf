@@ -139,3 +139,37 @@ variable "tracing_functions" {
   type        = list(string)
   default     = []
 }
+
+# ------------------------------------------------------------------ mobile push (SNS platform applications; never committed)
+
+variable "push_apns_signing_key" {
+  description = "APNs token-auth signing key (.p8 contents) for SNS mobile push. Empty: iOS push off. Set TF_VAR_push_apns_signing_key."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "push_apns_key_id" {
+  description = "APNs signing key id (10 characters)."
+  type        = string
+  default     = ""
+}
+
+variable "push_apns_team_id" {
+  description = "Apple developer team id."
+  type        = string
+  default     = ""
+}
+
+variable "push_apns_bundle_id" {
+  description = "iOS app bundle id (for example app.courtmastr.mobile)."
+  type        = string
+  default     = ""
+}
+
+variable "push_fcm_service_account_json" {
+  description = "Firebase Cloud Messaging HTTP v1 service account JSON for SNS mobile push. Empty: Android push off. Set TF_VAR_push_fcm_service_account_json."
+  type        = string
+  default     = ""
+  sensitive   = true
+}

@@ -1,12 +1,13 @@
 // PATCH /players/{playerId}: the owner or a platform admin. Names move the directory entry; an email change moves
-// the EMAIL# claim in the same transaction (a taken email is 409, SEC-10); contact lives on PII#CONTACT.
+// the EMAIL# claim in the same transaction (a taken email is 409, SEC-10); contact lives on PII#CONTACT. The owner
+// can only move the claim to their own verified email (403 EMAIL_MISMATCH); a platform admin can set any address.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { gsiKeys, keys } from '../../data/keys';
-import { body, json } from '../../handler-support';
+import { body, json, userPrincipal } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { etag } from '../../middleware/conditional';
-import { allowListed, mutateItem } from '../../workspace/common';
+import { allowListed, mutateItem, normalizeEmailAddress } from '../../workspace/common';
 import { claimEmail, claimableEmail, getGlobalContact, getGlobalPlayer, getStatsItem, globalPlayerToApi, releaseEmail, type GlobalPlayerRecord } from '../../workspace/global-players';
 
 export default defineHandler('updatePlayer', async (ctx) => {
@@ -26,6 +27,14 @@ export default defineHandler('updatePlayer', async (ctx) => {
       const firstName = (changes.firstName as string | undefined) ?? current.firstName;
       const lastName = (changes.lastName as string | undefined) ?? current.lastName;
       const emailChange = newEmail && newEmail !== current.emailClaim ? newEmail : undefined;
+      if (emailChange) {
+        const principal = userPrincipal(ctx);
+        // The EMAIL# claim is the identity key organizers resolve players by; an unproven address would hand the
+        // caller someone else's future registrations (A-02).
+        if (!principal.isPlatformAdmin && (!principal.email || normalizeEmailAddress(principal.email) !== emailChange)) {
+          throw errors.forbidden('EMAIL_MISMATCH', 'You can only set the email of your player identity to your own verified email.');
+        }
+      }
       return {
         changes: { ...changes, ...(emailChange ? { emailClaim: emailChange } : {}) },
         derived: changes.firstName !== undefined || changes.lastName !== undefined ? gsiKeys.playerDirectory(lastName, firstName, current.id) : {},

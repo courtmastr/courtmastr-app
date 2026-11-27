@@ -367,6 +367,199 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /me/matches:
+    get:
+      operationId: listMyMatches
+      summary: List the caller's matches across tournaments (mobile Today and My matches)
+      tags:
+      - Me
+      description: |-
+        Matches of every registration linked to the caller: the roster entries linked to the caller (USER#u / TPLAYER#), then their registrations (AP7), then each tournament's MatchStates for those registrations. Singles and doubles entries both count; the caller may be the player or the partner.
+        - `upcoming` (default): scheduled and ready matches with both participants known, soonest first (`estimatedStartAt`, then `plannedStartAt`).
+        - `live`: in-progress matches.
+        - `completed`: completed and walkover matches, newest first.
+        - `all`: every match, including cancelled ones, upcoming and live first, then the rest newest first.
+        `upcoming` and `live` read only tournaments in `registration` or `active` status. `queuePosition` and `estimatedStartAt` are computed at read time from the tournament's court queue (GSI2), the number of usable courts and the recent average match length (see MyMatch).
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        notes: self = the caller's own linked players; no path ID.
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - upcoming
+          - live
+          - completed
+          - all
+          default: upcoming
+      - name: tournamentId
+        in: query
+        description: Only this tournament's matches.
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyMatchPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/devices/{deviceId}:
+    put:
+      operationId: putMyDevice
+      summary: Register or refresh this device's push token
+      tags:
+      - Me
+      description: |-
+        Idempotent upsert of USER#u / DEVICE#<deviceId>. The app calls it after sign-in, on every launch and whenever the OS rotates the push token. `deviceId` is an app-generated install ID (stable per install, never a hardware ID). The push token is stored server-side only and is never returned. The push consumer creates the SNS platform endpoint lazily on the first alert, and replaces it when the token changes. A device not refreshed for 180 days expires (TTL). A user keeps at most 10 devices; registering an 11th removes the least recently refreshed one.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        notes: self = the caller's own device partition; the device ID is scoped to the caller.
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 30
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteMyDevice
+      summary: Remove this device (sign-out)
+      tags:
+      - Me
+      description: Deletes USER#u / DEVICE#<deviceId>; the push consumer then deletes the SNS endpoint. Idempotent (204 when it was already gone).
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        notes: self = the caller's own device partition.
+      parameters:
+      - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/notification-preferences:
+    get:
+      operationId: getMyNotificationPreferences
+      summary: Get the caller's push alert preferences
+      tags:
+      - Me
+      description: Defaults (every type on, push on) until the first PATCH. Preferences gate push alerts only; the in-app inbox (GET /me/notifications) still lists every notification.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        notes: self = the caller's own preferences item; no path ID.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateMyNotificationPreferences
+      summary: Mute or unmute push alerts, all or per type
+      tags:
+      - Me
+      description: Merges the given fields into USER#u / NOTIFPREFS. `push = false` mutes every push alert; `types.<type> = false` mutes one type.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        notes: self = the caller's own preferences item; no path ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPreferencesUpdate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /users:
     get:
       operationId: listUsers
@@ -3182,6 +3375,53 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/courts/{courtId}/scorer-links:
+    post:
+      operationId: createCourtScorerLink
+      summary: Create the court QR link that opens Scorer mode on this court
+      tags:
+      - Courts
+      description: A signed, expiring link (no table write) for the sticker on the court. Scanning it opens the app in Scorer mode on this court. The link is not a credential; the scorer still signs in or enters the scorekeeper PIN, then reads GET /courts/{courtId}/matches.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 60
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/CourtId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppLinkCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/players:
     get:
       operationId: listTournamentPlayers
@@ -4732,6 +4972,106 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/registrations/{registrationId}/self-check-in:
+    post:
+      operationId: selfCheckIn
+      summary: 'Mobile: a signed-in player checks themselves in with the venue QR code'
+      tags:
+      - Check-in
+      description: |-
+        The caller must be a player of the registration (the registrant or the partner, through the linked roster entry) and must hold a current venue code from the QR poster at the desk (POST /venue-check-in-codes). That proves the player is at the venue. Only approved registrations in categories with check-in open (`checkInOpen`). Only the caller's own player is marked present; a doubles partner checks in on their own phone or at the desk. Source recorded as `self`. Replaying the same check-in returns the same result.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        resource: tournament:{tournamentId}
+        notes: self = the caller is linked to the registration's player or partner (TournamentPlayer.userId), or registered it themselves (selfRegistered).
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 10
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/RegistrationId'
+      - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerSelfCheckInRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelfCheckInResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-check-in-codes:
+    post:
+      operationId: createVenueCheckInCode
+      summary: Create the venue check-in QR code for the desk poster
+      tags:
+      - Check-in
+      description: A signed, expiring code (no table write) that players scan to check themselves in from the app. It names only the tournament. Print or show a fresh one each day; it cannot be revoked before it expires, so keep `validHours` short.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:checkin
+        resource: tournament:{tournamentId}
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 20
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppLinkCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -8492,6 +8832,42 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /public/app-link-resolutions:
+    post:
+      operationId: resolveAppLink
+      summary: Resolve a scanned venue or court QR code
+      tags:
+      - Public
+      description: The app posts the code from any scanned CourtMastr QR (the last path segment of an AppLink `url`). Answers what it opens, with public names only. A bad signature, an expired code and an unknown or hidden tournament all return the same 404 LINK_INVALID.
+      security: []
+      x-courtmastr-authz:
+        anyOf:
+        - public
+      x-courtmastr-rate-limit:
+        key: ip
+        limit: 30
+        windowSeconds: 60
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppLinkResolveRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicAppLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /public/volunteer-sessions:
     post:
       operationId: issueVolunteerSession
@@ -8930,6 +9306,13 @@ components:
       name: bugReportId
       in: path
       required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      description: App-generated install ID (stable per install; never a hardware identifier).
       schema:
         $ref: '#/components/schemas/Id'
     NotificationId:
@@ -11663,6 +12046,7 @@ components:
       - admin
       - kiosk
       - volunteer
+      - self
     DailyCheckIn:
       type: object
       required:
@@ -12085,6 +12469,334 @@ components:
           maxItems: 2
         checkedIn:
           type: boolean
+      additionalProperties: false
+    MyMatchTournament:
+      type: object
+      required:
+      - id
+      - name
+      - slug
+      - status
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        slug:
+          $ref: '#/components/schemas/Slug'
+        status:
+          $ref: '#/components/schemas/TournamentStatus'
+        timezone:
+          type:
+          - string
+          - 'null'
+          description: IANA timezone of the venue.
+        location:
+          type:
+          - string
+          - 'null'
+      additionalProperties: false
+    MyMatch:
+      type: object
+      description: One of the caller's matches, for the mobile Today card and My matches list.
+      required:
+      - match
+      - tournament
+      - registrationId
+      - side
+      - queuePosition
+      - estimatedStartAt
+      properties:
+        match:
+          $ref: '#/components/schemas/Match'
+          description: The match, with participant names, category name and court name filled in.
+        tournament:
+          $ref: '#/components/schemas/MyMatchTournament'
+        registrationId:
+          $ref: '#/components/schemas/Id'
+          description: The caller's registration in this match.
+        side:
+          type: integer
+          enum:
+          - 1
+          - 2
+          description: Which participant slot is the caller's (participant1 or participant2).
+        opponentName:
+          type:
+          - string
+          - 'null'
+        queuePosition:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          description: 1-based place in the tournament's waiting queue (1 = gets the next free court). Null unless the match is waiting for a court.
+            This is a rank; `match.queuePosition` is the raw queue order key.
+        estimatedStartAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: |-
+            Best guess of when the match starts. Null for live and final matches, and when nothing is known.
+            - ready (on its court): now.
+            - waiting in the queue: with F free usable courts and C usable courts (not in maintenance, at least 1), a match at queue rank r <= F starts now; otherwise it starts after ceil((r - F) / C) rounds, the first one half an average match away: now + (ceil((r - F) / C) - 0.5) x average. The average is the mean length (startedAt to completedAt) of the tournament's last 20 completed matches, or the tournament's matchDurationMinutes setting (default 30) before any.
+            - a published `plannedStartAt` later than that estimate wins.
+            - scheduled but not yet in the queue (a participant is still unknown): `plannedStartAt` when published, else null.
+      additionalProperties: false
+    MyMatchPage:
+      type: object
+      description: Cursor page of MyMatch.
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyMatch'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor for the next page; null when there are no more items.
+    DevicePlatform:
+      type: string
+      enum:
+      - ios
+      - android
+    DeviceRegistration:
+      type: object
+      required:
+      - platform
+      - pushToken
+      properties:
+        platform:
+          $ref: '#/components/schemas/DevicePlatform'
+        pushToken:
+          type: string
+          minLength: 8
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9:_\-]+$
+          description: APNs device token (hex) on iOS, FCM registration token on Android. Write-only; never returned.
+        apnsSandbox:
+          type: boolean
+          default: false
+          description: iOS development builds register against the APNs sandbox.
+        appVersion:
+          type: string
+          maxLength: 32
+        locale:
+          type: string
+          maxLength: 35
+          pattern: ^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$
+          description: BCP 47 language tag; alert text uses it when a translation exists (en, es).
+      additionalProperties: false
+    Device:
+      type: object
+      required:
+      - deviceId
+      - platform
+      - createdAt
+      - updatedAt
+      - expiresAt
+      properties:
+        deviceId:
+          $ref: '#/components/schemas/Id'
+        platform:
+          $ref: '#/components/schemas/DevicePlatform'
+        apnsSandbox:
+          type: boolean
+        appVersion:
+          type:
+          - string
+          - 'null'
+        locale:
+          type:
+          - string
+          - 'null'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: The registration lapses then unless the app refreshes it.
+      additionalProperties: false
+    NotificationTypeToggles:
+      type: object
+      description: One switch per NotificationType; true = push alerts on.
+      properties:
+        match_ready:
+          type: boolean
+        match_next_up:
+          type: boolean
+        match_completed:
+          type: boolean
+        schedule_change:
+          type: boolean
+        check_in_open:
+          type: boolean
+        registration_approved:
+          type: boolean
+        announcement:
+          type: boolean
+      additionalProperties: false
+    NotificationTypeSettings:
+      type: object
+      description: Every NotificationType with its push switch.
+      required:
+      - match_ready
+      - match_next_up
+      - match_completed
+      - schedule_change
+      - check_in_open
+      - registration_approved
+      - announcement
+      properties:
+        match_ready:
+          type: boolean
+        match_next_up:
+          type: boolean
+        match_completed:
+          type: boolean
+        schedule_change:
+          type: boolean
+        check_in_open:
+          type: boolean
+        registration_approved:
+          type: boolean
+        announcement:
+          type: boolean
+      additionalProperties: false
+    NotificationPreferences:
+      type: object
+      required:
+      - push
+      - types
+      - updatedAt
+      properties:
+        push:
+          type: boolean
+          description: Master switch for push alerts.
+        types:
+          $ref: '#/components/schemas/NotificationTypeSettings'
+        updatedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Null while the defaults apply.
+      additionalProperties: false
+    NotificationPreferencesUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        push:
+          type: boolean
+        types:
+          $ref: '#/components/schemas/NotificationTypeToggles'
+      additionalProperties: false
+    AppLinkCode:
+      type: string
+      minLength: 16
+      maxLength: 512
+      pattern: ^cml1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+      description: Signed, expiring QR code payload. Opaque to clients.
+    AppLinkKind:
+      type: string
+      enum:
+      - venue_check_in
+      - court_scorer
+    AppLinkCreate:
+      type: object
+      properties:
+        validHours:
+          type: integer
+          minimum: 1
+          maximum: 168
+          description: 'How long the code works. Default: 12 for venue check-in codes (at most 72), 24 for court scorer links.'
+      additionalProperties: false
+    AppLink:
+      type: object
+      required:
+      - kind
+      - code
+      - url
+      - tournamentId
+      - courtId
+      - expiresAt
+      properties:
+        kind:
+          $ref: '#/components/schemas/AppLinkKind'
+        code:
+          $ref: '#/components/schemas/AppLinkCode'
+        url:
+          type: string
+          format: uri
+          description: '`<app origin>/l/<code>`: the URL to put in the QR code. It opens the mobile app (universal link / app link) or the web app.'
+        tournamentId:
+          $ref: '#/components/schemas/Id'
+        courtId:
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        expiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    AppLinkResolveRequest:
+      type: object
+      required:
+      - code
+      properties:
+        code:
+          $ref: '#/components/schemas/AppLinkCode'
+      additionalProperties: false
+    PublicAppLink:
+      type: object
+      required:
+      - kind
+      - tournamentId
+      - slug
+      - tournamentName
+      - courtId
+      - courtName
+      - expiresAt
+      properties:
+        kind:
+          $ref: '#/components/schemas/AppLinkKind'
+        tournamentId:
+          $ref: '#/components/schemas/Id'
+        slug:
+          $ref: '#/components/schemas/Slug'
+        tournamentName:
+          type: string
+        courtId:
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        courtName:
+          type:
+          - string
+          - 'null'
+        expiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    PlayerSelfCheckInRequest:
+      type: object
+      required:
+      - venueCode
+      properties:
+        venueCode:
+          $ref: '#/components/schemas/AppLinkCode'
+        dateKey:
+          $ref: '#/components/schemas/DateKey'
+          description: Must be today in the tournament timezone when given (the app may send it to guard against a stale screen).
       additionalProperties: false
     SelfCheckInRequest:
       type: object
@@ -14641,6 +15353,8 @@ components:
       type: string
       enum:
       - match_ready
+      - match_next_up
+      - check_in_open
       - match_completed
       - schedule_change
       - registration_approved

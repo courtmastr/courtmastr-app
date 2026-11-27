@@ -4,7 +4,7 @@
 // are If-Match commands the server validates. The server decides game and match completion and advances the
 // bracket in the same transaction; nothing here touches bracket data.
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   applyPendingEvents,
   defaultOutboxStorage,
@@ -13,6 +13,7 @@ import {
   type OutboxSide,
   type SendOutcome,
 } from '@courtmastr/api-client';
+import { useAuthStore } from '@/stores/auth';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
@@ -162,6 +163,14 @@ export const useScoringStore = defineStore('scoring', () => {
     sessionExpiredSignal.value = false;
     outbox.resume();
   };
+
+  // C-04: any successful sign-in (a new staff session) sends the taps a refused credential left paused.
+  watch(
+    () => useAuthStore().session,
+    (next) => {
+      if (next) resumeOutbox();
+    },
+  );
 
   // --- Helpers ---
 

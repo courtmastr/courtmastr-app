@@ -3,7 +3,7 @@ name: AWS production
 # Issue #240: the manual production path for the AWS stack (docs/process/AWS_PROD_DEPLOY.md). It never runs on a push,
 # a pull request or after another workflow: someone starts it from the Actions tab, and the `prod` Environment's
 # required reviewer approves it before any step runs. `plan_only` defaults to true, so a run changes nothing unless it
-# is switched off on purpose. The Firebase production deploy in ci-cd.yml is separate and unchanged.
+# is switched off on purpose. The Firebase production deploy in ci-cd.yml is separate and gated off (FIREBASE_DEPLOY_ENABLED).
 # Credentials come from GitHub OIDC; there are no AWS keys in GitHub.
 
 on:
@@ -138,6 +138,8 @@ jobs:
           npx vite build --mode production
           # TO-15: debug pages stay out of the bucket.
           rm -f dist/bracket-test.html dist/generate-icons.html
+          # C-02: every service-worker precache URL must be in the upload, or the SW never installs.
+          node scripts/aws/check-precache.mjs dist
 
       - name: Upload the SPA release
         if: ${{ !inputs.plan_only }}

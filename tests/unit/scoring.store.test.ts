@@ -159,6 +159,27 @@ describe('scoring store', () => {
     expect(matchStore.currentMatch?.id).toBe('m2');
   });
 
+  it('resumes the outbox paused by a staff 401 as soon as the user signs in again (C-04)', async () => {
+    let refuse = true;
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', (call) =>
+      refuse ? problem(401, 'UNAUTHORIZED') : { status: 200, body: { match: apiMatch({ lastSeq: call.init.body?.seq, version: 5 }) } },
+    );
+    const { scoringStore } = await setup();
+    const { useAuthStore } = await import('@/stores/auth');
+    const authStore = useAuthStore();
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+    await vi.waitFor(() => expect(scoringStore.sessionExpiredSignal).toBe(true));
+    expect(scoringStore.pendingCount('m1')).toBe(1);
+
+    // Signs in again through the normal login (no re-PIN): the queued point is sent.
+    refuse = false;
+    authStore.session = { sub: 'u1', email: 'staff@example.com', accessToken: 'new-token', expiresAtMs: Date.now() + 3_600_000 };
+    await vi.waitFor(() => expect(scoringStore.pendingCount('m1')).toBe(0));
+    expect(scoringStore.sessionExpiredSignal).toBe(false);
+    expect(api.calls.filter((c) => c.path.endsWith('/points'))).toHaveLength(2);
+  });
+
   it('completes the game with If-Match and retries once with the fresh version after a 412', async () => {
     let attempts = 0;
     api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/games/complete', () => {

@@ -24,6 +24,7 @@ import {
   type SignUpResult,
 } from './AuthProvider';
 import { createRefreshTokenStore, type RefreshTokenStore } from './refreshTokenStore';
+import { logger } from '@/utils/logger';
 
 export interface CognitoAuthConfig {
   readonly userPoolId: string;
@@ -88,6 +89,12 @@ export const mapCognitoError = (error: unknown): AuthProviderError => {
   return new AuthProviderError(COGNITO_ERROR_CODES[key] ?? 'unknown', message, { cause: error });
 };
 
+/** Cognito refused the refresh token or the user (revoked, expired, disabled, deleted): the session is over. */
+const isDefinitiveAuthFailure = (error: unknown): boolean => {
+  const code = mapCognitoError(error).code;
+  return code === 'invalid_credentials' || code === 'user_disabled';
+};
+
 const base64Url = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -134,9 +141,15 @@ export class CognitoAuthProvider implements AuthProvider {
     try {
       this.session = await this.refresh(stored.refreshToken);
       return this.toAuthSession(this.session);
-    } catch {
-      // Revoked or expired refresh token: signed out.
-      await this.signOut();
+    } catch (err) {
+      if (isDefinitiveAuthFailure(err)) {
+        // Revoked or expired refresh token: signed out.
+        await this.signOut();
+        return null;
+      }
+      // C-03: offline or Cognito unreachable. Keep the stored refresh token so the next load can restore.
+      logger.warn('Session restore failed; keeping the stored session for a later retry:', err);
+      this.user = null;
       return null;
     }
   }
@@ -254,12 +267,18 @@ export class CognitoAuthProvider implements AuthProvider {
     if (!this.session || !this.user) return null;
     const expiresAtMs = this.session.getAccessToken().getExpiration() * 1000;
     if (expiresAtMs - REFRESH_MARGIN_MS > this.now()) return this.session.getAccessToken().getJwtToken();
+    const current = this.session;
     try {
-      this.session = await this.refresh(this.session.getRefreshToken().getToken());
+      this.session = await this.refresh(current.getRefreshToken().getToken());
       return this.session.getAccessToken().getJwtToken();
-    } catch {
-      await this.signOut();
-      return null;
+    } catch (err) {
+      if (isDefinitiveAuthFailure(err)) {
+        await this.signOut();
+        return null;
+      }
+      // C-03: a network/unknown failure keeps the session and refresh token; the next call retries the refresh.
+      logger.warn('Token refresh failed; keeping the session for a retry:', err);
+      return expiresAtMs > this.now() ? current.getAccessToken().getJwtToken() : null;
     }
   }
 
