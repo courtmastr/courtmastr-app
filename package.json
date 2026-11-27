@@ -34,6 +34,7 @@
     "api:gen": "node scripts/api/generate.mjs",
     "api:docs": "node scripts/api/partner-docs.mjs dist/developers",
     "partner:sandbox": "npx tsx scripts/partner/create-sandbox.ts",
+    "partner:smoke": "npx tsx scripts/partner/gateway-smoke.ts",
     "bundle:lambdas": "node scripts/aws/bundle-lambdas.mjs",
     "api:dev": "npm run dev -w @courtmastr/services-api",
     "api:seed": "npm run seed -w @courtmastr/services-api",

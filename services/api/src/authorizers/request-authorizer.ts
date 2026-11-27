@@ -135,7 +135,11 @@ export interface HttpApiAuthorizerEvent {
   readonly requestContext?: { readonly requestId?: string; readonly http?: { readonly sourceIp?: string } };
 }
 
-/** Simple-response adapter (enableSimpleResponses: true). Never throws: an internal failure is a deny. */
+/**
+ * Simple-response adapter (enableSimpleResponses: true). A completed decision is returned (allow or deny, both cached
+ * by the gateway for the TTL). An internal failure (DynamoDB, SSM) is thrown instead (A-04): the gateway answers 500
+ * and caches nothing, so a blip never locks a scorer or a partner key out for the cache TTL.
+ */
 export const createRequestAuthorizer =
   (deps: AppDeps) =>
   async (event: HttpApiAuthorizerEvent): Promise<{ isAuthorized: boolean; context?: AuthorizerContext }> => {
@@ -154,6 +158,6 @@ export const createRequestAuthorizer =
       return { isAuthorized: false };
     } catch (err) {
       deps.logger.error('authorizer failure', { error: err instanceof Error ? err.message : String(err) });
-      return { isAuthorized: false };
+      throw err;
     }
   };
