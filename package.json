@@ -5,7 +5,8 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "services/*"
+    "services/*",
+    "apps/*"
   ],
   "scripts": {
     "dev": "vite",
@@ -80,7 +81,9 @@
     "e2e:feature:regression": "npm run e2e:clean && playwright test --project=feature-regression",
     "e2e:personas": "npm run e2e:clean && playwright test --project=personas",
     "e2e:smoke:deployed": "playwright test --project=deployed-smoke",
-    "e2e:compat": "npm run e2e:clean && playwright test --project=compat-desktop-chrome --project=compat-desktop-firefox --project=compat-desktop-webkit --project=compat-mobile-chrome --project=compat-mobile-webkit --project=compat-tablet-webkit --project=compat-landscape-chrome"
+    "e2e:compat": "npm run e2e:clean && playwright test --project=compat-desktop-chrome --project=compat-desktop-firefox --project=compat-desktop-webkit --project=compat-mobile-chrome --project=compat-mobile-webkit --project=compat-tablet-webkit --project=compat-landscape-chrome",
+    "mobile:dev": "npm run dev -w @courtmastr/mobile",
+    "mobile:build": "npm run build -w @courtmastr/mobile"
   },
   "dependencies": {
     "@courtmastr/api-client": "*",
