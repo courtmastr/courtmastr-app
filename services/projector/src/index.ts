@@ -1,4 +1,5 @@
 export * from './build';
+export * from './feeds';
 export * from './org-events';
 export * from './projector';
 export * from './serializers';

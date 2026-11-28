@@ -4,7 +4,7 @@
 // state, builds every file with the allow-list serializers, validates them and writes only valid, changed files.
 import { createHash } from 'node:crypto';
 import { TournamentRepository, type AppLogger, type Table } from '@courtmastr/services-api';
-import { buildReadModels, validateReadModels, type ValidationFailure } from './build';
+import { buildReadModels, serializeReadModel, validateReadModels, type ValidationFailure } from './build';
 import { writeOrgEvents } from './org-events';
 import { loadTournamentSource } from './source';
 import type { PublicObjectStore } from './store';
@@ -117,13 +117,13 @@ export class Projector {
     let unchanged = 0;
     for (const f of files) {
       if (invalid.has(f.key)) continue;
-      const body = JSON.stringify(f.body);
+      const body = serializeReadModel(f);
       const hash = createHash('sha256').update(f.cacheControl).update(body).digest('base64url');
       if (this.lastWritten.get(f.key) === hash) {
         unchanged += 1;
         continue;
       }
-      await this.options.store.put({ key: f.key, body, cacheControl: f.cacheControl, contentType: 'application/json' });
+      await this.options.store.put({ key: f.key, body, cacheControl: f.cacheControl, contentType: f.contentType });
       this.lastWritten.set(f.key, hash);
       written.push(f.key);
     }

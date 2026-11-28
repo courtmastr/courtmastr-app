@@ -18,6 +18,8 @@ var ROUTES = [
   { id: 'getPublicLiveMatches', re: /^\/v1\/public\/tournaments\/([^\/]+)\/live$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/live.json' },
   { id: 'listPublicParticipants', re: /^\/v1\/public\/tournaments\/([^\/]+)\/participants$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/participants.json' },
   { id: 'getPublicSchedule', re: /^\/v1\/public\/tournaments\/([^\/]+)\/schedule$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/schedule.json' },
+  { id: 'getPublicScheduleCsv', re: /^\/v1\/public\/tournaments\/([^\/]+)\/schedule\.csv$/, params: ["slug"], query: ["courtId"], defaults: {}, key: 'public/t/{slug}/schedule[-{courtId}].csv' },
+  { id: 'getPublicScheduleCalendar', re: /^\/v1\/public\/tournaments\/([^\/]+)\/schedule\.ics$/, params: ["slug"], query: ["courtId"], defaults: {}, key: 'public/t/{slug}/schedule[-{courtId}].ics' },
   { id: 'getPublicSnapshot', re: /^\/v1\/public\/tournaments\/([^\/]+)\/snapshot$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/snapshot.json' },
   { id: 'getPublicOrganization', re: /^\/v1\/public\/orgs\/([^\/]+)$/, params: ["orgSlug"], query: [], defaults: {}, key: 'public/o/{orgSlug}.json' },
   { id: 'getPublicTournament', re: /^\/v1\/public\/tournaments\/([^\/]+)$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/tournament.json' },

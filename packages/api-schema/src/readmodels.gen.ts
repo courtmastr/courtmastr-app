@@ -11,23 +11,27 @@ export interface ReadModelRoute {
   readonly staleWhileRevalidateSeconds: number;
   /** Query parameters that select the object (varyBy query:<name>). Every other query parameter is ignored. */
   readonly query: readonly string[];
+  /** The object's media type: 'application/json', or 'text/calendar' and 'text/csv' for the schedule feeds. */
+  readonly contentType: string;
 }
 
 export const READ_MODEL_ROUTES = {
-  getPublicBracket: {"operationId":"getPublicBracket","path":"/public/tournaments/{slug}/categories/{categoryId}/bracket","objectKey":"public/t/{slug}/bracket-{categoryId}[-{levelId}].json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":["levelId"]},
-  getPublicChampions: {"operationId":"getPublicChampions","path":"/public/tournaments/{slug}/champions","objectKey":"public/t/{slug}/champions.json","maxAgeSeconds":300,"staleWhileRevalidateSeconds":60,"query":[]},
-  getPublicCourtBoard: {"operationId":"getPublicCourtBoard","path":"/public/tournaments/{slug}/courts","objectKey":"public/t/{slug}/courts.json","maxAgeSeconds":5,"staleWhileRevalidateSeconds":10,"query":[]},
-  getPublicLiveMatches: {"operationId":"getPublicLiveMatches","path":"/public/tournaments/{slug}/live","objectKey":"public/t/{slug}/live.json","maxAgeSeconds":5,"staleWhileRevalidateSeconds":10,"query":[]},
-  getPublicMatch: {"operationId":"getPublicMatch","path":"/public/tournaments/{slug}/matches/{matchId}","objectKey":"public/t/{slug}/m/{matchId}.json","maxAgeSeconds":3,"staleWhileRevalidateSeconds":5,"query":[]},
-  getPublicOrganization: {"operationId":"getPublicOrganization","path":"/public/orgs/{orgSlug}","objectKey":"public/o/{orgSlug}.json","maxAgeSeconds":120,"staleWhileRevalidateSeconds":60,"query":[]},
-  getPublicParticipantSchedule: {"operationId":"getPublicParticipantSchedule","path":"/public/tournaments/{slug}/participants/{registrationId}","objectKey":"public/t/{slug}/p/{registrationId}.json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":[]},
-  getPublicSchedule: {"operationId":"getPublicSchedule","path":"/public/tournaments/{slug}/schedule","objectKey":"public/t/{slug}/schedule.json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":[]},
-  getPublicSnapshot: {"operationId":"getPublicSnapshot","path":"/public/tournaments/{slug}/snapshot","objectKey":"public/t/{slug}/snapshot.json","maxAgeSeconds":30,"staleWhileRevalidateSeconds":300,"query":[]},
-  getPublicStandings: {"operationId":"getPublicStandings","path":"/public/tournaments/{slug}/categories/{categoryId}/standings","objectKey":"public/t/{slug}/standings-{categoryId}[-{levelId}].json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":["levelId"]},
-  getPublicTournament: {"operationId":"getPublicTournament","path":"/public/tournaments/{slug}","objectKey":"public/t/{slug}/tournament.json","maxAgeSeconds":30,"staleWhileRevalidateSeconds":60,"query":[]},
-  listPublicAnnouncements: {"operationId":"listPublicAnnouncements","path":"/public/tournaments/{slug}/announcements","objectKey":"public/t/{slug}/announcements.json","maxAgeSeconds":30,"staleWhileRevalidateSeconds":60,"query":[]},
-  listPublicOrgTournaments: {"operationId":"listPublicOrgTournaments","path":"/public/orgs/{orgSlug}/tournaments","objectKey":"public/o/{orgSlug}/tournaments-{when}.json","maxAgeSeconds":120,"staleWhileRevalidateSeconds":60,"query":["when"]},
-  listPublicParticipants: {"operationId":"listPublicParticipants","path":"/public/tournaments/{slug}/participants","objectKey":"public/t/{slug}/participants.json","maxAgeSeconds":60,"staleWhileRevalidateSeconds":60,"query":[]},
+  getPublicBracket: {"operationId":"getPublicBracket","path":"/public/tournaments/{slug}/categories/{categoryId}/bracket","objectKey":"public/t/{slug}/bracket-{categoryId}[-{levelId}].json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":["levelId"],"contentType":"application/json"},
+  getPublicChampions: {"operationId":"getPublicChampions","path":"/public/tournaments/{slug}/champions","objectKey":"public/t/{slug}/champions.json","maxAgeSeconds":300,"staleWhileRevalidateSeconds":60,"query":[],"contentType":"application/json"},
+  getPublicCourtBoard: {"operationId":"getPublicCourtBoard","path":"/public/tournaments/{slug}/courts","objectKey":"public/t/{slug}/courts.json","maxAgeSeconds":5,"staleWhileRevalidateSeconds":10,"query":[],"contentType":"application/json"},
+  getPublicLiveMatches: {"operationId":"getPublicLiveMatches","path":"/public/tournaments/{slug}/live","objectKey":"public/t/{slug}/live.json","maxAgeSeconds":5,"staleWhileRevalidateSeconds":10,"query":[],"contentType":"application/json"},
+  getPublicMatch: {"operationId":"getPublicMatch","path":"/public/tournaments/{slug}/matches/{matchId}","objectKey":"public/t/{slug}/m/{matchId}.json","maxAgeSeconds":3,"staleWhileRevalidateSeconds":5,"query":[],"contentType":"application/json"},
+  getPublicOrganization: {"operationId":"getPublicOrganization","path":"/public/orgs/{orgSlug}","objectKey":"public/o/{orgSlug}.json","maxAgeSeconds":120,"staleWhileRevalidateSeconds":60,"query":[],"contentType":"application/json"},
+  getPublicParticipantSchedule: {"operationId":"getPublicParticipantSchedule","path":"/public/tournaments/{slug}/participants/{registrationId}","objectKey":"public/t/{slug}/p/{registrationId}.json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":[],"contentType":"application/json"},
+  getPublicSchedule: {"operationId":"getPublicSchedule","path":"/public/tournaments/{slug}/schedule","objectKey":"public/t/{slug}/schedule.json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":[],"contentType":"application/json"},
+  getPublicScheduleCalendar: {"operationId":"getPublicScheduleCalendar","path":"/public/tournaments/{slug}/schedule.ics","objectKey":"public/t/{slug}/schedule[-{courtId}].ics","maxAgeSeconds":60,"staleWhileRevalidateSeconds":300,"query":["courtId"],"contentType":"text/calendar"},
+  getPublicScheduleCsv: {"operationId":"getPublicScheduleCsv","path":"/public/tournaments/{slug}/schedule.csv","objectKey":"public/t/{slug}/schedule[-{courtId}].csv","maxAgeSeconds":60,"staleWhileRevalidateSeconds":300,"query":["courtId"],"contentType":"text/csv"},
+  getPublicSnapshot: {"operationId":"getPublicSnapshot","path":"/public/tournaments/{slug}/snapshot","objectKey":"public/t/{slug}/snapshot.json","maxAgeSeconds":30,"staleWhileRevalidateSeconds":300,"query":[],"contentType":"application/json"},
+  getPublicStandings: {"operationId":"getPublicStandings","path":"/public/tournaments/{slug}/categories/{categoryId}/standings","objectKey":"public/t/{slug}/standings-{categoryId}[-{levelId}].json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":["levelId"],"contentType":"application/json"},
+  getPublicTournament: {"operationId":"getPublicTournament","path":"/public/tournaments/{slug}","objectKey":"public/t/{slug}/tournament.json","maxAgeSeconds":30,"staleWhileRevalidateSeconds":60,"query":[],"contentType":"application/json"},
+  listPublicAnnouncements: {"operationId":"listPublicAnnouncements","path":"/public/tournaments/{slug}/announcements","objectKey":"public/t/{slug}/announcements.json","maxAgeSeconds":30,"staleWhileRevalidateSeconds":60,"query":[],"contentType":"application/json"},
+  listPublicOrgTournaments: {"operationId":"listPublicOrgTournaments","path":"/public/orgs/{orgSlug}/tournaments","objectKey":"public/o/{orgSlug}/tournaments-{when}.json","maxAgeSeconds":120,"staleWhileRevalidateSeconds":60,"query":["when"],"contentType":"application/json"},
+  listPublicParticipants: {"operationId":"listPublicParticipants","path":"/public/tournaments/{slug}/participants","objectKey":"public/t/{slug}/participants.json","maxAgeSeconds":60,"staleWhileRevalidateSeconds":60,"query":[],"contentType":"application/json"},
 } as const satisfies Record<string, ReadModelRoute>;
 
 export type ReadModelOperationId = keyof typeof READ_MODEL_ROUTES;

@@ -96,9 +96,13 @@ curl -s "$CM/orgs/$ORG/external-refs/tournament/courtreserve/evt-77" -H "Authori
 # {"entityType":"tournament","entityId":"01J...","href":"/v1/tournaments/01J...", ...}
 ```
 
-Entity types: `tournament`, `court`, `registration`, `player`. External IDs are unique per organization, entity
-type and system. Court IDs are unique per tournament, so every event can use your facility's court IDs; look a
-court up with `?tournamentId=$T`. Courts and tournaments take `externalRefs` when you create them.
+Entity types: `tournament`, `court`, `registration`, `player`, `catalog_court`. External IDs are unique per
+organization, entity type and system. Court IDs are unique per tournament, so every event can use your facility's
+court IDs; look a court up with `?tournamentId=$T`. Courts and tournaments take `externalRefs` when you create them.
+
+Map your courts once: `POST /orgs/{orgId}/courts` adds a court to your organization's catalogue with your resource
+ID (`catalog_court`, unique per organization), and `POST /tournaments/{tournamentId}/courts/from-catalog` gives an
+event one court per active catalogue court, each linked by `catalogCourtId`.
 
 List your IDs, or go from a CourtMastr ID back to yours (for example a match participant's registration, or a
 player returned by the member sync):
@@ -114,7 +118,11 @@ A record has at most one ID per system. Players have no `href`: partner keys rea
 
 `GET /tournaments/{tournamentId}/court-blocks` turns the published schedule into coarse court blocks (per court,
 padded, with your court IDs), so your calendar can hold the courts instead of taking one reservation per match.
+A court without IDs of its own carries those of its catalogue court, and each block names `catalogCourtId`.
 Diff the blocks on each `court.*`, `match.*` or `schedule.*` event and create, move or cancel your reservations.
+
+Calendar apps can subscribe to the published schedule without a key: `/public/tournaments/{slug}/schedule.ics`
+(iCalendar) and `schedule.csv` (court, start, end, match), each with `?courtId=` for one court.
 
 ## Keeping in sync without webhooks
 

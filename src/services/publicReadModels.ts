@@ -126,3 +126,13 @@ export const resolveSlugForTournamentId = async (tournamentId: string): Promise<
   const body = (await response.json()) as { slug?: unknown };
   return typeof body.slug === 'string' && SLUG.test(body.slug) ? body.slug : null;
 };
+
+/**
+ * The public schedule feed of a tournament (#230): `ics` for calendar subscriptions, `csv` for spreadsheets, for the
+ * whole tournament or one court. Only published matches are in it, so it is safe to hand out like the public page.
+ */
+export const publicScheduleFeedUrl = (slug: string, format: 'ics' | 'csv', courtId?: string): string =>
+  `${resolveBase(API_BASE_URL)}/public/tournaments/${encodeURIComponent(slug)}/schedule.${format}${courtId ? `?courtId=${encodeURIComponent(courtId)}` : ''}`;
+
+/** The `webcal:` form of a feed URL, which calendar apps open as a subscription. */
+export const toWebcalUrl = (url: string): string => url.replace(/^https?:\/\//i, 'webcal://');

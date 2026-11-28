@@ -58,7 +58,7 @@ by external IDs.
 | Member (and family member) | Org member record, linked global player | `player` external ID `courtreserve:<memberId>` |
 | Event | Tournament | `tournament` external ID |
 | Event registration | Registration | `registration` external ID |
-| Court | Tournament court (per tournament, ARCH-06) | `court` external ID, unique per tournament |
+| Court | Catalogue court (`/orgs/{o}/courts`, #230); tournament courts reference it | `catalog_court` external ID, unique per org (a tournament court may also carry its own `court` ID) |
 | Reservation | Court block | Mapping on the Connection item |
 | Transaction | Registration payment | `payment.externalPaymentId` |
 
@@ -66,8 +66,9 @@ by external IDs.
 
 - CourtMastr pulls; the connector is internal (ARCH-04, owner decision 2).
 - Event registrants only by default; full roster is an org setting (owner decision 4).
-- Court identity: court external IDs are unique per tournament (shipped). Org-level venue courts that tournament
-  courts reference are the follow-up (owner decision 6); court blocks carry the court's external IDs meanwhile.
+- Court identity: court external IDs are unique per tournament (shipped). Org-level catalogue courts that tournament
+  courts reference by `catalogCourtId` shipped with #230 (owner decision 6): the connector maps each CourtReserve court
+  once as a `catalog_court` external ID, and court blocks fall back to the catalogue court's IDs.
 - Credentials in one KMS-encrypted DynamoDB item per org, not Secrets Manager.
 
 ## 6. Questions for CourtReserve

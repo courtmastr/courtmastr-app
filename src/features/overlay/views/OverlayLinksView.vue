@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
+import { publicScheduleFeedUrl, toWebcalUrl } from '@/services/publicReadModels';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -74,6 +75,23 @@ const pageEmbeds = computed(() =>
     snippet: `<iframe src="${embed.url}" width="100%" height="600" frameborder="0" allowfullscreen></iframe>`,
   }))
 );
+
+/**
+ * The published schedule as calendar (iCal) and CSV feeds (#230): the whole tournament, then each court. The feeds
+ * are public read models keyed by slug, so they exist only for a tournament with a slug.
+ */
+const scheduleFeeds = computed(() => {
+  const slug = tournamentStore.currentTournament?.slug;
+  if (!slug) return [];
+  const targets: { key: string; label: string; courtId?: string }[] = [
+    { key: 'all', label: 'Whole tournament' },
+    ...tournamentStore.courts.map((court) => ({ key: court.id, label: court.name, courtId: court.id })),
+  ];
+  return targets.map((feed) => {
+    const ics = publicScheduleFeedUrl(slug, 'ics', feed.courtId);
+    return { key: feed.key, label: feed.label, ics, webcal: toWebcalUrl(ics), csv: publicScheduleFeedUrl(slug, 'csv', feed.courtId) };
+  });
+});
 
 const courtScorerLinks = computed<CourtScorerLink[]>(() =>
   tournamentStore.courts.map((court) => ({
@@ -330,6 +348,80 @@ onUnmounted(() => {
                 Preview
               </v-btn>
             </div>
+          </v-card-text>
+        </v-card>
+      </v-col>
+
+      <v-col cols="12">
+        <v-card data-testid="schedule-feeds">
+          <v-card-title class="text-h6">
+            Schedule Calendar and CSV
+          </v-card-title>
+          <v-card-text>
+            <p class="text-body-2 text-medium-emphasis mb-4">
+              Subscribe a calendar app or your facility calendar to the published schedule, or download it as a spreadsheet. Only published matches are included, and the feed updates when you publish changes.
+            </p>
+            <v-alert
+              v-if="scheduleFeeds.length === 0"
+              type="info"
+              variant="tonal"
+            >
+              The calendar feeds appear once the tournament has a public link.
+            </v-alert>
+            <v-table
+              v-else
+              density="comfortable"
+            >
+              <thead>
+                <tr>
+                  <th class="text-left">
+                    Schedule
+                  </th>
+                  <th class="text-right">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="feed in scheduleFeeds"
+                  :key="feed.key"
+                  :data-testid="`schedule-feed-${feed.key}`"
+                >
+                  <td>{{ feed.label }}</td>
+                  <td class="text-right">
+                    <v-btn
+                      size="small"
+                      variant="text"
+                      prepend-icon="mdi-calendar-sync"
+                      :href="feed.webcal"
+                      :aria-label="`Subscribe to the ${feed.label} schedule in a calendar app`"
+                    >
+                      Subscribe (iCal)
+                    </v-btn>
+                    <v-btn
+                      size="small"
+                      variant="text"
+                      prepend-icon="mdi-content-copy"
+                      :aria-label="`Copy the ${feed.label} calendar link`"
+                      @click="copyUrl(feed.ics)"
+                    >
+                      Copy Link
+                    </v-btn>
+                    <v-btn
+                      size="small"
+                      variant="text"
+                      prepend-icon="mdi-download"
+                      :href="feed.csv"
+                      download
+                      :aria-label="`Download the ${feed.label} schedule as CSV`"
+                    >
+                      Download CSV
+                    </v-btn>
+                  </td>
+                </tr>
+              </tbody>
+            </v-table>
           </v-card-text>
         </v-card>
       </v-col>
