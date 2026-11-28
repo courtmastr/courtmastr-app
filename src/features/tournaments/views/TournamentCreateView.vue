@@ -314,8 +314,16 @@ async function createTournament() {
     await Promise.all(courtPromises);
     logger.debug('[createTournament] Courts added');
 
+    // The creator's organizer membership exists only on the server until /me is read again; without it the
+    // router guard sends them away with "That page is for tournament staff." (T-11).
+    try {
+      await authStore.refreshMe();
+    } catch (refreshError) {
+      logger.error('[createTournament] Could not refresh memberships after creating the tournament:', refreshError);
+    }
+
     logger.debug('[createTournament] Showing success toast and navigating...');
-    notificationStore.showToast('success', 'Tournament created successfully!');
+    notificationStore.showToast('success', 'Tournament created.');
     await router.push(`/tournaments/${tournamentId}`);
     logger.debug('[createTournament] Navigation complete');
     clearTimeout(timeoutId);
