@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useLeaderboard } from '@/composables/useLeaderboard';
 import type { LeaderboardOptions, LeaderboardPhaseScope } from '@/types/leaderboard';
@@ -20,6 +21,26 @@ const categoryId = computed(() => route.params.categoryId as string | undefined)
 
 const isTournamentWide = computed(() => !categoryId.value);
 const showBwfDialog = ref(false);
+const { xs } = useDisplay();
+
+// #295: the tournament leaderboard shows one event by default; "All events" keeps the combined list.
+const ALL_EVENTS = 'all';
+const selectedEvent = ref<string>((route.query.event as string) || '');
+const eventOptions = computed(() =>
+  [...tournamentStore.categories]
+    .map((category) => ({ value: category.id, title: category.name }))
+);
+const isAllEvents = computed(() => isTournamentWide.value && selectedEvent.value === ALL_EVENTS);
+/** The event whose ranking is shown: the route's category, or the chosen event on the tournament page. */
+const shownCategoryId = computed<string | undefined>(() => {
+  if (!isTournamentWide.value) return categoryId.value;
+  return selectedEvent.value && selectedEvent.value !== ALL_EVENTS ? selectedEvent.value : undefined;
+});
+const updatedAtLabel = computed(() =>
+  leaderboard.value
+    ? new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(leaderboard.value.generatedAt)
+    : ''
+);
 
 // URL-persisted: scope (?scope=pool|category|tournament)
 const selectedPhaseScope = ref<LeaderboardPhaseScope>(
@@ -107,8 +128,32 @@ async function onExport(format: 'csv' | 'json') {
   await exportData(format);
 }
 
+async function ensureSelectedEvent(): Promise<void> {
+  if (!isTournamentWide.value) return;
+  if (tournamentStore.categories.length === 0 || tournamentStore.currentTournament?.id !== tournamentId.value) {
+    try {
+      await tournamentStore.fetchTournament(tournamentId.value);
+    } catch (err) {
+      console.error('Error loading events for the leaderboard:', err);
+    }
+  }
+  const known = selectedEvent.value === ALL_EVENTS || eventOptions.value.some((option) => option.value === selectedEvent.value);
+  if (!known) selectedEvent.value = eventOptions.value[0]?.value ?? ALL_EVENTS;
+}
+
+async function selectEvent(value: string | null): Promise<void> {
+  if (!value || value === selectedEvent.value) return;
+  selectedEvent.value = value;
+  router.replace({ query: { ...route.query, event: value } });
+  await runGeneration();
+}
+
 async function runGeneration(): Promise<void> {
   if (isTournamentWide.value) {
+    if (shownCategoryId.value) {
+      await generate(tournamentId.value, shownCategoryId.value, { phaseScope: 'category' });
+      return;
+    }
     await generate(tournamentId.value, undefined, { phaseScope: 'tournament' });
     return;
   }
@@ -151,8 +196,9 @@ watch(
   { immediate: true }
 );
 
-onMounted(() => {
-  runGeneration();
+onMounted(async () => {
+  await ensureSelectedEvent();
+  await runGeneration();
 });
 </script>
 
@@ -182,7 +228,7 @@ onMounted(() => {
 
         <div class="hero-text">
           <h1 class="hero-title">
-            {{ isTournamentWide ? 'Tournament Leaderboard' : 'Category Leaderboard' }}
+            Leaderboard
           </h1>
           <p
             v-if="leaderboard"
@@ -194,7 +240,7 @@ onMounted(() => {
             >
               mdi-clock-outline
             </v-icon>
-            Updated {{ leaderboard.generatedAt.toLocaleTimeString() }}
+            Updated {{ updatedAtLabel }}
           </p>
           <p
             v-else
@@ -205,8 +251,49 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- Phone: Export and Refresh in one overflow menu -->
+      <v-menu v-if="xs">
+        <template #activator="{ props: menuProps }">
+          <v-btn
+            v-bind="menuProps"
+            icon="mdi-dots-vertical"
+            variant="text"
+            size="44"
+            :loading="isLoading"
+            aria-label="Leaderboard actions"
+          />
+        </template>
+        <v-list density="compact">
+          <v-list-item
+            prepend-icon="mdi-refresh"
+            title="Refresh"
+            @click="onRefresh"
+          />
+          <v-list-item
+            v-if="leaderboard"
+            prepend-icon="mdi-file-delimited"
+            title="Export CSV"
+            @click="onExport('csv')"
+          />
+          <v-list-item
+            v-if="leaderboard"
+            prepend-icon="mdi-code-json"
+            title="Export JSON"
+            @click="onExport('json')"
+          />
+          <v-list-item
+            prepend-icon="mdi-information-outline"
+            title="How ranking works"
+            @click="showBwfDialog = true"
+          />
+        </v-list>
+      </v-menu>
+
       <!-- Action buttons -->
-      <div class="hero-actions">
+      <div
+        v-else
+        class="hero-actions"
+      >
         <v-btn
           variant="text"
           icon="mdi-information-outline"
@@ -254,6 +341,44 @@ onMounted(() => {
           Refresh
         </v-btn>
       </div>
+    </div>
+
+    <!-- Event picker: one event by default, "All events" last -->
+    <div
+      v-if="isTournamentWide && eventOptions.length > 0"
+      class="mb-4"
+    >
+      <v-chip-group
+        :model-value="selectedEvent"
+        mandatory
+        selected-class="text-primary"
+        class="leaderboard-events"
+        aria-label="Event"
+        @update:model-value="selectEvent"
+      >
+        <v-chip
+          v-for="option in eventOptions"
+          :key="option.value"
+          :value="option.value"
+          variant="outlined"
+          filter
+        >
+          {{ option.title }}
+        </v-chip>
+        <v-chip
+          :value="ALL_EVENTS"
+          variant="outlined"
+          filter
+        >
+          All events
+        </v-chip>
+      </v-chip-group>
+      <p
+        v-if="isAllEvents"
+        class="text-caption text-medium-emphasis mt-1 mb-0"
+      >
+        Combined list. Ranks across different events are for reference only.
+      </p>
     </div>
 
     <!-- Preset & Scope chips row -->
@@ -314,12 +439,13 @@ onMounted(() => {
     <LeaderboardSummary
       v-if="leaderboard && stage === 'done'"
       :leaderboard="leaderboard"
+      :show-leader="!isAllEvents"
     />
 
     <!-- Filters -->
     <LeaderboardFilters
       :categories="categoryOptions"
-      :tournament-wide="isTournamentWide"
+      :tournament-wide="isAllEvents"
       @update:filters="onFiltersUpdate"
     />
 
@@ -346,8 +472,13 @@ onMounted(() => {
         :entries="filteredEntries"
         :loading="false"
         :tiebreaker-resolutions="leaderboard?.tiebreakerResolutions ?? []"
-        :show-category="isTournamentWide"
+        :show-category="isAllEvents && !xs"
+        :show-status="false"
+        :compact="xs"
       />
+      <p class="text-caption text-medium-emphasis mt-2 mb-0">
+        Pts: 2 for a win, 1 for a loss played.
+      </p>
 
       <!-- Empty state after filters -->
       <v-alert
@@ -366,7 +497,7 @@ onMounted(() => {
         class="mt-4"
       >
         <template #text>
-          No completed matches yet. The leaderboard will populate as matches are played.
+          No results yet. Standings appear after the first finished match.
         </template>
       </v-alert>
     </template>

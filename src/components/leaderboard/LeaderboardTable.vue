@@ -12,6 +12,8 @@ const props = defineProps<{
   showStatus?: boolean;
   dense?: boolean;
   bracketParticipantIds?: Set<string>;
+  /** Phone columns: #, Participant, W-L, Pts. */
+  compact?: boolean;
 }>();
 
 const showStatus = computed(() => props.showStatus ?? true);
@@ -26,25 +28,48 @@ const resolutionMap = computed(() => {
   return map;
 });
 
+// #295 columns: #, Participant, P, W, L, Pts, +/-  (phone: #, Participant, W-L, Pts).
+// Sets and points for/against stay in the expanded row.
 const compactHeaders = computed(() => {
+  if (props.compact) {
+    return [
+      { key: 'rank', title: '#', width: '40px', align: 'center' as const },
+      { key: 'participant', title: 'Participant' },
+      { key: 'record', title: 'W-L', width: '56px', align: 'center' as const },
+      { key: 'matchPoints', title: 'Pts', width: '48px', align: 'center' as const },
+    ];
+  }
   const cols = [
     { key: 'rank', title: '#', width: '56px', align: 'center' as const },
-    { key: 'participant', title: 'Participant', width: '28%' },
+    { key: 'participant', title: 'Participant', width: '32%' },
     ...(props.showCategory
       ? [{ key: 'category', title: 'Category', width: '130px' }]
       : []),
     ...(showStatus.value
       ? [{ key: 'status', title: 'Status', width: '110px' }]
       : []),
-    { key: 'matchPoints', title: 'MP', width: '68px', align: 'center' as const },
-    { key: 'record', title: 'W-L', width: '72px', align: 'center' as const },
-    { key: 'played', title: 'Played', width: '80px', align: 'center' as const },
-    { key: 'games', title: 'Set W-L', width: '100px', align: 'center' as const },
-    { key: 'points', title: 'Pts For/Ag', width: '120px', align: 'center' as const },
-    { key: 'pointDiff', title: 'Pts +/-', width: '90px', align: 'center' as const },
+    { key: 'played', title: 'P', width: '56px', align: 'center' as const },
+    { key: 'won', title: 'W', width: '56px', align: 'center' as const },
+    { key: 'lost', title: 'L', width: '56px', align: 'center' as const },
+    { key: 'matchPoints', title: 'Pts', width: '64px', align: 'center' as const },
+    { key: 'pointDiff', title: '+/-', width: '72px', align: 'center' as const },
   ];
   return cols;
 });
+
+/** Ranks held by two or more rows that have played: only those rows are actually level. */
+const tiedRanks = computed(() => {
+  const counts = new Map<number, number>();
+  for (const entry of props.entries) {
+    if (entry.matchesPlayed === 0) continue;
+    counts.set(entry.rank, (counts.get(entry.rank) ?? 0) + 1);
+  }
+  return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([rank]) => rank));
+});
+
+function isTied(entry: LeaderboardEntry): boolean {
+  return entry.matchesPlayed > 0 && tiedRanks.value.has(entry.rank) && resolutionMap.value.has(entry.registrationId);
+}
 
 function rankColor(rank: number): string {
   if (rank === 1) return 'rgba(255,215,0,0.12)';
@@ -128,14 +153,14 @@ function statusColor(entry: LeaderboardEntry): string {
       <v-tooltip
         location="top"
         max-width="260"
-        text="Match Points — Win=2, Loss=1, Walkover Win=2. Primary ranking key (BWF Art. 16.1)"
+        text="Points: 2 for a win (walkover wins included), 1 for a loss played. Primary ranking key (BWF Art. 16.1)"
       >
         <template #activator="{ props: tp }">
           <span
             v-bind="tp"
             class="cursor-help"
           >
-            MP <v-icon size="12">mdi-information-outline</v-icon>
+            Pts
           </span>
         </template>
       </v-tooltip>
@@ -145,31 +170,14 @@ function statusColor(entry: LeaderboardEntry): string {
       <v-tooltip
         location="top"
         max-width="260"
-        text="Matches Played — includes walkover wins from BYE slots. All players in the same pool play the same number of matches."
+        text="Matches played, including walkover wins from BYE slots."
       >
         <template #activator="{ props: tp }">
           <span
             v-bind="tp"
             class="cursor-help"
           >
-            Played <v-icon size="12">mdi-information-outline</v-icon>
-          </span>
-        </template>
-      </v-tooltip>
-    </template>
-
-    <template #header.games>
-      <v-tooltip
-        location="top"
-        max-width="280"
-        text="Sets Won-Lost. Set Difference (SD) is Tiebreaker #2 after MP tie — normalized per match to be fair across pools of different sizes."
-      >
-        <template #activator="{ props: tp }">
-          <span
-            v-bind="tp"
-            class="cursor-help"
-          >
-            Set W-L <v-icon size="12">mdi-information-outline</v-icon>
+            P
           </span>
         </template>
       </v-tooltip>
@@ -186,7 +194,7 @@ function statusColor(entry: LeaderboardEntry): string {
             v-bind="tp"
             class="cursor-help"
           >
-            Pts +/- <v-icon size="12">mdi-information-outline</v-icon>
+            +/-
           </span>
         </template>
       </v-tooltip>
@@ -216,14 +224,19 @@ function statusColor(entry: LeaderboardEntry): string {
 
     <template #item.participant="{ item }">
       <div
-        class="d-flex align-center"
-        :class="{ 'text-disabled': item.eliminated }"
+        class="d-flex align-center flex-wrap leaderboard-participant"
+        :class="{ 'leaderboard-participant--out': item.eliminated }"
       >
         <span :class="item.eliminated ? '' : 'font-weight-medium'">
           {{ item.participantName }}
         </span>
+        <!-- Eliminated: shown in words, not by colour only -->
+        <span
+          v-if="item.eliminated"
+          class="ml-1 text-caption"
+        >Out</span>
         <TiebreakerTooltip
-          v-if="resolutionMap.has(item.registrationId) && item.matchesPlayed > 0"
+          v-if="isTied(item)"
           :resolution="resolutionMap.get(item.registrationId)!"
         />
       </div>
@@ -264,15 +277,15 @@ function statusColor(entry: LeaderboardEntry): string {
     </template>
 
     <template #item.played="{ item }">
-      <span class="text-medium-emphasis">{{ item.matchesPlayed }}</span>
+      <span>{{ item.matchesPlayed }}</span>
     </template>
 
-    <template #item.games="{ item }">
-      <span>{{ item.gamesWon }}-{{ item.gamesLost }}</span>
+    <template #item.won="{ item }">
+      <span>{{ item.matchesWon }}</span>
     </template>
 
-    <template #item.points="{ item }">
-      <span>{{ item.pointsFor }} / {{ item.pointsAgainst }}</span>
+    <template #item.lost="{ item }">
+      <span>{{ item.matchesLost }}</span>
     </template>
 
     <template #item.pointDiff="{ item }">
@@ -533,5 +546,15 @@ function statusColor(entry: LeaderboardEntry): string {
 
 .cursor-help {
   cursor: help;
+}
+
+/* Eliminated rows stay in the list at 70% opacity with the word "Out". */
+.leaderboard-participant--out {
+  opacity: 0.7;
+}
+
+.leaderboard-participant {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 </style>
