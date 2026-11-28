@@ -11,6 +11,7 @@ export * from './scoring/types';
 export * from './scoring/validation';
 export * from './scoring/matchResult';
 export * from './scoring/commands';
+export * from './scoring/serving';
 
 // Match operations
 export * from './matches/assignmentGate';
