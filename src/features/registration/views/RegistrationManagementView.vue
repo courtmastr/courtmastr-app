@@ -913,6 +913,12 @@ function resetImport() {
   importErrors.value = [];
 }
 
+/** "Anna Lee" or "Anna Lee / Ben Ng": the accessible name of a registration row. */
+function participantLabel(reg: { playerId?: string | null; partnerPlayerId?: string | null }): string {
+  const names = [reg.playerId, reg.partnerPlayerId].filter((id): id is string => Boolean(id)).map((id) => getPlayerName(id));
+  return names.join(' / ') || 'participant';
+}
+
 function getStatusColor(status: string): string {
   const colors: Record<string, string> = {
     pending: 'warning',
@@ -1175,10 +1181,10 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
       </v-card-text>
     </v-card>
 
-    <!-- Stats Grid -->
-    <v-row class="mb-6">
+    <!-- Stats Grid (3x2 compact figures on phones, #303) -->
+    <v-row class="mb-6 registration-stats">
       <v-col
-        cols="6"
+        cols="4"
         sm="4"
         md="2"
       >
@@ -1192,14 +1198,14 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
           <div class="text-h4 font-weight-bold mb-1">
             {{ registrationStats.total }}
           </div>
-          <div class="text-caption font-weight-medium text-grey text-uppercase">
+          <div class="text-caption font-weight-medium text-medium-emphasis text-uppercase">
             Total
           </div>
         </div>
       </v-col>
       
       <v-col
-        cols="6"
+        cols="4"
         sm="4"
         md="2"
       >
@@ -1217,7 +1223,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
       </v-col>
 
       <v-col
-        cols="6"
+        cols="4"
         sm="4"
         md="2"
       >
@@ -1238,7 +1244,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
       </v-col>
 
       <v-col
-        cols="6"
+        cols="4"
         sm="4"
         md="2"
       >
@@ -1259,7 +1265,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
       </v-col>
 
       <v-col
-        cols="6"
+        cols="4"
         sm="4"
         md="2"
       >
@@ -1280,7 +1286,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
       </v-col>
 
       <v-col
-        cols="6"
+        cols="4"
         sm="4"
         md="2"
       >
@@ -1436,7 +1442,22 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
             show-expand
             item-value="id"
             show-select
+            mobile-breakpoint="sm"
           >
+            <template #[`header.data-table-select`]="{ allSelected, someSelected, selectAll }">
+              <v-checkbox-btn
+                :model-value="allSelected"
+                :indeterminate="someSelected && !allSelected"
+                aria-label="Select all on this page"
+                @update:model-value="selectAll"
+              />
+            </template>
+            <template #[`item.data-table-select`]="{ item, props: selectProps }">
+              <v-checkbox-btn
+                v-bind="selectProps"
+                :aria-label="`Select ${participantLabel(item)}`"
+              />
+            </template>
             <template #item.participant="{ item }">
               <div class="d-flex align-center py-2">
                 <v-avatar
@@ -1457,6 +1478,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
                         variant="text"
                         density="compact"
                         :title="`Edit ${getPlayerName(item.playerId)}'s name`"
+                        :aria-label="`Edit ${getPlayerName(item.playerId)}`"
                         @click.stop="openInlinePlayerEdit(item.playerId!)"
                       />
                       <v-btn
@@ -1466,6 +1488,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
                         variant="text"
                         density="compact"
                         title="Reassign player 1"
+                        :aria-label="`Reassign ${getPlayerName(item.playerId)}`"
                         @click.stop="openReassignDialog(item.id, 'player', item.playerId!)"
                       />
                       <span class="text-grey">/</span>
@@ -1476,6 +1499,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
                         variant="text"
                         density="compact"
                         :title="`Edit ${getPlayerName(item.partnerPlayerId)}'s name`"
+                        :aria-label="`Edit ${getPlayerName(item.partnerPlayerId)}`"
                         @click.stop="openInlinePlayerEdit(item.partnerPlayerId)"
                       />
                       <v-btn
@@ -1484,6 +1508,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
                         variant="text"
                         density="compact"
                         title="Reassign player 2"
+                        :aria-label="`Reassign ${getPlayerName(item.partnerPlayerId)}`"
                         @click.stop="openReassignDialog(item.id, 'partner', item.partnerPlayerId!)"
                       />
                     </template>
@@ -1496,6 +1521,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
                         variant="text"
                         density="compact"
                         title="Reassign player"
+                        :aria-label="`Reassign ${getPlayerName(item.playerId)}`"
                         @click.stop="openReassignDialog(item.id, 'player', item.playerId!)"
                       />
                       <v-btn
@@ -1505,6 +1531,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
                         variant="text"
                         density="compact"
                         :title="`Edit ${getPlayerName(item.playerId)}'s name`"
+                        :aria-label="`Edit ${getPlayerName(item.playerId)}`"
                         @click.stop="openInlinePlayerEdit(item.playerId!)"
                       />
                     </template>
@@ -2456,6 +2483,37 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
 </template>
 
 <style scoped>
+@media (max-width: 599.98px) {
+  .registration-stats {
+    margin: 0 -4px 16px !important;
+  }
+
+  .registration-stats > .v-col {
+    padding: 4px;
+  }
+
+  .registration-stats .stat-card {
+    min-height: 64px;
+    padding: 8px !important;
+    text-align: center;
+  }
+
+  .registration-stats .stat-icon-wrapper {
+    display: none;
+  }
+
+  .registration-stats .text-h4 {
+    font-size: 1.25rem !important;
+    line-height: 1.2;
+    margin-bottom: 2px !important;
+  }
+
+  .registration-stats .text-caption {
+    font-size: 11px !important;
+    line-height: 1.2;
+  }
+}
+
 .cursor-pointer {
   cursor: pointer;
 }

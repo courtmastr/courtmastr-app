@@ -129,7 +129,7 @@ const submitPin = async (): Promise<void> => {
 
         <v-text-field
           v-model="pin"
-          label="PIN"
+          label="Volunteer PIN"
           type="password"
           inputmode="numeric"
           pattern="[0-9]*"

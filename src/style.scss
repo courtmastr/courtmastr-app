@@ -230,7 +230,7 @@ button,
   }
 
   &.stat-success {
-    border-left: 4px solid $success;
+    border: 1px solid rgba($success, 0.45);
 
     .stat-icon-wrapper {
       background: rgba($success, 0.1);
@@ -239,7 +239,7 @@ button,
   }
 
   &.stat-warning {
-    border-left: 4px solid $warning;
+    border: 1px solid rgba($warning, 0.45);
 
     .stat-icon-wrapper {
       background: rgba($warning, 0.1);
@@ -248,7 +248,7 @@ button,
   }
 
   &.stat-info {
-    border-left: 4px solid $info;
+    border: 1px solid rgba($info, 0.45);
 
     .stat-icon-wrapper {
       background: rgba($info, 0.1);
@@ -257,7 +257,7 @@ button,
   }
 
   &.stat-secondary {
-    border-left: 4px solid $secondary-base;
+    border: 1px solid rgba($secondary-base, 0.45);
 
     .stat-icon-wrapper {
       background: rgba($secondary-base, 0.1);
@@ -306,7 +306,6 @@ button,
     &.win {
       background: linear-gradient(90deg, rgba($success, 0.1), transparent) !important;
       font-weight: 600 !important;
-      border-left: 3px solid $success !important;
 
       .score {
         background-color: $success !important;
@@ -394,6 +393,23 @@ button,
 .v-field :focus-visible,
 .v-field:focus-visible {
   outline: none !important;
+}
+
+// Grey utility text on white: Vuetify's grey (#9E9E9E) is 2.7:1, slate 500 is 4.8:1 (#303, R5).
+.text-grey {
+  color: #64748B !important;
+}
+
+// Touch targets on phones (#303, R4): every button is at least 44px tall, icon buttons 44x44.
+@media (max-width: 599.98px) {
+  .v-btn:not(.v-btn--icon) {
+    min-height: 44px;
+  }
+
+  .v-btn.v-btn--icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 // High contrast mode support

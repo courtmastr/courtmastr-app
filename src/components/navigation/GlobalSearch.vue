@@ -1,7 +1,23 @@
 <template>
+  <!-- Phones (#303): a 44px search button that opens the field full width, never an empty outlined box. -->
   <div
+    v-if="collapsed"
+    class="global-search global-search--collapsed d-flex justify-end"
+  >
+    <v-btn
+      icon="mdi-magnify"
+      size="44"
+      variant="text"
+      aria-label="Search"
+      data-testid="global-search-open"
+      @click="openSearch"
+    />
+  </div>
+  <div
+    v-else
     ref="containerRef"
     class="global-search pa-4"
+    :class="{ 'global-search--expanded': isPhone }"
   >
     <v-autocomplete
       v-model="selectedItem"
@@ -16,12 +32,14 @@
       density="compact"
       hide-details
       auto-select-first
+      :autofocus="isPhone"
       :filter="() => true"
       :menu-props="{ maxHeight: 400 }"
       name="courtmaster-global-search"
       autocomplete="off"
       @update:model-value="navigateToItem"
       @keyup.enter="performSearch"
+      @keydown.esc="closeSearch"
     >
       <template #item="{ props, item }">
         <v-list-item v-bind="props">
@@ -33,11 +51,21 @@
         </v-list-item>
       </template>
     </v-autocomplete>
+    <v-btn
+      v-if="isPhone"
+      icon="mdi-close"
+      size="44"
+      variant="text"
+      aria-label="Close search"
+      class="ml-1"
+      @click="closeSearch"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick } from 'vue';
+import { useDisplay } from 'vuetify';
 import { TOURNAMENT_STATUS_LABELS } from '@/types';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
@@ -53,10 +81,15 @@ const containerRef = ref<HTMLElement | null>(null);
 const selectedItem = ref<string | null>(null);
 const searchTerm = ref('');
 
+const { xs } = useDisplay();
+const isPhone = computed(() => xs.value);
+const expanded = ref(false);
+const collapsed = computed(() => isPhone.value && !expanded.value);
+
 // Vuetify renders role="combobox" on both the v-field wrapper div AND the inner input,
 // creating nested comboboxes which is invalid ARIA. Remove the outer one so only
 // the actual <input role="combobox"> remains, and label the dropdown toggle button.
-onMounted(async () => {
+const patchFieldAria = async (): Promise<void> => {
   await nextTick();
   const el = containerRef.value;
   if (!el) return;
@@ -71,7 +104,19 @@ onMounted(async () => {
   if (toggleBtn && !toggleBtn.getAttribute('aria-label')) {
     toggleBtn.setAttribute('aria-label', 'Show search suggestions');
   }
-});
+};
+
+onMounted(patchFieldAria);
+
+const openSearch = (): void => {
+  expanded.value = true;
+  void patchFieldAria();
+};
+
+const closeSearch = (): void => {
+  expanded.value = false;
+  searchTerm.value = '';
+};
 
 interface SearchResult {
   title: string;
@@ -176,6 +221,7 @@ function navigateToItem(path: string | null) {
     router.push(path);
     selectedItem.value = null;
     searchTerm.value = '';
+    expanded.value = false;
   }
 }
 
@@ -189,5 +235,28 @@ function performSearch() {
 <style scoped>
 .global-search {
   padding: 16px;
+}
+
+.global-search--collapsed {
+  padding: 0;
+}
+
+/* Phone: the open field covers the app bar, full width with 8px gutters. */
+.global-search--expanded {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1010;
+  display: flex;
+  align-items: center;
+  margin: 0 !important;
+  padding: 8px !important;
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+.global-search--expanded :deep(.v-autocomplete) {
+  flex: 1 1 auto;
 }
 </style>

@@ -58,7 +58,7 @@ test.describe('Edge Cases - Tournament Creation', () => {
     await page.getByLabel('End Date').fill(yesterday.toISOString().split('T')[0]);
 
     await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    await expect(page.getByTestId('date-error')).toContainText(/end date must be after start date/i);
+    await expect(page.getByText('End date must be on or after the start date.')).toHaveCount(1);
   });
 
   test('accepts all available category selections', async ({ page }) => {

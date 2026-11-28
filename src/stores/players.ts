@@ -17,6 +17,8 @@ const splitDisplayName = (displayName: string): Pick<GlobalPlayer, 'firstName' |
 
 export const usePlayersStore = defineStore('players', () => {
   const players = ref<GlobalPlayer[]>([]);
+  /** Player id -> the org rosters it was loaded from (fetchPlayersOfOrgs only; empty otherwise). */
+  const playerOrgIds = ref<Record<string, string[]>>({});
   const loading = ref(false);
   const error = ref<string | null>(null);
 
@@ -138,9 +140,42 @@ export const usePlayersStore = defineStore('players', () => {
         call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), { toast: false }),
       );
       players.value = sortByName(items.map(mapPlayerSummary));
+      playerOrgIds.value = Object.fromEntries(players.value.map((p) => [p.id, [orgId]]));
     } catch (err) {
       error.value = 'Failed to fetch org players';
       logger.error('Error fetching org players:', err);
+    } finally {
+      loading.value = false;
+    }
+  };
+
+  /** Platform admins: the rosters of several orgs in one list, each player tagged with its orgs (T-32). */
+  const fetchPlayersOfOrgs = async (orgIds: readonly string[]): Promise<void> => {
+    loading.value = true;
+    error.value = null;
+    try {
+      const rosters = await Promise.all(
+        orgIds.map(async (orgId) => ({
+          orgId,
+          items: await collectPages((cursor) =>
+            call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), { toast: false }),
+          ),
+        })),
+      );
+      const byId = new Map<string, GlobalPlayer>();
+      const orgsById: Record<string, string[]> = {};
+      for (const roster of rosters) {
+        for (const item of roster.items) {
+          const player = mapPlayerSummary(item);
+          byId.set(player.id, player);
+          orgsById[player.id] = [...(orgsById[player.id] ?? []), roster.orgId];
+        }
+      }
+      players.value = sortByName([...byId.values()]);
+      playerOrgIds.value = orgsById;
+    } catch (err) {
+      error.value = 'Failed to fetch org players';
+      logger.error('Error fetching players of several orgs:', err);
     } finally {
       loading.value = false;
     }
@@ -152,11 +187,13 @@ export const usePlayersStore = defineStore('players', () => {
 
   return {
     players,
+    playerOrgIds,
     loading,
     error,
     findOrCreateByEmail,
     fetchPlayers,
     fetchOrgPlayers,
+    fetchPlayersOfOrgs,
     subscribePlayers,
     getPlayerById,
     updatePlayer,

@@ -264,15 +264,15 @@ function saveBib() {
 }
 
 .checkin-row__card--approved {
-  border-left: 3px solid rgb(var(--v-theme-grey));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
 .checkin-row__card--checked_in {
-  border-left: 3px solid rgb(var(--v-theme-success));
+  border: 1px solid rgb(var(--v-theme-success)) !important;
 }
 
 .checkin-row__card--no_show {
-  border-left: 3px solid rgb(var(--v-theme-error));
+  border: 1px solid rgb(var(--v-theme-error)) !important;
   opacity: 0.9;
 }
 

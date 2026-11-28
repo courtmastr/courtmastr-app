@@ -1,12 +1,16 @@
 // Vue Router Configuration
-import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecordRaw } from 'vue-router';
+import { watch } from 'vue';
+import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
+import { useTournamentStore } from '@/stores/tournaments';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { useNotificationStore } from '@/stores/notifications';
 import { hasTournamentAccess } from '@/guards/tournamentAccess';
 import { redirectToPublicPage } from '@/router/publicRedirect';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
+import { BRAND_NAME } from '@/constants/branding';
+import { pageTitleFor } from '@/router/pageTitles';
 import {
   attemptStaleChunkRecovery,
   clearStaleChunkRecoveryGuard,
@@ -15,6 +19,7 @@ import {
 
 // Lazy-loaded views
 const Home = () => import('@/features/public/views/HomeView.vue');
+const NotFound = () => import('@/features/public/views/NotFoundView.vue');
 const Login = () => import('@/features/auth/views/LoginView.vue');
 const Register = () => import('@/features/auth/views/RegisterView.vue');
 const VolunteerAccess = () => import('@/features/volunteer/views/VolunteerAccessView.vue');
@@ -567,10 +572,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: false },
   },
 
-  // Catch-all 404
+  // Catch-all 404: a "Page not found" page that keeps the URL (#304).
   {
     path: '/:pathMatch(.*)*',
-    redirect: '/',
+    name: 'not-found',
+    component: NotFound,
+    meta: { requiresAuth: false },
   },
 ];
 
@@ -725,8 +732,44 @@ router.beforeEach(async (to, _from, next) => {
   next();
 });
 
-router.afterEach(() => {
+// Staff page titles (#304): "{Page} · {Tournament} · CourtMastr". Public pages title themselves; a title this
+// hook set is reset to the brand name when the next route does not title itself.
+let lastRouterTitle: string | null = null;
+let tournamentTitleWatch: (() => void) | null = null;
+
+const applyPageTitle = (to: RouteLocationNormalized): void => {
+  if (typeof document === 'undefined') return;
+  const tournamentId = typeof to.params.tournamentId === 'string' ? to.params.tournamentId : '';
+  let tournamentName: string | null = null;
+  try {
+    const current = tournamentId ? useTournamentStore().currentTournament : null;
+    tournamentName = current && current.id === tournamentId ? current.name : null;
+  } catch (err) {
+    // No active store (outside the app): title the page without the tournament.
+    logger.warn('Page title without tournament name', err);
+  }
+  const title = pageTitleFor(to.name, tournamentName);
+  if (title) {
+    document.title = title;
+    lastRouterTitle = title;
+  } else if (lastRouterTitle !== null && document.title === lastRouterTitle) {
+    document.title = BRAND_NAME;
+    lastRouterTitle = null;
+  }
+};
+
+router.afterEach((to) => {
   clearStaleChunkRecoveryGuard();
+  applyPageTitle(to);
+  // The tournament name arrives after the route: retitle when it does.
+  try {
+    tournamentTitleWatch ??= watch(
+      () => useTournamentStore().currentTournament?.name,
+      () => applyPageTitle(router.currentRoute.value),
+    );
+  } catch (err) {
+    logger.warn('Page titles will not follow the tournament name', err);
+  }
 });
 
 router.onError((error) => {

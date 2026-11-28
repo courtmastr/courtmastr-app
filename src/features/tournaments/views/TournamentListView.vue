@@ -3,22 +3,33 @@ import { onMounted, onUnmounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useAuthStore } from '@/stores/auth';
+import { useSuperAdminStore } from '@/stores/superAdmin';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
 import EmptyState from '@/components/common/EmptyState.vue';
 import { TOURNAMENT_STATUS_LABELS, FORMAT_LABELS } from '@/types';
 import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
+import { sportLabel } from '@/constants/statusLabels';
 
 const router = useRouter();
 const tournamentStore = useTournamentStore();
 const authStore = useAuthStore();
+const superAdminStore = useSuperAdminStore();
 
 const tournaments = computed(() => tournamentStore.tournaments);
 const loading = computed(() => tournamentStore.loading);
 const isAdmin = computed(() => authStore.isAdmin);
 
+// T-32: a platform admin sees every club's tournaments, so each card names its club.
+const orgNames = computed(() => new Map(superAdminStore.allOrgs.map((o) => [o.id, o.name])));
+const clubName = (orgId: string | undefined): string | null =>
+  authStore.isSuperAdmin && orgId ? orgNames.value.get(orgId) ?? null : null;
+
 onMounted(() => {
   tournamentStore.clearCurrentTournament();
   tournamentStore.subscribeTournaments();
+  if (authStore.isSuperAdmin && superAdminStore.allOrgs.length === 0) {
+    void superAdminStore.fetchAllOrgs().catch((err: unknown) => console.error('Error loading clubs for the tournament list:', err));
+  }
 });
 
 onUnmounted(() => {
@@ -27,13 +38,13 @@ onUnmounted(() => {
 
 function getStatusColor(status: string): string {
   const colors: Record<string, string> = {
-    draft: 'grey',
+    draft: 'tournament-draft',
     registration: 'info',
     active: 'success',
-    completed: 'secondary',
+    completed: 'tournament-completed',
     cancelled: 'error',
   };
-  return colors[status] || 'grey';
+  return colors[status] || 'tournament-draft';
 }
 
 function getStatusIcon(status: string): string {
@@ -72,7 +83,7 @@ function formatDate(date: Date): string {
               />
               Tournaments
             </h1>
-            <p class="text-body-2 text-grey">
+            <p class="text-body-2 text-medium-emphasis">
               Manage and view tournaments
             </p>
           </div>
@@ -121,7 +132,7 @@ function formatDate(date: Date): string {
         v-for="tournament in tournaments"
         :key="tournament.id"
         cols="12"
-        md="6"
+        sm="6"
         lg="4"
       >
         <v-card
@@ -139,11 +150,17 @@ function formatDate(date: Date): string {
             </template>
 
             <v-card-title
-              style="white-space: normal; line-height: 1.2; height: auto; min-height: 32px;"
-              class="mb-1"
+              class="mb-1 tournament-card__title"
+              :title="tournament.name"
             >
               {{ tournament.name }}
             </v-card-title>
+            <div
+              v-if="clubName(tournament.orgId)"
+              class="text-body-2 text-medium-emphasis mb-1"
+            >
+              {{ clubName(tournament.orgId) }}
+            </div>
             <v-card-subtitle style="white-space: normal; height: auto;">
               {{ formatDate(tournament.startDate) }}
               <span v-if="tournament.location"> - {{ tournament.location }}</span>
@@ -188,7 +205,7 @@ function formatDate(date: Date): string {
               >
                 mdi-badminton
               </v-icon>
-              {{ tournament.sport.charAt(0).toUpperCase() + tournament.sport.slice(1) }}
+              {{ sportLabel(tournament.sport) }}
             </v-chip>
             <v-chip
               v-if="tournament.format"
@@ -216,6 +233,18 @@ function formatDate(date: Date): string {
 .tournament-card {
   cursor: pointer;
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.tournament-card__title {
+  white-space: normal;
+  line-height: 1.25;
+  height: auto;
+  min-height: 32px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .tournament-card:hover {

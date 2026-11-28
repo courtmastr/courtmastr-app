@@ -299,6 +299,16 @@ describe('partner authorization (allow-list, default deny)', () => {
     expect(create.status).toBe(403);
   });
 
+  it('checks the scope before the body, so a read key gets 403 on a write route whatever it sends (T-35)', async () => {
+    const t = w.tournamentA;
+    const incomplete = await h.call('POST', `/v1/tournaments/${t}/courts`, { token: w.readA.token, body: {} });
+    expect(incomplete.status).toBe(403);
+    const unknownField = await h.call('POST', `/v1/tournaments/${t}/categories`, { token: w.readA.token, body: { bogus: true } });
+    expect(unknownField.status).toBe(403);
+    // A key that may write still gets the field list for a bad body.
+    expect((await h.call('POST', `/v1/tournaments/${t}/courts`, { token: w.writeA.token, body: {} })).status).toBe(400);
+  });
+
   it('refuses member, credential, volunteer, platform and org-admin operations even with scope manage', async () => {
     const t = w.tournamentA;
     const key = w.writeA.token;

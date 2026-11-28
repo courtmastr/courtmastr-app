@@ -104,39 +104,52 @@ const exitVolunteerMode = async (): Promise<void> => {
         aria-hidden="true"
       />
 
-      <div class="volunteer-app-bar__brand">
-        <TournamentBrandMark
-          :tournament-name="tournamentName"
-          :logo-url="tournamentLogoUrl"
-          :fallback-icon="volunteerRole === 'scorekeeper' ? 'mdi-scoreboard' : 'mdi-account-check'"
-          :width="44"
-          :height="44"
-          class="volunteer-app-bar__mark"
-        />
-        <div class="d-flex flex-column">
-          <span class="text-overline volunteer-app-bar__eyebrow">Volunteer Mode</span>
-          <span class="text-subtitle-1 font-weight-bold volunteer-app-bar__name">{{ tournamentName }}</span>
+      <!-- One row with 16px side padding at 390px (#303): the chip keeps its full text and wraps below if needed. -->
+      <div class="volunteer-app-bar__row">
+        <div class="volunteer-app-bar__brand">
+          <TournamentBrandMark
+            :tournament-name="tournamentName"
+            :logo-url="tournamentLogoUrl"
+            :fallback-icon="volunteerRole === 'scorekeeper' ? 'mdi-scoreboard' : 'mdi-account-check'"
+            :width="44"
+            :height="44"
+            class="volunteer-app-bar__mark"
+          />
+          <div class="volunteer-app-bar__titles">
+            <span class="text-overline volunteer-app-bar__eyebrow">Volunteer mode</span>
+            <span class="text-subtitle-1 font-weight-bold volunteer-app-bar__name">{{ tournamentName }}</span>
+          </div>
+        </div>
+
+        <div class="volunteer-app-bar__actions">
+          <v-chip
+            size="small"
+            color="primary"
+            variant="tonal"
+            class="volunteer-app-bar__role"
+          >
+            {{ volunteerRoleLabel }}
+          </v-chip>
+
+          <template v-if="volunteerAccessStore.currentSession">
+            <v-btn
+              variant="text"
+              class="d-none d-sm-flex"
+              @click="exitVolunteerMode"
+            >
+              Exit volunteer mode
+            </v-btn>
+            <v-btn
+              icon="mdi-logout"
+              size="44"
+              variant="text"
+              class="d-sm-none"
+              aria-label="Exit volunteer mode"
+              @click="exitVolunteerMode"
+            />
+          </template>
         </div>
       </div>
-
-      <v-spacer />
-
-      <v-chip
-        size="small"
-        color="primary"
-        variant="tonal"
-        class="mr-2"
-      >
-        {{ volunteerRoleLabel }}
-      </v-chip>
-
-      <v-btn
-        v-if="volunteerAccessStore.currentSession"
-        variant="text"
-        @click="exitVolunteerMode"
-      >
-        Exit volunteer mode
-      </v-btn>
     </v-app-bar>
 
     <v-main>
@@ -167,13 +180,47 @@ const exitVolunteerMode = async (): Promise<void> => {
   background: none;
 }
 
-.volunteer-app-bar__brand {
+.volunteer-app-bar :deep(.v-toolbar__content) {
+  height: auto !important;
+  min-height: 64px;
+}
+
+.volunteer-app-bar__row {
   position: relative;
   z-index: 1;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: 100%;
+  padding: 8px 16px;
+}
+
+.volunteer-app-bar__brand {
+  display: flex;
+  flex: 1 1 160px;
   align-items: center;
   gap: 12px;
   min-width: 0;
+}
+
+.volunteer-app-bar__titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.volunteer-app-bar__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.volunteer-app-bar__role {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .volunteer-app-bar__mark {
@@ -181,6 +228,7 @@ const exitVolunteerMode = async (): Promise<void> => {
 }
 
 .volunteer-app-bar__eyebrow {
+  line-height: 1.4;
   letter-spacing: 0.14em;
   color: rgba(var(--v-theme-primary), 0.88);
 }

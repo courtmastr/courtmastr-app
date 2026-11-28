@@ -42,6 +42,13 @@ vi.mock('@/stores/users', () => ({
   }),
 }));
 
+vi.mock('@/stores/superAdmin', () => ({
+  useSuperAdminStore: () => ({
+    allOrgs: [{ id: 'org-1', name: 'Summit Badminton Club' }],
+    fetchAllOrgs: vi.fn().mockResolvedValue(undefined),
+  }),
+}));
+
 vi.mock('@/stores/notifications', () => ({
   useNotificationStore: () => ({
     showToast: mockDeps.showToast,
@@ -95,13 +102,31 @@ describe('UserManagementView', () => {
   it('blocks self-admin demotion and shows guardrail toast', async () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as {
-      handleRoleChange: (user: User, role: User['role']) => Promise<void>;
+      requestPlatformRoleChange: (user: User) => void;
+      confirmPlatformRoleChange: () => Promise<void>;
     };
 
-    await vm.handleRoleChange(makeUser('admin-1', 'admin'), 'viewer');
+    vm.requestPlatformRoleChange(makeUser('admin-1', 'admin'));
+    await vm.confirmPlatformRoleChange();
 
     expect(mockDeps.updateUserRole).not.toHaveBeenCalled();
     expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'You cannot remove your own admin role');
+  });
+
+  it('shows the highest access and the club of each user (T-31, T-32)', () => {
+    const wrapper = mountView();
+    const vm = wrapper.vm as unknown as {
+      accessRoleOf: (user: User) => string;
+      clubsOf: (user: User) => string;
+      roleOptions: { title: string }[];
+    };
+    const scorer = { ...makeUser('user-3', 'viewer'), accessRole: 'scorekeeper' as const, orgIds: ['org-1'] };
+
+    expect(vm.accessRoleOf(scorer)).toBe('scorekeeper');
+    expect(vm.accessRoleOf(makeUser('admin-1', 'admin'))).toBe('platform_admin');
+    expect(vm.clubsOf(scorer)).toBe('Summit Badminton Club');
+    expect(vm.clubsOf(makeUser('user-2', 'viewer'))).toBe('—');
+    expect(vm.roleOptions.map((o) => o.title)).not.toContain('Viewer');
   });
 
   it('changes user status on confirm (the server records the actor)', async () => {

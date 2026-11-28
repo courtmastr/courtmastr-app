@@ -213,11 +213,13 @@ export const mapOrganization = (o: ApiOrganization): Organization => ({
   updatedAt: toDate(o.updatedAt) ?? new Date(),
 });
 
-export const mapOrgMember = (m: Schema<'OrganizationMember'>): OrganizationMember & { displayName?: string } => ({
+export const mapOrgMember = (m: Schema<'OrganizationMember'>): OrganizationMember => ({
   uid: m.uid,
   role: m.role,
   joinedAt: toDate(m.joinedAt) ?? new Date(),
   displayName: m.displayName,
+  ...(m.email ? { email: m.email } : {}),
+  ...(m.isPlatformAdmin !== undefined ? { isPlatformAdmin: m.isPlatformAdmin } : {}),
 });
 
 /** The public org page only gets the public projection; it carries no id, contact email or members. */

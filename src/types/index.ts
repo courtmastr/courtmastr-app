@@ -72,7 +72,13 @@ export interface User {
   createdAt: Date;
   updatedAt: Date;
   activeOrgId?: string | null;
+  /** Highest access from memberships; listed by the platform user directory only. */
+  accessRole?: UserAccessRole;
+  /** Orgs the access comes from; listed by the platform user directory only. */
+  orgIds?: string[];
 }
+
+export type UserAccessRole = 'platform_admin' | 'club_admin' | 'organizer' | 'scorekeeper' | 'checkin' | 'player';
 
 // Tournament Types
 export type TournamentStatus = 'draft' | 'registration' | 'active' | 'completed' | 'cancelled';
@@ -800,6 +806,10 @@ export interface OrganizationMember {
   uid: string;
   role: OrgMemberRole;
   joinedAt: Date;
+  displayName?: string;
+  /** Org admins and platform admins only. */
+  email?: string;
+  isPlatformAdmin?: boolean;
 }
 
 // ============================================

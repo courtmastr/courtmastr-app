@@ -28,10 +28,23 @@ const isOpen = computed({
   set: (val) => emit('update:modelValue', val),
 });
 
-// Watch for dialog open to populate local state
+/**
+ * Names come from the player list, which can arrive after the dialog opens (T-49): until it does, show a
+ * skeleton instead of "Unknown", and rebuild the list when the players land.
+ */
+const namesLoading = computed(() =>
+  isOpen.value && registrationStore.players.length === 0 && registrationStore.registrations.some(
+    (registration) =>
+      registration.categoryId === props.categoryId &&
+      !registration.teamName &&
+      (registration.status === 'approved' || registration.status === 'checked_in'),
+  ),
+);
+
+// Watch for dialog open (and for the player names) to populate local state
 watch(
-  () => isOpen.value && props.categoryId,
-  (shouldFetch) => {
+  () => [isOpen.value && props.categoryId, registrationStore.players.length] as const,
+  ([shouldFetch]) => {
     if (shouldFetch && props.categoryId) {
       const categoryRegistrations = registrationStore.registrations.filter(
         (registration) =>
@@ -320,7 +333,13 @@ async function clearAllSeeds(): Promise<void> {
           </v-card-text>
         </v-card>
 
+        <v-skeleton-loader
+          v-if="namesLoading"
+          type="list-item@5"
+          data-testid="seeds-loading"
+        />
         <v-card
+          v-else
           variant="outlined"
           class="bg-surface overflow-hidden"
         >

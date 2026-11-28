@@ -2486,7 +2486,7 @@ async function confirmCompleteTournament(): Promise<void> {
   }
 
   &.stat-success {
-    border-left: 4px solid $success;
+    border: 1px solid rgba($success, 0.45);
     .stat-icon-wrapper {
       background: rgba($success, 0.1);
       color: $success;
@@ -2494,7 +2494,7 @@ async function confirmCompleteTournament(): Promise<void> {
   }
 
   &.stat-warning {
-    border-left: 4px solid $warning;
+    border: 1px solid rgba($warning, 0.45);
     .stat-icon-wrapper {
       background: rgba($warning, 0.1);
       color: $warning;
@@ -2502,7 +2502,7 @@ async function confirmCompleteTournament(): Promise<void> {
   }
 
   &.stat-info {
-    border-left: 4px solid $info;
+    border: 1px solid rgba($info, 0.45);
     .stat-icon-wrapper {
       background: rgba($info, 0.1);
       color: $info;
@@ -2510,7 +2510,7 @@ async function confirmCompleteTournament(): Promise<void> {
   }
   
   &.stat-secondary {
-    border-left: 4px solid $secondary-base;
+    border: 1px solid rgba($secondary-base, 0.45);
     .stat-icon-wrapper {
       background: rgba($secondary-base, 0.1);
       color: $secondary-base;

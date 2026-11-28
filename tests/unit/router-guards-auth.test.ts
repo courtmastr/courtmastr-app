@@ -319,6 +319,18 @@ describe('router auth guards', () => {
     expect(redirected.name).toBe('volunteer-scoring-access');
   });
 
+  it('shows "Page not found" for an unknown URL and keeps the URL (#304)', async () => {
+    const result = await runGuard('/nonexistent/page', { isAuthenticated: false });
+    expect(result.type).toBe('allow');
+    expect(result.name).toBe('not-found');
+    expect(document.title).toBe('Page not found · CourtMastr');
+  }, ROUTER_GUARD_TEST_TIMEOUT_MS);
+
+  it('titles staff pages "{Page} · CourtMastr" (#304)', async () => {
+    await runGuard('/tournaments', { isAdmin: true });
+    expect(document.title).toBe('Tournaments · CourtMastr');
+  }, ROUTER_GUARD_TEST_TIMEOUT_MS);
+
   it('initializes auth when the store is still loading', async () => {
     const result = await runGuard('/tournaments', {
       isAuthenticated: true,

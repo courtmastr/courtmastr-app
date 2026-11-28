@@ -10685,7 +10685,27 @@ components:
           anyOf:
           - $ref: '#/components/schemas/Id'
           - type: 'null'
+        accessRole:
+          $ref: '#/components/schemas/UserAccessRole'
+        orgIds:
+          type: array
+          readOnly: true
+          description: Organizations the user is a member of, or volunteers in a tournament of. Listed by GET /users only.
+          items:
+            $ref: '#/components/schemas/Id'
       additionalProperties: false
+    UserAccessRole:
+      type: string
+      readOnly: true
+      enum:
+      - platform_admin
+      - club_admin
+      - organizer
+      - scorekeeper
+      - checkin
+      - player
+      description: The user's highest access from the server-owned memberships (platform admin group, org memberships, tournament
+        memberships). Informational only, it grants nothing. Listed by GET /users only.
     UserProfileCreate:
       type: object
       description: First-login profile creation. There is deliberately no `role` field (SEC-01); email comes from the verified Cognito token.
@@ -11120,6 +11140,15 @@ components:
         displayName:
           type: string
           readOnly: true
+        email:
+          type: string
+          readOnly: true
+          description: The member's account email. Returned to org admins and platform admins only.
+        isPlatformAdmin:
+          type: boolean
+          readOnly: true
+          description: True when the member is also a platform admin. The organization page lists such members apart from the club's own
+            staff. Absent when the identity directory cannot be read.
       additionalProperties: false
     OrgMemberAdd:
       type: object
