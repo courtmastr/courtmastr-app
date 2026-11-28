@@ -441,6 +441,7 @@ describe('ScoringInterfaceView volunteer mode', () => {
       undoTarget: string | null;
       confirmLabel: string;
       gameWonMessage: string;
+      endMatchSummary: string;
       showEndMatchDialog: boolean;
       startReady: boolean;
       firstServer: string | null;
@@ -478,6 +479,12 @@ describe('ScoringInterfaceView volunteer mode', () => {
       await vm.completeCurrentGame();
       expect(vm.showEndMatchDialog).toBe(true);
       expect(mockDeps.completeCurrentGame).not.toHaveBeenCalled();
+    });
+
+    it('R-09: "End the match?" reads the scores from the winner', () => {
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 15, 21, true, 'reg-2'), game(2, 19, 21)] };
+      const vm = mountView().vm as unknown as PadVm;
+      expect(vm.endMatchSummary).toContain('wins 2-0, 21-15, 21-19.');
     });
 
     it('labels a non-deciding game "Confirm game n"', () => {

@@ -364,7 +364,9 @@ const endMatchSummary = computed(() => {
   const wins1 = gamesWon.value.p1 + (winnerSide === 'participant1' ? 1 : 0);
   const wins2 = gamesWon.value.p2 + (winnerSide === 'participant2' ? 1 : 0);
   const games = winnerSide === 'participant1' ? `${wins1}-${wins2}` : `${wins2}-${wins1}`;
-  return `${sideName(winnerSide)} wins ${games}, ${formatScoreLine(closed)}. The result is sent and the court is freed.`;
+  // A result reads from the winner's side (R-09): "30-29, 0-21, 21-3", not the entry order.
+  const fromWinner = winnerSide === 'participant1' ? closed : closed.map((g) => ({ ...g, score1: g.score2, score2: g.score1 }));
+  return `${sideName(winnerSide)} wins ${games}, ${formatScoreLine(fromWinner)}. The result is sent and the court is freed.`;
 });
 
 const orderedSides = computed<RallySide[]>(() => (rallyLog.log.value.swapped ? ['participant2', 'participant1'] : ['participant1', 'participant2']));
