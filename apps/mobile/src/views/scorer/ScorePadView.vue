@@ -4,11 +4,12 @@
 // always says whether they are saved, queued or need a new PIN.
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { actionSheetController, IonButton, IonContent, IonIcon, IonPage, IonSpinner, onIonViewDidEnter, onIonViewWillLeave } from '@ionic/vue';
+import { actionSheetController, alertController, IonButton, IonContent, IonIcon, IonPage, IonSpinner, onIonViewDidEnter, onIonViewWillLeave } from '@ionic/vue';
 import { closeOutline, ellipsisHorizontal, arrowUndoOutline, swapHorizontalOutline } from 'ionicons/icons';
 import { PinRequiredError, useScorerStore } from '../../stores/scorer';
 import { useSessionStore } from '../../stores/session';
-import { scoreLine, type Side } from '../../logic/scorePad';
+import { formatScoreLine, hasPlayStarted, type EarlyEndOutcome } from '@courtmastr/domain';
+import { courtLabel, partnersOf, scoreLine, type Side } from '../../logic/scorePad';
 import { confirm, toast } from '../../native/feedback';
 import { keepAwake } from '../../native/device';
 import { isApiError } from '../../services/api';
@@ -124,11 +125,113 @@ const undo = async (): Promise<void> => {
   if (!result.accepted && result.reason) await toast(result.reason, 'medium', 1500);
 };
 
+// Who serves first (#280): asked on the "Ready to play?" screen; for doubles, which partner serves.
+const firstSide = ref<Side | null>(null);
+const firstPlayer = ref<0 | 1 | null>(null);
+const sideLabel = (side: Side): string => (side === 'participant1' ? match.value?.participant1Name : match.value?.participant2Name)?.trim() || (side === 'participant1' ? 'Side A' : 'Side B');
+const partners = (side: Side): [string, string] | null => partnersOf(sideLabel(side));
+const isDoubles = computed(() => partners('participant1') !== null && partners('participant2') !== null);
+const startReady = computed(() => firstSide.value !== null && (!isDoubles.value || firstPlayer.value !== null));
+const pickFirstSide = (side: Side): void => {
+  firstSide.value = side;
+  firstPlayer.value = isDoubles.value ? null : 0;
+};
+
 const start = async (): Promise<void> => {
+  if (!firstSide.value || !startReady.value) return;
   try {
-    await scorer.start();
+    await scorer.start({ side: firstSide.value, player: firstPlayer.value ?? 0 });
   } catch (err) {
     await report(err, 'Could not start the match');
+  }
+};
+
+/** "Serving" or "Serving: A. Lee" on the serving half; empty elsewhere. */
+const servingLabel = (side: Side): string => {
+  const state = scorer.serve;
+  if (!state || state.servingSide !== side) return '';
+  const pair = partners(side);
+  return pair ? `Serving: ${pair[state.serverPlayer]}` : 'Serving';
+};
+
+const pickServerPlayer = async (side: Side): Promise<void> => {
+  const pair = partners(side);
+  if (!pair) {
+    scorer.setServer(side, 0);
+    return;
+  }
+  const sheet = await actionSheetController.create({
+    header: 'Server',
+    buttons: [
+      { text: pair[0], handler: (): void => scorer.setServer(side, 0) },
+      { text: pair[1], handler: (): void => scorer.setServer(side, 1) },
+      { text: 'Cancel', role: 'cancel' },
+    ],
+  });
+  await sheet.present();
+};
+
+/** The server is not known on this phone (it joined mid-game): ask once. */
+const askServer = async (): Promise<void> => {
+  const v = view.value;
+  if (!v) return;
+  const sheet = await actionSheetController.create({
+    header: 'Who is serving now?',
+    buttons: [
+      ...[v.left, v.right].map((half) => ({ text: half.name, handler: (): void => void pickServerPlayer(half.side) })),
+      { text: 'Cancel', role: 'cancel' },
+    ],
+  });
+  await sheet.present();
+};
+
+/** An Ionic alert with radio choices; resolves the chosen value, or null on Cancel. */
+const choose = async <T extends string>(header: string, inputs: { label: string; value: T; disabled?: boolean }[], okText: string, message?: string): Promise<T | null> => {
+  const alert = await alertController.create({
+    header,
+    ...(message ? { message } : {}),
+    inputs: inputs.map((input) => ({ type: 'radio' as const, label: input.label, value: input.value, disabled: input.disabled ?? false })),
+    buttons: [
+      { text: 'Cancel', role: 'cancel' },
+      { text: okText, role: 'confirm' },
+    ],
+  });
+  await alert.present();
+  const { role, data } = await alert.onDidDismiss<{ values?: T }>();
+  return role === 'confirm' && data?.values ? data.values : null;
+};
+
+/** "End match early" (#281): the same two questions and copy as the web pad. */
+const endEarly = async (): Promise<void> => {
+  const m = match.value;
+  if (!m) return;
+  const started = hasPlayStarted(m.scores);
+  const outcome = await choose<EarlyEndOutcome>(
+    'What happened?',
+    [
+      { label: 'Walkover: one side did not play', value: 'walkover', disabled: started },
+      { label: 'Retired: one side stopped during the match', value: 'retired', disabled: !started },
+    ],
+    'Next',
+    started ? 'Play has started, so this is a retirement.' : 'No points scored yet, so this is a walkover.',
+  );
+  if (!outcome) return;
+  const winner = await choose<Side>('Who wins?', [
+    { label: sideLabel('participant1'), value: 'participant1' },
+    { label: sideLabel('participant2'), value: 'participant2' },
+  ], 'Next');
+  if (!winner) return;
+  const winnerName = sideLabel(winner);
+  const loserName = sideLabel(winner === 'participant1' ? 'participant2' : 'participant1');
+  const summary = outcome === 'retired' ? `${winnerName} wins. ${loserName} retired at ${formatScoreLine(m.scores)}.` : `${winnerName} wins by walkover. No score is recorded.`;
+  if (!(await confirm('End match early', summary, outcome === 'retired' ? 'Record retirement' : 'Record walkover'))) return;
+  try {
+    await scorer.walkover(winner, outcome === 'retired' ? 'withdrawal' : 'no_show', outcome);
+    await toast(outcome === 'retired' ? `Retirement recorded. ${winnerName} wins.` : `Walkover recorded. ${winnerName} wins.`, 'success');
+  } catch (err) {
+    if (err instanceof PinRequiredError) return toPin();
+    console.error('Could not record the result:', err);
+    await toast(`Could not record the result. ${isApiError(err) ? err.userMessage : 'Please try again.'}`, 'danger', 3500);
   }
 };
 
@@ -139,26 +242,13 @@ const more = async (): Promise<void> => {
     { text: 'Swap sides', handler: (): void => scorer.swapEnds() },
     { text: `Undo a point for ${v.left.name}`, handler: (): void => void scorer.undo(v.left.side) },
     { text: `Undo a point for ${v.right.name}`, handler: (): void => void scorer.undo(v.right.side) },
-    ...(!isPinScorer.value
-      ? [
-          { text: `Walkover to ${v.left.name}`, role: 'destructive', handler: (): void => void walkover(v.left.side, v.left.name) },
-          { text: `Walkover to ${v.right.name}`, role: 'destructive', handler: (): void => void walkover(v.right.side, v.right.name) },
-        ]
-      : []),
+    // A shared PIN scores rally by rally only (PD-7); account scorers can end the match early.
+    ...(!isPinScorer.value ? [{ text: 'End match early', role: 'destructive', handler: (): void => void endEarly() }] : []),
     { text: 'Leave the pad', handler: (): void => void leave() },
     { text: 'Cancel', role: 'cancel' },
   ];
   const sheet = await actionSheetController.create({ header: 'More', buttons });
   await sheet.present();
-};
-
-const walkover = async (side: Side, name: string): Promise<void> => {
-  if (!(await confirm(`Walkover to ${name}?`, 'The other side did not play. This ends the match.', 'Record walkover'))) return;
-  try {
-    await scorer.walkover(side, 'no_show');
-  } catch (err) {
-    await report(err, 'Could not record the walkover');
-  }
 };
 
 const leave = async (): Promise<void> => {
@@ -261,11 +351,47 @@ const nextOnCourt = async (): Promise<void> => {
           <p class="cm-muted">
             Best of {{ view.config.gamesPerMatch }}, games to {{ view.config.pointsToWin }}.
           </p>
+          <p class="cm-muted">
+            Who serves first? Ask the players who won the toss.
+          </p>
+          <div
+            class="choice"
+            role="group"
+            aria-label="Who serves first?"
+          >
+            <ion-button
+              v-for="side in (['participant1', 'participant2'] as const)"
+              :key="side"
+              :fill="firstSide === side ? 'solid' : 'outline'"
+              color="primary"
+              :aria-pressed="firstSide === side"
+              @click="pickFirstSide(side)"
+            >
+              {{ sideLabel(side) }}
+            </ion-button>
+          </div>
+          <div
+            v-if="isDoubles && firstSide"
+            class="choice"
+            role="group"
+            aria-label="Server"
+          >
+            <ion-button
+              v-for="(player, index) in partners(firstSide) ?? []"
+              :key="player"
+              :fill="firstPlayer === index ? 'solid' : 'outline'"
+              color="primary"
+              :aria-pressed="firstPlayer === index"
+              @click="firstPlayer = index === 0 ? 0 : 1"
+            >
+              {{ player }}
+            </ion-button>
+          </div>
           <ion-button
             expand="block"
             size="large"
             color="warning"
-            :disabled="scorer.busy"
+            :disabled="scorer.busy || !startReady"
             @click="start"
           >
             Start match
@@ -309,8 +435,8 @@ const nextOnCourt = async (): Promise<void> => {
               v-for="half in [view.left, view.right]"
               :key="half.side"
               class="half"
-              :class="{ leading: half.points > (half === view.left ? view.right.points : view.left.points) }"
-              :aria-label="`Point to ${half.name}, now ${half.points}`"
+              :class="{ serving: scorer.serve?.servingSide === half.side }"
+              :aria-label="`Point to ${half.name}, now ${half.points}${servingLabel(half.side) ? `, ${servingLabel(half.side)}` : ''}`"
               :disabled="asking || Boolean(view.gameDecided)"
               @click="tap(half.side)"
             >
@@ -325,9 +451,21 @@ const nextOnCourt = async (): Promise<void> => {
                   :class="{ won: g <= half.gamesWon }"
                 />
               </span>
+              <span
+                class="serve-chip"
+                :class="{ hidden: !servingLabel(half.side) }"
+              >{{ servingLabel(half.side) || 'Serving' }}</span>
               <span class="points cm-display">{{ half.points }}</span>
+              <span class="court cm-muted">{{ scorer.serve?.servingSide === half.side ? courtLabel(scorer.serve.court) : '' }}</span>
             </button>
           </div>
+          <button
+            v-if="!scorer.serve && !view.gameDecided"
+            class="link ask-server"
+            @click="askServer"
+          >
+            Who is serving? Tap to set the server.
+          </button>
           <p
             v-if="view.completedGames.length"
             class="history cm-muted"
@@ -481,8 +619,39 @@ const nextOnCourt = async (): Promise<void> => {
 .half:active {
   background: var(--cm-surface-2);
 }
-.half.leading {
+/* The outline marks the serving side only (#280); the leader is clear from the numbers. */
+.half.serving {
   border-color: var(--cm-blue);
+}
+.serve-chip {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--cm-blue);
+  color: #fff;
+}
+.serve-chip.hidden {
+  visibility: hidden;
+}
+.court {
+  font-size: 14px;
+  min-height: 18px;
+}
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.choice ion-button {
+  flex: 1 1 140px;
+  min-height: 48px;
+  text-transform: none;
+}
+.ask-server {
+  display: block;
+  margin: 8px auto 0;
+  min-height: 44px;
 }
 .half:disabled {
   opacity: 0.55;

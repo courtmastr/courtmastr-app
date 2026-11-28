@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPadView, checkTap, reachedDecidingInterval, scoreLine, type PadMatch } from '../src/logic/scorePad';
+import { buildPadView, checkTap, courtLabel, partnersOf, reachedDecidingInterval, scoreLine, type PadMatch } from '../src/logic/scorePad';
 import { syncChip } from '../src/logic/syncState';
 import { formatWait } from '../src/logic/wait';
 import { parseScannedCode } from '../src/logic/appLink';
@@ -154,5 +154,14 @@ describe('my matches', () => {
   it('opens the exact match card from a push', () => {
     expect(routeForPush({ tournamentId: 't1', matchId: 'm1' })).toBe('/tabs/matches/t1/m1');
     expect(routeForPush(undefined)).toBe('/tabs/today');
+  });
+});
+
+describe('serving labels (#280)', () => {
+  it('splits a doubles pair and names the service court', () => {
+    expect(partnersOf('A. Lee / B. Tan')).toEqual(['A. Lee', 'B. Tan']);
+    expect(partnersOf('Rohan Lim')).toBeNull();
+    expect(courtLabel('right')).toBe('Right court');
+    expect(courtLabel('left')).toBe('Left court');
   });
 });
