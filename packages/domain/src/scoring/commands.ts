@@ -2,7 +2,7 @@
 // staff and volunteer scorekeepers alike.
 import { determineWinner, getPendingGameCompletion } from './matchResult';
 import type { GameScore, ScoringConfig } from './types';
-import { validateCompletedGameScore } from './validation';
+import { describeGameScoreProblem, validateCompletedGameScore } from './validation';
 
 export interface GameScoreInput {
   gameNumber: number;
@@ -69,7 +69,7 @@ export function finalizeGameScores(
       return { games, error: { code: 'GAME_NUMBERING', message: 'Games must be numbered 1, 2, 3 ... without gaps.' } };
     }
     if (determineWinner(games, participant1Id, participant2Id, config).isComplete) {
-      return { games, error: { code: 'GAMES_AFTER_DECIDED', message: `Game ${input.gameNumber} comes after the match was already decided.` } };
+      return { games, error: { code: 'GAMES_AFTER_DECIDED', message: `Game ${input.gameNumber} was not needed: the match was already decided.` } };
     }
     const validation = validateCompletedGameScore(input.score1, input.score2, config);
     const isLast = index === sorted.length - 1;
@@ -78,7 +78,7 @@ export function finalizeGameScores(
         games.push({ gameNumber: input.gameNumber, score1: input.score1, score2: input.score2, isComplete: false });
         continue;
       }
-      return { games, error: { code: 'INVALID_GAME_SCORE', message: `Game ${input.gameNumber}: ${validation.message ?? 'invalid score.'}` } };
+      return { games, error: { code: 'INVALID_GAME_SCORE', message: describeGameScoreProblem(input.gameNumber, input.score1, input.score2, config) ?? `Game ${input.gameNumber}: ${validation.message ?? 'invalid score.'}` } };
     }
     games.push({
       gameNumber: input.gameNumber,
@@ -126,4 +126,23 @@ export function formatScoreLine(games: readonly GameScore[]): string {
     .filter((g) => g.isComplete || g.score1 > 0 || g.score2 > 0)
     .map((g) => `${g.score1}-${g.score2}`)
     .join(', ');
+}
+
+/** How a match ended early: a walkover (no play) or a retirement (one side stopped during play). */
+export type EarlyEndOutcome = 'walkover' | 'retired';
+
+/**
+ * The result line shown everywhere (design review Item 5): "21-18, 11-9 ret." for a retirement (finished games and
+ * the game in play), "W/O" for a walkover, otherwise the plain score line.
+ */
+export function formatResultLine(games: readonly GameScore[], outcome?: EarlyEndOutcome | null): string {
+  if (outcome === 'walkover') return 'W/O';
+  const line = formatScoreLine(games);
+  if (outcome === 'retired') return line ? `${line} ret.` : 'ret.';
+  return line;
+}
+
+/** Whether any point was scored in the match (a walkover is only possible before the first point). */
+export function hasPlayStarted(games: readonly Pick<GameScore, 'score1' | 'score2' | 'isComplete'>[]): boolean {
+  return games.some((g) => g.isComplete || g.score1 > 0 || g.score2 > 0);
 }

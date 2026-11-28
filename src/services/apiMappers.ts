@@ -313,6 +313,7 @@ export const mapMatch = (m: ApiMatch): Match => ({
   loserNextMatchSlot: orUndefined(m.loserNextMatchSlot),
   corrected: m.corrected,
   correctionCount: m.correctionCount,
+  outcome: orUndefined(m.outcome),
   categoryName: m.categoryName,
   score: m.score,
   bracketMatchId: m.bracketMatchId,

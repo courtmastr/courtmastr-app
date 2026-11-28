@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shallowMount } from '@vue/test-utils';
+import { ref } from 'vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
 import type { Category, Match, Tournament } from '@/types';
+
+vi.mock('vuetify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vuetify')>()),
+  useDisplay: () => ({ xs: ref(false) }),
+}));
 
 const mockDeps = vi.hoisted(() => ({
   submitManualScores: vi.fn(),
@@ -103,10 +109,10 @@ const match = {
   updatedAt: new Date('2026-04-18T09:00:00.000Z'),
 } as Match;
 
-const mountDialog = () => shallowMount(ManualScoreDialog, {
+const mountDialog = (overrides: Partial<Match> = {}) => shallowMount(ManualScoreDialog, {
   props: {
-    modelValue: true,
-    match,
+    modelValue: false,
+    match: { ...match, ...overrides } as Match,
     tournamentId: 't1',
     tournament,
     categories: [category],
@@ -133,7 +139,9 @@ const mountDialog = () => shallowMount(ManualScoreDialog, {
         template: '<button @click="$emit(\'click\')"><slot /></button>',
       },
       'v-text-field': {
-        template: '<input />',
+        props: ['modelValue', 'ariaLabel'],
+        emits: ['update:modelValue', 'blur'],
+        template: '<input :aria-label="ariaLabel" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value === \'\' ? \'\' : Number($event.target.value))" @blur="$emit(\'blur\')" />',
       },
       'v-chip': {
         template: '<div><slot /></div>',
@@ -154,30 +162,90 @@ describe('ManualScoreDialog', () => {
     mockDeps.logMatchCompleted.mockReset();
   });
 
-  it('opens the walkover dialog from the shared manual scoring actions', async () => {
-    const wrapper = mountDialog();
+  const open = async (overrides: Partial<Match> = {}) => {
+    const wrapper = mountDialog(overrides);
+    await wrapper.setProps({ modelValue: true });
+    return wrapper;
+  };
+
+  const fill = async (wrapper: Awaited<ReturnType<typeof open>>, game: number, a: number, b: number): Promise<void> => {
+    const p1 = wrapper.find(`input[aria-label="Game ${game}, Player One"]`);
+    const p2 = wrapper.find(`input[aria-label="Game ${game}, Player Two"]`);
+    await p1.setValue(String(a));
+    await p2.setValue(String(b));
+    await p2.trigger('blur');
+  };
+
+  const saveButton = (wrapper: Awaited<ReturnType<typeof open>>) => wrapper.findAll('button').find((b) => b.text() === 'Save Scores');
+
+  it('opens the end-match-early dialog from the shared manual scoring actions', async () => {
+    const wrapper = await open();
 
     expect(wrapper.findComponent({ name: 'WalkoverDialog' }).props('modelValue')).toBe(false);
 
-    await wrapper.find('button').trigger('click');
+    await wrapper.findAll('button').find((b) => b.text() === 'End match early')?.trigger('click');
 
     expect(wrapper.findComponent({ name: 'WalkoverDialog' }).props('modelValue')).toBe(true);
   });
 
-  it('records walkovers through the shared dialog flow', async () => {
-    const wrapper = mountDialog();
+  it('records a walkover or a retirement through the shared dialog flow', async () => {
+    const wrapper = await open();
 
-    await wrapper.findComponent({ name: 'WalkoverDialog' }).vm.$emit('confirm', 'reg-2', 'No show');
+    await wrapper.findComponent({ name: 'WalkoverDialog' }).vm.$emit('confirm', 'reg-2', 'walkover');
 
-    expect(mockDeps.recordWalkover).toHaveBeenCalledWith(
-      't1',
-      'm1',
-      'reg-2',
-      'cat-1',
-      'level-a'
-    );
-    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Walkover recorded');
+    expect(mockDeps.recordWalkover).toHaveBeenCalledWith('t1', 'm1', 'reg-2', 'cat-1', 'level-a', 'no_show', undefined, 'walkover');
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Walkover recorded. Player Two wins.');
     expect(wrapper.emitted('saved')).toHaveLength(1);
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]]);
+
+    await wrapper.findComponent({ name: 'WalkoverDialog' }).vm.$emit('confirm', 'reg-1', 'retired');
+    expect(mockDeps.recordWalkover).toHaveBeenLastCalledWith('t1', 'm1', 'reg-1', 'cat-1', 'level-a', 'withdrawal', undefined, 'retired');
+    expect(mockDeps.showToast).toHaveBeenLastCalledWith('success', 'Retirement recorded. Player One wins.');
+  });
+
+  it.each([[25, 10], [30, 27], [21, 20], [31, 29]])('rejects %i-%i with the reason under the row and keeps Save disabled', async (a, b) => {
+    const wrapper = await open();
+    await fill(wrapper, 1, a, b);
+    expect(wrapper.find('[data-testid="manual-row-1"]').text()).toMatch(/Game 1( is not finished|: \d+-\d+ is not a possible score)/);
+    expect(saveButton(wrapper)?.attributes('disabled')).toBeDefined();
+  });
+
+  it('accepts real scores and saves only the games played', async () => {
+    mockDeps.submitManualScores.mockResolvedValue(undefined);
+    const wrapper = await open();
+    await fill(wrapper, 1, 21, 19);
+    await fill(wrapper, 2, 29, 27);
+    expect(saveButton(wrapper)?.attributes('disabled')).toBeUndefined();
+    await saveButton(wrapper)?.trigger('click');
+    expect(mockDeps.submitManualScores).toHaveBeenCalledWith(
+      't1',
+      'm1',
+      [
+        { gameNumber: 1, score1: 21, score2: 19, isComplete: true, winnerId: 'reg-1' },
+        { gameNumber: 2, score1: 29, score2: 27, isComplete: true, winnerId: 'reg-1' },
+      ],
+      'cat-1',
+      'level-a',
+    );
+  });
+
+  it('asks for a deciding game and refuses a game after the match was decided', async () => {
+    const wrapper = await open();
+    await fill(wrapper, 1, 21, 19);
+    await fill(wrapper, 2, 19, 21);
+    expect(wrapper.text()).toContain('Enter enough games for one side to win 2.');
+    await fill(wrapper, 2, 21, 10);
+    await fill(wrapper, 3, 21, 10);
+    expect(wrapper.find('[data-testid="manual-row-3"]').text()).toContain('Game 3 was not needed. Clear it or correct games 1 and 2.');
+  });
+
+  it('shows the server reason when the save is refused', async () => {
+    mockDeps.submitManualScores.mockRejectedValue(new Error('Game 1 is not finished.'));
+    const wrapper = await open();
+    await fill(wrapper, 1, 21, 19);
+    await fill(wrapper, 2, 21, 15);
+    await saveButton(wrapper)?.trigger('click');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'Score not saved. Game 1 is not finished.');
   });
 });

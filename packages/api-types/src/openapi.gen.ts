@@ -2013,7 +2013,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Enter game scores manually */
+        /**
+         * Enter game scores manually
+         * @description Manual entry is for account scorekeepers and organizers; a shared-PIN volunteer scores rally by rally only (PD-7) and gets 403, not 401, so the pad does not ask for the PIN again.
+         */
         put: operations["replaceMatchScores"];
         post?: never;
         delete?: never;
@@ -4490,8 +4493,13 @@ export interface components {
             corrected?: boolean;
             correctionCount?: number;
             categoryName?: string;
-            /** @description Display string, e.g. '21-15, 19-21, 21-18'. */
+            /** @description Display string, e.g. '21-15, 19-21, 21-18'; '21-18, 11-9 ret.' for a retirement and 'W/O' for a walkover. */
             score?: string;
+            /**
+             * @description How a match with status walkover ended (null for every other match and for a BYE).
+             * @enum {string|null}
+             */
+            readonly outcome?: "walkover" | "retired" | null;
             /** @description Optimistic-concurrency version; also sent as the ETag header ("<version>"). */
             readonly version: number;
             /** @description Sequence number of the last applied scoring event. The next scorePoint must send seq = lastSeq + 1. */
@@ -4573,6 +4581,11 @@ export interface components {
             winnerId: components["schemas"]["Id"];
             /** @enum {string} */
             reason: "no_show" | "injury" | "withdrawal" | "disqualification" | "other";
+            /**
+             * @description Defaults to walkover. walkover: one side did not play (no score is recorded). retired: one side stopped during play; every finished game and the game in play are kept (422 RETIREMENT_BEFORE_PLAY when no point was scored).
+             * @enum {string}
+             */
+            outcome?: "walkover" | "retired";
             note?: string;
         };
         /** @description Correction reverses only this match's own advancement (scoped by levelId), writes the audit entry in the same transaction and refreshes downstream matches (COR-01, COR-08). */

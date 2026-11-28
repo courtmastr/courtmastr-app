@@ -4,7 +4,7 @@ import type { GameScore, ScoringConfig } from '@/types';
 import { useNotificationStore } from '@/stores/notifications';
 import { useScoringStore } from '@/stores/scoring';
 import GameScoreEditor from './GameScoreEditor.vue';
-import { getGamesNeeded, validateCompletedGameScore } from '@courtmastr/domain';
+import { getGamesNeeded, validateCompletedGameScore, validateMatchEntry } from '@courtmastr/domain';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { logger } from '@/utils/logger';
 
@@ -47,12 +47,12 @@ const showDialog = computed({
 
 const participant1Name = computed(() => {
   if (!props.match?.participant1Id) return 'Player 1';
-  return getParticipantName(props.match.participant1Id);
+  return props.match.participant1Name || getParticipantName(props.match.participant1Id);
 });
 
 const participant2Name = computed(() => {
   if (!props.match?.participant2Id) return 'Player 2';
-  return getParticipantName(props.match.participant2Id);
+  return props.match.participant2Name || getParticipantName(props.match.participant2Id);
 });
 
 const winnerOptions = computed(() => [
@@ -115,34 +115,18 @@ function determineWinnerFromScores() {
 }
 
 function validateScores() {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-
   if (!props.match) return;
 
-  for (const game of editedScores.value) {
-    if (game.score1 < 0 || game.score2 < 0) {
-      errors.push(`Game ${game.gameNumber}: Scores cannot be negative`);
-      continue;
-    }
-
-    if (game.isComplete) {
-      const validation = validateCompletedGameScore(game.score1, game.score2, props.scoringConfig);
-      if (!validation.isValid) {
-        errors.push(`Game ${game.gameNumber}: ${validation.message}`);
-      }
-    }
-  }
-
-  const gamesNeeded = getGamesNeeded(props.scoringConfig);
-  const completedGames = editedScores.value.filter(g => g.isComplete).length;
-  
-  if (completedGames > 0 && completedGames < gamesNeeded) {
-    warnings.push('Match does not have enough completed games for a winner');
-  }
+  // Rule R2 for every filled game and a decided match (#279): the same check the API runs.
+  const result = validateMatchEntry(
+    editedScores.value.map((game) => ({ score1: game.score1, score2: game.score2 })),
+    props.scoringConfig,
+  );
+  const errors = result.rowErrors.filter((error): error is string => error !== null);
+  if (errors.length === 0 && result.matchError) errors.push(result.matchError);
 
   validationErrors.value = errors;
-  validationWarnings.value = warnings;
+  validationWarnings.value = [];
 }
 
 function handleGameComplete(game: GameScore) {
@@ -181,7 +165,7 @@ async function submitCorrection() {
     showDialog.value = false;
   } catch (err) {
     logger.error('Error correcting score:', err);
-    notificationStore.showToast('error', err instanceof Error ? `Failed to correct score: ${err.message}` : 'Failed to correct score');
+    notificationStore.showToast('error', err instanceof Error && err.message ? `Score not saved. ${err.message}` : 'Score not saved. Please try again.');
   } finally {
     isSubmitting.value = false;
   }

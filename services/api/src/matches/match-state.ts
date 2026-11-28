@@ -1,7 +1,7 @@
 // MatchState (`<scope>#MS#<bracketMatchId>`): the operational match the UI trusts (DDB 1, 4.1). Status is the
 // string enum; the numeric brackets-manager status never leaves the server.
 import type { Schema } from '@courtmastr/api-types';
-import { formatScoreLine, type GameScore, type ScoringConfig } from '@courtmastr/domain';
+import { formatResultLine, type EarlyEndOutcome, type GameScore, type ScoringConfig } from '@courtmastr/domain';
 import { gsiKeys, keys } from '../data/keys';
 import { bracketKeys } from '../data/bracket/scope';
 import type { Item } from '../data/table';
@@ -47,6 +47,8 @@ export interface MatchStateRecord {
   startedAt?: string;
   completedAt?: string;
   walkoverReason?: string;
+  /** How a match that ended early ended: no play (walkover) or a side stopped during play (retired, scores kept). */
+  earlyEnd?: EarlyEndOutcome;
   /** True when the match was a BYE (one side empty in the bracket). */
   bye?: boolean;
   corrected?: boolean;
@@ -98,6 +100,7 @@ const MATCH_STATE_FIELDS: readonly (keyof MatchStateRecord)[] = [
   'startedAt',
   'completedAt',
   'walkoverReason',
+  'earlyEnd',
   'bye',
   'corrected',
   'correctionCount',
@@ -213,6 +216,15 @@ export interface MatchViewOptions {
 }
 
 /** Allow-list serializer to the contract's Match (closed schema). */
+/**
+ * The early-end outcome of a final match: `retired` or `walkover` (a BYE is neither). Walkovers recorded before the
+ * outcome was stored read as walkovers.
+ */
+export const outcomeOf = (ms: Pick<MatchStateRecord, 'status' | 'earlyEnd' | 'bye'>): EarlyEndOutcome | null => {
+  if (ms.status !== 'walkover' || ms.bye) return null;
+  return ms.earlyEnd ?? 'walkover';
+};
+
 export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {}): Match => {
   const view: Record<string, unknown> = {
     id: ms.apiMatchId,
@@ -253,7 +265,8 @@ export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {})
     isLosersBracket: ms.bracket === 'losers',
     corrected: ms.corrected === true,
     correctionCount: ms.correctionCount ?? 0,
-    score: formatScoreLine(ms.scores),
+    score: formatResultLine(ms.scores, outcomeOf(ms)),
+    outcome: outcomeOf(ms),
     version: ms.ver,
     lastSeq: ms.lastSeq,
     createdAt: ms.createdAt,

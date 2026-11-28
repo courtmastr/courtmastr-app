@@ -319,6 +319,52 @@ describe('completion, walkover and scores (COR-01, SEC-03)', () => {
     expect([finalNow.participant1Id, finalNow.participant2Id]).toContain(semi1.participant2Id);
   });
 
+  it('#281: a retirement keeps every game with play, including the game in play; it needs a point first', async () => {
+    const { semi1 } = await semis();
+    const early = await h.call<Problem>('POST', matchPath(semi1.id, '/walkover'), {
+      token: scorekeeper.token,
+      body: { winnerId: semi1.participant1Id, reason: 'injury', outcome: 'retired' },
+      headers: cmd(semi1.version),
+    });
+    expect(early.status).toBe(422);
+    expect(early.body.code).toBe('RETIREMENT_BEFORE_PLAY');
+    const live = expectStatus(
+      await h.call<ScoreResult>('PUT', matchPath(semi1.id, '/scores'), { token: owner.token, body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }, { gameNumber: 2, score1: 2, score2: 1 }] }, headers: cmd(semi1.version) }),
+      200,
+    );
+    const res = expectStatus(
+      await h.call<ScoreResult>('POST', matchPath(semi1.id, '/walkover'), {
+        token: scorekeeper.token,
+        body: { winnerId: semi1.participant1Id, reason: 'injury', outcome: 'retired' },
+        headers: cmd(live.body.match.version),
+      }),
+      200,
+    );
+    expect(res.body.match.status).toBe('walkover');
+    expect((res.body.match as MatchView & { outcome?: string; score?: string }).outcome).toBe('retired');
+    expect((res.body.match as MatchView & { score?: string }).score).toBe('5-3, 2-1 ret.');
+    expect(res.body.match.scores).toHaveLength(2);
+  });
+
+  it('#301: a shared-PIN scorer cannot enter a score sheet (manual entry) or record a walkover', async () => {
+    const { semi1 } = await semis();
+    await h.setPin(owner, tournamentId, 'scorekeeper', '480213');
+    const pin = await h.volunteer(tournamentId, 'scorekeeper', '480213');
+    const manual = await h.call<Problem>('PUT', matchPath(semi1.id, '/scores'), { token: pin, body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }] }, headers: cmd(semi1.version) });
+    expect(manual.status).toBe(403);
+    const sheet = await h.call<Problem>('POST', matchPath(semi1.id, '/complete'), {
+      token: pin,
+      body: { scores: [{ gameNumber: 1, score1: 5, score2: 1 }, { gameNumber: 2, score1: 5, score2: 2 }] },
+      headers: cmd(semi1.version),
+    });
+    expect(sheet.status).toBe(403);
+    expect(sheet.body.code).toBe('PIN_RALLY_ONLY');
+    const walkover = await h.call<Problem>('POST', matchPath(semi1.id, '/walkover'), { token: pin, body: { winnerId: semi1.participant1Id, reason: 'no_show' }, headers: cmd(semi1.version) });
+    // The walkover route does not accept a volunteer session at all.
+    expect(walkover.status).toBe(401);
+    expect((await getMatch(h, owner, tournamentId, semi1.id)).status).toBe('scheduled');
+  });
+
   it('replaces live scores and completes through PUT /scores with complete=true', async () => {
     const { semi2 } = await semis();
     const live = await h.call<ScoreResult>('PUT', matchPath(semi2.id, '/scores'), { token: owner.token, body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }, { gameNumber: 2, score1: 2, score2: 1 }] }, headers: cmd(semi2.version) });

@@ -55,6 +55,8 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
   const queued = page.getByRole('listitem').filter({ hasText: 'Court 1 | Round 1' });
   await queued.getByRole('button', { name: 'Score' }).click();
   await expect(page).toHaveURL(new RegExp(`/matches/${match.id}/score`));
+  // The ready screen names both sides and asks who serves first (#280).
+  await page.getByTestId('scoring-ready').getByRole('button').first().click();
   await page.getByRole('button', { name: 'Start Match' }).click();
   await expect(page.locator('.score-card').first()).toBeVisible();
   await expect.poll(async () => (await readMatch(tournamentId, match.id)).status).toBe('in_progress');
@@ -73,8 +75,8 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
   await tap(opponent, score(1, 2));
   await expect.poll(() => serverScores(tournamentId, match.id)).toEqual(score(1, 2));
 
-  // Undo: the opponent's last point was a mistake.
-  await page.locator('.score-card').nth(opponent).getByRole('button', { name: 'Undo Point' }).click();
+  // Undo: the opponent's last point was a mistake; one button removes the last rally (#279).
+  await page.getByTestId('undo-last-point').click();
   await expect.poll(() => shownScores(page)).toEqual(score(1, 1));
   await expect.poll(() => serverScores(tournamentId, match.id)).toEqual(score(1, 1));
 
@@ -94,7 +96,9 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
   await tap(morgan, score(4, 1));
   await tap(morgan, score(5, 1));
   await expect.poll(() => serverScores(tournamentId, match.id)).toEqual(score(5, 1));
-  await page.getByRole('button', { name: 'Complete Game' }).click();
+  // The deciding game is confirmed through the "End the match?" dialog (#279).
+  await page.getByRole('button', { name: 'Confirm game and end match' }).click();
+  await page.getByRole('button', { name: 'End match' }).click();
 
   await expect.poll(async () => {
     const final = await readMatch(tournamentId, match.id);

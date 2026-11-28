@@ -6861,6 +6861,8 @@ paths:
     put:
       operationId: replaceMatchScores
       summary: Enter game scores manually
+      description: Manual entry is for account scorekeepers and organizers; a shared-PIN volunteer scores rally by rally only (PD-7) and gets
+        403, not 401, so the pad does not ask for the PIN again.
       tags:
       - Match commands
       security:
@@ -6873,7 +6875,6 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
-        - volunteer:scorekeeper
         - partner:manage
         resource: tournament:{tournamentId}
         audit: true
@@ -14272,7 +14273,17 @@ components:
           type: string
         score:
           type: string
-          description: Display string, e.g. '21-15, 19-21, 21-18'.
+          description: Display string, e.g. '21-15, 19-21, 21-18'; '21-18, 11-9 ret.' for a retirement and 'W/O' for a walkover.
+        outcome:
+          type:
+          - string
+          - 'null'
+          enum:
+          - walkover
+          - retired
+          - null
+          readOnly: true
+          description: How a match with status walkover ended (null for every other match and for a BYE).
         version:
           type: integer
           minimum: 1
@@ -14461,6 +14472,13 @@ components:
           - withdrawal
           - disqualification
           - other
+        outcome:
+          type: string
+          enum:
+          - walkover
+          - retired
+          description: 'Defaults to walkover. walkover: one side did not play (no score is recorded). retired: one side stopped during play; every finished game
+            and the game in play are kept (422 RETIREMENT_BEFORE_PLAY when no point was scored).'
         note:
           type: string
           maxLength: 500

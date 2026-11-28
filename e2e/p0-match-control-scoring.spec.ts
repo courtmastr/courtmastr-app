@@ -28,9 +28,9 @@ test.describe('P0 - Match Control and Scoring', () => {
     await page.getByText(scenario.participantOneTeamName).first().click();
 
     await expect(page.getByText('Enter Match Scores')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('button', { name: /^Walkover$/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^End match early$/i })).toBeVisible();
 
-    await page.getByRole('button', { name: /^Walkover$/i }).click();
+    await page.getByRole('button', { name: /^End match early$/i }).click();
     await expect(page.getByRole('radio', { name: scenario.participantOneTeamName })).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: /^Record Walkover$/i })).toBeVisible();
 

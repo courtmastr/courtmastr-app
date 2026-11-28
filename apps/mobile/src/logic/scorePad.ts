@@ -137,3 +137,12 @@ export const scoreLine = (games: readonly GameScore[]): string =>
     .filter((g) => g.isComplete || g.score1 > 0 || g.score2 > 0)
     .map((g) => `${g.score1}-${g.score2}`)
     .join(', ');
+
+/** The two players of a doubles side ("A. Lee / B. Tan"), or null for a singles name or a team name. */
+export const partnersOf = (name: string): [string, string] | null => {
+  const parts = name.split(/\s+\/\s+/);
+  return parts.length === 2 ? [parts[0], parts[1]] : null;
+};
+
+/** "Right court" on an even score, "Left court" on an odd one. */
+export const courtLabel = (court: 'right' | 'left'): string => (court === 'right' ? 'Right court' : 'Left court');

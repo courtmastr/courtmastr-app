@@ -57,7 +57,7 @@ const hasStarted = (ms: MatchStateRecord): boolean => ms.status === 'in_progress
 
 /** Back to "not played": scores cleared, court released, queue rejoined. lastSeq is kept so late events stay stale. */
 const clearedState = (ms: MatchStateRecord, now: string, keepCourt: boolean): MatchStateRecord => {
-  const { completedAt: _c, startedAt: _s, walkoverReason: _w, courtId, ...rest } = ms;
+  const { completedAt: _c, startedAt: _s, walkoverReason: _w, earlyEnd: _e, courtId, ...rest } = ms;
   return refreshQueue(
     {
       ...rest,
