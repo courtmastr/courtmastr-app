@@ -1504,12 +1504,16 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
         <v-btn
           value="command"
           prepend-icon="mdi-view-dashboard-variant"
+          aria-label="Command Center view"
+          :aria-pressed="viewMode === 'command'"
         >
           <span class="hidden-sm-and-down">Command Center</span>
         </v-btn>
         <v-btn
           value="schedule"
           prepend-icon="mdi-format-list-bulleted"
+          aria-label="All matches view"
+          :aria-pressed="viewMode === 'schedule'"
         >
           <span class="hidden-sm-and-down">All Matches</span>
         </v-btn>
@@ -1724,6 +1728,14 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
             show-expand
             item-value="id"
           >
+            <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
+              <v-btn
+                v-bind="expandProps"
+                :aria-label="`Details for match ${getDisplayCode(item)}`"
+                :aria-expanded="isExpanded(internalItem)"
+              />
+            </template>
+
             <template #item.displayCode="{ item }">
               <span class="font-weight-bold text-primary text-caption">
                 {{ getDisplayCode(item) }}
@@ -2541,7 +2553,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 
   &__sub {
     font-size: 12px;
-    color: #94a3b8;
+    color: #64748b;
     margin-left: 4px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2566,7 +2578,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 
   &__label {
     font-size: 11px;
-    color: #94a3b8;
+    color: #64748b;
     white-space: nowrap;
   }
 
@@ -2622,7 +2634,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 
   &__label {
     font-size: 10px;
-    color: #94a3b8;
+    color: #475569;
     text-transform: uppercase;
     letter-spacing: 0.6px;
     margin-top: 3px;

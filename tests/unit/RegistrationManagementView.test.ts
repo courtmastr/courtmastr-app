@@ -3,6 +3,12 @@ import { shallowMount } from '@vue/test-utils';
 import RegistrationManagementView from '@/features/registration/views/RegistrationManagementView.vue';
 import type { Category, Player } from '@/types';
 
+// The phone table header reads the breakpoint; these tests mount without the Vuetify plugin.
+vi.mock('vuetify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vuetify')>()),
+  useDisplay: () => ({ xs: { value: false } }),
+}));
+
 const candidatePickerState = vi.hoisted(() => ({
   candidates: { value: [] as unknown[] },
   selectedCandidate: { value: null as string | null },

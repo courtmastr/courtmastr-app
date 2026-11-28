@@ -505,7 +505,7 @@ async function handleLogout(): Promise<void> {
 .nav-item {
   --cm-icon-start: #4f8dfd;
   --cm-icon-end: #2d6fe0;
-  --cm-accent: #2d6fe0;
+  --cm-accent: #1f60d0;
   --cm-active-bg: rgba(45, 111, 224, 0.16);
   --cm-active-bg-soft: rgba(45, 111, 224, 0.08);
   --cm-shadow: rgba(45, 111, 224, 0.24);
@@ -592,7 +592,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--public-schedule {
   --cm-icon-start: #63a4ff;
   --cm-icon-end: #3478f6;
-  --cm-accent: #2f68dd;
+  --cm-accent: #245fd9;
   --cm-active-bg: rgba(52, 120, 246, 0.16);
   --cm-active-bg-soft: rgba(52, 120, 246, 0.07);
   --cm-shadow: rgba(52, 120, 246, 0.25);
@@ -604,7 +604,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--score-entry {
   --cm-icon-start: #ffb463;
   --cm-icon-end: #f0812c;
-  --cm-accent: #d66a16;
+  --cm-accent: #a55211;
   --cm-active-bg: rgba(240, 129, 44, 0.18);
   --cm-active-bg-soft: rgba(240, 129, 44, 0.07);
   --cm-shadow: rgba(240, 129, 44, 0.28);
@@ -615,7 +615,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--registrations {
   --cm-icon-start: #56cb9b;
   --cm-icon-end: #1fa66f;
-  --cm-accent: #198f60;
+  --cm-accent: #14754f;
   --cm-active-bg: rgba(31, 166, 111, 0.18);
   --cm-active-bg-soft: rgba(31, 166, 111, 0.07);
   --cm-shadow: rgba(31, 166, 111, 0.26);
@@ -625,7 +625,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--live-view {
   --cm-icon-start: #5cd6e8;
   --cm-icon-end: #1da7c5;
-  --cm-accent: #1488a3;
+  --cm-accent: #117188;
   --cm-active-bg: rgba(29, 167, 197, 0.18);
   --cm-active-bg-soft: rgba(29, 167, 197, 0.07);
   --cm-shadow: rgba(29, 167, 197, 0.27);
@@ -658,7 +658,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--leaderboard {
   --cm-icon-start: #ffd56d;
   --cm-icon-end: #e2a73a;
-  --cm-accent: #c78922;
+  --cm-accent: #8e6218;
   --cm-active-bg: rgba(226, 167, 58, 0.2);
   --cm-active-bg-soft: rgba(226, 167, 58, 0.08);
   --cm-shadow: rgba(226, 167, 58, 0.3);
@@ -668,7 +668,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--categories {
   --cm-icon-start: #ff9bc7;
   --cm-icon-end: #e26ca2;
-  --cm-accent: #ca4b87;
+  --cm-accent: #b53571;
   --cm-active-bg: rgba(226, 108, 162, 0.2);
   --cm-active-bg-soft: rgba(226, 108, 162, 0.08);
   --cm-shadow: rgba(226, 108, 162, 0.29);
@@ -688,7 +688,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--players {
   --cm-icon-start: #4ade80;
   --cm-icon-end: #16a34a;
-  --cm-accent: #15803d;
+  --cm-accent: #147739;
   --cm-active-bg: rgba(22, 163, 74, 0.18);
   --cm-active-bg-soft: rgba(22, 163, 74, 0.07);
   --cm-shadow: rgba(22, 163, 74, 0.26);
@@ -698,7 +698,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--settings {
   --cm-icon-start: #a2b0c8;
   --cm-icon-end: #708099;
-  --cm-accent: #5c6f89;
+  --cm-accent: #55667e;
   --cm-active-bg: rgba(112, 128, 153, 0.2);
   --cm-active-bg-soft: rgba(112, 128, 153, 0.08);
   --cm-shadow: rgba(112, 128, 153, 0.27);
@@ -708,7 +708,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--logout {
   --cm-icon-start: #ff8a8a;
   --cm-icon-end: #de4f4f;
-  --cm-accent: #c53939;
+  --cm-accent: #b53434;
   --cm-active-bg: rgba(222, 79, 79, 0.2);
   --cm-active-bg-soft: rgba(222, 79, 79, 0.08);
   --cm-shadow: rgba(222, 79, 79, 0.3);
@@ -751,7 +751,7 @@ async function handleLogout(): Promise<void> {
 .nav-item--super-orgs {
   --cm-icon-start: #d8b4fe;
   --cm-icon-end: #a855f7;
-  --cm-accent: #9333ea;
+  --cm-accent: #8d27e9;
   --cm-active-bg: rgba(168, 85, 247, 0.18);
   --cm-active-bg-soft: rgba(168, 85, 247, 0.07);
   --cm-shadow: rgba(168, 85, 247, 0.26);
@@ -779,7 +779,7 @@ async function handleLogout(): Promise<void> {
   font-weight: 700;
   letter-spacing: 0.6px;
   text-transform: uppercase;
-  color: rgba(0, 0, 0, 0.45);
+  color: rgba(0, 0, 0, 0.6); // 0.45 was 3.4:1 on white (#303)
 }
 
 .nav-section-arrow {

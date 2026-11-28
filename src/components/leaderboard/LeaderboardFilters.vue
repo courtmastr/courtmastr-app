@@ -131,6 +131,7 @@ watch([statusFilter, selectedCategories, minimumMatches], emitFilters, { deep: t
           <span class="text-caption text-medium-emphasis mr-2 text-no-wrap">Min matches:</span>
           <v-slider
             v-model="minimumMatches"
+            aria-label="Minimum matches"
             :min="0"
             :max="10"
             :step="1"
