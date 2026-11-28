@@ -99,6 +99,10 @@ export const myEntries = async (tournamentId: string): Promise<MyEntry[]> => {
   }));
 };
 
+/** Whether the organizer allows self check-in without the venue QR (PD-4, GET /me/check-in `selfCheckInEnabled`). */
+export const isSelfCheckInEnabled = async (tournamentId: string): Promise<boolean> =>
+  (await call(api.GET('/me/check-in', { params: { query: { tournamentId } } }))).selfCheckInEnabled;
+
 export type PlayerLinkResult = Schema<'PlayerLinkResult'>;
 
 /** Links the roster entry a player code names to the caller (404 PLAYER_CODE_NOT_FOUND, 409 PLAYER_ALREADY_LINKED). */

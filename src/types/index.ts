@@ -233,6 +233,7 @@ export interface TournamentSettings {
   bufferMinutes?: number; // Buffer between planned matches
   allowSelfRegistration: boolean;
   requireApproval: boolean;
+  allowSelfCheckIn?: boolean; // Signed-in players may check themselves in (PD-4); absent means on
   autoAssignEnabled?: boolean;
   autoStartEnabled?: boolean;
   autoReadyLeadMinutes?: number;
