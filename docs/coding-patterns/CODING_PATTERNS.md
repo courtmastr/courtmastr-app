@@ -7131,3 +7131,83 @@ watch(needsPlayerNames, async (needed) => {
 ```bash
 grep -rnE "Loading = computed\(\(\) =>[^;]*\.length === 0" src --include=*.vue
 ```
+
+---
+
+### CP-161: A Server-Enforced Tournament Setting Needs an Organizer Switch, Read With Its Documented Default
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#291, PD-4): the API honoured `settings.allowSelfCheckIn` (absent = on) and refused self check-in when it was off, but Tournament Settings had no switch and `SETTINGS_FIELDS` in `src/stores/tournaments.ts` dropped the field, so an organizer could never turn self check-in off |
+| **Severity** | Medium (organizer cannot make check-in desk-only) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// The setting exists in TournamentSettingsUpdate, but the store's whitelist never sends it and no form shows it.
+const SETTINGS_FIELDS = ['allowSelfRegistration', 'requireApproval', /* allowSelfCheckIn missing */] as const;
+// And where it is read, "unset" is treated as off although the spec says absent means on.
+const selfCheckIn = tournament.settings.allowSelfCheckIn ?? false;
+```
+
+**Correct Pattern (✅):**
+```typescript
+const SETTINGS_FIELDS = ['allowSelfRegistration', 'requireApproval', 'allowSelfCheckIn', /* ... */] as const;
+// Form state: same default as the server (absent = on), saved through updateTournament(... settings ...) with a toast.
+allowSelfCheckIn: tournament.value.settings.allowSelfCheckIn !== false,
+```
+```vue
+<v-switch v-model="settings.allowSelfCheckIn" label="Players can check themselves in" persistent-hint hint="..." />
+```
+
+**Rule:** Every property of `TournamentSettingsUpdate` that changes behaviour is in `SETTINGS_FIELDS` and has a control on the organizer's settings screen. A boolean whose spec says "absent means on" is read with `!== false` everywhere (server, web, app), so the screen and the server agree on an unset value.
+
+**Detection:**
+```bash
+# Settings the API accepts but the web store never sends (prints nothing when all are wired):
+for f in $(awk '/^    TournamentSettingsUpdate:/{f=1;next} f&&/^        [a-zA-Z]+:$/{gsub(/[ :]/,"");print} f&&/^      additionalProperties: false/{exit}' api/openapi.yaml); do grep -q "'$f'" src/stores/tournaments.ts || echo "missing in SETTINGS_FIELDS: $f"; done
+```
+
+---
+
+### CP-162: A PIN Session That Cannot Read the Roster Gets Counts From a Kiosk-Scoped Response, Not a Hidden Counter
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#302, item 26 point 6): the check-in desk opened with the check-in PIN (`/checkin-kiosk`, no staff sign-in) hid the "9 of 17 players checked in · 53%" header counter, because a volunteer session may not list registrations (SEC-08) and a client-side count would have read 0 of 0 |
+| **Severity** | Medium (volunteers run the desk without knowing how many players are still missing) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<!-- Hides the counter, or counts only the rows the volunteer happened to search for. -->
+<template v-if="!isVolunteerDesk">
+  <v-chip>{{ stats.checkedIn }} of {{ stats.approvedTotal }} players checked in · {{ stats.ratePercent }}%</v-chip>
+</template>
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Server: an additive counts-only field on the kiosk-scoped response the session already reaches
+// (GET /kiosk/check-in-candidates; without `q` it returns only the counter). No names, no new permission.
+return json(200, { items, checkInSummary: { checkedInPlayers, totalPlayers } });
+
+// Web: the same maths as the staff desk (computeFrontDeskStats), refreshed after each check-in or undo.
+const headerStats = computed(() => {
+  if (!isVolunteerDesk.value) return stats.value;
+  const s = registrationStore.checkInSummary;
+  return s ? computeFrontDeskStats({ approved: s.totalPlayers - s.checkedInPlayers, checkedIn: s.checkedInPlayers, noShow: 0 }) : null;
+});
+```
+
+**Rule:** When a restricted session (volunteer or kiosk PIN) needs a figure over data it may not list, add counts only to a response that session can already read, and run them through the same function the full view uses. Do not widen the session's permissions, and do not show a figure computed from partial client data. Show nothing until the counts arrive, never "0 of 0".
+
+**Detection:**
+```bash
+# Percent maths outside computeFrontDeskStats (each hit is a second copy of the counter):
+grep -rnE "Math\.round\(\([a-zA-Z.]*[cC]heckedIn[a-zA-Z.]* / " src/features/checkin --include=*.vue --include=*.ts
+# Counters hidden for PIN sessions instead of fed by server counts (prints nothing when none):
+grep -rn -A4 'v-if="!isVolunteerDesk"' src/features/checkin --include=*.vue | grep "checked in"
+```
