@@ -230,6 +230,7 @@ export interface TournamentSettings {
   autoReadyLeadMinutes?: number;
   emergencyScheduleBufferMinutes?: number;
   autoAssignDueWindowMinutes?: number;
+  autoAssignHeldMatchIds?: string[]; // Matches on hold: auto-assign skips them until resumed
   // Scoring settings
   gamesPerMatch: number; // Best of 1, 3, or 5
   pointsToWin: number; // Points needed to win a game

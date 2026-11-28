@@ -11370,6 +11370,13 @@ components:
         autoAssignDueWindowMinutes:
           type: integer
           minimum: 0
+        autoAssignHeldMatchIds:
+          type: array
+          description: Matches the organizer put on hold; auto-assign (client and server) skips them until resumed.
+          maxItems: 500
+          items:
+            type: string
+            maxLength: 64
         gamesPerMatch:
           type: integer
           enum:
@@ -11427,6 +11434,13 @@ components:
         autoAssignDueWindowMinutes:
           type: integer
           minimum: 0
+        autoAssignHeldMatchIds:
+          type: array
+          description: Matches the organizer put on hold; auto-assign (client and server) skips them until resumed.
+          maxItems: 500
+          items:
+            type: string
+            maxLength: 64
         gamesPerMatch:
           type: integer
           enum:

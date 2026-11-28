@@ -33,6 +33,8 @@ interface Props {
   loading?: boolean;
   /** Show close button in title bar */
   showClose?: boolean;
+  /** Fill the screen (e.g. on phones); the actions stay pinned to the bottom */
+  fullscreen?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -40,6 +42,7 @@ const props = withDefaults(defineProps<Props>(), {
   persistent: false,
   loading: false,
   showClose: true,
+  fullscreen: false,
 });
 
 const emit = defineEmits<{
@@ -84,10 +87,11 @@ function handleCancel(): void {
     :model-value="modelValue"
     :max-width="maxWidth"
     :persistent="persistent"
+    :fullscreen="fullscreen"
     :aria-labelledby="titleId"
     @update:model-value="(value: boolean) => emit('update:modelValue', value)"
   >
-    <v-card>
+    <v-card :class="{ 'd-flex flex-column': fullscreen }">
       <!-- Title Section -->
       <v-card-title
         :id="titleId"
@@ -110,7 +114,7 @@ function handleCancel(): void {
       </v-card-title>
 
       <!-- Content Section -->
-      <v-card-text>
+      <v-card-text :class="{ 'flex-grow-1 overflow-y-auto': fullscreen }">
         <slot />
       </v-card-text>
 

@@ -250,10 +250,11 @@ export function useScheduleOrchestrator(
     isPublishing.value = true;
     try {
       const result = await scheduleStore.publishSchedule(tournamentId, categoryIds, lastScheduleVersion);
-      notificationStore.showToast('success', `Published schedule (${result.publishedCount} matches)`);
+      notificationStore.showToast('success', `Schedule published for ${result.publishedCount} matches.`);
       return result;
     } catch (error) {
-      notificationStore.showToast('error', error instanceof Error && error.message ? error.message : 'Failed to publish schedule');
+      const reason = error instanceof Error && error.message ? ` ${error.message}` : '';
+      notificationStore.showToast('error', `Schedule not published.${reason}`);
       throw error;
     } finally {
       isPublishing.value = false;
