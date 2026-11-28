@@ -75,10 +75,10 @@ afterAll(async () => {
   await h.close();
 });
 
-const build = async (id: string, snapshot = true): Promise<ReadModelFile[]> => {
+const build = async (id: string, now = new Date()): Promise<ReadModelFile[]> => {
   const source = await loadTournamentSource(h.runtime.deps.table, id);
   if (!source) throw new Error('no source');
-  return buildReadModels(source, { snapshot, now: new Date() });
+  return buildReadModels(source, { now });
 };
 
 describe('allow-list serializers', () => {
@@ -130,8 +130,10 @@ describe('allow-list serializers', () => {
     expect(all.items.map((i) => i.id)).not.toContain(draftId);
   });
 
-  it('only builds snapshot.json on an explicit publish', async () => {
-    expect((await build(tournamentId, false)).some((f) => f.operationId === 'getPublicSnapshot')).toBe(false);
+  it('rebuilds snapshot.json on every change, stamped with the build time (#282)', async () => {
+    const now = new Date('2026-11-28T10:00:00.000Z');
+    const snapshot = (await build(tournamentId, now)).find((f) => f.operationId === 'getPublicSnapshot')?.body as { meta: { pushedAt: string } } | undefined;
+    expect(snapshot?.meta.pushedAt).toBe(now.toISOString());
   });
 });
 
@@ -324,8 +326,8 @@ describe('Projector', () => {
     projector.notify([change]);
     await projector.flush();
     expect(projector.results).toHaveLength(2);
-    // Nothing changed between the rebuilds except the timestamped boards.
-    expect(projector.results[1].written.every((k) => /\/(courts|live)\.json$|standings-/.test(k))).toBe(true);
+    // Nothing changed between the rebuilds except the timestamped boards and the snapshot (stamped per build, #282).
+    expect(projector.results[1].written.every((k) => /\/(courts|live|snapshot)\.json$|standings-/.test(k))).toBe(true);
   });
 
   it('handleBatch rebuilds once per tournament in the batch', async () => {

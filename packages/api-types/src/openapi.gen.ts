@@ -5003,6 +5003,11 @@ export interface components {
             }[];
             /** Format: date-time */
             lastPublishedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When entries close, if the organizer set a deadline.
+             */
+            registrationDeadline?: string | null;
         };
         PublicTournamentSummary: {
             id: components["schemas"]["Id"];

@@ -25,7 +25,7 @@ export const PROJECTED_TYPES: ReadonlySet<string> = new Set(['Tournament', 'Cate
 
 export interface ProjectionRequest {
   readonly tournamentId: string;
-  /** Rebuild snapshot.json (the organizer pushed to public: publicSnapshot.version went up). */
+  /** The organizer pushed to public (publicSnapshot.version went up). Every rebuild writes snapshot.json (#282). */
   readonly snapshot: boolean;
 }
 
@@ -109,7 +109,7 @@ export class Projector {
   async rebuild(request: ProjectionRequest): Promise<RebuildResult> {
     const source = await loadTournamentSource(this.options.table, request.tournamentId);
     if (!source) return { tournamentId: request.tournamentId, written: [], unchanged: 0, failures: [] };
-    const files = buildReadModels(source, { snapshot: request.snapshot, now: this.now() });
+    const files = buildReadModels(source, { now: this.now() });
     const failures = validateReadModels(files);
     const invalid = new Set(failures.map((f) => f.key));
     for (const failure of failures) this.options.logger?.error('read model failed validation; not written', { key: failure.key, operationId: failure.operationId, errors: failure.errors });
