@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, ref, type Ref } from 'vue';
 import { mount } from '@vue/test-utils';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 import type { Match, Registration } from '@/types';
 import {
   assignSmallestAvailableBib,
@@ -17,7 +18,8 @@ interface WorkflowHarnessOptions {
   matches: Ref<Match[]>;
   getParticipantName: (registrationId: string) => string;
   getCategoryName: (categoryId: string) => string;
-  checkInRegistration: (registrationId: string) => Promise<void>;
+  getPlayerName?: (playerId: string) => string;
+  checkInRegistration: (registrationId: string, participantId?: string) => Promise<void>;
   undoCheckInRegistration: (registrationId: string) => Promise<void>;
   assignBibNumber: (registrationId: string, bibNumber: number) => Promise<void>;
 }
@@ -32,6 +34,7 @@ const mountWorkflowHarness = (options: WorkflowHarnessOptions) => {
         matches: options.matches,
         getParticipantName: options.getParticipantName,
         getCategoryName: options.getCategoryName,
+        getPlayerName: options.getPlayerName,
         checkInRegistration: options.checkInRegistration,
         undoCheckInRegistration: options.undoCheckInRegistration,
         assignBibNumber: options.assignBibNumber,
@@ -123,7 +126,7 @@ describe('useFrontDeskCheckInWorkflow', () => {
     vi.useRealTimers();
   });
 
-  it('expires item undo after 5s', async () => {
+  it('keeps undo for the latest check-in with no time limit (item 26)', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-02-27T12:00:00.000Z'));
 
@@ -165,10 +168,117 @@ describe('useFrontDeskCheckInWorkflow', () => {
     });
 
     await workflow.checkInOne('reg-1', 101);
-    vi.advanceTimersByTime(5100);
+    vi.advanceTimersByTime(10 * 60_000);
 
-    await expect(workflow.undoItem('reg-1')).rejects.toThrow(/Undo window expired/i);
-    expect(undoCheckInRegistration).not.toHaveBeenCalled();
+    expect(workflow.recentItems.value[0]?.canUndo).toBe(true);
+    await workflow.undoItem('reg-1');
+    expect(undoCheckInRegistration).toHaveBeenCalledWith('reg-1');
+    wrapper.unmount();
+  });
+
+  it('checks in one doubles player only, shows "1 of 2 here" and counts people (T-42)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-02-27T18:00:00.000Z'));
+    const todayKey = formatCheckInDateKey(new Date());
+    const registrations = ref<Registration[]>([
+      {
+        id: 'reg-pair',
+        tournamentId: 't1',
+        categoryId: 'cat-1',
+        participantType: 'team',
+        playerId: 'chloe',
+        partnerPlayerId: 'daniel',
+        bibNumber: 102,
+        status: 'approved',
+        registeredBy: 'admin-1',
+        registeredAt: new Date('2026-02-27T10:00:00.000Z'),
+      },
+      {
+        id: 'reg-solo',
+        tournamentId: 't1',
+        categoryId: 'cat-2',
+        participantType: 'player',
+        playerId: 'ada',
+        bibNumber: 103,
+        status: 'approved',
+        registeredBy: 'admin-1',
+        registeredAt: new Date('2026-02-27T10:00:00.000Z'),
+      },
+    ]);
+    // Like the API: the day's checkedInAt is stamped at the first arrival, presence is per player.
+    const checkInRegistration = vi.fn(async (registrationId: string, participantId?: string): Promise<void> => {
+      const reg = registrations.value.find((r) => r.id === registrationId);
+      if (!reg) return;
+      const ids = participantId ? [participantId] : [reg.playerId, reg.partnerPlayerId].filter((id): id is string => Boolean(id));
+      const current = reg.dailyCheckIns?.[todayKey];
+      const presence = { ...(current?.presence ?? {}) };
+      for (const id of ids) presence[id] = true;
+      reg.dailyCheckIns = { [todayKey]: { checkedInAt: current?.checkedInAt ?? new Date(), source: 'admin', presence } };
+    });
+    const names: Record<string, string> = { chloe: 'Chloe Lim', daniel: 'Daniel Okafor', ada: 'Ada Park' };
+    const { wrapper, workflow } = mountWorkflowHarness({
+      registrations,
+      matches: ref<Match[]>([]),
+      getParticipantName: (id) => id,
+      getPlayerName: (id) => names[id] ?? id,
+      getCategoryName: () => "Mixed Doubles",
+      checkInRegistration,
+      undoCheckInRegistration: vi.fn(async () => {}),
+      assignBibNumber: vi.fn(async () => {}),
+    });
+
+    expect(workflow.stats.value.approvedTotal).toBe(3);
+    const result = await workflow.processScan('Chloe Lim');
+
+    expect(checkInRegistration).toHaveBeenCalledWith('reg-pair', 'chloe');
+    expect(result.partnerNotHere).toEqual({ playerId: 'daniel', name: 'Daniel Okafor' });
+    const rows = workflow.bulkRows.value;
+    expect(rows.find((r) => r.playerId === 'chloe')?.status).toBe('checked_in');
+    expect(rows.find((r) => r.playerId === 'daniel')?.status).toBe('approved');
+    expect(rows.find((r) => r.playerId === 'daniel')?.pairLabel).toBe('1 of 2 here');
+    expect(workflow.stats.value.checkedIn).toBe(1);
+    expect(workflow.stats.value.ratePercent).toBe(33);
+
+    await workflow.checkInOne('daniel');
+    expect(workflow.bulkRows.value.find((r) => r.playerId === 'daniel')?.status).toBe('checked_in');
+    expect(workflow.bulkRows.value.find((r) => r.playerId === 'daniel')?.pairLabel).toBeNull();
+    expect(workflow.stats.value.checkedIn).toBe(2);
+    // Only the latest check-in can be undone.
+    expect(workflow.recentItems.value.filter((item) => item.canUndo)).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('loads Recent Check-ins from today\'s check-ins after a reload', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-02-27T18:00:00.000Z'));
+    const todayKey = formatCheckInDateKey(new Date());
+    const registrations = ref<Registration[]>([
+      {
+        id: 'reg-1',
+        tournamentId: 't1',
+        categoryId: 'cat-1',
+        participantType: 'player',
+        playerId: 'p1',
+        bibNumber: 101,
+        status: 'checked_in',
+        registeredBy: 'admin-1',
+        registeredAt: new Date('2026-02-27T10:00:00.000Z'),
+        dailyCheckIns: { [todayKey]: { checkedInAt: new Date('2026-02-27T17:30:00.000Z'), source: 'admin' } },
+      },
+    ]);
+    const { wrapper, workflow } = mountWorkflowHarness({
+      registrations,
+      matches: ref<Match[]>([]),
+      getParticipantName: () => 'Aanya Karthik',
+      getCategoryName: () => 'Singles',
+      checkInRegistration: vi.fn(async () => {}),
+      undoCheckInRegistration: vi.fn(async () => {}),
+      assignBibNumber: vi.fn(async () => {}),
+    });
+    const [item] = workflow.recentItems.value;
+    expect(item?.name).toBe('Aanya Karthik');
+    expect(item?.detail).toMatch(/^Bib 101 • \d{1,2}:\d{2}\s?[AP]M$/);
+    expect(item?.canUndo).toBe(false);
     wrapper.unmount();
   });
 
@@ -241,7 +351,9 @@ describe('useFrontDeskCheckInWorkflow', () => {
     expect(approved?.canCheckIn).toBe(true);
     expect(approved?.disabledReason).toBeUndefined();
     expect(checkedIn?.canCheckIn).toBe(false);
-    expect(checkedIn?.disabledReason).toBe('Already checked in today');
+    // Already here: a green "Checked in" chip instead of a reason and a button (item 26).
+    expect(checkedIn?.disabledReason).toBeUndefined();
+    expect(checkedIn?.statusLabel).toBe('Checked in');
 
     wrapper.unmount();
   });

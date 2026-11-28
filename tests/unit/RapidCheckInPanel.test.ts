@@ -101,7 +101,7 @@ describe('RapidCheckInPanel', () => {
     expect(wrapper.emitted('quickCheckIn')?.[0]).toEqual(['reg-2']);
   });
 
-  it('shows collision hint and clears suggestions on Escape', async () => {
+  it('lists several matches and clears suggestions on Escape', async () => {
     const wrapper = mountPanel({
       searchRows: [
         { id: 'reg-1', name: 'Aanya Karthik', category: 'Mixed Doubles', status: 'approved', bibNumber: 101 },
@@ -112,8 +112,9 @@ describe('RapidCheckInPanel', () => {
     const input = wrapper.find('[data-testid="scan-input"]');
     await input.setValue('aanya');
 
-    expect(wrapper.find('[data-testid="rapid-search-collision-hint"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="rapid-search-results"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Aanya Karthik');
+    expect(wrapper.text()).toContain('Aanya Krishnan');
 
     await input.trigger('keydown', { key: 'Escape' });
     expect(wrapper.find('[data-testid="rapid-search-results"]').exists()).toBe(false);
@@ -146,7 +147,34 @@ describe('RapidCheckInPanel', () => {
     expect(wrapper.emitted('quickCheckIn')).toBeUndefined();
   });
 
-  it('renders undo countdown copy for recent rows', () => {
+  it('says when no player matches the typed text', async () => {
+    const wrapper = mountPanel({
+      searchRows: [{ id: 'p1', name: 'Chloe Lim', category: 'Mixed Doubles', status: 'approved', bibNumber: 102 }],
+    });
+    const input = wrapper.find('[data-testid="scan-input"]');
+    await input.setValue('zzz');
+    expect(wrapper.find('[data-testid="rapid-search-no-match"]').text()).toContain('No player matches "zzz".');
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('scanSubmit')).toBeUndefined();
+  });
+
+  it('lists checked-in players last, without a Check In button (item 26)', async () => {
+    const wrapper = mountPanel({
+      searchRows: [
+        { id: 'p1', name: 'Chloe Adams', category: 'Singles', status: 'checked_in', bibNumber: 101 },
+        { id: 'p2', name: 'Chloe Lim', category: 'Mixed Doubles', status: 'approved', bibNumber: 102, pairLabel: null },
+      ],
+    });
+    const input = wrapper.find('[data-testid="scan-input"]');
+    await input.setValue('chl');
+    const text = wrapper.find('[data-testid="rapid-search-results"]').text();
+    expect(text.indexOf('Chloe Lim')).toBeLessThan(text.indexOf('Chloe Adams'));
+    expect(wrapper.findAll('[data-testid="search-suggestion-checkin-btn"]')).toHaveLength(1);
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('quickCheckIn')?.[0]).toEqual(['p2']);
+  });
+
+  it('offers Undo on the latest check-in with no countdown', () => {
     const wrapper = mountPanel({
       recentItems: [
         {
@@ -159,6 +187,7 @@ describe('RapidCheckInPanel', () => {
       ],
     });
 
-    expect(wrapper.text()).toContain('Undo (4s)');
+    expect(wrapper.find('[data-testid="recent-undo-btn"]').text()).toBe('Undo');
+    expect(wrapper.find('[data-testid="undo-latest-btn"]').attributes('disabled')).toBeUndefined();
   });
 });

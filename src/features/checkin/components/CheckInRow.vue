@@ -263,16 +263,13 @@ function saveBib() {
   transition: all 0.15s ease;
 }
 
-.checkin-row__card--approved {
-  border-left: 3px solid rgb(var(--v-theme-grey));
-}
-
+/* Row tint instead of a coloured side stripe (D-01); the status chip carries the meaning. */
 .checkin-row__card--checked_in {
-  border-left: 3px solid rgb(var(--v-theme-success));
+  background: rgba(var(--v-theme-success), 0.06);
 }
 
 .checkin-row__card--no_show {
-  border-left: 3px solid rgb(var(--v-theme-error));
+  background: rgba(var(--v-theme-error), 0.05);
   opacity: 0.9;
 }
 

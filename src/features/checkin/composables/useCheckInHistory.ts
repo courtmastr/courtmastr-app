@@ -3,6 +3,7 @@ import type { ComputedRef, Ref } from 'vue';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useTournamentStore } from '@/stores/tournaments';
 import { formatCheckInDateKey } from '@courtmastr/domain';
+import { isFullyCheckedInOn } from '@/features/checkin/composables/checkInTypes';
 
 export interface CheckInHistoryRow {
   registrationId: string;
@@ -104,7 +105,8 @@ export function useCheckInHistory(): UseCheckInHistoryReturn {
           for (const pid of participantIds) {
             if (!presence[pid]) continue; // skip partner who hasn't arrived yet
             const player = playerList.find(p => p.id === pid);
-            const isPartial = checkedInAt === null;
+            // The day's checkedInAt is the first arrival: the pair is complete only when both are present (T-42).
+            const isPartial = !isFullyCheckedInOn(reg, key);
             // Who is this player waiting for?
             const partnerId = participantIds.find((id) => id !== pid);
             const partnerPlayer = partnerId ? playerList.find(p => p.id === partnerId) : undefined;
