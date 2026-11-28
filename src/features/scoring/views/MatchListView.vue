@@ -94,11 +94,7 @@ function getCourtName(courtId: string | undefined): string {
 function getCategoryName(categoryId: string | undefined): string {
   if (!categoryId) return 'General';
   const category = tournamentStore.categories.find((c) => c.id === categoryId);
-  return category?.name || categoryId.slice(0, 8);
-}
-
-function truncateId(id: string): string {
-  return id.slice(0, 8) + '...';
+  return category?.name || 'Event';
 }
 
 function openScoreDialog(match: Match): void {
@@ -663,13 +659,6 @@ function clearFilters() {
 
             <v-list-item-subtitle class="mt-1">
               <div class="d-flex align-center flex-wrap gap-2">
-                <v-chip
-                  size="x-small"
-                  color="primary"
-                  variant="tonal"
-                >
-                  ID: {{ truncateId(match.id) }}
-                </v-chip>
                 <v-chip
                   size="x-small"
                   color="info"

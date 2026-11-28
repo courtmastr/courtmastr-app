@@ -24,7 +24,7 @@ const uniqueActors = computed(() => {
   const actors = new Map<string, string>();
   auditLogs.value.forEach(log => {
     if (!actors.has(log.actorId)) {
-      actors.set(log.actorId, log.actorName);
+      actors.set(log.actorId, actorLabel(log.actorName));
     }
   });
   return Array.from(actors.entries()).map(([id, name]) => ({ id, name }));
@@ -90,6 +90,30 @@ function clearFilters(): void {
   selectedActor.value = 'all';
   searchQuery.value = '';
 }
+
+// Organizer-facing role names: never "org:admin" or "tournament:scorekeeper" (#296).
+const ROLE_LABELS: Record<string, string> = {
+  'platform:admin': 'Platform admin',
+  'org:admin': 'Club admin',
+  'org:organizer': 'Organizer',
+  'tournament:organizer': 'Organizer',
+  'tournament:scorekeeper': 'Scorekeeper',
+  'tournament:checkin': 'Check-in',
+  admin: 'Club admin',
+  organizer: 'Organizer',
+  scorekeeper: 'Scorekeeper',
+};
+
+const roleLabel = (role: string | undefined): string => {
+  if (!role) return 'Organizer';
+  if (ROLE_LABELS[role]) return ROLE_LABELS[role];
+  const term = role.includes(':') ? role.split(':').pop() ?? role : role;
+  return term === 'unknown' ? 'Staff' : term.charAt(0).toUpperCase() + term.slice(1).replace(/[_-]/g, ' ');
+};
+
+// A bare 20+ character id (ULID, uid) is never shown as a person's name.
+const actorLabel = (name: string | undefined): string =>
+  !name || /^[A-Za-z0-9_-]{20,}$/.test(name) ? 'Staff member' : name;
 
 function getActionColor(action: string): string {
   if (action.includes('create') || action.includes('generate')) return 'success';
@@ -259,12 +283,12 @@ onUnmounted(() => {
                   v-else
                   class="text-caption font-weight-black"
                 >
-                  {{ item.actorName.charAt(0).toUpperCase() }}
+                  {{ actorLabel(item.actorName).charAt(0).toUpperCase() }}
                 </span>
               </v-avatar>
               <div class="d-flex flex-column">
-                <span class="text-body-2 font-weight-bold">{{ item.actorName }}</span>
-                <span class="text-caption text-medium-emphasis">{{ item.actorRole || 'Organizer' }}</span>
+                <span class="text-body-2 font-weight-bold">{{ actorLabel(item.actorName) }}</span>
+                <span class="text-caption text-medium-emphasis">{{ roleLabel(item.actorRole) }}</span>
               </div>
             </div>
           </template>

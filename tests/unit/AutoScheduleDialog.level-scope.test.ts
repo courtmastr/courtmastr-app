@@ -4,6 +4,12 @@ import { mount } from '@vue/test-utils';
 import type { Category, Court, Match } from '@/types';
 import AutoScheduleDialog from '@/features/tournaments/dialogs/AutoScheduleDialog.vue';
 
+// The phone layout reads the breakpoint; these tests mount without the Vuetify plugin.
+vi.mock('vuetify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vuetify')>()),
+  useDisplay: () => ({ xs: { value: false } }),
+}));
+
 const baseDate = new Date('2026-02-27T12:00:00.000Z');
 
 const runtime = vi.hoisted(() => ({
@@ -208,7 +214,7 @@ describe('AutoScheduleDialog level scope routing', () => {
     await flush();
 
     const runButton = wrapper.findAll('button').find((button) =>
-      button.text().includes('Generate Schedule Draft')
+      button.text().includes('Create draft')
     );
 
     expect(runButton).toBeDefined();
@@ -240,7 +246,7 @@ describe('AutoScheduleDialog level scope routing', () => {
     await flush();
 
     const runButton = wrapper.findAll('button').find((button) =>
-      button.text().includes('Generate Schedule Draft')
+      button.text().includes('Create draft')
     );
 
     expect(runButton).toBeDefined();
@@ -315,7 +321,7 @@ describe('AutoScheduleDialog level scope routing', () => {
     await flush();
 
     const runButton = wrapper.findAll('button').find((button) =>
-      button.text().includes('Generate Schedule Draft')
+      button.text().includes('Create draft')
     );
     expect(runButton).toBeDefined();
     await runButton!.trigger('click');

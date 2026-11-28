@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
@@ -45,6 +46,7 @@ import { logger } from '@/utils/logger';
 
 const route = useRoute();
 const router = useRouter();
+const { xs } = useDisplay();
 const tournamentStore = useTournamentStore();
 const scheduleStore = useMatchScheduleStore();
 const courtQueueStore = useCourtQueueStore();
@@ -157,6 +159,7 @@ const selectedCourtId = ref<string | null>(null);
 const assignIgnoreCheckInGate = ref(false);
 const releaseTargetMatch = ref<Match | null>(null);
 const releaseScoreHandling = ref<'keep' | 'clear'>('keep');
+const releaseHoldMatch = ref(true);
 const showSchedulePublishNowDialog = ref(false);
 const schedulePublishMatch = ref<Match | null>(null);
 const schedulePublishStart = ref('');
@@ -180,11 +183,66 @@ const showResetDialog = dialogModel('reset');
 
 const selectedCategoryIds = ref<string[]>([]);
 
+const autoScheduleInitialCategoryIds = ref<string[]>([]);
+
 function openAutoScheduleDialog(): void {
   if (categories.value.length > 0) {
     selectedCategoryIds.value = categories.value.map(c => c.id);
   }
+  autoScheduleInitialCategoryIds.value = [];
   openDialog('autoSchedule');
+}
+
+// ── Publish the schedule from Match Control (alert row, queue header, empty assign dialog) ──
+const showPublishScheduleConfirm = ref(false);
+const publishScheduleLoading = ref(false);
+
+const hasPublishedSchedule = computed(() =>
+  matches.value.some((match) => getMatchScheduleState(match) === 'published')
+);
+
+const unpublishedPendingMatches = computed(() =>
+  pendingMatchAssignmentStates.value
+    .filter((state) => state.blockers.includes('Blocked: Not published'))
+    .map((state) => state.match)
+);
+
+const unpublishedCategoryIds = computed(() =>
+  [...new Set(unpublishedPendingMatches.value.map((match) => match.categoryId))]
+);
+
+/** Every waiting match is blocked only because its time is not published. */
+const queueAllNeedPublish = computed(() =>
+  unpublishedPendingMatches.value.length > 0
+  && unpublishedPendingMatches.value.length === pendingMatchAssignmentStates.value.length
+);
+
+/** A draft exists for every waiting match: publish after a confirm. Otherwise open the schedule dialog. */
+function requestPublishSchedule(): void {
+  const waiting = unpublishedPendingMatches.value;
+  if (waiting.length > 0 && waiting.every((match) => Boolean(getMatchScheduleTime(match)))) {
+    closeDialog('selectMatchForCourt');
+    showPublishScheduleConfirm.value = true;
+    return;
+  }
+  closeDialog('selectMatchForCourt');
+  autoScheduleInitialCategoryIds.value = unpublishedCategoryIds.value;
+  openDialog('autoSchedule');
+}
+
+async function confirmPublishSchedule(): Promise<void> {
+  publishScheduleLoading.value = true;
+  try {
+    const { publishedCount } = await scheduleStore.publishSchedule(tournamentId.value, unpublishedCategoryIds.value);
+    notificationStore.showToast('success', `Schedule published for ${publishedCount} matches.`);
+    showPublishScheduleConfirm.value = false;
+  } catch (error) {
+    logger.error('Failed to publish schedule from Match Control:', error);
+    const reason = error instanceof Error && error.message ? ` ${error.message}` : '';
+    notificationStore.showToast('error', `Schedule not published.${reason}`);
+  } finally {
+    publishScheduleLoading.value = false;
+  }
 }
 
 watch(() => isDialogOpen('autoSchedule'), (open) => {
@@ -204,6 +262,7 @@ watch(showReleaseDialog, (open) => {
   if (!open) {
     releaseTargetMatch.value = null;
     releaseScoreHandling.value = 'keep';
+    releaseHoldMatch.value = true;
   }
 });
 
@@ -684,7 +743,17 @@ const displayCodeMap = computed<Map<string, string>>(() =>
 );
 
 function getDisplayCode(match: Match): string {
-  return displayCodeMap.value.get(buildGlobalMatchKey(match)) ?? match.id;
+  return displayCodeMap.value.get(buildGlobalMatchKey(match)) ?? `M${match.matchNumber}`;
+}
+
+async function copyMatchId(match: Match): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(match.id);
+    notificationStore.showToast('success', 'Match ID copied');
+  } catch (error) {
+    logger.error('Failed to copy match ID:', error);
+    notificationStore.showToast('error', 'Could not copy the match ID');
+  }
 }
 
 function getMatchScopeLabel(match: Match): string | null {
@@ -790,11 +859,9 @@ function getQueueBlockedReason(match: Match): string {
   if (blockers.includes('Blocked: Players not checked-in')) {
     reasons.push('Waiting for check-in');
   }
-  if (blockers.includes('Blocked: Not published')) {
-    reasons.push('Publish schedule first');
-  }
-  if (blockers.includes('Blocked: Not scheduled')) {
-    reasons.push('Missing planned time');
+  // One short reason: a missing or unpublished time both mean "Needs a published time".
+  if (blockers.includes('Blocked: Not published') || blockers.includes('Blocked: Not scheduled')) {
+    reasons.push('Needs a published time');
   }
 
   return reasons.length > 0
@@ -973,8 +1040,13 @@ async function confirmReleaseCourt() {
   if (!court) return;
 
   const match = releaseTargetMatch.value;
+  const holdAfterRelease = Boolean(match && autoAssignEnabled.value && releaseHoldMatch.value);
 
   try {
+    if (match && holdAfterRelease) {
+      // Hold first, so neither this page nor the server auto-assigns the match the moment the court frees up.
+      await holdMatch(match.id);
+    }
     if (match) {
       const shouldClearInProgressState = match.status === 'in_progress' && releaseScoreHandling.value === 'clear';
       await courtQueueStore.unscheduleMatch(
@@ -990,9 +1062,11 @@ async function confirmReleaseCourt() {
       );
       notificationStore.showToast(
         'success',
-        shouldClearInProgressState
-          ? 'Court released, scores cleared, and match moved to ready queue'
-          : 'Court released and match moved to ready queue'
+        holdAfterRelease
+          ? `${court.name} released. ${getDisplayCode(match)} is on hold.`
+          : shouldClearInProgressState
+            ? 'Court released, scores cleared, and match moved to ready queue'
+            : 'Court released and match moved to ready queue'
       );
       releaseTargetMatch.value = null;
       return;
@@ -1093,11 +1167,50 @@ async function confirmResetSchedule(): Promise<void> {
 
 const autoAssignEnabled = ref(true);
 
+/** Matches the organizer put on hold: auto-assign (here and on the server) skips them until resumed. */
+const heldMatchIds = computed<Set<string>>(
+  () => new Set(tournament.value?.settings?.autoAssignHeldMatchIds ?? [])
+);
+
 const autoAssignableDueMatches = computed(() => {
   return pendingMatchAssignmentStates.value
-    .filter((state) => state.isAssignable && state.isDue)
+    .filter((state) => state.isAssignable && state.isDue && !heldMatchIds.value.has(state.match.id))
     .map((state) => state.match);
 });
+
+async function saveHeldMatchIds(ids: string[]): Promise<void> {
+  // Keep the list short: only matches that have not finished stay on hold.
+  const open = new Set(
+    matches.value.filter((m) => m.status !== 'completed' && m.status !== 'walkover' && m.status !== 'cancelled').map((m) => m.id)
+  );
+  const settings = {
+    ...(tournament.value?.settings ?? {}),
+    autoAssignHeldMatchIds: ids.filter((id) => open.has(id)),
+  } as TournamentSettings;
+  await tournamentStore.updateTournament(tournamentId.value, { settings });
+}
+
+async function holdMatch(matchId: string): Promise<void> {
+  if (heldMatchIds.value.has(matchId)) return;
+  await saveHeldMatchIds([...heldMatchIds.value, matchId]);
+}
+
+async function resumeMatch(ref: QueueMatchRef): Promise<void> {
+  try {
+    await saveHeldMatchIds([...heldMatchIds.value].filter((id) => id !== ref.matchId));
+    const match = findMatchByRef(ref);
+    notificationStore.showToast('success', `${match ? getDisplayCode(match) : 'Match'} is back in the queue`);
+  } catch (error) {
+    logger.error('Failed to resume held match:', error);
+    notificationStore.showToast('error', 'Could not resume the match');
+  }
+}
+
+// One assignment request per match: a request in flight blocks the next one, and a match that already got a
+// request at its current version is not sent again (the reactive sources fire several times on load).
+let autoAssignInFlight = false;
+const autoAssignAttempted = new Set<string>();
+const autoAssignAttemptKey = (match: Match): string => `${match.id}:${match.version ?? ''}`;
 
 const dueBlockedMatches = computed(() =>
   pendingMatchAssignmentStates.value
@@ -1134,8 +1247,9 @@ watch(
   [() => autoAssignEnabled.value, () => availableCourts.value, () => autoAssignableDueMatches.value],
   async ([isEnabled, freeCourts, dueMatches]) => {
     if (!isEnabled || freeCourts.length === 0 || dueMatches.length === 0) return;
+    if (autoAssignInFlight) return;
 
-    const match = dueMatches[0] as Match | undefined;
+    const match = (dueMatches as Match[]).find((candidate) => !autoAssignAttempted.has(autoAssignAttemptKey(candidate)));
     if (!match) return;
 
     const court = freeCourts[0];
@@ -1166,6 +1280,8 @@ watch(
       lastAutoAssignSkipSignature.value = null;
     }
 
+    autoAssignInFlight = true;
+    autoAssignAttempted.add(autoAssignAttemptKey(match));
     try {
       await courtQueueStore.assignCourt(
         tournamentId.value,
@@ -1177,6 +1293,8 @@ watch(
       notificationStore.showToast('success', `Auto-assigned to ${court.name}`);
     } catch (error) {
       logger.error('[AutoAssign] Failed to assign match:', error);
+    } finally {
+      autoAssignInFlight = false;
     }
   },
   { deep: true, immediate: true }
@@ -1559,13 +1677,6 @@ async function confirmCompleteTournament(): Promise<void> {
           <div class="px-4 py-1 bg-surface border-b d-flex align-center flex-wrap ga-2 schedule-legend">
             <v-chip
               size="x-small"
-              variant="tonal"
-              prepend-icon="mdi-clock-outline"
-            >
-              Planned time uses plannedStartAt
-            </v-chip>
-            <v-chip
-              size="x-small"
               color="success"
               variant="flat"
               prepend-icon="mdi-eye-check"
@@ -1621,7 +1732,6 @@ async function confirmCompleteTournament(): Promise<void> {
             <template #item.match="{ item }">
               <div class="d-flex flex-column py-1">
                 <div class="d-flex align-center gap-2 mb-1">
-                  <span class="text-caption text-grey">#{{ item.id }}</span>
                   <v-chip
                     size="x-small"
                     variant="outlined"
@@ -1751,7 +1861,7 @@ async function confirmCompleteTournament(): Promise<void> {
                       icon="mdi-dots-vertical"
                       variant="text"
                       size="small"
-                      :aria-label="`More actions for match ${item.id}`"
+                      :aria-label="`More actions for match ${getDisplayCode(item)}`"
                       v-bind="props"
                     />
                   </template>
@@ -1791,6 +1901,11 @@ async function confirmCompleteTournament(): Promise<void> {
                       title="Unschedule" 
                       color="warning"
                       @click="handleUnschedule({ matchId: item.id, categoryId: item.categoryId, levelId: item.levelId })"
+                    />
+                    <v-list-item
+                      prepend-icon="mdi-content-copy"
+                      title="Copy match ID"
+                      @click="copyMatchId(item)"
                     />
                   </v-list>
                 </v-menu>
@@ -1864,7 +1979,7 @@ async function confirmCompleteTournament(): Promise<void> {
             class="mc-reschedule-btn"
             @click="openAutoScheduleDialog"
           >
-            Re-Schedule
+            {{ hasPublishedSchedule ? 'Re-schedule' : 'Schedule' }}
           </v-btn>
         </div>
 
@@ -1906,13 +2021,37 @@ async function confirmCompleteTournament(): Promise<void> {
                 @assign="openAssignCourtDialogForCourt"
                 @score="openScoreDialog"
                 @release="releaseCourt"
-              />
+              >
+                <!-- Phone: the Ready Queue sits above the free-court list -->
+                <template #before-free>
+                  <div class="mc-panel mc-panel--queue-phone mx-3 mb-3">
+                    <ready-queue
+                      :matches="pendingMatches"
+                      :categories="categories"
+                      :get-participant-name="getParticipantName"
+                      :get-category-name="getCategoryName"
+                      :enable-assign="true"
+                      :can-assign-match="canAssignCourtToMatch"
+                      :get-assign-blocked-reason="getQueueBlockedReason"
+                      :held-match-ids="heldMatchIds"
+                      :all-blocked-by-publish="queueAllNeedPublish"
+                      @select="selectMatchFromQueue"
+                      @assign="openAssignCourtDialogFromQueue"
+                      @resume="resumeMatch"
+                      @publish-schedule="requestPublishSchedule"
+                    />
+                  </div>
+                </template>
+              </court-grid>
             </div>
           </div>
 
           <!-- Sidebar: queue + alerts -->
           <div class="mc-sidebar">
-            <div class="mc-panel mc-panel--queue">
+            <div
+              v-if="!xs"
+              class="mc-panel mc-panel--queue"
+            >
               <ready-queue
                 :matches="pendingMatches"
                 :categories="categories"
@@ -1921,8 +2060,12 @@ async function confirmCompleteTournament(): Promise<void> {
                 :enable-assign="true"
                 :can-assign-match="canAssignCourtToMatch"
                 :get-assign-blocked-reason="getQueueBlockedReason"
+                :held-match-ids="heldMatchIds"
+                :all-blocked-by-publish="queueAllNeedPublish"
                 @select="selectMatchFromQueue"
                 @assign="openAssignCourtDialogFromQueue"
+                @resume="resumeMatch"
+                @publish-schedule="requestPublishSchedule"
               />
             </div>
 
@@ -1937,6 +2080,8 @@ async function confirmCompleteTournament(): Promise<void> {
                 @assign-to-court="openAssignCourtDialogForCourt"
                 @view-match="openScoreDialog"
                 @release-court="releaseCourt"
+                @publish-schedule="requestPublishSchedule"
+                @go-to-check-in="router.push(`/tournaments/${tournamentId}/checkin`)"
               />
             </div>
           </div>
@@ -1964,7 +2109,9 @@ async function confirmCompleteTournament(): Promise<void> {
       :get-category-name="getCategoryName"
       :get-match-scope-label="getMatchScopeLabel"
       :get-match-display-code="getDisplayCode"
+      :unpublished-count="unpublishedPendingMatches.length"
       @assigned="showSelectMatchForCourtDialog = false"
+      @publish-schedule="requestPublishSchedule"
     />
 
     <AutoScheduleDialog
@@ -1972,8 +2119,41 @@ async function confirmCompleteTournament(): Promise<void> {
       :tournament-id="tournamentId"
       :categories="categories"
       :courts="courts"
+      :initial-category-ids="autoScheduleInitialCategoryIds"
       @scheduled="autoScheduleResult = $event"
     />
+
+    <BaseDialog
+      v-model="showPublishScheduleConfirm"
+      title="Publish schedule?"
+      max-width="480"
+      persistent
+      @cancel="showPublishScheduleConfirm = false"
+    >
+      <p class="text-body-1">
+        {{ unpublishedPendingMatches.length }} {{ unpublishedPendingMatches.length === 1 ? 'match gets its' : 'matches get their' }} planned time. Players and the public page see them.
+      </p>
+      <template #actions>
+        <v-spacer />
+        <v-btn
+          variant="text"
+          min-height="44"
+          :disabled="publishScheduleLoading"
+          @click="showPublishScheduleConfirm = false"
+        >
+          Cancel
+        </v-btn>
+        <v-btn
+          color="primary"
+          variant="flat"
+          min-height="44"
+          :loading="publishScheduleLoading"
+          @click="confirmPublishSchedule"
+        >
+          Publish
+        </v-btn>
+      </template>
+    </BaseDialog>
 
     <ScheduleMatchDialog
       v-model="showScheduleDialog"
@@ -2112,6 +2292,15 @@ async function confirmCompleteTournament(): Promise<void> {
       >
         Scores will be removed before this match returns to the ready queue.
       </p>
+      <v-checkbox
+        v-if="releaseTargetMatch && autoAssignEnabled"
+        v-model="releaseHoldMatch"
+        color="primary"
+        density="comfortable"
+        hide-details
+        class="mt-2"
+        label="Hold this match (do not auto-assign it again)"
+      />
       <template #actions>
         <v-spacer />
         <v-btn
@@ -2563,6 +2752,13 @@ async function confirmCompleteTournament(): Promise<void> {
 
   &--alerts {
     flex: 0 0 auto;
+  }
+
+  // Phone: the queue is placed between busy courts and free courts; cap it so free courts stay close.
+  &--queue-phone {
+    max-height: 60vh;
+    display: flex;
+    flex-direction: column;
   }
 }
 

@@ -3445,6 +3445,8 @@ export interface components {
             autoReadyLeadMinutes?: number;
             emergencyScheduleBufferMinutes?: number;
             autoAssignDueWindowMinutes?: number;
+            /** @description Matches the organizer put on hold; auto-assign (client and server) skips them until resumed. */
+            autoAssignHeldMatchIds?: string[];
             /** @enum {integer} */
             gamesPerMatch: 1 | 3 | 5;
             pointsToWin: number;
@@ -3465,6 +3467,8 @@ export interface components {
             autoReadyLeadMinutes?: number;
             emergencyScheduleBufferMinutes?: number;
             autoAssignDueWindowMinutes?: number;
+            /** @description Matches the organizer put on hold; auto-assign (client and server) skips them until resumed. */
+            autoAssignHeldMatchIds?: string[];
             /** @enum {integer} */
             gamesPerMatch?: 1 | 3 | 5;
             pointsToWin?: number;

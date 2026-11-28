@@ -725,6 +725,46 @@ describe('auto-assign and scheduling', () => {
     expect(next.status).toBe('ready');
   });
 
+  it('describes a finished match with the event and player names, never registration ids (#296)', async () => {
+    const orgId = await h.org(owner);
+    const t = (await h.tournament(owner, orgId, { settings: { gamesPerMatch: 1, pointsToWin: 5, mustWinBy: 1, maxPoints: 5 } })).id;
+    const ws = await workspace(h, owner, t, 4, { seeded: true });
+    const bracket = await generate(h, owner, ws);
+    const [s1] = bracket.matches.filter((m) => m.round === 1);
+    const current = await getMatch(h, owner, t, s1.id);
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/matches/${s1.id}/complete`, {
+      token: owner.token,
+      body: { scores: [{ gameNumber: 1, score1: 2, score2: 5 }] },
+      headers: cmd(current.version),
+    }), 200);
+    const audit = await h.call<{ items: { action: string; description: string }[] }>('GET', `/v1/tournaments/${t}/audit-logs?limit=100`, { token: owner.token });
+    const entry = expectStatus(audit, 200).body.items.find((item) => item.action === 'match.completed');
+    expect(entry?.description).toMatch(/ R1 M\d+ finished\. .+ beat .+ 5-2\.$/);
+    expect(entry?.description).not.toContain(current.participant1Id as string);
+    expect(entry?.description).not.toContain(current.participant2Id as string);
+  });
+
+  it('does not auto-assign a match the organizer put on hold', async () => {
+    const orgId = await h.org(owner);
+    const auto = (await h.tournament(owner, orgId, { settings: { autoAssignEnabled: true, gamesPerMatch: 1, pointsToWin: 5, mustWinBy: 1, maxPoints: 5 } })).id;
+    const ws = await workspace(h, owner, auto, 4, { seeded: true });
+    const bracket = await generate(h, owner, ws);
+    const [s1, s2] = bracket.matches.filter((m) => m.round === 1);
+    const c = await createCourt(h, owner, auto, 1);
+    expectStatus(await h.call('PATCH', `/v1/tournaments/${auto}/settings`, { token: owner.token, body: { autoAssignHeldMatchIds: [s2.id] } }), 200);
+    const current = await getMatch(h, owner, auto, s1.id);
+    expectStatus(await h.call('PUT', `/v1/tournaments/${auto}/matches/${s1.id}/court-assignment`, { token: owner.token, body: { courtId: c }, headers: cmd(current.version) }), 200);
+    const done = await h.call<ScoreResult>('POST', `/v1/tournaments/${auto}/matches/${s1.id}/complete`, {
+      token: owner.token,
+      body: { scores: [{ gameNumber: 1, score1: 5, score2: 2 }] },
+      headers: cmd(current.version + 1),
+    });
+    expectStatus(done, 200);
+    const held = await getMatch(h, owner, auto, s2.id);
+    expect(held.courtId ?? null).toBeNull();
+    expect(held.status).toBe('scheduled');
+  });
+
   it('generates a draft schedule server-side (ARCH-05) and validates its inputs', async () => {
     const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'round_robin' } });
     const bracket = await generate(h, owner, ws);

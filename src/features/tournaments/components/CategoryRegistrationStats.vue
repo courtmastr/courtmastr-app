@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
+import { isPoolMatch } from '@/composables/useMatchScopeLabels';
 import { FORMAT_LABELS, AGE_GROUP_LABELS, CATEGORY_TYPE_LABELS } from '@/types';
 import type { Category, CategoryType, Match, TournamentFormat } from '@/types';
 
@@ -21,6 +23,7 @@ const registrationStore = useRegistrationStore();
 const tournamentStore = useTournamentStore();
 const matchStore = useMatchStore();
 const notificationStore = useNotificationStore();
+const router = useRouter();
 
 const categories = computed(() => tournamentStore.categories);
 const registrations = computed(() => registrationStore.registrations);
@@ -97,11 +100,6 @@ interface CategoryStats {
   safePhaseIdx: number;
 }
 
-interface StatusChip {
-  label: string;
-  color: string;
-}
-
 interface PublicationChip {
   label: string;
   color: string;
@@ -116,7 +114,8 @@ type PrimaryActionEvent =
   | 'publish-schedule'
   | 'open-checkin'
   | 'create-levels'
-  | 'advance-to-elimination';
+  | 'advance-to-elimination'
+  | 'open-match-control';
 
 interface PrimaryAction {
   label: string;
@@ -208,11 +207,21 @@ function getCurrentPhase(
     return 'setup';
   }
 
-  if (ctx.elimSchedulePublished) return 'elimination';
+  if (ctx.elimMatches.length > 0 && ctx.elimMatches.every((m) => FINISHED_STATUSES.has(m.status))) return 'done';
+  if (ctx.elimSchedulePublished || ctx.elimMatches.some(isInPlayMatch)) return 'elimination';
   if (ctx.elimMatchesScheduled && !ctx.elimSchedulePublished) return 'publish';
   if (ctx.elimMatches.length > 0 && !ctx.elimMatchesScheduled) return 'schedule';
   if (hasEliminationBracket(category, format)) return 'schedule';
   return 'setup';
+}
+
+const FINISHED_STATUSES = new Set<Match['status']>(['completed', 'walkover', 'cancelled']);
+
+/** On court or finished: the category is in play. */
+function isInPlayMatch(match: Match): boolean {
+  if (FINISHED_STATUSES.has(match.status)) return true;
+  if (match.status === 'in_progress') return true;
+  return Boolean(match.courtId) && match.status === 'ready';
 }
 
 function phaseIndex(steps: PhaseStep[], key: PhaseKey): number {
@@ -252,9 +261,10 @@ const categoryStats = computed<CategoryStats[]>(() => {
     const ready = approved + checkedIn;
     const matchesCount = categoryMatches.length;
 
-    const poolMatches = categoryMatches.filter((m) => Boolean(m.groupId) && !m.levelId);
+    // CP-037: brackets-manager gives knockout matches a group id too, so "pool" comes from the category's stage.
+    const poolMatches = categoryMatches.filter((m) => isPoolMatch(m, category));
     const levelMatches = categoryMatches.filter((m) => Boolean(m.levelId));
-    const elimMatches = categoryMatches.filter((m) => !m.groupId && !m.levelId);
+    const elimMatches = categoryMatches.filter((m) => !m.levelId && !isPoolMatch(m, category));
 
     const actionablePoolMatches = poolMatches.filter(isScheduleRelevantMatch);
     const actionableLevelMatches = levelMatches.filter(isScheduleRelevantMatch);
@@ -333,6 +343,17 @@ const categoryStats = computed<CategoryStats[]>(() => {
   });
 });
 
+/** People, not entries: a doubles pair is two players, and a player in two events counts once. */
+function countPeople(): number {
+  const people = new Set<string>();
+  for (const registration of registrations.value) {
+    if (registration.status === 'withdrawn' || registration.status === 'rejected') continue;
+    if (registration.playerId) people.add(registration.playerId);
+    if (registration.partnerPlayerId) people.add(registration.partnerPlayerId);
+  }
+  return people.size > 0 ? people.size : players.value.length;
+}
+
 const overallStats = computed(() => {
   let pending = 0;
   let approved = 0;
@@ -350,7 +371,7 @@ const overallStats = computed(() => {
     checkedIn,
     ready: approved + checkedIn,
     categories: categories.value.length,
-    players: players.value.length,
+    players: countPeople(),
   };
 });
 
@@ -462,25 +483,33 @@ function hasDraftSchedule(stats: CategoryStats): boolean {
   });
 }
 
+/**
+ * The category's stage from its match data (CP-037): all finished = "Done", any match on court or finished =
+ * "In play", published times = "Scheduled", planned but unpublished = "Draft", otherwise "Not scheduled".
+ */
 function getPublicationChip(stats: CategoryStats): PublicationChip | null {
+  const relevant = stats.categoryMatches.filter(isScheduleRelevantMatch);
+  if (relevant.length > 0 && relevant.every((m) => FINISHED_STATUSES.has(m.status))) {
+    return { label: 'Done', color: 'secondary' };
+  }
+  if (relevant.some(isInPlayMatch)) return { label: 'In play', color: 'success' };
   if (!isScheduleAvailable(stats)) return null;
-  if (hasPublishedSchedule(stats)) return { label: 'Published', color: 'success' };
+  if (relevant.some((m) => Boolean(m.publishedAt) || m.scheduleStatus === 'published')) {
+    return { label: 'Scheduled', color: 'primary' };
+  }
+  if (relevant.some((m) => Boolean(m.plannedStartAt || m.scheduledTime))) {
+    return { label: 'Draft', color: 'warning' };
+  }
+  return { label: 'Not scheduled', color: 'grey' };
+}
 
-  if (stats.currentPhase === 'pool_publish' || stats.currentPhase === 'pool_play') {
-    return { label: 'Not Published', color: 'warning' };
+/** "8 / 8": entries against the draw size; with no draw yet the cap; with neither, the entry count only. */
+function getReadinessTarget(stats: CategoryStats): number | null {
+  if (hasEliminationBracket(stats.category, stats.resolvedFormat)) {
+    const info = getBracketInfo(stats);
+    if (info.size > 0) return info.size;
   }
-  if (stats.currentPhase === 'level_publish' || stats.currentPhase === 'levels' || stats.currentPhase === 'level_schedule') {
-    return { label: 'Not Published', color: 'warning' };
-  }
-  if (stats.currentPhase === 'publish') {
-    return { label: 'Not Published', color: 'warning' };
-  }
-
-  const anyScheduled =
-    stats.poolMatchesScheduled || stats.levelMatchesScheduled || stats.elimMatchesScheduled;
-  return anyScheduled
-    ? { label: 'Not Published', color: 'warning' }
-    : { label: 'Not Scheduled', color: 'grey' };
+  return stats.category.maxParticipants && stats.category.maxParticipants > 0 ? stats.category.maxParticipants : null;
 }
 
 function isPoolPanelExpanded(stats: CategoryStats): boolean {
@@ -581,36 +610,6 @@ function canDeleteCategory(stats: CategoryStats): boolean {
   return stats.category.status === 'setup';
 }
 
-function getStatusChip(stats: CategoryStats): StatusChip {
-  switch (stats.currentPhase) {
-    case 'done':
-      return { label: 'Done', color: 'secondary' };
-    case 'elimination':
-      return { label: 'Bracket', color: 'success' };
-    case 'level_publish':
-      return { label: 'Level Publish', color: 'warning' };
-    case 'level_schedule':
-      return { label: 'Level Schedule', color: 'primary' };
-    case 'levels':
-      return { label: 'Levels', color: 'success' };
-    case 'pool_play':
-      return { label: 'Pool Play', color: 'success' };
-    case 'pool_publish':
-      return { label: 'Pool Publish', color: 'warning' };
-    case 'pool_schedule':
-      return { label: 'Pool Schedule', color: 'primary' };
-    case 'publish':
-      return { label: 'Publish', color: 'warning' };
-    case 'schedule':
-      return { label: 'Schedule', color: 'primary' };
-    case 'checkin':
-      return { label: 'Check-in', color: 'info' };
-    case 'setup':
-    default:
-      return { label: 'Setup', color: 'grey' };
-  }
-}
-
 const togglingCheckin = ref<string | null>(null);
 
 async function toggleCheckin(categoryId: string, open: boolean): Promise<void> {
@@ -647,7 +646,7 @@ function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
 
     case 'schedule':
       return {
-        label: 'Schedule Matches',
+        label: 'Schedule matches',
         icon: 'mdi-calendar-clock',
         color: 'primary',
         event: 'schedule-times',
@@ -655,7 +654,7 @@ function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
 
     case 'publish':
       return {
-        label: 'Publish Schedule',
+        label: 'Publish schedule',
         icon: 'mdi-publish',
         color: 'warning',
         event: 'publish-schedule',
@@ -663,7 +662,7 @@ function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
 
     case 'pool_schedule':
       return {
-        label: 'Schedule Pool Matches',
+        label: 'Schedule matches',
         icon: 'mdi-calendar-clock',
         color: 'primary',
         event: 'schedule-times',
@@ -671,7 +670,7 @@ function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
 
     case 'pool_publish':
       return {
-        label: 'Publish Pool Schedule',
+        label: 'Publish schedule',
         icon: 'mdi-publish',
         color: 'warning',
         event: 'publish-schedule',
@@ -687,10 +686,10 @@ function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
 
     case 'pool_play':
       return {
-        label: stats.resolvedFormat === 'round_robin' ? 'View Standings' : 'View Pools',
-        icon: 'mdi-table',
+        label: 'Open Match Control',
+        icon: 'mdi-monitor-dashboard',
         color: 'success',
-        event: 'view-bracket',
+        event: 'open-match-control',
       };
 
     case 'levels': {
@@ -721,7 +720,7 @@ function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
 
     case 'level_schedule':
       return {
-        label: 'Schedule Level Matches',
+        label: 'Schedule matches',
         icon: 'mdi-calendar-clock',
         color: 'primary',
         event: 'schedule-times',
@@ -729,7 +728,7 @@ function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
 
     case 'level_publish':
       return {
-        label: 'Publish Level Schedule',
+        label: 'Publish schedule',
         icon: 'mdi-publish',
         color: 'warning',
         event: 'publish-schedule',
@@ -737,15 +736,15 @@ function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
 
     case 'elimination':
       return {
-        label: 'View Bracket',
-        icon: 'mdi-tournament',
+        label: 'Open Match Control',
+        icon: 'mdi-monitor-dashboard',
         color: 'success',
-        event: 'view-bracket',
+        event: 'open-match-control',
       };
 
     case 'done':
       return {
-        label: 'View Results',
+        label: 'View results',
         icon: 'mdi-trophy',
         color: 'success',
         event: 'view-bracket',
@@ -784,25 +783,32 @@ function handlePrimaryAction(action: PrimaryAction, stats: CategoryStats): void 
     case 'create-levels':
       emit('create-levels', stats.category.id);
       break;
+    case 'open-match-control':
+      void router.push({ name: 'match-control', params: { tournamentId: props.tournamentId } });
+      break;
     default:
       break;
   }
 }
 
 interface SummaryCard {
-  key: string;
+  key: 'categories' | 'total' | 'ready' | 'pending' | 'checkedIn' | 'players';
   label: string;
-  color?: string;
 }
 
 const summaryCards: SummaryCard[] = [
-  { key: 'categories', label: 'Categories', color: 'primary' },
-  { key: 'total', label: 'Total Registrations', color: 'info' },
-  { key: 'ready', label: 'Ready to Play', color: 'success' },
-  { key: 'pending', label: 'Pending Approval', color: 'warning' },
-  { key: 'checkedIn', label: 'Checked In', color: 'secondary' },
+  { key: 'categories', label: 'Categories' },
+  { key: 'total', label: 'Total Registrations' },
+  { key: 'ready', label: 'Ready to Play' },
+  { key: 'pending', label: 'Pending Approval' },
+  { key: 'checkedIn', label: 'Checked In' },
   { key: 'players', label: 'Total Players' },
 ];
+
+/** One neutral surface; a number is coloured only when it is an exception (pending approval above zero). */
+function isSummaryException(card: SummaryCard): boolean {
+  return card.key === 'pending' && overallStats.value.pending > 0;
+}
 
 const categoryCardsWithAction = computed(() =>
   categoryStats.value.map((stats) => ({
@@ -828,13 +834,13 @@ const categoryCardsWithAction = computed(() =>
         sm="4"
         md="2"
       >
-        <v-card
-          variant="tonal"
-          :color="card.color"
-        >
+        <v-card variant="outlined">
           <v-card-text class="text-center pa-3">
-            <div class="text-h4 font-weight-bold">
-              {{ overallStats[card.key as keyof typeof overallStats] }}
+            <div
+              class="text-h4 font-weight-bold"
+              :class="{ 'summary-value--exception': isSummaryException(card) }"
+            >
+              {{ overallStats[card.key] }}
             </div>
             <div class="text-caption">
               {{ card.label }}
@@ -864,13 +870,6 @@ const categoryCardsWithAction = computed(() =>
             <span class="flex-grow-1 text-subtitle-1 font-weight-medium text-truncate">
               {{ stats.category.name }}
             </span>
-            <v-chip
-              :color="getStatusChip(stats).color"
-              size="small"
-              class="mr-1"
-            >
-              {{ getStatusChip(stats).label }}
-            </v-chip>
             <v-menu location="bottom end">
               <template #activator="{ props: menuProps }">
                 <v-btn
@@ -1065,29 +1064,6 @@ const categoryCardsWithAction = computed(() =>
           </div>
 
           <v-card-text class="pt-1 pb-1">
-            <v-alert
-              v-if="!isScheduleComplete(stats) && isScheduleAvailable(stats)"
-              type="info"
-              variant="tonal"
-              density="compact"
-              class="mb-2"
-              icon="mdi-calendar-clock-outline"
-            >
-              <div class="d-flex align-center">
-                <div class="flex-grow-1">
-                  <strong>Schedule matches</strong> and publish times so participants can plan arrivals.
-                </div>
-                <v-btn
-                  size="x-small"
-                  variant="text"
-                  color="info"
-                  @click="emit('schedule-times', stats.category)"
-                >
-                  Schedule
-                </v-btn>
-              </div>
-            </v-alert>
-
             <v-alert
               v-if="hasPendingWarning(stats)"
               type="warning"
@@ -1308,7 +1284,8 @@ const categoryCardsWithAction = computed(() =>
                   class="d-flex justify-space-between text-caption mb-1"
                 >
                   <span>Bracket readiness</span>
-                  <span>{{ stats.ready }} / {{ stats.category.maxParticipants || '∞' }}</span>
+                  <span v-if="getReadinessTarget(stats)">{{ stats.ready }} / {{ getReadinessTarget(stats) }}</span>
+                  <span v-else>{{ stats.ready }} {{ stats.ready === 1 ? 'entry' : 'entries' }}</span>
                 </div>
                 <v-progress-linear
                   v-if="isPoolFormat(stats)"
@@ -1318,8 +1295,8 @@ const categoryCardsWithAction = computed(() =>
                   rounded
                 />
                 <v-progress-linear
-                  v-else
-                  :model-value="stats.category.maxParticipants ? (stats.ready / stats.category.maxParticipants) * 100 : 50"
+                  v-else-if="getReadinessTarget(stats)"
+                  :model-value="Math.min(100, (stats.ready / (getReadinessTarget(stats) ?? 1)) * 100)"
                   :color="stats.ready >= 2 ? 'success' : 'warning'"
                   height="8"
                   rounded
@@ -1383,6 +1360,10 @@ const categoryCardsWithAction = computed(() =>
 </template>
 
 <style scoped>
+.summary-value--exception {
+  color: #b45309;
+}
+
 .category-card {
   display: flex;
   flex-direction: column;

@@ -161,7 +161,7 @@ describe('useScheduleOrchestrator', () => {
     await orchestrator.publish(['cat-1']);
 
     expect(mockDeps.publishSchedule).toHaveBeenCalledWith('t-1', ['cat-1'], 7);
-    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Published schedule (1 matches)');
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Schedule published for 1 matches.');
   });
 
   it('toasts and rethrows a scheduler failure', async () => {

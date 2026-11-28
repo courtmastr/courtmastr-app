@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
+import { useDisplay } from 'vuetify';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
@@ -10,6 +11,7 @@ import {
   type SchedulingMode,
 } from '@/scheduling/useScheduleOrchestrator';
 import BaseDialog from '@/components/common/BaseDialog.vue';
+import { buildDisplayCodeMap, buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
 import type { Category, Court } from '@/types';
 
 type ScheduleDialogContext = 'reflow' | 'schedule';
@@ -64,73 +66,40 @@ const categoryCourtBudgets = ref<Record<string, number>>({});
 
 // ── derived UI state ──────────────────────────────────────────────────────────
 const isReflowContext = computed(() => props.dialogContext !== 'schedule');
-const selectedIntent = computed<'schedule' | 'reschedule' | 'mixed' | 'reflow'>(() => {
-  if (isReflowContext.value) return 'reflow';
-  if (selectedCategoryIds.value.length === 0) return 'schedule';
-
-  let withPlannedTimes = 0;
-  let withoutPlannedTimes = 0;
-  for (const categoryId of selectedCategoryIds.value) {
-    const hasPlanned = matchStore.matches.some(
-      (match) =>
-        match.categoryId === categoryId
-        && (Boolean(match.plannedStartAt) || Boolean(match.scheduledTime))
-    );
-    if (hasPlanned) {
-      withPlannedTimes++;
-    } else {
-      withoutPlannedTimes++;
-    }
-  }
-
-  if (withPlannedTimes > 0 && withoutPlannedTimes > 0) return 'mixed';
-  if (withPlannedTimes > 0) return 'reschedule';
-  return 'schedule';
+// One dialog, one name (Match Control and Categories): "Re-schedule" once anything in the selection is published.
+const hasPublishedInSelection = computed(() => {
+  const scope = selectedCategoryIds.value.length > 0
+    ? new Set(selectedCategoryIds.value)
+    : new Set(props.categories.map((category) => category.id));
+  return matchStore.matches.some(
+    (match) => scope.has(match.categoryId) && (match.scheduleStatus === 'published' || Boolean(match.publishedAt))
+  );
 });
-const dialogTitle = computed(() => {
-  switch (selectedIntent.value) {
-    case 'reflow':
-      return 'Re-Schedule Matches';
-    case 'schedule':
-      return 'Schedule Times';
-    case 'reschedule':
-      return 'Re-Schedule Times';
-    default:
-      return 'Schedule / Re-Schedule Times';
-  }
-});
-const categoryFieldLabel = computed(() =>
-  isReflowContext.value ? 'Categories to Re-Schedule' : 'Categories to Schedule'
+const dialogTitle = computed(() =>
+  hasPublishedInSelection.value ? 'Re-schedule matches' : 'Schedule matches'
 );
-const startTimeFieldLabel = computed(() =>
-  isReflowContext.value ? 'Reflow Start Time' : 'Schedule Start Time'
-);
-const topInfoText = computed(() =>
-  selectedIntent.value === 'reflow'
-    ? 'Safe defaults: this reflow only updates draft/unscheduled matches. In-progress, completed, and assigned matches stay untouched.'
-    : selectedIntent.value === 'reschedule'
-      ? 'Re-schedule existing planned times and publish separately when ready. Public schedule shows times only (courts hidden).'
-      : selectedIntent.value === 'mixed'
-        ? 'This selection includes both new and already planned categories. Schedule/Re-schedule times, then publish separately.'
-        : 'Schedule match times and publish separately when ready. Public schedule shows times only (courts hidden).'
-);
-const draftInfoText = computed(() =>
-  selectedIntent.value === 'reflow'
-    ? 'Re-schedule never auto-publishes. Publish is a separate explicit action.'
-    : 'Schedule never auto-publishes. Publish is a separate explicit action.'
-);
+const { xs } = useDisplay();
 const multiCategoryHint = computed(() =>
   selectedCategoryIds.value.length > 1
     ? 'Tip: Use Parallel (Partitioned) to split courts across categories in the same window.'
     : 'Select more categories to enable parallel partitioned court allocation.'
 );
-const runDraftLabel = computed(() => {
-  if (lastResult.value) return 'Re-Run Draft';
-  if (selectedIntent.value === 'reflow') return 'Generate Reflow Draft';
-  if (selectedIntent.value === 'schedule') return 'Generate Schedule Draft';
-  if (selectedIntent.value === 'reschedule') return 'Generate Re-Schedule Draft';
-  return 'Generate Draft';
+const runDraftLabel = computed(() => (lastResult.value ? 'Re-run draft' : 'Create draft'));
+const publishLabel = computed(() => {
+  const count = lastResult.value?.totalScheduled ?? 0;
+  return `Publish ${count} ${count === 1 ? 'match' : 'matches'}`;
 });
+const displayCodeMap = computed(() =>
+  buildDisplayCodeMap(
+    matchStore.matches,
+    (categoryId) => props.categories.find((category) => category.id === categoryId)?.name ?? ''
+  )
+);
+function getUnscheduledLabel(matchId: string): string {
+  const match = matchStore.matches.find((candidate) => candidate.id === matchId);
+  if (!match) return 'Match';
+  return displayCodeMap.value.get(buildGlobalMatchKey(match)) ?? `Round ${match.round} Match ${match.matchNumber}`;
+}
 
 const activeCourts = computed(() =>
   [...props.courts]
@@ -383,16 +352,12 @@ function formatTime(date: Date | null): string {
     :model-value="modelValue"
     :title="dialogTitle"
     max-width="680"
+    :fullscreen="xs"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <v-alert
-      type="info"
-      variant="tonal"
-      density="comfortable"
-      class="mb-4"
-    >
-      {{ topInfoText }}
-    </v-alert>
+    <p class="text-body-2 text-medium-emphasis mb-4">
+      Creates a draft. Players see times only after you publish.
+    </p>
 
     <v-alert
       v-if="replacesLevelSchedules && !isReflowContext"
@@ -409,7 +374,7 @@ function formatTime(date: Date | null): string {
       :items="categories"
       item-title="name"
       item-value="id"
-      :label="categoryFieldLabel"
+      label="Categories"
       multiple
       chips
       closable-chips
@@ -428,8 +393,10 @@ function formatTime(date: Date | null): string {
     <v-text-field
       v-model="startTime"
       type="datetime-local"
-      :label="startTimeFieldLabel"
+      label="Start time"
       variant="outlined"
+      hint="Matches on court or finished are not moved."
+      persistent-hint
       class="mb-4"
     />
 
@@ -649,48 +616,63 @@ function formatTime(date: Date | null): string {
             :key="item.matchId"
             class="text-caption mb-1"
           >
-            <span class="font-weight-medium">{{ item.matchId }}</span>: {{ item.reason }}
+            <span class="font-weight-medium">{{ getUnscheduledLabel(item.matchId) }}</span>: {{ item.reason }}
           </div>
         </v-expansion-panel-text>
       </v-expansion-panel>
     </v-expansion-panels>
 
-    <v-alert
-      type="info"
-      variant="tonal"
-      density="compact"
-      class="mb-2"
-    >
-      {{ draftInfoText }}
-    </v-alert>
-
     <template #actions>
-      <v-spacer />
-      <v-btn
-        variant="text"
-        :disabled="loading || publishing"
-        @click="$emit('update:modelValue', false)"
-      >
-        Cancel
-      </v-btn>
-      <v-btn
-        variant="outlined"
-        :loading="loading"
-        :disabled="publishing"
-        @click="runSchedule"
-      >
-        {{ runDraftLabel }}
-      </v-btn>
-      <v-btn
-        v-if="hasDraft"
-        color="primary"
-        variant="flat"
-        :loading="publishing"
-        :disabled="loading"
-        @click="publishDraftSchedule"
-      >
-        Publish Draft
-      </v-btn>
+      <div :class="['schedule-dialog__actions', { 'schedule-dialog__actions--phone': xs }]">
+        <v-btn
+          variant="text"
+          min-height="44"
+          :disabled="loading || publishing"
+          @click="$emit('update:modelValue', false)"
+        >
+          Cancel
+        </v-btn>
+        <v-btn
+          :variant="hasDraft ? 'outlined' : 'flat'"
+          :color="hasDraft ? undefined : 'primary'"
+          min-height="44"
+          :loading="loading"
+          :disabled="publishing"
+          @click="runSchedule"
+        >
+          {{ runDraftLabel }}
+        </v-btn>
+        <v-btn
+          v-if="hasDraft"
+          color="primary"
+          variant="flat"
+          min-height="44"
+          :loading="publishing"
+          :disabled="loading"
+          @click="publishDraftSchedule"
+        >
+          {{ publishLabel }}
+        </v-btn>
+      </div>
     </template>
   </BaseDialog>
 </template>
+
+<style scoped>
+.schedule-dialog__actions {
+  display: flex;
+  width: 100%;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Phone: actions in the pinned footer, primary last and full width. */
+.schedule-dialog__actions--phone {
+  flex-wrap: wrap;
+}
+
+.schedule-dialog__actions--phone > :last-child {
+  flex: 1 0 100%;
+  margin-inline-start: 0;
+}
+</style>
