@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import SelfRegistrationView from '@/features/registration/views/SelfRegistrationView.vue';
+import { ApiError } from '@/services/api';
 import type { Category } from '@/types';
 
 const mockDeps = vi.hoisted(() => ({
@@ -254,5 +255,47 @@ describe('SelfRegistrationView', () => {
     await vm.submitRegistration();
     expect(mockDeps.selfRegister).toHaveBeenCalledWith('t1', { categoryId: 'cat-public', partner: undefined });
     expect(vm.pendingApproval).toBe(true);
+  });
+
+  it('Item 22: a 422 PARTNER_REQUIRED shows the partner fields with a field error, and the retry sends the partner', async () => {
+    staffView = false;
+    mockDeps.fetchTournament.mockReset().mockRejectedValue(Object.assign(new Error('forbidden'), { status: 403 }));
+    mockDeps.fetchPublicTournament.mockResolvedValue({
+      kind: 'fresh',
+      etag: null,
+      data: {
+        id: 't1',
+        slug: 'spring-open',
+        name: 'Spring Open',
+        status: 'registration',
+        startDate: '2026-04-12T00:00:00.000Z',
+        endDate: '2026-04-13T00:00:00.000Z',
+        // No type on the read model: the form cannot tell this is a pairs event until the server says so.
+        categories: [{ id: 'cat-singles-pub', name: 'Open Singles', type: 'singles' }, { id: 'cat-xd', name: 'Mixed Doubles' }],
+      },
+    });
+    mockDeps.selfRegister
+      .mockReset()
+      .mockResolvedValueOnce({ id: 'reg-1', status: 'approved' })
+      .mockRejectedValueOnce(new ApiError(422, { status: 422, code: 'PARTNER_REQUIRED', detail: 'This category needs a partner.' }))
+      .mockResolvedValueOnce({ id: 'reg-2', status: 'approved' });
+    const wrapper = mountView();
+    await flushPromises();
+    const vm = wrapper.vm as unknown as SelfRegistrationVm & { isDoublesCategory: (c: { id: string; name: string }) => boolean; submitted: boolean };
+
+    vm.selectedCategories = ['cat-singles-pub', 'cat-xd'];
+    await expect(vm.submitRegistration()).resolves.toBeUndefined();
+    expect(vm.isDoublesCategory({ id: 'cat-xd', name: 'Mixed Doubles' })).toBe(true);
+    expect(vm.partnerError('cat-xd')).toBe("Mixed Doubles is for pairs. Enter your partner's name.");
+    expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'Add your partner for Mixed Doubles, then send your entry again.');
+    expect(vm.submitted).toBe(false);
+
+    vm.partnerFor('cat-xd').name = 'Bea Lim';
+    await vm.submitRegistration();
+    // The singles entry already went through: it is not sent a second time.
+    expect(mockDeps.selfRegister).toHaveBeenCalledTimes(3);
+    expect(mockDeps.selfRegister).toHaveBeenLastCalledWith('t1', { categoryId: 'cat-xd', partner: { firstName: 'Bea', lastName: 'Lim', email: undefined } });
+    expect(vm.submitted).toBe(true);
+    expect(vm.submittedEventNames).toEqual(['Open Singles', 'Mixed Doubles']);
   });
 });
