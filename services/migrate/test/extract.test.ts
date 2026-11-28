@@ -250,12 +250,12 @@ describe('auth and storage listing', () => {
     let i = 0;
     const accounts = await listEmulatorAuthAccounts({ emulatorHost: 'http://auth/', projectId: 'demo', fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(pages[i++]) }) });
     expect(accounts).toEqual([
-      { localId: 'u1', email: 'a@example.test', emailVerified: true, displayName: 'A', createdAt: '1', lastLoginAt: '2', providerUserInfo: [{ providerId: 'password', email: 'a@example.test' }] },
+      { localId: 'u1', email: 'a@example.test', emailVerified: true, displayName: 'A', createdAt: '1', lastLoginAt: '2', hasPassword: true, providerUserInfo: [{ providerId: 'password', email: 'a@example.test' }] },
       { localId: 'u2', phoneNumber: '+1555', disabled: true, providerUserInfo: [] },
     ]);
     expect(JSON.stringify(accounts)).not.toContain('SECRET');
     await expect(listEmulatorAuthAccounts({ emulatorHost: 'http://auth', projectId: 'demo', fetch: async () => ({ ok: false, status: 501, text: async () => '' }) })).rejects.toThrow('HTTP 501');
-    expect(readAuthExport(JSON.stringify({ users: [{ localId: 'u3', passwordHash: 'X' }] }))).toEqual([{ localId: 'u3', providerUserInfo: [] }]);
+    expect(readAuthExport(JSON.stringify({ users: [{ localId: 'u3', passwordHash: 'X' }] }))).toEqual([{ localId: 'u3', hasPassword: true, providerUserInfo: [] }]);
     expect(readAuthExport('{}')).toEqual([]);
     const claims = readAuthExport(JSON.stringify({ users: [{ localId: 'a', customAttributes: '{"admin":true,"x":1}' }, { localId: 'b', customAttributes: '{"role":"organizer"}' }, { localId: 'c', customAttributes: 'not json' }] }));
     expect(claims.map((a) => a.claimRole)).toEqual(['admin', 'organizer', undefined]);

@@ -25,6 +25,7 @@ const USAGE = `courtmastr-migrate <command> [flags]
                    [--auth-emulator URL | --auth-export FILE] [--storage-host URL --bucket NAME]
   transform        --snapshot DIR --out DIR [--asset-base-url URL] [--pin-secret REF --pin-pepper REF]
                    [--approved-admins FILE] [--timezone TZ] [--run-at ISO]     (exit 2 when blocked)
+                   [--stale-score-event-days N]   (failed pending score events older than N days: default 7)
   load             --items FILE --table NAME [--endpoint URL] [--checkpoint FILE] [--execute]
   import-files     --items FILE --out DIR                (DynamoDB ImportTable gzip NDJSON parts)
   cognito-export   --snapshot DIR --out DIR [--approved-admins FILE] [--include-password-users]
@@ -93,6 +94,8 @@ const transformCommand = async (args: ParsedArgs): Promise<number> => {
   // The snapshot's extraction time by default, so re-transforming one snapshot writes identical items (a rerun of
   // load then counts them unchanged instead of a PLATFORM/COUNTERS conflict).
   const runAt = flagString(args, 'run-at') ?? (await snapshotTime(snapshotDir)) ?? new Date().toISOString();
+  const staleDays = flagString(args, 'stale-score-event-days');
+  if (staleDays !== undefined && !/^\d+(\.\d+)?$/.test(staleDays)) throw new Error('--stale-score-event-days must be a number of days');
   const result = transform(snapshot, {
     runAt,
     pinSecret: await resolveSecret(flagString(args, 'pin-secret')),
@@ -100,6 +103,7 @@ const transformCommand = async (args: ParsedArgs): Promise<number> => {
     assetBaseUrl: flagString(args, 'asset-base-url', 'http://localhost:4566/courtmastr-assets') as string,
     defaultTimezone: flagString(args, 'timezone', 'America/Chicago') as string,
     approvedAdmins: await readApproved(args),
+    ...(staleDays !== undefined ? { staleScoreEventDays: Number(staleDays) } : {}),
   });
   const validation = validate(result, snapshot.docs);
   const report = buildReport(result, snapshot.docs, validation, runAt);

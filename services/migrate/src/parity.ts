@@ -134,6 +134,23 @@ export const expectedMatches = (
   return out;
 };
 
+/**
+ * `<tournamentId>/<row id>` -> survivor row id, from a dry-run report's `mergedPlayers` section: the transform folds
+ * the tournament player row of a merged duplicate into the survivor's row and repoints its registrations.
+ */
+export const rosterAliasesFromReport = (report: unknown): Map<string, string> => {
+  const out = new Map<string, string>();
+  for (const m of arr(obj(obj(report).sections).mergedPlayers)) {
+    for (const row of arr(obj(m).tournamentRows).map(obj)) {
+      const t = strOf(row.tournamentId);
+      const from = strOf(row.loserRowId);
+      const to = strOf(row.survivorRowId);
+      if (t && from && to) out.set(`${t}/${from}`, to);
+    }
+  }
+  return out;
+};
+
 const scopePath = (t: string, c: string, level: string | null): string =>
   level
     ? `/tournaments/${t}/categories/${c}/levels/${level}/bracket`
@@ -146,6 +163,8 @@ export const checkParity = async (
     tournaments?: readonly string[];
     checkPublic?: boolean;
     excludePaths?: ReadonlySet<string>;
+    /** Merged duplicate rows (`<t>/<row>` -> survivor row): not expected on their own, and registrations move. */
+    rosterAliases?: ReadonlyMap<string, string>;
   } = {},
 ): Promise<ParityResult> => {
   // Documents the transform rejected (the dry-run report) are not expected in the API.
@@ -209,11 +228,16 @@ export const checkParity = async (
       liveCategories.length,
       categories.items.length,
     );
+    const rowOf = (v: unknown): string | null => {
+      const id = strOf(v);
+      return id ? (options.rosterAliases?.get(`${t.id}/${id}`) ?? id) : null;
+    };
+    const roster = live(t.players).filter((d) => !options.rosterAliases?.has(`${t.id}/${docId(d)}`));
     const registrations = (await listAll(api, `/tournaments/${t.id}/registrations`)).items;
     const players = (await listAll(api, `/tournaments/${t.id}/players`)).items;
     const courts = (await listAll(api, `/tournaments/${t.id}/courts`)).items;
     expect(t.id, "count_registrations", t.id, live(t.registrations).length, registrations.length);
-    expect(t.id, "count_players", t.id, live(t.players).length, players.length);
+    expect(t.id, "count_players", t.id, roster.length, players.length);
     expect(t.id, "count_courts", t.id, live(t.courts).length, courts.length);
     // Field checks per entity, so a corrupted item is caught, not only a missing one.
     const byId = (items: Json[]): Map<string, Json> => new Map(items.map((i) => [String(i.id), i]));
@@ -225,12 +249,12 @@ export const checkParity = async (
         t.id,
         "registration_fields",
         docId(d),
-        [strOf(r.categoryId), strOf(r.playerId), strOf(r.partnerPlayerId), registrationStatus(r.status)],
+        [strOf(r.categoryId), rowOf(r.playerId), rowOf(r.partnerPlayerId), registrationStatus(r.status)],
         a ? [strOf(a.categoryId), strOf(a.playerId), strOf(a.partnerPlayerId), registrationStatus(a.status)] : null,
       );
     }
     const apiPlayers = byId(players);
-    for (const d of live(t.players)) {
+    for (const d of roster) {
       const p = d.data as SourceData;
       const a = apiPlayers.get(docId(d));
       expect(t.id, "player_name", docId(d), [strOf(p.firstName) ?? "", strOf(p.lastName) ?? ""], a ? [a.firstName, a.lastName] : null);

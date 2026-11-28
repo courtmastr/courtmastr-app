@@ -7,7 +7,7 @@ import type { DocumentSender } from '@courtmastr/services-api';
 import { flagBool, flagString, requireFlag, type ParsedArgs } from './args';
 import { resolveSecret } from './secrets';
 import { readSnapshot, type SourceDoc } from '../src/snapshot';
-import { checkParity, httpApiReader, type ApiReader } from '../src/parity';
+import { checkParity, httpApiReader, rosterAliasesFromReport, type ApiReader } from '../src/parity';
 
 const PII_CHECKS = new Set(['player_name']);
 
@@ -78,8 +78,11 @@ const reportParity = async (args: ParsedArgs, docs: readonly SourceDoc[], reader
   const only = flagString(args, 'tournaments');
   // --report report.json: documents the dry run rejected are not expected in the API.
   const reportFile = flagString(args, 'report');
-  const excludePaths = reportFile ? new Set(((JSON.parse(await readFile(reportFile, 'utf8')) as { rejects?: { path: string }[] }).rejects ?? []).map((r) => r.path)) : undefined;
-  const result = await checkParity(docs, reader, { tournaments: only ? only.split(',') : undefined, checkPublic: flagBool(args, 'check-public'), excludePaths });
+  const report = reportFile ? (JSON.parse(await readFile(reportFile, 'utf8')) as { rejects?: { path: string }[] }) : undefined;
+  const excludePaths = report ? new Set((report.rejects ?? []).map((r) => r.path)) : undefined;
+  // Rows of merged duplicate players live on as the survivor's row (report section mergedPlayers).
+  const rosterAliases = report ? rosterAliasesFromReport(report) : undefined;
+  const result = await checkParity(docs, reader, { tournaments: only ? only.split(',') : undefined, checkPublic: flagBool(args, 'check-public'), excludePaths, rosterAliases });
   const out = flagString(args, 'out');
   if (out) await writeFile(out, `${JSON.stringify(result, null, 2)}\n`);
   const byCheck: Record<string, number> = {};

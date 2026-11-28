@@ -287,7 +287,7 @@ export const transformBrackets = (t: TournamentSource, registrations: ReadonlySe
       }
     }
     if (tables.match.length === 0 && tables.stage.length === 0) {
-      for (const doc of b.matchScores) state.reject(doc.path, 'MatchState', 'orphan_match_score', `no bracket match in ${scope}`);
+      for (const doc of b.matchScores) rejectOrphanScore(doc, b, `no bracket match in ${scope}`, state);
       continue;
     }
     const now = iso(fallbackTime) as string;
@@ -331,13 +331,35 @@ export const transformBrackets = (t: TournamentSource, registrations: ReadonlySe
       scoreDocs.delete(id);
     });
     for (const orphan of scoreDocs.values()) {
-      state.reject(orphan.path, 'MatchState', 'orphan_match_score', `no bracket match ${orphan.path.slice(orphan.path.lastIndexOf('/') + 1)} in ${scope}`);
+      rejectOrphanScore(orphan, b, `no bracket match ${orphan.path.slice(orphan.path.lastIndexOf('/') + 1)} in ${scope}`, state);
       for (const c of b.corrections.get(orphan.path.slice(orphan.path.lastIndexOf('/') + 1)) ?? []) state.reject(c.path, 'Correction', 'orphan', 'its match was not imported');
     }
   }
 
   if (legacy) transformLegacyRoot(t, legacy, mergedLegacy, state);
   return { matchStates };
+};
+
+/** A match_scores doc that records a result: a winner, a final status or a completed game. */
+export const hasMatchResult = (data: SourceData | null): boolean => {
+  if (!data) return false;
+  if (str(data.winnerId) || data.status === 'completed' || data.status === 'walkover') return true;
+  return Array.isArray(data.scores) && data.scores.some((g) => {
+    const game = record(g);
+    return game?.isComplete === true || Boolean(str(game?.winnerId));
+  });
+};
+
+/** Orphan match_scores (their bracket was regenerated): empty ones are noise, ones with a result are dropped results. */
+const rejectOrphanScore = (doc: SourceDoc, b: BracketSource, detail: string, state: TransformState): void => {
+  if (!hasMatchResult(doc.data)) {
+    state.reject(doc.path, 'MatchState', 'orphan_match_score_empty', detail);
+    return;
+  }
+  state.reject(doc.path, 'MatchState', 'orphan_match_score_with_result', detail);
+  state.warn('match_result_dropped', `${detail}: the legacy result is not imported (the bracket was regenerated)`, doc.path);
+  const byScope = state.section<Record<string, number>>('droppedMatchResults', () => ({}));
+  byScope[b.path] = (byScope[b.path] ?? 0) + 1;
 };
 
 /** Root bracket tables are archived under S#_#_ (no API reads them); unmerged root match_scores are archived too. */

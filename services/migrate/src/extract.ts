@@ -114,7 +114,13 @@ export const claimRoleOf = (customAttributes: unknown): string | undefined => {
   }
 };
 
-/** Keeps the fields the Cognito export needs. Password hashes and salts are never kept (no passwords leave Firebase). */
+/** A non-empty `passwordHash` (auth:export and batchGet both name it so): the account signs in with a password. */
+const hasPasswordHash = (account: Record<string, unknown>): boolean => typeof account.passwordHash === 'string' && account.passwordHash !== '';
+
+/**
+ * Keeps the fields the Cognito export needs. Password hashes and salts are never kept (no passwords leave Firebase);
+ * only the fact that a hash exists survives, as `hasPassword`, because some password accounts have no providerUserInfo.
+ */
 export const trimAccount = (account: AuthAccount & Record<string, unknown>): AuthAccount => ({
   localId: account.localId,
   ...(account.email ? { email: account.email } : {}),
@@ -125,6 +131,7 @@ export const trimAccount = (account: AuthAccount & Record<string, unknown>): Aut
   ...(account.createdAt ? { createdAt: String(account.createdAt) } : {}),
   ...(account.lastLoginAt ? { lastLoginAt: String(account.lastLoginAt) } : {}),
   ...(claimRoleOf(account.customAttributes) ? { claimRole: claimRoleOf(account.customAttributes) } : {}),
+  ...(hasPasswordHash(account) || account.hasPassword === true ? { hasPassword: true } : {}),
   providerUserInfo: (account.providerUserInfo ?? []).map((p) => ({ providerId: p.providerId, ...(p.email ? { email: p.email } : {}) })),
 });
 

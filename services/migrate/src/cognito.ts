@@ -65,7 +65,8 @@ export const buildCognitoExport = (accounts: readonly AuthAccount[], options: { 
   for (const a of [...accounts].sort((x, y) => x.localId.localeCompare(y.localId))) {
     const providers = providersOf(a);
     const email = a.email ? normalizeEmail(a.email) : undefined;
-    const hasPassword = providers.includes('password');
+    // An email/password account may have an empty providerUserInfo; the extract keeps that a hash exists (not the hash).
+    const hasPassword = providers.includes('password') || a.hasPassword === true;
     const hasGoogle = providers.includes('google.com');
     let decision: CognitoPlan;
     if (!email) decision = 'skip_no_email';
