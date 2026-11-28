@@ -228,7 +228,8 @@ describe('public bracket order (#122)', () => {
     for (let guard = 0; guard < 20; guard += 1) {
       const open = playable(expectStatus(await h.call<Awaited<ReturnType<typeof generate>>>('GET', bracketPath, { token: owner.token }), 200).body);
       if (open.length === 0) break;
-      for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m), 200);
+      // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
+      for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2'), 200);
     }
     expectStatus(
       await h.call('POST', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`, {

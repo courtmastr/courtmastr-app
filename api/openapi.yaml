@@ -15037,6 +15037,56 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Id'
+        ties:
+          type: array
+          description: Pools where teams are level on every tie-break (wins, games, points, head-to-head) across the qualifying cut (top_n_per_pool, complete pools only). The elimination stage cannot be generated until each is settled with a tieResolution (PD-3).
+          items:
+            $ref: '#/components/schemas/PoolQualifierTie'
+      additionalProperties: false
+    PoolQualifierTie:
+      type: object
+      required:
+      - poolId
+      - label
+      - places
+      - registrationIds
+      properties:
+        poolId:
+          $ref: '#/components/schemas/Id'
+        label:
+          type: string
+        places:
+          type: integer
+          minimum: 1
+          description: How many of the tied teams advance.
+        registrationIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    PoolTieResolution:
+      type: object
+      required:
+      - poolId
+      - advancingRegistrationIds
+      - method
+      properties:
+        poolId:
+          $ref: '#/components/schemas/Id'
+        advancingRegistrationIds:
+          type: array
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
+          description: The tied teams that advance, in the order they take the tied places.
+        method:
+          type: string
+          enum:
+          - organizer
+          - lots
+          description: Chosen by the organizer, or drawn by lot. Recorded in the audit trail.
       additionalProperties: false
     EliminationFromPoolRequest:
       type: object
@@ -15067,6 +15117,12 @@ components:
         allowIncompletePools:
           type: boolean
           default: false
+        tieResolutions:
+          type: array
+          maxItems: 64
+          description: How each unbreakable qualifier tie of the pool-cut preview is settled. Without them a tie answers 409 UNRESOLVED_POOL_TIE.
+          items:
+            $ref: '#/components/schemas/PoolTieResolution'
       additionalProperties: false
     ScheduleGenerationRequest:
       type: object

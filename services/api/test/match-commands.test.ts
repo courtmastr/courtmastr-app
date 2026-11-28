@@ -417,7 +417,8 @@ describe('corrections and resets (COR-08, COR-09)', () => {
   it('POOL_LOCKED: a pool winner cannot change once the elimination stage exists', async () => {
     const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'pool_to_elimination' }, seeded: true });
     const pools = await generate(h, owner, ws, { poolGroupCount: 1 });
-    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
+    // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2', 5), 200);
     expectStatus(
       await h.call('POST', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`, { token: owner.token, body: { qualifierCutMode: 'global_top_n', qualifierCount: 2 }, headers: cmd() }),
       201,
@@ -486,7 +487,8 @@ describe('corrections and resets (COR-08, COR-09)', () => {
   it('#121: cascades a semi correction over a completed final (elimination stage of pool to elimination)', async () => {
     const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
     const pools = await generate(h, owner, ws, { poolGroupCount: 2 });
-    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
+    // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2', 5), 200);
     const elim = expectStatus(
       await h.call<BracketView>('POST', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`, {
         token: owner.token,
@@ -504,7 +506,8 @@ describe('corrections and resets (COR-08, COR-09)', () => {
   it('#121: corrects a winner inside a level bracket over a completed final, within the level scope only', async () => {
     const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
     const pools = await generate(h, owner, ws, { poolGroupCount: 2 });
-    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
+    // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2', 5), 200);
     const levelsPath = `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/levels`;
     expectStatus(await h.call('POST', levelsPath, { token: owner.token, body: { mode: 'global_bands', levelCount: 2, levelNames: ['Gold', 'Silver'] }, headers: cmd() }), 200);
     const gold = expectStatus(await h.call<{ id: string }[]>('GET', levelsPath, { token: owner.token }), 200).body[0].id;

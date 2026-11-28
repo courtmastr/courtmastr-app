@@ -4788,6 +4788,25 @@ export interface components {
                 standings: components["schemas"]["PoolStandingRow"][];
             }[];
             qualifiedRegistrationIds: components["schemas"]["Id"][];
+            /** @description Pools where teams are level on every tie-break (wins, games, points, head-to-head) across the qualifying cut (top_n_per_pool, complete pools only). The elimination stage cannot be generated until each is settled with a tieResolution (PD-3). */
+            ties?: components["schemas"]["PoolQualifierTie"][];
+        };
+        PoolQualifierTie: {
+            poolId: components["schemas"]["Id"];
+            label: string;
+            /** @description How many of the tied teams advance. */
+            places: number;
+            registrationIds: components["schemas"]["Id"][];
+        };
+        PoolTieResolution: {
+            poolId: components["schemas"]["Id"];
+            /** @description The tied teams that advance, in the order they take the tied places. */
+            advancingRegistrationIds: components["schemas"]["Id"][];
+            /**
+             * @description Chosen by the organizer, or drawn by lot. Recorded in the audit trail.
+             * @enum {string}
+             */
+            method: "organizer" | "lots";
         };
         EliminationFromPoolRequest: {
             qualifierCutMode: components["schemas"]["QualifierCutMode"];
@@ -4799,6 +4818,8 @@ export interface components {
             excludeRegistrationIds?: components["schemas"]["Id"][];
             /** @default false */
             allowIncompletePools: boolean;
+            /** @description How each unbreakable qualifier tie of the pool-cut preview is settled. Without them a tie answers 409 UNRESOLVED_POOL_TIE. */
+            tieResolutions?: components["schemas"]["PoolTieResolution"][];
         };
         /** @description Scheduling runs server-side and writes draft times only (ARCH-05). */
         ScheduleGenerationRequest: {

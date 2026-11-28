@@ -183,6 +183,8 @@ export const useBracketStore = defineStore('brackets', () => {
       qualifierCutMode?: QualifierCutMode;
       qualifiersPerPool?: number;
       allowIncompletePools?: boolean;
+      /** How each unbreakable qualifier tie of the preview was settled (PD-3). */
+      tieResolutions?: Schema<'PoolTieResolution'>[];
     },
   ): Promise<GenerationResult> {
     return run('Failed to generate elimination stage', async () => {
@@ -207,6 +209,7 @@ export const useBracketStore = defineStore('brackets', () => {
             ...(includeRegistrationIds.length > 0 ? { includeRegistrationIds } : {}),
             ...(excludeRegistrationIds.length > 0 ? { excludeRegistrationIds } : {}),
             allowIncompletePools: options.allowIncompletePools === true,
+            ...(options.tieResolutions && options.tieResolutions.length > 0 ? { tieResolutions: options.tieResolutions } : {}),
           },
         }),
         { toast: 'Failed to generate elimination stage' },
