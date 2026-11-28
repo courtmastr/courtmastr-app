@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
+import { isApiErrorWith } from '@/services/api';
 import { fetchPublicTournament, resolveSlugForTournamentId } from '@/services/publicReadModels';
 import { mapPublicTournament } from '@/services/apiMappers';
 import BrandIconBadge from '@/components/common/BrandIconBadge.vue';
@@ -70,8 +71,19 @@ const selectedCategories = ref<string[]>([]);
 /** One partner per doubles event, keyed by category ID. */
 const partners = reactive<Record<string, PartnerInput>>({});
 
+/**
+ * Events the server said need a partner (422 PARTNER_REQUIRED) although the form had them as singles: the public
+ * read model can lack a category's type, and the server counts every non-singles event as a pairs event (Item 22).
+ */
+const pairedByServer = ref<string[]>([]);
+/** A partner error the server returned, per category, shown until a partner is named. */
+const partnerServerErrors = reactive<Record<string, string>>({});
+/** Events already entered by an earlier, partly failed submit: never sent twice. */
+const sentCategoryIds = ref<string[]>([]);
+const sentEventNames = ref<string[]>([]);
+
 const isDoublesCategory = (category: RegistrableCategory | undefined): boolean =>
-  category?.type === 'doubles' || category?.type === 'mixed_doubles';
+  category?.type === 'doubles' || category?.type === 'mixed_doubles' || (category ? pairedByServer.value.includes(category.id) : false);
 
 const partnerFor = (categoryId: string): PartnerInput => {
   if (!partners[categoryId]) partners[categoryId] = { name: '', email: '' };
@@ -91,8 +103,10 @@ const categoryError = computed(() =>
   attempted.value && selectedCategories.value.length === 0 ? 'Choose at least one event.' : ''
 );
 
-const partnerError = (categoryId: string): string =>
-  attempted.value && !partnerFor(categoryId).name.trim() ? "Enter your partner's name." : '';
+const partnerError = (categoryId: string): string => {
+  if (partnerFor(categoryId).name.trim()) return '';
+  return partnerServerErrors[categoryId] ?? (attempted.value ? "Enter your partner's name." : '');
+};
 
 const formProblem = computed((): boolean => {
   if (selectedCategories.value.length === 0) return true;
@@ -157,32 +171,48 @@ const partnerPayload = (categoryId: string): { firstName: string; lastName: stri
 const submitRegistration = async (): Promise<void> => {
   attempted.value = true;
   if (formProblem.value) return;
-  await execute(
-    async () => {
-      // O19: the signed-in caller is the primary player; the server links their profile. One category per call.
-      const names: string[] = [];
-      for (const categoryId of selectedCategories.value) {
-        const category = categories.value.find((c) => c.id === categoryId);
-        const registration = await registrationStore.selfRegister(tournamentId.value, {
-          categoryId,
-          partner: isDoublesCategory(category) ? partnerPayload(categoryId) : undefined,
-        });
-        if (registration.status === 'pending') pendingApproval.value = true;
-        names.push(category?.name ?? categoryId);
-      }
+  try {
+    await execute(
+      async () => {
+        // O19: the signed-in caller is the primary player; the server links their profile. One category per call.
+        for (const categoryId of selectedCategories.value) {
+          if (sentCategoryIds.value.includes(categoryId)) continue;
+          const category = categories.value.find((c) => c.id === categoryId);
+          const eventName = category?.name ?? 'This event';
+          try {
+            const registration = await registrationStore.selfRegister(tournamentId.value, {
+              categoryId,
+              partner: isDoublesCategory(category) ? partnerPayload(categoryId) : undefined,
+            });
+            if (registration.status === 'pending') pendingApproval.value = true;
+          } catch (err) {
+            if (!isApiErrorWith(err, { code: 'PARTNER_REQUIRED' })) throw err;
+            // A pairs event: show the partner fields with the reason, and let the player send again.
+            if (!pairedByServer.value.includes(categoryId)) pairedByServer.value = [...pairedByServer.value, categoryId];
+            partnerServerErrors[categoryId] = `${eventName} is for pairs. Enter your partner's name.`;
+            notificationStore.showToast('error', `Add your partner for ${eventName}, then send your entry again.`);
+            return;
+          }
+          sentCategoryIds.value = [...sentCategoryIds.value, categoryId];
+          sentEventNames.value = [...sentEventNames.value, eventName];
+        }
 
-      submittedEventNames.value = names;
-      submitted.value = true;
-      notificationStore.showToast('success', 'Entry sent.');
-    },
-    {
-      onError: (err) => {
-        logger.error('Error submitting registration:', err);
-        notificationStore.showToast('error', 'Could not send your entry. Try again.');
-      }
-    },
-    'Could not send your entry'
-  );
+        submittedEventNames.value = sentEventNames.value;
+        submitted.value = true;
+        notificationStore.showToast('success', 'Entry sent.');
+      },
+      {
+        onError: (err) => {
+          logger.error('Error submitting registration:', err);
+          notificationStore.showToast('error', 'Could not send your entry. Try again.');
+        }
+      },
+      'Could not send your entry'
+    );
+  } catch (err) {
+    // Already logged and shown by onError above; caught here so it is not an unhandled component error.
+    logger.debug('Self-registration submit failed:', err);
+  }
 };
 </script>
 

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Match } from '@/types';
+import { usePublicTournamentStore } from '@/stores/publicTournament';
 import PublicBracketView from '@/features/public/views/PublicBracketView.vue';
 import PublicScheduleView from '@/features/public/views/PublicScheduleView.vue';
 import PublicScoringView from '@/features/public/views/PublicScoringView.vue';
@@ -126,6 +127,22 @@ describe('public views integration', () => {
     bracket.unmount();
     schedule.unmount();
     scoring.unmount();
+  });
+
+  it('R-06: a slug page reads the slug directly and never asks the id alias', async () => {
+    publicReadModelsModule.resolveSlugForTournamentId.mockClear();
+    const store = usePublicTournamentStore();
+    await expect(store.open('spring-open')).resolves.toBe(true);
+    expect(publicReadModelsModule.resolveSlugForTournamentId).not.toHaveBeenCalled();
+    store.close();
+
+    // A slug-shaped legacy id that names no tournament still resolves through the alias.
+    setActivePinia(createPinia());
+    const again = usePublicTournamentStore();
+    await expect(again.open('t1')).resolves.toBe(true);
+    expect(publicReadModelsModule.resolveSlugForTournamentId).toHaveBeenCalledWith('t1');
+    expect(again.slug).toBe('spring-open');
+    again.close();
   });
 
   it('shows the public pool or level label as the scope in public schedule and scoring views', async () => {

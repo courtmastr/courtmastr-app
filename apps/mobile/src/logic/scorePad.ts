@@ -138,6 +138,18 @@ export const scoreLine = (games: readonly GameScore[]): string =>
     .map((g) => `${g.score1}-${g.score2}`)
     .join(', ');
 
+/**
+ * The final line of a finished match, read from the winner's side (R-09: "30-29, 0-21, 21-3"), with "ret." after a
+ * retirement (Item 5).
+ */
+export const resultLine = (games: readonly GameScore[], winner: Side | null, outcome?: string | null): string => {
+  const line = games
+    .filter((g) => g.isComplete || g.score1 > 0 || g.score2 > 0)
+    .map((g) => (winner === 'participant2' ? `${g.score2}-${g.score1}` : `${g.score1}-${g.score2}`))
+    .join(', ');
+  return outcome === 'retired' && line ? `${line} ret.` : line;
+};
+
 /** The two players of a doubles side ("A. Lee / B. Tan"), or null for a singles name or a team name. */
 export const partnersOf = (name: string): [string, string] | null => {
   const parts = name.split(/\s+\/\s+/);

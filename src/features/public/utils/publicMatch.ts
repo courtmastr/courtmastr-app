@@ -116,6 +116,23 @@ export const scoreGames = (score: string | undefined): [number, number][] => {
   return games;
 };
 
+/**
+ * How a finished match ended early, from its score line (Item 5): "ret." for a retirement ("21-18, 11-9 ret."),
+ * "W/O" for a walkover, null for a match played out.
+ */
+export const earlyEndNote = (score: string | undefined): 'ret.' | 'W/O' | null => {
+  const text = (score ?? '').trim();
+  if (/\bret\.?$/i.test(text)) return 'ret.';
+  if (/^w\/?o$/i.test(text)) return 'W/O';
+  return null;
+};
+
+/** The status chip of a finished match: "Final", "Final · ret." or "Final · W/O" (Item 5). */
+export const finalLabel = (score: string | undefined): string => {
+  const note = earlyEndNote(score);
+  return note ? `Final · ${note}` : 'Final';
+};
+
 /** The winning side of a finished match: the resolved winnerSide, else the side that won more games. */
 export const winningSide = (m: Pick<MatchSnapshot, 'status' | 'winnerSide' | 'score'>): 1 | 2 | undefined => {
   if (m.winnerSide) return m.winnerSide;

@@ -38,6 +38,8 @@ const mockDeps = vi.hoisted(() => ({
   closeDialog: vi.fn(),
   isDialogOpen: vi.fn(() => false),
   updateTournament: vi.fn(),
+  unassignMatchCourt: vi.fn(),
+  unscheduleMatch: vi.fn(),
 }));
 
 // E8: commands moved out of the old store into per-resource stores; they share the mock above.
@@ -96,7 +98,8 @@ vi.mock('@/stores/matches', () => ({
     publishMatchSchedule: vi.fn(),
     assignCourt: mockDeps.assignCourt,
     assignMatchToCourt: mockDeps.assignCourt,
-    unscheduleMatch: vi.fn(),
+    unscheduleMatch: mockDeps.unscheduleMatch,
+    unassignMatchCourt: mockDeps.unassignMatchCourt,
     completeMatch: vi.fn(),
   }),
 }));
@@ -250,6 +253,12 @@ interface MatchControlAutoAssignVm {
   } | null;
   autoAssignEnabled: boolean;
   toggleAutoAssign: (enabled: boolean) => Promise<void>;
+  releaseCourt: (courtId: string) => Promise<void>;
+  confirmReleaseCourt: () => Promise<void>;
+  getStatusText: (match: Pick<Match, 'status' | 'outcome'>) => string;
+  getScoreLine: (match: Pick<Match, 'scores' | 'outcome'>) => string;
+  publishDraftCount: number;
+  unpublishedPendingMatches: Match[];
 }
 
 describe('MatchControlView auto-assign reactivity', () => {
@@ -293,6 +302,55 @@ describe('MatchControlView auto-assign reactivity', () => {
     mockDeps.routerPush.mockReset();
     mockDeps.routerReplace.mockReset();
     mockDeps.updateTournament.mockReset().mockResolvedValue(undefined);
+    mockDeps.unassignMatchCourt.mockReset().mockResolvedValue(undefined);
+    mockDeps.unscheduleMatch.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('R-08: the publish confirm counts every draft match the publish times, not only the waiting ones', async () => {
+    runtimeState.matches.splice(
+      0,
+      runtimeState.matches.length,
+      makeMatch(),
+      makeMatch({ id: 'match-2', round: 2, participant1Id: undefined, participant2Id: undefined }),
+    );
+    activeWrapper = mountView();
+    const vm = activeWrapper.vm as unknown as MatchControlAutoAssignVm;
+    await nextTick();
+    expect(vm.unpublishedPendingMatches.map((m) => m.id)).toEqual(['match-1']);
+    expect(vm.publishDraftCount).toBe(2);
+  });
+
+  it('Item 5: a retirement reads "retired" with "ret." after the score, never "walkover"', () => {
+    activeWrapper = mountView();
+    const vm = activeWrapper.vm as unknown as MatchControlAutoAssignVm;
+    const scores = [
+      { gameNumber: 1, score1: 21, score2: 3, isComplete: true },
+      { gameNumber: 2, score1: 9, score2: 11, isComplete: false },
+    ];
+    expect(vm.getStatusText({ status: 'walkover', outcome: 'retired' })).toBe('retired');
+    expect(vm.getStatusText({ status: 'walkover', outcome: 'walkover' })).toBe('walkover');
+    expect(vm.getStatusText({ status: 'in_progress' })).toBe('in progress');
+    expect(vm.getScoreLine({ scores, outcome: 'retired' })).toBe('21-3, 9-11 ret.');
+    expect(vm.getScoreLine({ scores })).toBe('21-3, 9-11');
+  });
+
+  it('R-04: releasing a court with hold keeps the published time (unassigns, never unschedules)', async () => {
+    runtimeState.matches[0].scheduleStatus = 'published';
+    runtimeState.matches[0].publishedAt = new Date();
+    runtimeState.matches[0].status = 'ready';
+    runtimeState.matches[0].courtId = 'court-1';
+    activeWrapper = mountView();
+    const vm = activeWrapper.vm as unknown as MatchControlAutoAssignVm;
+    await nextTick();
+    await vm.releaseCourt('court-1');
+    await vm.confirmReleaseCourt();
+
+    expect(mockDeps.updateTournament).toHaveBeenCalledWith('t1', {
+      settings: expect.objectContaining({ autoAssignHeldMatchIds: ['match-1'] }),
+    });
+    expect(mockDeps.unassignMatchCourt).toHaveBeenCalledWith('t1', 'match-1');
+    expect(mockDeps.unscheduleMatch).not.toHaveBeenCalled();
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', expect.stringContaining('is on hold'));
   });
 
   it('auto-assigns once a scheduled match becomes published and both players check in', async () => {

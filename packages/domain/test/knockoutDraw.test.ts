@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  advancingPerPool,
   applyTieResolutions,
+  computeEliminationPreview,
   crossPoolDraw,
+  CUT_TIE_ID,
+  findQualifierCutTies,
   drawEntriesFor,
   findUnbreakableQualifierTies,
   firstRoundMatchLabel,
@@ -103,6 +107,38 @@ describe('unbreakable qualifier ties (PD-3)', () => {
     expect(findUnbreakableQualifierTies(pools, matches, 2)).toEqual([
       { poolId: 'A', poolLabel: 'Pool A', places: 2, registrationIds: ['a1', 'a2', 'a3'] },
     ]);
+  });
+
+  it('R-03: a global cut that splits a tied pool asks too, at the number that pool sends through', () => {
+    for (const mode of ['global_top_n', 'pool_first_global'] as const) {
+      const advancing = computeEliminationPreview(pools, 4, mode).advancing.map((p) => p.registrationId);
+      const ties = findUnbreakableQualifierTies(pools, matches, advancingPerPool(pools, advancing));
+      expect(ties).toHaveLength(1);
+      expect(ties[0].poolId).toBe('A');
+      expect(ties[0].places).toBe(advancing.filter((id) => id.startsWith('a')).length);
+    }
+    // A cut that takes the whole tied pool (or none of it) decides nothing.
+    expect(findUnbreakableQualifierTies(pools, matches, advancingPerPool(pools, ['a1', 'a2', 'a3', 'b1']))).toEqual([]);
+  });
+
+  it('R-03: findQualifierCutTies reports a tie across pools at a global cut line and keeps each pool place in the draw', () => {
+    const level = [
+      participant('c1', 'C', 1, { matchesWon: 2, matchPoints: 4, gameDifference: 4, globalRank: 1 }),
+      participant('c2', 'C', 2, { globalRank: 3 }),
+      participant('c3', 'C', 3, { matchesWon: 0, matchPoints: 2, gameDifference: -4, globalRank: 5 }),
+      participant('d1', 'D', 1, { matchesWon: 2, matchPoints: 4, gameDifference: 4, globalRank: 2 }),
+      participant('d2', 'D', 2, { globalRank: 4 }),
+      participant('d3', 'D', 3, { matchesWon: 0, matchPoints: 2, gameDifference: -4, globalRank: 6 }),
+    ];
+    const played = [win('c1', 'c2'), win('c1', 'c3'), win('c2', 'c3'), win('d1', 'd2'), win('d1', 'd3'), win('d2', 'd3')];
+    const ties = findQualifierCutTies(level, played, 'global_top_n', 3);
+    expect(ties).toEqual([{ poolId: CUT_TIE_ID, poolLabel: 'Last qualifying places', places: 1, registrationIds: ['c2', 'd2'] }]);
+    expect(findQualifierCutTies(level, played, 'global_top_n', 4)).toEqual([]);
+    expect(findQualifierCutTies(level, played, 'top_n_per_pool', 2)).toEqual([]);
+    const resolution = { poolId: CUT_TIE_ID, advancingRegistrationIds: ['d2'], method: 'organizer' as const };
+    const qualifiers = applyTieResolutions(['c1', 'd1', 'c2'], ties, [resolution]);
+    expect(qualifiers.sort()).toEqual(['c1', 'd1', 'd2']);
+    expect(drawEntriesFor(qualifiers, level, ties, [resolution]).find((e) => e.registrationId === 'd2')?.poolRank).toBe(2);
   });
 
   it('does not block when head-to-head separates level teams', () => {

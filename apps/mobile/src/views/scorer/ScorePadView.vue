@@ -9,7 +9,7 @@ import { closeOutline, ellipsisHorizontal, arrowUndoOutline, swapHorizontalOutli
 import { PinRequiredError, useScorerStore } from '../../stores/scorer';
 import { useSessionStore } from '../../stores/session';
 import { formatScoreLine, hasPlayStarted, type EarlyEndOutcome } from '@courtmastr/domain';
-import { courtLabel, partnersOf, scoreLine, type Side } from '../../logic/scorePad';
+import { courtLabel, partnersOf, resultLine, scoreLine, type Side } from '../../logic/scorePad';
 import { confirm, toast } from '../../native/feedback';
 import { keepAwake } from '../../native/device';
 import { isApiError } from '../../services/api';
@@ -35,6 +35,13 @@ const winnerName = computed(() => {
   const m = match.value;
   if (!m?.winnerId) return null;
   return m.winnerId === m.participant1Id ? m.participant1Name : m.winnerId === m.participant2Id ? m.participant2Name : null;
+});
+
+const finalLine = computed(() => {
+  const m = match.value;
+  if (!m) return '';
+  const winner: Side | null = m.winnerId ? (m.winnerId === m.participant2Id ? 'participant2' : 'participant1') : null;
+  return resultLine(m.scores, winner, m.outcome) || m.score || '';
 });
 
 const toPin = async (): Promise<void> => {
@@ -407,7 +414,7 @@ const nextOnCourt = async (): Promise<void> => {
             {{ winnerName ? `${winnerName} wins` : 'Match complete' }}
           </h1>
           <p class="cm-display line">
-            {{ scoreLine(match.scores) || match.score }}
+            {{ finalLine }}
           </p>
           <p class="cm-muted">
             {{ scorer.pending > 0 ? 'Saving the last points…' : 'Result sent.' }}

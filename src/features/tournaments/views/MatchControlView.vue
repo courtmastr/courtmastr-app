@@ -134,6 +134,18 @@ function getStatusColor(status: string): string {
   return STATUS_COLORS[status] ?? 'grey';
 }
 
+/** A retirement is stored as status walkover with outcome retired (Item 5): it reads "Retired", never "Walkover". */
+function getStatusText(match: Pick<Match, 'status' | 'outcome'>): string {
+  if (match.status === 'walkover' && match.outcome === 'retired') return 'retired';
+  return match.status.replace('_', ' ');
+}
+
+/** "21-3, 9-11", with "ret." after the games of a retirement. */
+function getScoreLine(match: Pick<Match, 'scores' | 'outcome'>): string {
+  const line = (match.scores ?? []).map((s) => `${s.score1}-${s.score2}`).join(', ');
+  return match.outcome === 'retired' ? `${line} ret.` : line;
+}
+
 const publicStateQuickFilters = [
   { label: 'All', value: 'all' },
   { label: 'Published', value: 'published' },
@@ -208,6 +220,15 @@ const unpublishedPendingMatches = computed(() =>
 const unpublishedCategoryIds = computed(() =>
   [...new Set(unpublishedPendingMatches.value.map((match) => match.categoryId))]
 );
+
+/**
+ * How many matches the publish will time (R-08): every draft match of those categories, later rounds included, not
+ * only the ones waiting for a court. The server publishes the whole category draft.
+ */
+const publishDraftCount = computed(() => {
+  const categoryIds = new Set(unpublishedCategoryIds.value);
+  return matches.value.filter((match) => categoryIds.has(match.categoryId) && getMatchScheduleState(match) === 'draft').length;
+});
 
 /** Every waiting match is blocked only because its time is not published. */
 const queueAllNeedPublish = computed(() =>
@@ -1047,17 +1068,14 @@ async function confirmReleaseCourt() {
     }
     if (match) {
       const shouldClearInProgressState = match.status === 'in_progress' && releaseScoreHandling.value === 'clear';
-      await courtQueueStore.unscheduleMatch(
-        tournamentId.value,
-        match.id,
-        match.categoryId,
-        court.id,
-        match.levelId,
-        {
-          clearInProgressState: shouldClearInProgressState,
-          returnStatus: 'ready',
-        }
-      );
+      // Releasing a court only frees the court (R-04): the match keeps its published time, so Resume can put it
+      // back on a court without publishing the schedule again. A match that has not started leaves its court; a
+      // started one is taken off by the court release.
+      if (match.status === 'ready' || match.status === 'scheduled') {
+        await courtQueueStore.unassignMatchCourt(tournamentId.value, match.id);
+      } else {
+        await tournamentStore.releaseCourtManual(tournamentId.value, court.id);
+      }
       notificationStore.showToast(
         'success',
         holdAfterRelease
@@ -1424,7 +1442,9 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
         aria-label="Back to tournament dashboard"
         @click="router.push(`/tournaments/${tournamentId}`)"
       />
-      <span class="mc-toolbar__title">Match Control</span>
+      <h1 class="mc-toolbar__title text-subtitle-1 font-weight-bold ma-0">
+        Match Control
+      </h1>
       <span class="mc-toolbar__sub hidden-sm-and-down">{{ tournament?.name }}</span>
 
       <v-spacer />
@@ -1747,7 +1767,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                   class="mt-1"
                 >
                   <span class="font-mono text-caption text-grey">
-                    {{ item.scores.map((s: { score1: number; score2: number }) => `${s.score1}-${s.score2}`).join(', ') }}
+                    {{ getScoreLine(item) }}
                   </span>
                 </div>
               </div>
@@ -1762,7 +1782,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                   class="text-uppercase font-weight-bold"
                   style="font-size: 10px; height: 20px;"
                 >
-                  {{ item.status.replace('_', ' ') }}
+                  {{ getStatusText(item) }}
                 </v-chip>
                 <v-chip
                   size="x-small"
@@ -1911,7 +1931,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                     <div><strong>Public:</strong> {{ getMatchScheduleStateLabel(item) }}</div>
                     <div v-if="item.scores && item.scores.length > 0">
                       <strong>Score:</strong>
-                      {{ item.scores.map((s: { score1: number; score2: number }) => `${s.score1}-${s.score2}`).join(', ') }}
+                      {{ getScoreLine(item) }}
                     </div>
                   </div>
                 </td>
@@ -2112,7 +2132,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       @cancel="showPublishScheduleConfirm = false"
     >
       <p class="text-body-1">
-        {{ unpublishedPendingMatches.length }} {{ unpublishedPendingMatches.length === 1 ? 'match gets its' : 'matches get their' }} planned time. Players and the public page see them.
+        {{ publishDraftCount }} {{ publishDraftCount === 1 ? 'match gets its' : 'matches get their' }} planned time. Players and the public page see them.
       </p>
       <template #actions>
         <v-spacer />

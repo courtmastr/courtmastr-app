@@ -410,6 +410,17 @@ button,
     min-width: 44px;
     min-height: 44px;
   }
+
+  // Item 27: table pagers (density comfortable sets a fixed 36px box) and the clear icon of a clearable field.
+  .v-pagination .v-btn.v-btn--icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .v-field__clearable > .v-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 // High contrast mode support

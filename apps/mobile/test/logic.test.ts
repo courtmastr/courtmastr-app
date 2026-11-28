@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildPadView, checkTap, courtLabel, partnersOf, reachedDecidingInterval, scoreLine, type PadMatch } from '../src/logic/scorePad';
+import { buildPadView, checkTap, courtLabel, partnersOf, reachedDecidingInterval, resultLine, scoreLine, type PadMatch } from '../src/logic/scorePad';
 import { syncChip } from '../src/logic/syncState';
-import { formatWait } from '../src/logic/wait';
+import { formatWait, matchWait } from '../src/logic/wait';
 import { parseScannedCode } from '../src/logic/appLink';
 import { groupByDay, nextMatch } from '../src/logic/myMatches';
 import { routeForPush } from '../src/logic/alerts';
@@ -120,6 +120,17 @@ describe('tap rules (same as the server)', () => {
       { gameNumber: 2, score1: 0, score2: 0, isComplete: false },
     ])).toBe('21-18');
   });
+
+  it('reads the final line from the winner and marks a retirement (R-09, Item 5)', () => {
+    const games = [
+      { gameNumber: 1, score1: 29, score2: 30, isComplete: true },
+      { gameNumber: 2, score1: 21, score2: 0, isComplete: true },
+      { gameNumber: 3, score1: 3, score2: 21, isComplete: true },
+    ];
+    expect(resultLine(games, 'participant2')).toBe('30-29, 0-21, 21-3');
+    expect(resultLine(games, 'participant1')).toBe('29-30, 21-0, 3-21');
+    expect(resultLine(games.slice(0, 2), 'participant2', 'retired')).toBe('30-29, 0-21 ret.');
+  });
 });
 
 describe('sync chip', () => {
@@ -140,6 +151,14 @@ describe('wait estimate', () => {
     expect(formatWait(null, now, 1)).toBe('next in line');
     expect(formatWait(null, now, 3)).toBe('3 matches ahead');
     expect(formatWait(null, now)).toBeNull();
+  });
+
+  it('R-05: no "starts any minute now" for a match with no published time unless it is on a court', () => {
+    const queued = { status: 'scheduled', plannedStartAt: null, estimatedStartAt: '2026-11-27T10:00:00Z', queuePosition: 1 };
+    expect(matchWait(queued, now)).toBeNull();
+    expect(matchWait({ ...queued, plannedStartAt: '2026-11-27T10:30:00Z', estimatedStartAt: '2026-11-27T10:30:00Z' }, now)).toBe('about 30 min');
+    expect(matchWait({ ...queued, status: 'ready', courtName: 'Court 2' }, now)).toBe('any minute now');
+    expect(matchWait({ ...queued, status: 'completed' }, now)).toBeNull();
   });
 });
 

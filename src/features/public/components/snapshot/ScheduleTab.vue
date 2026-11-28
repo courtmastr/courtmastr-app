@@ -2,7 +2,7 @@
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import { gsap } from 'gsap';
 import MatchScoreRows from '@/features/public/components/snapshot/MatchScoreRows.vue';
-import { matchAriaLabel } from '@/features/public/utils/publicMatch';
+import { finalLabel, matchAriaLabel } from '@/features/public/utils/publicMatch';
 import { formatMatchDay, formatMatchTime, localDayKey } from '@/utils/dateTime';
 import type { MatchSnapshot } from '@/types';
 
@@ -228,7 +228,7 @@ const metaParts = (m: MatchSnapshot): string[] => {
                 <span
                   v-else-if="match.status === 'completed'"
                   class="status-pill status-pill--done"
-                >Final</span>
+                >{{ finalLabel(match.score) }}</span>
               </div>
 
               <!-- Players -->

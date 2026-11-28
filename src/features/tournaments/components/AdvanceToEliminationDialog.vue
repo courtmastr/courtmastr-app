@@ -5,6 +5,7 @@ import { usePoolLeveling } from '@/composables/usePoolLeveling';
 import {
   applyTieResolutions,
   computeEliminationPreview,
+  CUT_TIE_ID,
   crossPoolDraw,
   drawEntriesFor,
   firstRoundMatchLabel,
@@ -79,7 +80,16 @@ watch(
 // ---------------------------------------------------------------------------
 // Derived
 // ---------------------------------------------------------------------------
-const allParticipants = computed(() => poolLeveling.preview.value?.participants ?? []);
+// Server ranks (R-03): a fully tied pool has no natural order, and the client's fallback order can differ from the
+// server's. The pool cut preview carries the server's pool and global ranks, so the cut, the ties and the draw shown
+// here are computed from exactly the ranks the server draws from.
+const serverRanks = ref<Map<string, { poolId: string; poolRank: number; globalRank: number }>>(new Map());
+const allParticipants = computed<PoolLevelParticipant[]>(() =>
+  (poolLeveling.preview.value?.participants ?? []).map((p) => {
+    const rank = serverRanks.value.get(p.registrationId);
+    return rank ? { ...p, ...rank } : p;
+  })
+);
 const totalPlayers = computed(() => allParticipants.value.length);
 const pendingMatches = computed(() => poolLeveling.preview.value?.pendingMatches ?? 0);
 const isPoolComplete = computed(() => pendingMatches.value === 0);
@@ -110,11 +120,25 @@ async function loadTies(): Promise<void> {
   ties.value = [];
   tieChoices.value = {};
   tieMethods.value = {};
-  if (!props.modelValue || cutMode.value !== 'top_n_per_pool' || !isPoolComplete.value || totalPlayers.value === 0) return;
+  // Every cut mode takes a pool's teams in pool order, so a tie inside a pool can decide who advances in any mode.
+  if (!props.modelValue || !isPoolComplete.value || totalPlayers.value === 0) return;
   tiesLoading.value = true;
   try {
-    const cut = await bracketStore.previewPoolCut(props.tournamentId, props.categoryId, { mode: 'top_n_per_pool', perPool: qualifierCount.value });
+    const mode = cutMode.value;
+    const cut = await bracketStore.previewPoolCut(
+      props.tournamentId,
+      props.categoryId,
+      mode === 'top_n_per_pool' ? { mode, perPool: qualifierCount.value } : { mode, count: qualifierCount.value }
+    );
     if (request !== tieRequest) return;
+    const ranks = new Map<string, { poolId: string; poolRank: number; globalRank: number }>();
+    for (const pool of cut.pools) {
+      for (const row of pool.standings) {
+        if (row.poolRank === undefined || row.globalRank === undefined) continue;
+        ranks.set(row.registrationId, { poolId: row.poolId ?? pool.poolId, poolRank: row.poolRank, globalRank: row.globalRank });
+      }
+    }
+    serverRanks.value = ranks;
     ties.value = (cut.ties ?? []).map((t) => ({ poolId: t.poolId, poolLabel: t.label, places: t.places, registrationIds: t.registrationIds }));
   } catch (err) {
     console.error('Error loading pool qualifier ties:', err);
@@ -169,7 +193,8 @@ const eliminatedRows = computed<PoolLevelParticipant[]>(() => {
   return [...preview.value.advancing, ...preview.value.eliminated].filter((p) => !advancing.has(p.registrationId));
 });
 
-// Knockout draw preview (T-08): the same cross-pool placement the server uses.
+// Knockout draw preview (T-08): the same domain functions (drawEntriesFor, crossPoolDraw) and the same ranks the
+// server uses, so the preview is the draw that gets made.
 const drawPreview = computed<{ label: string; text: string }[]>(() => {
   if (advancingRows.value.length < 2 || unresolvedTies.value.length > 0) return [];
   const entries = drawEntriesFor(advancingRows.value.map((p) => p.registrationId), allParticipants.value, ties.value, tieResolutions.value);
@@ -177,8 +202,8 @@ const drawPreview = computed<{ label: string; text: string }[]>(() => {
   const describe = (id: string | null): string => {
     if (!id) return 'Bye';
     const p = participantById.value.get(id);
-    const code = (p?.poolLabel ?? '').replace(/^pool\s+/i, '');
-    return `${code}${rankOf.get(id) ?? ''} ${participantName(id)}`;
+    const rank = rankOf.get(id);
+    return p && rank !== undefined ? `${participantName(id)} (${p.poolLabel} #${rank})` : participantName(id);
   };
   const slots = crossPoolDraw(entries);
   const count = slots.length / 2;
@@ -194,6 +219,7 @@ const canGenerate = computed(
     advancingRows.value.length >= 2 &&
     unresolvedTies.value.length === 0 &&
     !tiesLoading.value &&
+    serverRanks.value.size > 0 &&
     !isGenerating.value
 );
 
@@ -363,18 +389,6 @@ async function generate() {
         >
           {{ formatSuggestion.label }}
         </v-chip>
-
-        <!-- Actions -->
-        <v-btn
-          color="primary"
-          :disabled="!canGenerate"
-          :loading="isGenerating"
-          block
-          data-testid="create-knockout-draw"
-          @click="generate"
-        >
-          Create knockout draw
-        </v-btn>
       </div>
 
       <!-- ---------------------------------------------------------------- -->
@@ -394,13 +408,15 @@ async function generate() {
             density="compact"
             class="mb-2"
           >
-            {{ tie.poolLabel }}: {{ tie.registrationIds.length }} teams are level on wins, games, points and head-to-head. Choose who advances.
+            {{ tie.poolId === CUT_TIE_ID
+              ? `${tie.registrationIds.length} teams from different pools are level on wins, games and points for the last ${tie.places === 1 ? 'place' : `${tie.places} places`}. Choose who advances.`
+              : `${tie.poolLabel}: ${tie.registrationIds.length} teams are level on wins, games, points and head-to-head. Choose who advances.` }}
           </v-alert>
           <div class="d-flex align-center gap-2">
             <v-select
               :model-value="tieChoices[tie.poolId] ?? []"
               :items="tieItems(tie)"
-              :label="`Advancing from ${tie.poolLabel}`"
+              :label="tie.poolId === CUT_TIE_ID ? 'Advancing' : `Advancing from ${tie.poolLabel}`"
               :hint="`Choose ${tie.places}`"
               persistent-hint
               multiple
@@ -609,6 +625,28 @@ async function generate() {
         </v-table>
       </div>
     </div>
+
+    <template #actions>
+      <v-spacer />
+      <v-btn
+        variant="text"
+        min-height="44"
+        @click="$emit('update:modelValue', false)"
+      >
+        Cancel
+      </v-btn>
+      <v-btn
+        color="primary"
+        variant="elevated"
+        min-height="44"
+        :disabled="!canGenerate"
+        :loading="isGenerating"
+        data-testid="create-knockout-draw"
+        @click="generate"
+      >
+        Create knockout draw
+      </v-btn>
+    </template>
   </BaseDialog>
 </template>
 

@@ -11,7 +11,9 @@
  * head-to-head results) across the qualifying cut, so the organizer has to choose or draw lots (PD-3).
  */
 import { comparePoolStandingsEntries, type PoolStandingsMatch } from '../standings/poolStandings';
+import { computeEliminationPreview } from './elimination';
 import type { PoolLevelParticipant } from './leveling';
+import type { QualifierCutMode } from './types';
 
 export interface DrawEntry {
   registrationId: string;
@@ -123,30 +125,80 @@ const levelHeadToHead = (ids: readonly string[], matches: readonly PoolStandings
 };
 
 /**
- * Pools where teams level on every tie-break straddle the qualifying cut (`perPool` teams advance from each pool).
- * Only meaningful once pool play is complete.
+ * Pools where teams level on every tie-break straddle the qualifying cut. `perPool` is how many teams advance from
+ * each pool: a number for the per-pool cut, or a function of the pool for the global cuts (how many of that pool's
+ * teams the cut took, see `advancingPerPool`). Only meaningful once pool play is complete.
  */
 export const findUnbreakableQualifierTies = (
   participants: readonly PoolLevelParticipant[],
   matches: readonly PoolStandingsMatch[],
-  perPool: number,
+  perPool: number | ((poolId: string) => number),
 ): QualifierTie[] => {
   const byPool = new Map<string, PoolLevelParticipant[]>();
   for (const p of participants) (byPool.get(p.poolId) ?? byPool.set(p.poolId, []).get(p.poolId)!).push(p);
   const ties: QualifierTie[] = [];
   for (const [poolId, pool] of byPool) {
     const sorted = [...pool].sort((a, b) => a.poolRank - b.poolRank || comparePoolStandingsEntries(a, b));
-    if (sorted.length <= perPool || perPool < 1) continue;
-    const lastIn = sorted[perPool - 1];
-    const firstOut = sorted[perPool];
+    const places = typeof perPool === 'number' ? perPool : perPool(poolId);
+    if (sorted.length <= places || places < 1) continue;
+    const lastIn = sorted[places - 1];
+    const firstOut = sorted[places];
     if (!levelOnStats(lastIn, firstOut)) continue;
     const group = sorted.filter((p) => levelOnStats(p, lastIn));
     const ids = group.map((p) => p.registrationId);
     if (!levelHeadToHead(ids, matches)) continue;
     const above = sorted.indexOf(group[0]);
-    ties.push({ poolId, poolLabel: lastIn.poolLabel, places: perPool - above, registrationIds: ids });
+    ties.push({ poolId, poolLabel: lastIn.poolLabel, places: places - above, registrationIds: ids });
   }
   return ties.sort((a, b) => a.poolLabel.localeCompare(b.poolLabel));
+};
+
+/** poolId of a tie across pools at a global cut (R-03): no pool order decides it, so it is settled as one group. */
+export const CUT_TIE_ID = 'cut';
+
+/**
+ * Every unbreakable tie a cut runs through (R-03), in any cut mode: a tie inside a pool that the cut splits (each pool
+ * checked at the number of its teams the cut took), and for the global cuts a tie across pools at the cut line itself
+ * (teams from different pools level on every statistic, which no head-to-head can separate). A pool tie wholly inside
+ * the cross-pool tie is settled with it and not listed twice. Only meaningful once pool play is complete.
+ */
+export const findQualifierCutTies = (
+  participants: readonly PoolLevelParticipant[],
+  matches: readonly PoolStandingsMatch[],
+  mode: QualifierCutMode,
+  count: number,
+): QualifierTie[] => {
+  const preview = computeEliminationPreview([...participants], count, mode);
+  if (mode === 'top_n_per_pool') return findUnbreakableQualifierTies(participants, matches, count);
+  const advancingIds = preview.advancing.map((p) => p.registrationId);
+  const poolTies = findUnbreakableQualifierTies(participants, matches, advancingPerPool(participants, advancingIds));
+  const lastIn = preview.advancing[preview.advancing.length - 1];
+  const firstOut = preview.eliminated[0];
+  const sameTier = (p: PoolLevelParticipant): boolean => mode !== 'pool_first_global' || p.poolRank === lastIn.poolRank;
+  if (!lastIn || !firstOut || !levelOnStats(lastIn, firstOut) || !sameTier(firstOut)) return poolTies;
+  const ordered = [...preview.advancing, ...preview.eliminated];
+  const group = ordered.filter((p) => levelOnStats(p, lastIn) && sameTier(p));
+  if (new Set(group.map((p) => p.poolId)).size < 2) return poolTies;
+  const ids = group.map((p) => p.registrationId);
+  const inGroup = new Set(ids);
+  const cross: QualifierTie = {
+    poolId: CUT_TIE_ID,
+    poolLabel: 'Last qualifying places',
+    places: preview.advancing.filter((p) => inGroup.has(p.registrationId)).length,
+    registrationIds: ids,
+  };
+  return [...poolTies.filter((t) => !t.registrationIds.every((id) => inGroup.has(id))), cross];
+};
+
+/**
+ * How many of each pool's teams a cut takes: the per-pool count for the global cuts (R-03), so a tie inside a pool
+ * that the global order splits asks the organizer exactly as the per-pool cut does.
+ */
+export const advancingPerPool = (participants: readonly PoolLevelParticipant[], advancingRegistrationIds: readonly string[]): ((poolId: string) => number) => {
+  const advancing = new Set(advancingRegistrationIds);
+  const counts = new Map<string, number>();
+  for (const p of participants) if (advancing.has(p.registrationId)) counts.set(p.poolId, (counts.get(p.poolId) ?? 0) + 1);
+  return (poolId: string): number => counts.get(poolId) ?? 0;
 };
 
 /** Why a resolution does not settle its tie, or null when it does. */
@@ -188,7 +240,8 @@ export const drawEntriesFor = (
   const rankOverride = new Map<string, number>();
   for (const tie of ties) {
     const resolution = resolutions.find((r) => r.poolId === tie.poolId);
-    if (!resolution) continue;
+    // A tie across pools keeps every team's own pool place; only a pool tie reorders its pool.
+    if (!resolution || tie.poolId === CUT_TIE_ID) continue;
     const firstRank = Math.min(...tie.registrationIds.map((id) => byId.get(id)?.poolRank ?? Number.POSITIVE_INFINITY));
     resolution.advancingRegistrationIds.forEach((id, index) => rankOverride.set(id, firstRank + index));
   }

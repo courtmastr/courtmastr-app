@@ -166,9 +166,12 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
         throw new ApiError(409, 'BRACKET_LOCKED', { detail: `The bracket refused the corrected result: ${(err as Error).message}` });
       }
     } else {
-      // Game counts on the bracket record only while it is not archived (status 5 = a later round already started).
-      if (record && record.status === 4) {
-        await manager.update.match({ id: record.id, opponent1: { score: won.score1 }, opponent2: { score: won.score2 } });
+      // Same winner (R-01): only the game counts change, and nothing downstream may move. brackets-manager's
+      // update.match without `result` reads as "result removed" and pulls the winner out of the next match, so the
+      // counts are written on the record itself, keeping its result and status (also when archived, status 5).
+      if (record && (record.status as number) >= 4) {
+        const withScore = (opponent: unknown, score: number): unknown => (opponent && typeof opponent === 'object' ? { ...(opponent as Record<string, unknown>), score } : opponent);
+        session.store.update('match', record.id, { ...record, opponent1: withScore(record.opponent1, won.score1), opponent2: withScore(record.opponent2, won.score2) });
       }
     }
 
