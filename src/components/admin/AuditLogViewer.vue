@@ -38,6 +38,7 @@ const actionOptions = [
   { title: 'Registration Rejected', value: 'registration_reject' },
   { title: 'Registration Checked In', value: 'check_in' },
   { title: 'Tournament State Changed', value: 'tournament_state_change' },
+  { title: 'Tournament Reopened', value: 'tournament_reopen' },
   { title: 'Bracket Generated', value: 'bracket_generate' },
   { title: 'Schedule Generated', value: 'schedule.generated' },
 ];

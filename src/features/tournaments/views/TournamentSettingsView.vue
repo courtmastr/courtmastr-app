@@ -48,7 +48,7 @@ const tournamentId = computed(() => route.params.tournamentId as string);
 const isAdmin = computed(() => authStore.isAdmin);
 const showUnlockDialog = ref(false);
 
-const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(tournamentId);
+const { advanceState, getNextState, transitionTo, transitioning } = useTournamentStateAdvance(tournamentId);
 
 const tournament = computed(() => tournamentStore.currentTournament);
 const categories = computed(() => tournamentStore.categories);
@@ -1166,6 +1166,8 @@ async function confirmDelete() {
           :state="tournament.state || 'DRAFT'"
           :next-state="getNextState(tournament.state || 'DRAFT')"
           :is-admin="isAdmin"
+          :tournament-id="tournamentId"
+          :transition-loading="transitioning"
           @advance="advanceState"
           @unlock="showUnlockDialog = true"
           @revert="transitionTo('LIVE')"

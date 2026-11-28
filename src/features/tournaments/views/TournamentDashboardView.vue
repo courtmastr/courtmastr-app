@@ -78,6 +78,12 @@ const stats = computed(() => {
   };
 });
 
+const isCompleted = computed(() => tournament.value?.state === 'COMPLETED' || tournament.value?.status === 'completed');
+// Matches left without a result when the tournament was completed (cancelled matches are not counted).
+const unfinishedMatches = computed(() =>
+  matches.value.filter((m) => m.status !== 'completed' && m.status !== 'walkover' && m.status !== 'cancelled').length
+);
+
 function getCategoryName(categoryId: string): string {
   const category = categories.value.find((item) => item.id === categoryId);
   return category?.name || 'Unknown Category';
@@ -598,6 +604,44 @@ function handleBackupExport() {
           />
         </div>
       </template>
+      <!-- Completed: final numbers only, no live tiles (design review item 1) -->
+      <template v-else-if="isCompleted">
+        <div class="ec-stat">
+          <div class="ec-stat__number">
+            {{ stats.approvedRegistrations }}
+          </div>
+          <div class="ec-stat__label">
+            Entries
+          </div>
+        </div>
+        <div class="ec-stat">
+          <div class="ec-stat__number">
+            {{ stats.completedMatches }}
+          </div>
+          <div class="ec-stat__label">
+            Matches played
+          </div>
+        </div>
+        <div
+          v-if="unfinishedMatches > 0"
+          class="ec-stat ec-stat--amber"
+        >
+          <div class="ec-stat__number">
+            {{ unfinishedMatches }}
+          </div>
+          <div class="ec-stat__label">
+            Unfinished
+          </div>
+        </div>
+        <div class="ec-stat ec-stat--green">
+          <div class="ec-stat__number">
+            {{ stats.progress }}<span class="ec-stat__unit">%</span>
+          </div>
+          <div class="ec-stat__label">
+            Complete
+          </div>
+        </div>
+      </template>
       <template v-else>
         <div class="ec-stat">
           <div class="ec-stat__number">
@@ -1087,6 +1131,10 @@ function handleBackupExport() {
   &--purple {
     background: #f5f3ff;
   }
+
+  &--amber {
+    background: #fffbeb;
+  }
 }
 
 .ec-stat__number {
@@ -1106,6 +1154,10 @@ function handleBackupExport() {
 
   .ec-stat--purple & {
     color: #7c3aed;
+  }
+
+  .ec-stat--amber & {
+    color: #b45309;
   }
 }
 

@@ -18,6 +18,11 @@ const props = defineProps<Props>();
 
 const notificationStore = useNotificationStore();
 const tournamentStore = useTournamentStore();
+// A completed tournament's public page shows final results, not a live event (design review item 1).
+const isCompleted = computed(() => {
+  const current = tournamentStore.currentTournament;
+  return current?.id === props.tournamentId && (current.state === 'COMPLETED' || current.status === 'completed');
+});
 const { publishing, publishSnapshot } = usePublishSnapshot();
 const { entries: tbdEntries, loading: tbdLoading, loadTbdEntries, addTbdEntry, removeTbdEntry } = useTbdSchedule();
 
@@ -176,7 +181,15 @@ watch(() => props.tournamentId, async (newId) => {
           Public Page
         </span>
         <v-chip
-          v-if="slug"
+          v-if="slug && isCompleted"
+          size="x-small"
+          variant="tonal"
+          data-testid="public-page-final-chip"
+        >
+          Final
+        </v-chip>
+        <v-chip
+          v-else-if="slug"
           size="x-small"
           color="success"
           variant="flat"

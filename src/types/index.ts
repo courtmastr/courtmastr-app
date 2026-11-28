@@ -614,6 +614,7 @@ export type AuditAction =
   | 'court_release'
   | 'tournament_state_change'
   | 'tournament_state_unlock'
+  | 'tournament_reopen'
   | 'registration_approve'
   | 'registration_reject'
   | 'bracket_generate'

@@ -395,6 +395,7 @@ export const useMatchStore = defineStore('matches', () => {
     completedMatches,
     matchesByCategory,
     matchesByRound,
+    listAll,
     fetchMatches,
     fetchMatch,
     subscribeMatches,

@@ -61,8 +61,6 @@ const { open: openDialog, close: closeDialog, isOpen: isDialogOpen } = useDialog
 
 const isAdmin = computed(() => authStore.isAdmin);
 const showUnlockDialog = ref(false);
-const showCompleteTournamentDialog = ref(false);
-const advanceLoading = ref(false);
 
 
 const tournamentId = computed(() => route.params.tournamentId as string);
@@ -1242,27 +1240,8 @@ async function toggleAutoAssign(enabled: boolean): Promise<void> {
   }
 }
 
-const { advanceState: doAdvance, transitionTo, getNextState } = useTournamentStateAdvance(tournamentId);
-
-async function advanceState(): Promise<void> {
-  if (tournament.value?.state === 'LIVE') {
-    showCompleteTournamentDialog.value = true;
-    return;
-  }
-  await doAdvance();
-}
-
-async function confirmCompleteTournament(): Promise<void> {
-  advanceLoading.value = true;
-  try {
-    await transitionTo('COMPLETED');
-    showCompleteTournamentDialog.value = false;
-  } catch (error) {
-    notificationStore.showToast('error', 'Failed to complete tournament');
-  } finally {
-    advanceLoading.value = false;
-  }
-}
+// StateBanner confirms every state change (StateChangeDialog, with the unfinished-match warning) before emitting.
+const { advanceState, transitionTo, getNextState, transitioning } = useTournamentStateAdvance(tournamentId);
 
 </script>
 
@@ -1273,6 +1252,8 @@ async function confirmCompleteTournament(): Promise<void> {
       :state="tournament.state || 'DRAFT'"
       :next-state="getNextState(tournament.state || 'DRAFT')"
       :is-admin="isAdmin"
+      :tournament-id="tournamentId"
+      :transition-loading="transitioning"
       :live-stats="{
         inProgress: stats.inProgress,
         remaining: stats.total - stats.completed - stats.inProgress,
@@ -2182,67 +2163,6 @@ async function confirmCompleteTournament(): Promise<void> {
         </v-btn>
       </template>
     </BaseDialog>
-
-    <v-dialog
-      v-model="showCompleteTournamentDialog"
-      max-width="480"
-      persistent
-    >
-      <v-card>
-        <v-card-title class="d-flex align-center">
-          <v-icon
-            color="warning"
-            class="mr-2"
-          >
-            mdi-flag-checkered
-          </v-icon>
-          Complete Tournament?
-        </v-card-title>
-        <v-card-text>
-          <v-alert
-            v-if="stats.total - stats.completed > 0"
-            type="warning"
-            variant="tonal"
-            density="compact"
-            class="mb-3"
-          >
-            <strong>{{ stats.total - stats.completed }} matches are not yet completed</strong>
-            ({{ stats.inProgress }} in progress, {{ stats.total - stats.completed - stats.inProgress }} pending).
-            Completing the tournament now will finalize all results.
-          </v-alert>
-          <v-alert
-            v-else
-            type="success"
-            variant="tonal"
-            density="compact"
-            class="mb-3"
-          >
-            All {{ stats.total }} matches are completed. The tournament is ready to finalize.
-          </v-alert>
-          <p class="text-body-2 text-medium-emphasis">
-            This action marks the tournament as finished. Results will become final and no further scoring will be possible.
-          </p>
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn
-            variant="text"
-            @click="showCompleteTournamentDialog = false"
-          >
-            Cancel
-          </v-btn>
-          <v-btn
-            color="warning"
-            variant="flat"
-            :loading="advanceLoading"
-            prepend-icon="mdi-flag-checkered"
-            @click="confirmCompleteTournament"
-          >
-            Complete Tournament
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
   </div>
 </template>
 

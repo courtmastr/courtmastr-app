@@ -11678,7 +11678,7 @@ components:
         unlock:
           type: boolean
           default: false
-          description: Allow a backwards transition (e.g. BRACKET_LOCKED -> BRACKET_GENERATED). Audited as tournament_state_unlock.
+          description: Allow a backwards transition (BRACKET_LOCKED -> BRACKET_GENERATED, audited as tournament_state_unlock; or COMPLETED -> LIVE to reopen a completed tournament, audited as tournament_reopen, after which the next completion recalculates player stats).
         reason:
           type: string
           maxLength: 500
@@ -16572,6 +16572,7 @@ components:
       - court_release
       - tournament_state_change
       - tournament_state_unlock
+      - tournament_reopen
       - registration_approve
       - registration_reject
       - bracket_generate
