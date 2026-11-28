@@ -69,6 +69,40 @@ describe('COR-01: a correction only touches the corrected match and its bracket 
     }
   });
 
+  it('R-01: a correction that keeps the winner leaves the next-round match untouched, even in progress', async () => {
+    const { semi1, semi2, final } = await semis();
+    expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200);
+    expectStatus(await completeWith(h, owner, tournamentId, semi2, 'participant1', 5), 200);
+    const ready = await getMatch(h, owner, tournamentId, final.id);
+    expect(ready.participant1Id).not.toBeNull();
+    const s1 = await getMatch(h, owner, tournamentId, semi1.id);
+    const first = await h.call<{ match: MatchView; correction: { affectedMatchIds: string[] } }>('POST', matchPath(semi1.id, '/corrections'), {
+      token: owner.token,
+      body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }, { gameNumber: 2, score1: 5, score2: 2 }], reason: 'same winner' },
+      headers: cmd(s1.version),
+    });
+    expectStatus(first, 200);
+    expect(first.body.correction.affectedMatchIds).toEqual([]);
+    const afterFirst = await getMatch(h, owner, tournamentId, final.id);
+    expect(afterFirst.participant1Id).toBe(ready.participant1Id);
+    expect(afterFirst.participant2Id).toBe(ready.participant2Id);
+
+    expectStatus(await assign(final.id, await newCourt()), 200);
+    expectStatus(await point(owner.token, final.id, 1, 'participant1'), 200);
+    const playing = await getMatch(h, owner, tournamentId, final.id);
+    const second = await h.call('POST', matchPath(semi1.id, '/corrections'), {
+      token: owner.token,
+      body: { scores: [{ gameNumber: 1, score1: 6, score2: 4 }, { gameNumber: 2, score1: 5, score2: 1 }], reason: 'same winner again' },
+      headers: cmd(first.body.match.version),
+    });
+    expectStatus(second, 200);
+    const afterSecond = await getMatch(h, owner, tournamentId, final.id);
+    expect(afterSecond.status).toBe('in_progress');
+    expect(afterSecond.version).toBe(playing.version);
+    expect(afterSecond.participant1Id).toBe(ready.participant1Id);
+    expect(afterSecond.participant2Id).toBe(ready.participant2Id);
+  });
+
   it('refuses (409) while a downstream match is in progress; the corrected match is unchanged', async () => {
     const { semi1, semi2, final } = await semis();
     expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200);
