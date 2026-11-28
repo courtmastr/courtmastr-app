@@ -19,6 +19,7 @@ interface AlertsPanelVm {
     type: string;
     title: string;
     message: string;
+    action?: { label: string; handler: () => void };
   }>;
   handleAlertClick: (alert: { type: string; message: string }) => void;
 }
@@ -67,9 +68,7 @@ describe('AlertsPanel assignment gate alerts', () => {
 
   it('turns unpublished matches into a "Publish schedule" action row (T-10)', () => {
     const wrapper = mountPanel();
-    const vm = wrapper.vm as unknown as AlertsPanelVm & {
-      alerts: Array<{ type: string; title: string; message: string; action?: { label: string; handler: () => void } }>;
-    };
+    const vm = wrapper.vm as unknown as AlertsPanelVm;
 
     const publishAlert = vm.alerts.find((alert) => alert.type === 'schedule_unpublished');
     expect(publishAlert?.title).toBe('1 match has no published time');
