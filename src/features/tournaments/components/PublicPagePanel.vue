@@ -49,11 +49,6 @@ async function loadSnapshotTime(): Promise<void> {
 
 const notificationStore = useNotificationStore();
 const tournamentStore = useTournamentStore();
-// A completed tournament's public page shows final results, not a live event (design review item 1).
-const isCompleted = computed(() => {
-  const current = tournamentStore.currentTournament;
-  return current?.id === props.tournamentId && (current.state === 'COMPLETED' || current.status === 'completed');
-});
 const { publishing, publishSnapshot } = usePublishSnapshot();
 const { entries: tbdEntries, loading: tbdLoading, loadTbdEntries, addTbdEntry, removeTbdEntry } = useTbdSchedule();
 
