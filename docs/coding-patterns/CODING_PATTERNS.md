@@ -7092,3 +7092,39 @@ const rows = rankRows(poolRows(snapshot.standings, pool.label));   // server ord
 grep -rnE "time\??\.split\(','\)|\{\{ *[a-z.]*\.(time|startTime|endTime) *\}\}" src/features/public --include=*.vue
 grep -rnE "\.sort\(\(a, b\) => b\.(w|wins)" src/features/public --include=*.vue
 ```
+
+---
+
+### CP-158: A Loading State That Waits on Store Data Must Also Request It
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | PR #306 E2E (`p0-seeding-management`): Manage Seeds opened from a directly loaded Categories page showed its "Loading..." skeleton forever, because the dialog waited for `registrationStore.players` and nothing on that page fetched them |
+| **Severity** | High (seeding unusable from the Categories page) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Waits for data some other page may (or may not) have loaded.
+const namesLoading = computed(() => isOpen.value && registrationStore.players.length === 0 && hasSinglesEntries.value);
+```
+
+**Correct Pattern (✅):**
+```typescript
+const fetchingNames = ref(false);
+const needsPlayerNames = computed(() => isOpen.value && registrationStore.players.length === 0 && hasSinglesEntries.value);
+const namesLoading = computed(() => needsPlayerNames.value && fetchingNames.value);
+watch(needsPlayerNames, async (needed) => {
+  if (!needed || fetchingNames.value) return;
+  fetchingNames.value = true;
+  try { await registrationStore.fetchPlayers(props.tournamentId); } finally { fetchingNames.value = false; }
+}, { immediate: true });
+```
+
+**Rule:** A skeleton shown "until the store has X" ends when the component's own request for X settles (success, empty or refused), never only when X happens to arrive from elsewhere.
+
+**Detection:**
+```bash
+grep -rnE "Loading = computed\(\(\) =>[^;]*\.length === 0" src --include=*.vue
+```

@@ -30,15 +30,34 @@ const isOpen = computed({
 
 /**
  * Names come from the player list, which can arrive after the dialog opens (T-49): until it does, show a
- * skeleton instead of "Unknown", and rebuild the list when the players land.
+ * skeleton instead of "Unknown", and rebuild the list when the players land. A page that has not loaded the
+ * players (the Categories page opened directly) gets them here, so the skeleton never waits forever.
  */
-const namesLoading = computed(() =>
+const fetchingNames = ref(false);
+const needsPlayerNames = computed(() =>
   isOpen.value && registrationStore.players.length === 0 && registrationStore.registrations.some(
     (registration) =>
       registration.categoryId === props.categoryId &&
       !registration.teamName &&
       (registration.status === 'approved' || registration.status === 'checked_in'),
   ),
+);
+const namesLoading = computed(() => needsPlayerNames.value && fetchingNames.value);
+
+watch(
+  needsPlayerNames,
+  async (needed) => {
+    if (!needed || fetchingNames.value || !props.tournamentId) return;
+    fetchingNames.value = true;
+    try {
+      await registrationStore.fetchPlayers(props.tournamentId);
+    } catch (err) {
+      logger.error('Error loading player names for seeding:', err);
+    } finally {
+      fetchingNames.value = false;
+    }
+  },
+  { immediate: true },
 );
 
 // Watch for dialog open (and for the player names) to populate local state
