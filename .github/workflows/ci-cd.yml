@@ -5,7 +5,8 @@ on:
     branches:
       - master
     # labeled/unlabeled re-run the API breaking-change gate when the `api-breaking` label changes.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # ready_for_review runs the heavy suites once a draft PR is ready (see `heavy` in detect-changes).
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
   push:
     branches:
       - master
@@ -27,6 +28,8 @@ jobs:
       ci_mode: ${{ steps.detect.outputs.ci_mode }}
       should_deploy: ${{ steps.detect.outputs.should_deploy }}
       should_terraform: ${{ steps.detect.outputs.should_terraform }}
+      heavy: ${{ steps.detect.outputs.heavy }}
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,8 +43,23 @@ jobs:
         env:
           HEAD_REF: ${{ github.head_ref }}
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          FULL_CI_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
           set -euo pipefail
+
+          # Actions-minutes budget (docs/process/CI_CD.md): the DynamoDB Local integration suite and the Playwright
+          # E2E/persona journeys are ~75% of a full run. They run on a PR that is ready for review (or labelled
+          # `full-ci`) and on manual runs. Draft PR pushes and master pushes run lint, unit tests, contract checks,
+          # build and Terraform checks only: GitHub cannot merge a draft PR, so the head of every merged PR had a
+          # heavy run while it was ready for review.
+          heavy=false
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            heavy=true
+          elif [[ "${GITHUB_EVENT_NAME}" == "pull_request" && ( "${PR_DRAFT}" != "true" || "${FULL_CI_LABEL}" == "true" ) ]]; then
+            heavy=true
+          fi
+          echo "heavy=${heavy}" >> "$GITHUB_OUTPUT"
 
           # workflow_dispatch: always run the full CI, never deploy. ci_mode must be set too: without it every job
           # gated on ci_mode == 'full' is skipped and the run looks green while testing nothing.
@@ -124,10 +142,12 @@ jobs:
           fi
 
   # ADR-001 4.7/4.8, TO-02/TO-05/TO-06: handler and SPA-store integration suites on DynamoDB Local.
+  # Also covers the SEC-01/02/06/07 authz matrix (services/api/test/authz-matrix.test.ts) on DynamoDB Local; the unit
+  # job runs it again on the in-process fake, so it has no job of its own.
   api-integration:
     name: API integration (DynamoDB Local)
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full'
+    if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full' && needs.detect-changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -163,50 +183,11 @@ jobs:
       - name: Integration suites on DynamoDB Local
         run: npm run test:integration:ddb
 
-  # SEC-01/02/06/07 regression guard (TO-04 replacement): every operation x persona, on DynamoDB Local.
-  authz-matrix:
-    name: Authz matrix
-    needs: [detect-changes]
-    if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      dynamodb-local:
-        image: amazon/dynamodb-local:2.5.4
-        ports:
-          - 8000:8000
-    env:
-      DDB_ENDPOINT: http://localhost:8000
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install root dependencies
-        run: npm ci
-
-      - name: Wait for DynamoDB Local
-        shell: bash
-        run: |
-          for _ in $(seq 1 30); do
-            if curl -s -o /dev/null -w '%{http_code}' "$DDB_ENDPOINT" | grep -q '^400$'; then exit 0; fi
-            sleep 2
-          done
-          echo "::error::DynamoDB Local did not start" && exit 1
-
-      - name: Authz matrix
-        run: npm run test:authz
-
   # Playwright feature projects on the local API stack (npm run api:dev + Vite, started by playwright.config.ts).
   e2e-local:
     name: E2E on the local API stack
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full'
+    if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full' && needs.detect-changes.outputs.heavy == 'true'
     # Pinned: the repo's Playwright 1.58 cannot install Chromium on ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -253,9 +234,20 @@ jobs:
     env:
       TF_IN_AUTOMATION: 'true'
       TF_INPUT: '0'
+      # Providers download once per lock-file change instead of once per root (4 inits per run).
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform-plugin-cache
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Cache Terraform providers
+        uses: actions/cache@v4
+        with:
+          path: .terraform-plugin-cache
+          key: tf-providers-${{ runner.os }}-${{ hashFiles('infra/terraform/aws/**/.terraform.lock.hcl') }}
+
+      - name: Create the provider cache directory
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -312,19 +304,20 @@ jobs:
 
   ci:
     name: Lint, Test, Build
-    # The gate: the deploy job needs this one, so it also waits on the integration, authz and e2e jobs.
+    # The gate: the deploy job needs this one, so it also waits on the integration and e2e jobs.
     # It runs (and fails) when one of them failed instead of being skipped: a skipped job reports success to a
-    # required status check, which would let a red integration, authz or e2e job merge.
-    needs: [detect-changes, api-integration, authz-matrix, e2e-local, terraform]
+    # required status check, which would let a red integration or e2e job merge.
+    needs: [detect-changes, api-integration, e2e-local, terraform]
     if: >-
       !cancelled() &&
       needs.detect-changes.outputs.should_ci == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - name: Require the integration, authz, e2e and terraform jobs
+      - name: Require the integration, e2e and terraform jobs
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         env:
-          RESULTS: api-integration=${{ needs.api-integration.result }} authz-matrix=${{ needs.authz-matrix.result }} e2e-local=${{ needs.e2e-local.result }} terraform=${{ needs.terraform.result }}
+          RESULTS: api-integration=${{ needs.api-integration.result }} e2e-local=${{ needs.e2e-local.result }} terraform=${{ needs.terraform.result }}
         run: |
           echo "::error::A required job did not pass: ${RESULTS}"
           exit 1
