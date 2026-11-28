@@ -87,9 +87,9 @@ variable "google_client_secret" {
 }
 
 variable "firebase_web_api_key" {
-  description = "Firebase web API key for the Migrate User trigger (empty: lazy migration off)."
+  description = "Firebase web API key for the Migrate User trigger (empty: lazy migration off). A public browser identifier of project courtmaster-v2, not a secret."
   type        = string
-  default     = ""
+  default     = "AIzaSyAiCLrYmiFZyM_fNVxVvf34AaVHn_bPWOY"
 }
 
 variable "github_bug_report_repository" {
