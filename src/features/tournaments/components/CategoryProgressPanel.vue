@@ -102,7 +102,7 @@ function colorForIndex(index: number): string {
 
 .cp-row__fraction {
   font-size: 10px;
-  color: #94a3b8;
+  color: #64748b;
 }
 
 .cp-bar {

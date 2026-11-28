@@ -291,6 +291,19 @@ export class CognitoAuthProvider implements AuthProvider {
     await this.tokenStore.clear();
   }
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    // getAccessToken refreshes an expiring session first; Cognito needs a valid access token for the change.
+    await this.getAccessToken();
+    const user = this.user;
+    const session = this.session;
+    if (!user || !session) throw new AuthProviderError('not_signed_in', 'Not signed in');
+    // A Google or restored session was not created by authenticateUser, so the SDK user does not hold it yet.
+    user.setSignInUserSession(session);
+    await new Promise<void>((resolve, reject) => {
+      user.changePassword(currentPassword, newPassword, (err) => (err ? reject(mapCognitoError(err)) : resolve()));
+    });
+  }
+
   private newUser(username: string): CognitoUser {
     return new CognitoUser({ Username: username, Pool: this.pool, Storage: this.storage });
   }

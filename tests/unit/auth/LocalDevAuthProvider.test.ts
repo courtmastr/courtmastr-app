@@ -86,4 +86,14 @@ describe('LocalDevAuthProvider', () => {
     expect(result.status).toBe('signed_in');
     expect(result.status === 'signed_in' && result.session.displayName).toBe('New Player');
   });
+
+  it('accepts any password change for the signed-in persona but refuses an empty current password', async () => {
+    const provider = new LocalDevAuthProvider({ storage: memoryStorage(), fetch: vi.fn().mockResolvedValue(tokenResponse(9_999_999_999)) });
+    await expect(provider.changePassword('old', 'new-password-1')).rejects.toMatchObject({ code: 'not_signed_in' });
+
+    await provider.signInWithPassword('player@courtmastr.com', 'local-dev');
+    await expect(provider.changePassword('old', 'new-password-1')).resolves.toBeUndefined();
+    await expect(provider.changePassword('', 'new-password-1')).rejects.toMatchObject({ code: 'invalid_credentials' });
+    await expect(provider.changePassword('old', 'short')).rejects.toMatchObject({ code: 'weak_password' });
+  });
 });

@@ -574,7 +574,7 @@ watch(() => props.tournamentId, async (newId) => {
 }
 .pub-panel__meta {
   font-size: 11px;
-  color: rgba(var(--v-theme-on-surface), 0.5);
+  color: rgba(var(--v-theme-on-surface), 0.7);
   margin-top: 4px;
 }
 .pub-panel__section-header {
@@ -591,7 +591,7 @@ watch(() => props.tournamentId, async (newId) => {
 }
 .pub-panel__section-sub {
   font-size: 11px;
-  color: rgba(var(--v-theme-on-surface), 0.5);
+  color: rgba(var(--v-theme-on-surface), 0.7);
   margin-bottom: 8px;
   line-height: 1.4;
 }
@@ -606,7 +606,7 @@ watch(() => props.tournamentId, async (newId) => {
 }
 .pub-panel__tbd-empty {
   font-size: 12px;
-  color: rgba(var(--v-theme-on-surface), 0.4);
+  color: rgba(var(--v-theme-on-surface), 0.7);
   padding: 8px 0;
 }
 .pub-panel__tbd-entry {

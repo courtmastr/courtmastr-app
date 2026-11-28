@@ -1375,7 +1375,8 @@ const categoryCardsWithAction = computed(() =>
 }
 
 .registration-stats {
-  background: rgba(var(--v-theme-surface-variant), 0.26);
+  /* surface-variant is dark grey (#424242) in this theme, so 0.26 of it made a mid-grey box (3:1 text, #303). */
+  background: rgba(var(--v-theme-on-surface), 0.05);
   border-radius: 8px;
   padding: 8px 10px;
 }

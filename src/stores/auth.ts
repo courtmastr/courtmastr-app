@@ -285,6 +285,12 @@ export const useAuthStore = defineStore('auth', () => {
     if (me.value) applyMe({ ...me.value, user });
   }
 
+  /** Changes the signed-in user's password. Errors keep their AuthProviderError code for the caller to word. */
+  async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const active = await resolveProvider();
+    await active.changePassword(currentPassword, newPassword);
+  }
+
   function clearError(): void {
     error.value = null;
   }
@@ -331,6 +337,7 @@ export const useAuthStore = defineStore('auth', () => {
     signOut,
     refreshMe,
     updateMyProfile,
+    changePassword,
     clearError,
   };
 });

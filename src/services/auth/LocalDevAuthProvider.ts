@@ -5,6 +5,7 @@
 import {
   AuthProviderError,
   EMAIL_PATTERN,
+  MIN_PASSWORD_LENGTH,
   jwtExpiryMs,
   type AuthProvider,
   type AuthSession,
@@ -84,7 +85,7 @@ export class LocalDevAuthProvider implements AuthProvider {
   }
 
   async signUp(email: string, password: string, displayName: string): Promise<SignUpResult> {
-    if (password.length < 8) throw new AuthProviderError('weak_password', 'Password too short');
+    if (password.length < MIN_PASSWORD_LENGTH) throw new AuthProviderError('weak_password', 'Password too short');
     const session = await this.signInWithPassword(email, password);
     const named: AuthSession = { ...session, displayName: displayName.trim() || undefined };
     this.session = named;
@@ -115,6 +116,13 @@ export class LocalDevAuthProvider implements AuthProvider {
     this.session = null;
     this.pending = null;
     this.clearPersona();
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    // The dev issuer checks no passwords; an empty current password still fails so the error path can be exercised.
+    if (!this.session && !this.readPersona()) throw new AuthProviderError('not_signed_in', 'Not signed in');
+    if (!currentPassword) throw new AuthProviderError('invalid_credentials', 'Current password is required');
+    if (newPassword.length < MIN_PASSWORD_LENGTH) throw new AuthProviderError('weak_password', 'Password too short');
   }
 
   private issue(persona: StoredPersona): Promise<AuthSession> {

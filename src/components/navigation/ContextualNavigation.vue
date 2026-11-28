@@ -333,7 +333,7 @@ function viewResults() {
 
 .action-hint {
   font-size: 0.75rem;
-  color: rgba(0, 0, 0, 0.55);
+  color: rgba(0, 0, 0, 0.65);
   line-height: 1.4;
   max-width: 220px;
 }
