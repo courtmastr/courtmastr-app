@@ -17,6 +17,11 @@ export interface TransformOptions {
   readonly defaultTimezone: string;
   /** O6: the owner-approved platform admins (Firebase uids). Unset means "not approved yet" (dry run). */
   readonly approvedAdmins?: readonly string[];
+  /**
+   * Age in days (against runAt) after which a pending score event that never completed and carries a processingError
+   * is a dead event: rejected as stale_pending_score_event (not blocking) instead of blocking the freeze. Default 7.
+   */
+  readonly staleScoreEventDays?: number;
 }
 
 export type Outcome = 'mapped' | 'merged' | 'archived' | 'rebuilt' | 'rejected' | 'ignored';
@@ -35,7 +40,7 @@ export interface Finding {
 }
 
 /** Reasons that make a run unfit for import (DDB 10.2 step 4); everything else is reported but not blocking. */
-export const BLOCKING_REJECTS = new Set(['invalid_id', 'invalid_slug', 'slug_collision', 'email_collision', 'duplicate_key']);
+export const BLOCKING_REJECTS = new Set(['invalid_id', 'invalid_slug', 'slug_collision', 'email_collision', 'duplicate_key', 'merged_players_paired']);
 
 export const MIGRATION_ACTOR = 'migration';
 

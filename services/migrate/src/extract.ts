@@ -19,17 +19,46 @@ export const collectionPattern = (docPath: string): string =>
     .map((part, index) => (index % 2 === 1 ? '*' : part))
     .join('/');
 
-/** Depth-first walk of every collection; `concurrency` subcollection listings run at once. */
+type Limiter = <T>(task: () => Promise<T>) => Promise<T>;
+
+/** Runs at most `limit` tasks at once; the others wait their turn in FIFO order. A finishing task hands its slot on. */
+const createLimiter = (limit: number): Limiter => {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active < limit) active += 1;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
+    }
+  };
+};
+
+/**
+ * Walk of every collection, level by level in queue order. Every REST call of the walk (a collection's document
+ * pages, each document's listCollectionIds) goes through one limiter, so at most `concurrency` calls are in flight
+ * in total, however many documents a collection holds. A task holds one slot and its pages run one after another;
+ * no task waits for a slot while holding one, so the limiter cannot deadlock. Documents are yielded in listing
+ * order per collection, collections in queue order.
+ */
 export async function* walkFirestore(client: FirestoreRest, options: { concurrency?: number } = {}): AsyncGenerator<SourceDoc> {
   const concurrency = Math.max(1, options.concurrency ?? 8);
-  const queue: string[] = (await client.listCollectionIds()).map((c) => c);
+  const limit = createLimiter(concurrency);
+  const queue: string[] = await limit(() => client.listCollectionIds());
   while (queue.length > 0) {
     const batch = queue.splice(0, concurrency);
     const results = await Promise.all(
       batch.map(async (collectionPath) => {
-        const docs: SourceDoc[] = [];
-        for await (const doc of client.listDocuments(collectionPath)) docs.push(doc);
-        const children = await Promise.all(docs.map(async (doc) => (await client.listCollectionIds(doc.path)).map((c) => `${doc.path}/${c}`)));
+        const docs = await limit(async () => {
+          const listed: SourceDoc[] = [];
+          for await (const doc of client.listDocuments(collectionPath)) listed.push(doc);
+          return listed;
+        });
+        const children = await Promise.all(docs.map((doc) => limit(async () => (await client.listCollectionIds(doc.path)).map((c) => `${doc.path}/${c}`))));
         return { docs, children: children.flat() };
       }),
     );
@@ -85,7 +114,13 @@ export const claimRoleOf = (customAttributes: unknown): string | undefined => {
   }
 };
 
-/** Keeps the fields the Cognito export needs. Password hashes and salts are never kept (no passwords leave Firebase). */
+/** A non-empty `passwordHash` (auth:export and batchGet both name it so): the account signs in with a password. */
+const hasPasswordHash = (account: Record<string, unknown>): boolean => typeof account.passwordHash === 'string' && account.passwordHash !== '';
+
+/**
+ * Keeps the fields the Cognito export needs. Password hashes and salts are never kept (no passwords leave Firebase);
+ * only the fact that a hash exists survives, as `hasPassword`, because some password accounts have no providerUserInfo.
+ */
 export const trimAccount = (account: AuthAccount & Record<string, unknown>): AuthAccount => ({
   localId: account.localId,
   ...(account.email ? { email: account.email } : {}),
@@ -96,6 +131,7 @@ export const trimAccount = (account: AuthAccount & Record<string, unknown>): Aut
   ...(account.createdAt ? { createdAt: String(account.createdAt) } : {}),
   ...(account.lastLoginAt ? { lastLoginAt: String(account.lastLoginAt) } : {}),
   ...(claimRoleOf(account.customAttributes) ? { claimRole: claimRoleOf(account.customAttributes) } : {}),
+  ...(hasPasswordHash(account) || account.hasPassword === true ? { hasPassword: true } : {}),
   providerUserInfo: (account.providerUserInfo ?? []).map((p) => ({ providerId: p.providerId, ...(p.email ? { email: p.email } : {}) })),
 });
 

@@ -2,20 +2,26 @@
 // End-to-end over the in-process API (DDB 10.2 steps 4-9): transform the legacy fixture, load it, start the local
 // API on that table and run the parity checker through the API's read paths. Also spot-checks a migrated volunteer
 // PIN and the organizer's membership. With DDB_ENDPOINT set, the table lives in DynamoDB Local.
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeDocumentClient } from '@courtmastr/ddb-local-fake';
-import { connectDynamo, ensureTable, Table, TEST_SCRYPT_COST, type Item } from '@courtmastr/services-api';
+import { connectDynamo, ensureTable, Table, TEST_SCRYPT_COST, type DocumentSender, type Item } from '@courtmastr/services-api';
 import { createLocalRuntime, createRequestListener, listen, type RunningServer } from '../../api/dev/server';
 import { LOCAL_DEV_SECRETS } from '../../api/src/secrets';
 import { transform } from '../src/transform';
 import { validate } from '../src/validate';
 import { loadItems } from '../src/load';
-import { checkParity, expectedMatches, httpApiReader, listAll, type ApiReader } from '../src/parity';
+import { checkParity, expectedMatches, httpApiReader, listAll, rosterAliasesFromReport, type ApiReader } from '../src/parity';
+import { buildReport } from '../src/report';
 import { indexSnapshot } from '../src/transform/source-index';
-import { fixtureSnapshot, OPTIONS } from './fixtures';
-import type { Snapshot } from '../src/snapshot';
+import { fixtureSnapshot, mergeFixtureDocs, OPTIONS } from './fixtures';
+import { SNAPSHOT_FILES, writeJsonl, type Snapshot } from '../src/snapshot';
+import { parseArgs } from '../cli/args';
+import { runParity, startInProcessApi } from '../cli/parity-command';
 
-/** The fixture without the documents that block an import (what an owner fixes before rehearsal 2). */
+/** The fixture without the documents that block an import (what an owner fixes before rehearsal 2), plus a merged duplicate player. */
 const BLOCKED = new Set([
   'users/bad id!',
   'organizations/org2',
@@ -27,13 +33,16 @@ const BLOCKED = new Set([
 ]);
 const cleanSnapshot = (): Snapshot => {
   const s = fixtureSnapshot();
-  return { ...s, docs: s.docs.filter((d) => !BLOCKED.has(d.path)) };
+  return { ...s, docs: [...s.docs.filter((d) => !BLOCKED.has(d.path)), ...mergeFixtureDocs()] };
 };
 
 let server: RunningServer;
 let api: ApiReader;
 let items: Item[];
 let rejected: Set<string>;
+let rosterAliases: Map<string, string>;
+let client: DocumentSender;
+let tableName: string;
 const snapshot = cleanSnapshot();
 
 beforeAll(async () => {
@@ -41,9 +50,10 @@ beforeAll(async () => {
   expect(validate(result, snapshot.docs).ok).toBe(true);
   items = result.items;
   rejected = new Set(result.rejects.map((r) => r.path));
+  rosterAliases = rosterAliasesFromReport(JSON.parse(JSON.stringify(buildReport(result, snapshot.docs, validate(result, snapshot.docs), OPTIONS.runAt))));
   const endpoint = process.env.DDB_ENDPOINT;
-  const tableName = `cm-parity-${Math.random().toString(36).slice(2, 8)}`;
-  const client = endpoint ? connectDynamo({ endpoint }).client : createFakeDocumentClient();
+  tableName = `cm-parity-${Math.random().toString(36).slice(2, 8)}`;
+  client = endpoint ? connectDynamo({ endpoint }).client : createFakeDocumentClient();
   await ensureTable(client, tableName);
   expect(await loadItems(new Table(client, tableName), items, { execute: true })).toMatchObject({ conflicts: [], failed: [] });
   const runtime = await createLocalRuntime({ client, tableName, issuerUrl: 'http://localhost/__dev', scryptCost: TEST_SCRYPT_COST });
@@ -59,7 +69,7 @@ afterAll(async () => {
 
 describe('parity through the API', () => {
   it('matches the source snapshot', async () => {
-    const result = await checkParity(snapshot.docs, api, { excludePaths: rejected });
+    const result = await checkParity(snapshot.docs, api, { excludePaths: rejected, rosterAliases });
     expect(result.mismatches).toEqual([]);
     expect(result.ok).toBe(true);
     expect(result.tournaments).toBe(2);
@@ -76,7 +86,9 @@ describe('parity through the API', () => {
     for (const c of ['tournament_name', 'match_winner', 'match_scores', 'count_courts', 'standings_wins_losses', 'tournament_http']) expect(checks).toContain(c);
     expect((await checkParity(snapshot.docs, api, { tournaments: ['t2'] })).tournaments).toBe(1);
     // Without the dry-run rejects, the two rejected registrations show up as a count mismatch and as missing rows.
-    expect((await checkParity(snapshot.docs, api)).mismatches.map((m) => m.check)).toEqual(['count_registrations', 'registration_fields', 'registration_fields']);
+    expect((await checkParity(snapshot.docs, api, { rosterAliases })).mismatches.map((m) => m.check)).toEqual(['count_registrations', 'registration_fields', 'registration_fields']);
+    // Without the merge aliases, the merged duplicate's folded row looks missing and its registration looks moved.
+    expect((await checkParity(snapshot.docs, api, { excludePaths: rejected })).mismatches.map((m) => `${m.check}:${m.key}`)).toEqual(['count_players:t2', 'registration_fields:rB', 'player_name:gpB']);
   });
 
   it('catches a corrupted registration, player or court, not only a missing one', async () => {
@@ -87,7 +99,7 @@ describe('parity through the API', () => {
     const docs = snapshot.docs.map((d) =>
       d === reg ? { ...d, data: { ...d.data, playerId: 'someoneElse' } } : d === player ? { ...d, data: { ...d.data, lastName: 'Changed' } } : d === court ? { ...d, data: { ...d.data, name: 'Changed' } } : d,
     );
-    const result = await checkParity(docs, api, { excludePaths: rejected });
+    const result = await checkParity(docs, api, { excludePaths: rejected, rosterAliases });
     expect(result.mismatches.map((m) => m.check).sort()).toEqual(['court_name', 'player_name', 'registration_fields']);
   });
 
@@ -101,6 +113,27 @@ describe('parity through the API', () => {
     const expected = expectedMatches(b as NonNullable<typeof b>);
     expect(expected.get('0')).toMatchObject({ p1: 'r1', p2: 'r2', status: 'completed', winnerId: 'r1' });
     expect(expected.get('1')).toEqual({ p1: 'r3', p2: null });
+  });
+});
+
+describe('in-process parity (--table NAME --endpoint URL)', () => {
+  it('starts the local API runtime over the loaded table and passes', async () => {
+    const inProcess = await startInProcessApi({ tableName, client });
+    try {
+      const result = await checkParity(snapshot.docs, inProcess.reader, { excludePaths: rejected, rosterAliases });
+      expect(result.mismatches).toEqual([]);
+      expect(result.tournaments).toBe(2);
+    } finally {
+      await inProcess.close();
+    }
+  });
+
+  it('refuses a non-local endpoint and a run with neither --api nor --table', async () => {
+    await expect(startInProcessApi({ tableName: 't', endpoint: 'https://dynamodb.eu-west-1.amazonaws.com' })).rejects.toThrow('DynamoDB Local');
+    await expect(startInProcessApi({ tableName: 't' })).rejects.toThrow('--endpoint is required');
+    const dir = await mkdtemp(path.join(tmpdir(), 'cm-parity-'));
+    await writeJsonl(path.join(dir, SNAPSHOT_FILES.docs), []);
+    await expect(runParity(parseArgs(['parity', '--snapshot', dir]))).rejects.toThrow('--table NAME --endpoint URL');
   });
 });
 

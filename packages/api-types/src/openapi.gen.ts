@@ -11675,6 +11675,7 @@ export interface operations {
         parameters: {
             query?: {
                 levelId?: components["parameters"]["LevelIdQuery"];
+                /** @description pool: pool-stage matches only (the ranking that decides advancement). elimination: elimination-stage matches only, one table. Omitted: every stage of the scope. A pool category then keeps one table per pool, each participant in its pool, ranked by pool results, while the row totals count every finished match of the scope; elimination groups are never pool tables. */
                 phase?: components["schemas"]["PoolPhase"];
                 rankingPreset?: components["schemas"]["RankingPresetId"];
             };

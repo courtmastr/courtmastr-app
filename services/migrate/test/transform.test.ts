@@ -201,7 +201,7 @@ describe('brackets and match state', () => {
   it('maps corrections with legacy before/after fields and rejects orphans', () => {
     const corr = result.items.find((i) => i.type === 'Correction');
     expect(JSON.stringify(corr)).toContain('"winnerId":"r2"');
-    expect(rejectOf('tournaments/t1/categories/c1/match_scores/42')).toBe('orphan_match_score');
+    expect(rejectOf('tournaments/t1/categories/c1/match_scores/42')).toBe('orphan_match_score_empty');
     expect(rejectOf('tournaments/t1/categories/c1/match_scores/42/corrections/c9')).toBe('orphan');
     expect(rejectOf('tournaments/t1/match_scores/5/corrections/x1')).toBe('orphan');
   });

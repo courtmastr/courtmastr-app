@@ -244,3 +244,20 @@ export const fixtureStorage = (): StorageObject[] => [
 ];
 
 export const fixtureSnapshot = (): Snapshot => ({ docs: fixtureDocs(), auth: fixtureAuth(), storage: fixtureStorage() });
+
+/**
+ * The rehearsal's duplicate global players (synthetic): gpA and gpB share one email and one name once case, spacing
+ * and diacritics are folded, neither has a user or an org. The email index points at gpA and a registration names
+ * gpA's row; gpB has its own row in the same tournament (t2), and a team registration names gpB's row as partner.
+ */
+export const mergeFixtureDocs = (): SourceDoc[] => [
+  doc('players/gpA', { firstName: 'Zoë', lastName: 'Quinn', email: 'zoe.q@example.test', skillLevel: 4, stats: { overall: { wins: 3, losses: 1, gamesPlayed: 4, tournamentsPlayed: 1 } }, createdAt: '2026-04-02T00:00:00.000Z' }),
+  doc('players/gpB', { firstName: ' zoe', lastName: 'QUINN ', email: 'Zoe.Q@Example.test', skillLevel: 3, createdAt: '2026-04-01T00:00:00.000Z' }),
+  doc('playerEmailIndex/zoe.q%40example.test', { playerId: 'gpA' }),
+  doc('tournaments/t2/categories/cx', { name: 'Mixed', type: 'doubles', format: 'single_elimination', status: 'registration' }),
+  doc('tournaments/t2/players/gpA', { firstName: 'Zoë', lastName: 'Quinn', email: 'zoe.q@example.test', globalPlayerId: 'gpA' }),
+  doc('tournaments/t2/players/gpB', { firstName: 'Zoe', lastName: 'Quinn', email: 'zoe.q@example.test', globalPlayerId: 'gpB' }),
+  doc('tournaments/t2/players/pOther', { firstName: 'Oli', lastName: 'Other' }),
+  doc('tournaments/t2/registrations/rA', { categoryId: 'cx', playerId: 'gpA', participantType: 'player', status: 'approved' }),
+  doc('tournaments/t2/registrations/rB', { categoryId: 'cx', playerId: 'pOther', partnerPlayerId: 'gpB', participantType: 'team', teamName: 'Oli & Zoe', status: 'approved', isCheckedIn: true, checkedInAt: '2026-05-09T15:00:00.000Z', participantPresence: { pOther: true, gpB: true } }),
+];

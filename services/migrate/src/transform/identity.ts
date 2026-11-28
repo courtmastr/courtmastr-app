@@ -242,8 +242,138 @@ export const transformOrgs = (index: SourceIndex, userIds: ReadonlySet<string>, 
 
 const IDENTITY = new Set(['active', 'merged', 'pending_merge']);
 
+/** Reference counts moved from a merged duplicate to its survivor (reported per merge). */
+export interface RepointCounts {
+  tournamentPlayers: number;
+  tournamentPlayersMerged: number;
+  registrations: number;
+  mergeRequests: number;
+  mergedIntoPointers: number;
+  emailIndex: number;
+}
+
+/** One duplicate global player folded into the survivor (same normalised email and name, not two users). */
+export interface PlayerMerge {
+  readonly survivorId: string;
+  readonly loserId: string;
+  /** Masked (`maskEmail`): the report may be shared. */
+  readonly email?: string;
+  /** Fields where the two docs disagreed; the survivor's value is kept. */
+  readonly differs: string[];
+  readonly repointed: RepointCounts;
+  /** Tournament player rows of the loser folded into the survivor's row in the same tournament. */
+  readonly tournamentRows: { tournamentId: string; loserRowId: string; survivorRowId: string }[];
+}
+
+/** Loser global player id -> its merge (internal lookup; the report shows the `mergedPlayers` list). */
+export const playerMerges = (state: TransformState): Map<string, PlayerMerge> => state.section('playerAliases', () => new Map<string, PlayerMerge>());
+
+/** `<tournamentId>/<loser row id>` -> the survivor's row in that tournament (internal lookup). */
+export const rosterAliases = (state: TransformState): Map<string, { survivorRowId: string; merge: PlayerMerge }> =>
+  state.section('rosterAliases', () => new Map<string, { survivorRowId: string; merge: PlayerMerge }>());
+
+/** First and last name with case, whitespace and diacritics folded. */
+export const normalizedName = (first: unknown, last: unknown): string =>
+  `${str(first) ?? ''} ${str(last) ?? ''}`
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+interface MergeCandidate {
+  readonly id: string;
+  readonly name: string;
+  readonly userId?: string;
+  readonly createdAt: string;
+  readonly skillLevel?: number;
+  readonly stats: string;
+}
+
+/**
+ * Duplicate global players sharing a normalised email: the survivor is the doc linked to a user, then the one the
+ * legacy email index points at, then the one with more registration references, then the earliest createdAt, then
+ * the smallest id. A duplicate with the same normalised name that is not linked to a different user merges into it;
+ * any other duplicate keeps the blocking email_collision. Returns the claim owner per email.
+ */
+const planPlayerMerges = (index: SourceIndex, state: TransformState): Map<string, string> => {
+  const registrationRefs = new Map<string, number>();
+  for (const t of index.tournaments.values()) {
+    const rowGlobal = new Map(t.players.map((d) => [d.path.split('/')[3], isValidId(d.data?.globalPlayerId) ? d.data?.globalPlayerId : undefined]));
+    for (const r of t.registrations) {
+      for (const p of [str(r.data?.playerId), str(r.data?.partnerPlayerId)]) {
+        if (!p) continue;
+        // Legacy rows share the global player's id (tournaments/{t}/players/{globalPlayerId}).
+        const global = rowGlobal.get(p) ?? p;
+        registrationRefs.set(global, (registrationRefs.get(global) ?? 0) + 1);
+      }
+    }
+  }
+  const indexed = new Map<string, string | undefined>();
+  for (const d of index.playerEmailIndex) indexed.set(normalizeEmail(decodeURIComponent(d.path.split('/')[1])), str(d.data?.playerId));
+  const groups = new Map<string, MergeCandidate[]>();
+  for (const doc of index.globalPlayers) {
+    const id = doc.path.split('/')[1];
+    const data = doc.data;
+    if (!data || !isValidId(id) || str(data.identityStatus) === 'merged') continue;
+    const email = str(data.email) ?? str(data.emailNormalized);
+    const normalized = email ? normalizeEmail(email) : undefined;
+    if (!normalized || !isClaimableEmail(normalized)) continue;
+    const group = groups.get(normalized) ?? [];
+    group.push({
+      id,
+      name: normalizedName(data.firstName, data.lastName),
+      userId: isValidId(data.userId) ? data.userId : undefined,
+      createdAt: createdAtOf(doc, state),
+      skillLevel: num(data.skillLevel),
+      stats: JSON.stringify(record_(data.stats) ?? null),
+    });
+    groups.set(normalized, group);
+  }
+  const merges = playerMerges(state);
+  const owners = new Map<string, string>();
+  for (const [email, group] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    if (group.length < 2) continue;
+    const target = indexed.get(email);
+    group.sort(
+      (a, b) =>
+        Number(Boolean(b.userId)) - Number(Boolean(a.userId)) ||
+        Number(target === b.id) - Number(target === a.id) ||
+        (registrationRefs.get(b.id) ?? 0) - (registrationRefs.get(a.id) ?? 0) ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
+    const survivor = group[0];
+    owners.set(email, survivor.id);
+    for (const other of group.slice(1)) {
+      const sameName = other.name !== '' && other.name === survivor.name;
+      const twoUsers = Boolean(other.userId && survivor.userId && other.userId !== survivor.userId);
+      if (!sameName || twoUsers) continue;
+      const differs = [
+        ...(other.skillLevel !== survivor.skillLevel ? ['skillLevel'] : []),
+        ...(other.stats !== survivor.stats ? ['stats'] : []),
+      ];
+      merges.set(other.id, {
+        survivorId: survivor.id,
+        loserId: other.id,
+        ...(maskEmail(email) ? { email: maskEmail(email) } : {}),
+        differs,
+        repointed: { tournamentPlayers: 0, tournamentPlayersMerged: 0, registrations: 0, mergeRequests: 0, mergedIntoPointers: 0, emailIndex: 0 },
+        tournamentRows: [],
+      });
+    }
+  }
+  if (merges.size > 0) state.section('mergedPlayers', () => [...merges.values()]);
+  return owners;
+};
+
+/** The survivor id for a merged duplicate, the id itself otherwise. */
+export const survivorOf = (state: TransformState, id: string): string => playerMerges(state).get(id)?.survivorId ?? id;
+
 export const transformGlobalPlayers = (index: SourceIndex, userIds: ReadonlySet<string>, state: TransformState): Set<string> => {
   const claims = emailClaims(state);
+  const owners = planPlayerMerges(index, state);
+  const merges = playerMerges(state);
   const ids = new Set<string>();
   const sorted = [...index.globalPlayers].sort((a, b) => a.path.localeCompare(b.path));
   // Active identities claim first, so a merged duplicate never takes an email from the identity it merged into.
@@ -259,18 +389,27 @@ export const transformGlobalPlayers = (index: SourceIndex, userIds: ReadonlySet<
     const updatedAt = updatedAtOf(doc, createdAt);
     const email = str(data.email) ?? str(data.emailNormalized);
     const normalized = email ? normalizeEmail(email) : undefined;
-    const identityStatus = (IDENTITY.has(String(data.identityStatus)) ? data.identityStatus : 'active') as GlobalPlayerRecord['identityStatus'];
+    const merge = merges.get(id);
+    // A merged duplicate becomes a merged identity of its survivor (the shape the legacy merge flow left behind).
+    const identityStatus = merge ? 'merged' : ((IDENTITY.has(String(data.identityStatus)) ? data.identityStatus : 'active') as GlobalPlayerRecord['identityStatus']);
     let claim: string | undefined;
     if (normalized && identityStatus !== 'merged') {
+      const owner = owners.get(normalized);
       if (!isClaimableEmail(normalized)) state.warn('unclaimable_email', `player ${id} email ${maskEmail(normalized)} cannot be a claim key`, doc.path);
-      else if (claims.has(normalized)) {
+      else if (owner && owner !== id) {
+        state.reject(doc.path, 'EmailClaim', 'email_collision', `${maskEmail(normalized)} is used by players ${owner} and ${id}`);
+      } else if (claims.has(normalized)) {
         state.reject(doc.path, 'EmailClaim', 'email_collision', `${maskEmail(normalized)} is used by players ${claims.get(normalized)} and ${id}`);
       } else {
         claims.set(normalized, id);
         claim = normalized;
       }
     }
-    const userId = isValidId(data.userId) ? data.userId : undefined;
+    // A merged duplicate gives up its user link: the survivor holds it (the gate allows only the same user).
+    const userId = merge ? undefined : isValidId(data.userId) ? data.userId : undefined;
+    const legacyMergedInto = isValidId(data.mergedIntoPlayerId) ? data.mergedIntoPlayerId : undefined;
+    const pointed = legacyMergedInto ? merges.get(legacyMergedInto) : undefined;
+    if (pointed) pointed.repointed.mergedIntoPointers += 1;
     const record: GlobalPlayerRecord = defined({
       id,
       firstName: str(data.firstName) ?? '',
@@ -280,7 +419,7 @@ export const transformGlobalPlayers = (index: SourceIndex, userIds: ReadonlySet<
       isActive: data.isActive !== false,
       isVerified: data.isVerified === true,
       identityStatus,
-      mergedIntoPlayerId: isValidId(data.mergedIntoPlayerId) ? data.mergedIntoPlayerId : null,
+      mergedIntoPlayerId: merge ? merge.survivorId : legacyMergedInto ? survivorOf(state, legacyMergedInto) : null,
       emailClaim: claim,
       createdBy: str(data.createdBy) ?? MIGRATION_ACTOR,
       ver: 1,
@@ -300,10 +439,16 @@ export const transformGlobalPlayers = (index: SourceIndex, userIds: ReadonlySet<
       state.add({ ...keys.userPlayerLink(userId, id), type: 'UserPlayerLink', userId, playerId: id, linkedAt: updatedAt }, doc.path);
     }
     ids.add(id);
-    if (state.outcomes.get(doc.path) !== 'rejected') state.mark(doc.path, 'mapped');
+    if (state.outcomes.get(doc.path) !== 'rejected') state.mark(doc.path, merge ? 'merged' : 'mapped');
   }
-  const divergent = index.playerEmailIndex.filter((d) => claims.get(normalizeEmail(decodeURIComponent(d.path.split('/')[1]))) !== str(d.data?.playerId)).length;
-  for (const d of index.playerEmailIndex) state.mark(d.path, 'rebuilt');
+  let divergent = 0;
+  for (const d of index.playerEmailIndex) {
+    const target = str(d.data?.playerId);
+    const merge = target ? merges.get(target) : undefined;
+    if (merge) merge.repointed.emailIndex += 1;
+    if (claims.get(normalizeEmail(decodeURIComponent(d.path.split('/')[1]))) !== (target ? survivorOf(state, target) : target)) divergent += 1;
+    state.mark(d.path, 'rebuilt');
+  }
   state.section('playerEmailIndex', () => ({ legacyEntries: index.playerEmailIndex.length, rebuiltClaims: claims.size, divergent }));
   return ids;
 };
@@ -332,12 +477,18 @@ export const transformMergeRequests = (index: SourceIndex, state: TransformState
       state.reject(doc.path, 'MergeRequest', 'invalid_id', 'id, sourcePlayerId, targetPlayerId and requestedBy must be ids');
       continue;
     }
+    // A request between a merged pair keeps its ids (history); any other side moves to the survivor.
+    const [from, to] = [survivorOf(state, source as string), survivorOf(state, target as string)];
+    const repoint = from !== to;
+    for (const [before, after] of [[source, from], [target, to]] as const) {
+      if (repoint && before !== after) (playerMerges(state).get(before as string) as PlayerMerge).repointed.mergeRequests += 1;
+    }
     const createdAt = createdAtOf(doc, state);
     const status = MERGE_STATUSES.has(String(data.status)) ? (data.status as MergeRequestRecord['status']) : 'pending';
     const record: MergeRequestRecord = defined({
       id,
-      sourcePlayerId: source as string,
-      targetPlayerId: target as string,
+      sourcePlayerId: repoint ? from : (source as string),
+      targetPlayerId: repoint ? to : (target as string),
       requestedBy: requestedBy as string,
       requestedByRole: (MERGE_ROLES.has(String(data.requestedByRole)) ? data.requestedByRole : 'player') as MergeRequestRecord['requestedByRole'],
       status,

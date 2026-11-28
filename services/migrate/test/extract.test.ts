@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectionPattern, extractSnapshot, listEmulatorAuthAccounts, listStorageObjects, readAuthExport, walkFirestore } from '../src/extract';
-import { emulatorToken, FirestoreRest, FirestoreRestError, type FetchLike } from '../src/firestore/rest';
+import { emulatorToken, FirestoreRest, FirestoreRestError, isTransientNetworkError, type FetchLike } from '../src/firestore/rest';
 import { decodeFields, decodeValue, encodeFields, encodeValue, isoFromTimestamp } from '../src/firestore/values';
 import { docId, parentDocPath, readJsonl, readSnapshot, SNAPSHOT_FILES, writeJsonl } from '../src/snapshot';
 
@@ -76,6 +76,133 @@ describe('Firestore REST client and walk', () => {
   });
 });
 
+/** A collection of several hundred docs (some with subcollections), like the production ones that broke the walk. */
+const bigDocs = (): Record<string, Record<string, unknown> | null> => {
+  const docs: Record<string, Record<string, unknown> | null> = { 'users/u1': { n: 1 } };
+  for (let i = 0; i < 450; i += 1) {
+    const id = `r${String(i).padStart(3, '0')}`;
+    docs[`tournaments/t1/registrations/${id}`] = { i };
+    if (i % 50 === 0) docs[`tournaments/t1/registrations/${id}/notes/n1`] = { i };
+  }
+  docs['tournaments/t1'] = { name: 'T1' };
+  docs['tournaments/t2'] = null;
+  docs['tournaments/t2/courts/c1'] = { name: 'Court 1' };
+  return docs;
+};
+
+/** Wraps a fetch: counts calls in flight and answers after a delay that differs per URL, so completions interleave. */
+const tracked = (inner: FetchLike): { fetch: FetchLike; peak: () => number; calls: () => number } => {
+  let inFlight = 0;
+  let peak = 0;
+  let calls = 0;
+  return {
+    fetch: async (url, init) => {
+      inFlight += 1;
+      calls += 1;
+      peak = Math.max(peak, inFlight);
+      try {
+        const delay = [...url].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7) % 4;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        return await inner(url, init);
+      } finally {
+        inFlight -= 1;
+      }
+    },
+    peak: () => peak,
+    calls: () => calls,
+  };
+};
+
+/** The reference order: one call at a time, collections in queue order, documents in listing order. */
+const sequentialWalk = async (client: FirestoreRest): Promise<string[]> => {
+  const out: string[] = [];
+  const queue = await client.listCollectionIds();
+  while (queue.length > 0) {
+    const collectionPath = queue.shift() as string;
+    for await (const doc of client.listDocuments(collectionPath)) {
+      out.push(doc.path);
+      queue.push(...(await client.listCollectionIds(doc.path)).map((c) => `${doc.path}/${c}`));
+    }
+  }
+  return out;
+};
+
+describe('bounded walk', () => {
+  it('never has more than `concurrency` REST calls in flight, however large a collection is', async () => {
+    for (const concurrency of [1, 3, 8]) {
+      const net = tracked(fakeFirestore(bigDocs()));
+      const client = new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, fetch: net.fetch, pageSize: 100 });
+      let n = 0;
+      for await (const _doc of walkFirestore(client, { concurrency })) n += 1;
+      expect(n).toBe(Object.keys(bigDocs()).length);
+      // 450 registrations means 450 listCollectionIds calls: the old walk started them all at once.
+      expect(net.calls()).toBeGreaterThan(450);
+      expect(net.peak()).toBeLessThanOrEqual(concurrency);
+      if (concurrency > 1) expect(net.peak()).toBeGreaterThan(1);
+    }
+  });
+
+  it('yields every document exactly once, in the same deterministic order as a sequential walk', async () => {
+    const reference = await sequentialWalk(new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, fetch: fakeFirestore(bigDocs()) }));
+    expect([...reference].sort()).toEqual(Object.keys(bigDocs()).sort());
+    for (const concurrency of [1, 4, 16]) {
+      const client = new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, fetch: tracked(fakeFirestore(bigDocs())).fetch });
+      const seen: string[] = [];
+      for await (const doc of walkFirestore(client, { concurrency })) seen.push(doc.path);
+      expect(seen).toEqual(reference);
+    }
+  });
+});
+
+describe('REST retry', () => {
+  const transient = (): Error => new TypeError('fetch failed', { cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) });
+
+  it('retries reads after a connect timeout, ECONNRESET, 429 or 503, with a bound', async () => {
+    const inner = fakeFirestore(DOCS);
+    const failures: (Error | number)[] = [transient(), Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }), 429, 503];
+    let calls = 0;
+    const flaky: FetchLike = async (url, init) => {
+      calls += 1;
+      const failure = failures.shift();
+      if (failure instanceof Error) throw failure;
+      if (typeof failure === 'number') return { ok: false, status: failure, text: async () => 'busy' };
+      return inner(url, init);
+    };
+    const client = new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, fetch: flaky, retryBaseDelayMs: 1 });
+    expect((await client.getDocument('users/u1'))?.data).toEqual({ email: 'a@example.test', n: 1 });
+    expect(calls).toBe(5);
+
+    // Always failing: the default bound is 4 retries (5 attempts), then the last error surfaces.
+    let attempts = 0;
+    const down = new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, retryBaseDelayMs: 1, fetch: async () => { attempts += 1; throw transient(); } });
+    await expect(down.listCollectionIds()).rejects.toThrow('fetch failed');
+    expect(attempts).toBe(5);
+    let unavailable = 0;
+    const busy = new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, retryBaseDelayMs: 1, maxRetries: 2, fetch: async () => { unavailable += 1; return { ok: false, status: 503, text: async () => '' }; } });
+    await expect(busy.getDocument('users/u1')).rejects.toMatchObject({ status: 503 });
+    expect(unavailable).toBe(3);
+  });
+
+  it('does not retry a permanent error, an unknown network error or a commit', async () => {
+    let calls = 0;
+    const counting = (status: number): FetchLike => async () => {
+      calls += 1;
+      return { ok: false, status, text: async () => '' };
+    };
+    await expect(new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, retryBaseDelayMs: 1, fetch: counting(403) }).getDocument('users/u1')).rejects.toMatchObject({ status: 403 });
+    expect(calls).toBe(1);
+    calls = 0;
+    await expect(new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, retryBaseDelayMs: 1, fetch: counting(503) }).commit([{ delete: 'x' }])).rejects.toMatchObject({ status: 503 });
+    expect(calls).toBe(1);
+    calls = 0;
+    const bad = new FirestoreRest({ host: 'http://fs', projectId: 'demo', token: emulatorToken, retryBaseDelayMs: 1, fetch: async () => { calls += 1; throw new TypeError('Invalid URL'); } });
+    await expect(bad.getDocument('users/u1')).rejects.toThrow('Invalid URL');
+    expect(calls).toBe(1);
+    expect(isTransientNetworkError(transient())).toBe(true);
+    expect(isTransientNetworkError(new Error('nope'))).toBe(false);
+  });
+});
+
 describe('value codec', () => {
   it('decodes every REST value kind', () => {
     expect(
@@ -123,12 +250,12 @@ describe('auth and storage listing', () => {
     let i = 0;
     const accounts = await listEmulatorAuthAccounts({ emulatorHost: 'http://auth/', projectId: 'demo', fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(pages[i++]) }) });
     expect(accounts).toEqual([
-      { localId: 'u1', email: 'a@example.test', emailVerified: true, displayName: 'A', createdAt: '1', lastLoginAt: '2', providerUserInfo: [{ providerId: 'password', email: 'a@example.test' }] },
+      { localId: 'u1', email: 'a@example.test', emailVerified: true, displayName: 'A', createdAt: '1', lastLoginAt: '2', hasPassword: true, providerUserInfo: [{ providerId: 'password', email: 'a@example.test' }] },
       { localId: 'u2', phoneNumber: '+1555', disabled: true, providerUserInfo: [] },
     ]);
     expect(JSON.stringify(accounts)).not.toContain('SECRET');
     await expect(listEmulatorAuthAccounts({ emulatorHost: 'http://auth', projectId: 'demo', fetch: async () => ({ ok: false, status: 501, text: async () => '' }) })).rejects.toThrow('HTTP 501');
-    expect(readAuthExport(JSON.stringify({ users: [{ localId: 'u3', passwordHash: 'X' }] }))).toEqual([{ localId: 'u3', providerUserInfo: [] }]);
+    expect(readAuthExport(JSON.stringify({ users: [{ localId: 'u3', passwordHash: 'X' }] }))).toEqual([{ localId: 'u3', hasPassword: true, providerUserInfo: [] }]);
     expect(readAuthExport('{}')).toEqual([]);
     const claims = readAuthExport(JSON.stringify({ users: [{ localId: 'a', customAttributes: '{"admin":true,"x":1}' }, { localId: 'b', customAttributes: '{"role":"organizer"}' }, { localId: 'c', customAttributes: 'not json' }] }));
     expect(claims.map((a) => a.claimRole)).toEqual(['admin', 'organizer', undefined]);

@@ -7987,6 +7987,9 @@ paths:
       - $ref: '#/components/parameters/LevelIdQuery'
       - name: phase
         in: query
+        description: 'pool: pool-stage matches only (the ranking that decides advancement). elimination: elimination-stage matches only, one
+          table. Omitted: every stage of the scope. A pool category then keeps one table per pool, each participant in its pool, ranked by
+          pool results, while the row totals count every finished match of the scope; elimination groups are never pool tables.'
         schema:
           $ref: '#/components/schemas/PoolPhase'
       - name: rankingPreset

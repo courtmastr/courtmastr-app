@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import type { SourceData, SourceDoc } from '../snapshot';
 import { transformBrackets } from './brackets';
 import { bool, createdAtOf, dataOf, defined, idString, isValidId, iso, num, plain, record, str, updatedAtOf, type TransformState } from './common';
-import { roleReport, sponsorsOf, urlRewrites } from './identity';
+import { playerMerges, rosterAliases, roleReport, sponsorsOf, urlRewrites } from './identity';
 import { rewriteAssetUrl } from '../storage';
 import type { SourceIndex, TournamentSource } from './source-index';
 import { transformVolunteerAccess } from './volunteer';
@@ -34,6 +34,10 @@ const STATE_FOR_STATUS: Record<string, string> = { draft: 'DRAFT', registration:
 const REGISTRATION_STATUSES = new Set(['pending', 'approved', 'rejected', 'withdrawn', 'checked_in', 'no_show']);
 const COURT_STATUSES = new Set(['available', 'in_use', 'maintenance']);
 const CHECKIN_SOURCES = new Set(['admin', 'kiosk', 'volunteer']);
+/** The SPA's "All Divisions" placeholder category of a TBD schedule row. */
+export const TBD_ALL_CATEGORIES = '__all__';
+const DAY_MS = 86_400_000;
+export const DEFAULT_STALE_SCORE_EVENT_DAYS = 7;
 
 /** Level items are pure builders on LevelRepository; no table is touched. */
 const levelBuilders = new LevelRepository(new Table({ send: async () => Promise.reject(new Error('the ETL never queries')) }, 'etl'));
@@ -217,8 +221,12 @@ const transformLevels = (t: TournamentSource, categoryId: string, state: Transfo
   }
 };
 
+const globalIdOf = (doc: SourceDoc): string | undefined => (isValidId(doc.data?.globalPlayerId) ? doc.data?.globalPlayerId : undefined);
+
 const transformPlayers = (t: TournamentSource, state: TransformState): Set<string> => {
   const ids = new Set<string>();
+  const merges = playerMerges(state);
+  const aliases = rosterAliases(state);
   for (const doc of t.players) {
     const id = doc.path.split('/')[3];
     if (!isValidId(id)) {
@@ -226,6 +234,23 @@ const transformPlayers = (t: TournamentSource, state: TransformState): Set<strin
       continue;
     }
     const data = dataOf(doc);
+    const sourceGlobalId = globalIdOf(doc);
+    const merge = sourceGlobalId ? merges.get(sourceGlobalId) : undefined;
+    if (merge) {
+      // One person, one row per tournament: the loser's row folds into the survivor's row when there is one.
+      const survivorRow = t.players
+        .filter((d) => d !== doc && d.data !== null && globalIdOf(d) === merge.survivorId && isValidId(d.path.split('/')[3]))
+        .map((d) => d.path.split('/')[3])
+        .sort()[0];
+      if (survivorRow) {
+        aliases.set(`${t.id}/${id}`, { survivorRowId: survivorRow, merge });
+        merge.tournamentRows.push({ tournamentId: t.id, loserRowId: id, survivorRowId: survivorRow });
+        merge.repointed.tournamentPlayersMerged += 1;
+        state.mark(doc.path, 'merged');
+        continue;
+      }
+      merge.repointed.tournamentPlayers += 1;
+    }
     const createdAt = createdAtOf(doc, state);
     const userId = isValidId(data.userId) ? data.userId : undefined;
     const rec: TournamentPlayerRecord = defined({
@@ -234,7 +259,7 @@ const transformPlayers = (t: TournamentSource, state: TransformState): Set<strin
       firstName: str(data.firstName) ?? '',
       lastName: str(data.lastName) ?? '',
       skillLevel: num(data.skillLevel),
-      globalPlayerId: isValidId(data.globalPlayerId) ? data.globalPlayerId : undefined,
+      globalPlayerId: merge ? merge.survivorId : sourceGlobalId,
       userId,
       createdAt,
       updatedAt: updatedAtOf(doc, createdAt),
@@ -257,6 +282,7 @@ interface RegistrationOutput {
 
 const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<string>, players: ReadonlySet<string>, timezone: string, state: TransformState): RegistrationOutput => {
   const ids = new Set<string>();
+  const aliases = rosterAliases(state);
   for (const doc of t.registrations) {
     const id = doc.path.split('/')[3];
     if (!isValidId(id)) {
@@ -265,8 +291,16 @@ const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<str
     }
     const data = dataOf(doc);
     const categoryId = str(data.categoryId);
-    const playerId = str(data.playerId);
-    const partnerPlayerId = str(data.partnerPlayerId);
+    // Rows of a merged duplicate point at the survivor's row in this tournament.
+    const renamed = new Map<string, string>();
+    const aliased = (value: string | undefined): string | undefined => {
+      const alias = value ? aliases.get(`${t.id}/${value}`) : undefined;
+      if (!value || !alias) return value;
+      renamed.set(alias.survivorRowId, value);
+      return alias.survivorRowId;
+    };
+    const playerId = aliased(str(data.playerId));
+    const partnerPlayerId = aliased(str(data.partnerPlayerId));
     if (!categoryId || !categories.has(categoryId)) {
       state.reject(doc.path, 'Registration', 'unknown_category', `category ${categoryId ?? '(missing)'} was not imported`);
       continue;
@@ -279,6 +313,14 @@ const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<str
     if (missing.length > 0) {
       state.reject(doc.path, 'Registration', 'unknown_player', `players ${missing.join(', ')} are not on the tournament roster`);
       continue;
+    }
+    if (partnerPlayerId !== undefined && partnerPlayerId === playerId) {
+      state.reject(doc.path, 'Registration', 'merged_players_paired', `players ${[...renamed.values()].join(', ')} merge into ${playerId} and are paired in this registration`);
+      continue;
+    }
+    for (const before of renamed.values()) {
+      const alias = aliases.get(`${t.id}/${before}`);
+      if (alias) alias.merge.repointed.registrations += 1;
     }
     const createdAt = createdAtOf(doc, state);
     const registeredAt = iso(data.registeredAt) ?? createdAt;
@@ -309,7 +351,7 @@ const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<str
     for (const p of [playerId, partnerPlayerId].filter((x): x is string => Boolean(x))) {
       state.add({ ...keys.regLink(t.id, id, p), ...gsiKeys.regLinkByPlayer(p, registeredAt, t.id, id), type: 'RegLink', tournamentId: t.id, registrationId: id, playerId: p, categoryId }, doc.path);
     }
-    for (const item of checkInItems(t.id, rec, data, legacyStatus, timezone, doc, state)) state.add(item, doc.path);
+    for (const item of checkInItems(t.id, rec, data, legacyStatus, timezone, doc, state, renamed)) state.add(item, doc.path);
     state.mark(doc.path, 'mapped');
     ids.add(id);
   }
@@ -317,12 +359,22 @@ const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<str
 };
 
 /** dailyCheckIns.<day> (and the pre-daily fast path isCheckedIn/participantPresence) -> CHECKIN#<day>#r items. */
-const checkInItems = (tournamentId: string, reg: RegistrationRecord, data: SourceData, legacyStatus: string, timezone: string, doc: SourceDoc, state: TransformState): Item[] => {
+const checkInItems = (
+  tournamentId: string,
+  reg: RegistrationRecord,
+  data: SourceData,
+  legacyStatus: string,
+  timezone: string,
+  doc: SourceDoc,
+  state: TransformState,
+  renamed: ReadonlyMap<string, string>,
+): Item[] => {
   const players = [reg.playerId, reg.partnerPlayerId].filter((p): p is string => Boolean(p));
   const out: Item[] = [];
   const item = (day: string, presenceIn: Record<string, unknown> | undefined, source: unknown, checkedInAt: string): Item => {
     const presence: Record<string, boolean> = {};
-    for (const p of players) presence[p] = presenceIn ? presenceIn[p] === true : true;
+    // Legacy presence is keyed by the source row id, which a player merge may have renamed.
+    for (const p of players) presence[p] = presenceIn ? presenceIn[p] === true || presenceIn[renamed.get(p) ?? p] === true : true;
     return {
       ...keys.checkIn(tournamentId, day, reg.id),
       type: 'CheckIn',
@@ -481,7 +533,11 @@ const transformFeeds = (t: TournamentSource, categories: ReadonlySet<string>, st
   for (const doc of t.tbd) {
     const id = doc.path.split('/')[3];
     const data = dataOf(doc);
-    if (!isValidId(id) || !categories.has(String(data.categoryId))) {
+    // `__all__` is the SPA's "All Divisions" row (PublicPagePanel); the target keeps it as is and the projector
+    // publishes it unchanged, so it maps like a category row.
+    const allCategories = data.categoryId === TBD_ALL_CATEGORIES;
+    if (allCategories && isValidId(id)) state.section<{ entries: number }>('tbdAllCategories', () => ({ entries: 0 })).entries += 1;
+    if (!isValidId(id) || (!allCategories && !categories.has(String(data.categoryId)))) {
       state.reject(doc.path, 'TbdEntry', isValidId(id) ? 'unknown_category' : 'invalid_id', `${id} / category ${String(data.categoryId)}`);
       continue;
     }
@@ -522,6 +578,22 @@ export const subtreeDocs = (t: TournamentSource): SourceDoc[] => [
   ...t.pendingScoreEvents,
   ...[...t.brackets.values()].flatMap((b) => [...Object.values(b.tables).flat(), ...b.matchScores, ...[...b.corrections.values()].flat()]),
 ];
+
+/**
+ * Legacy publicSnapshot {pushedAt, pushedBy, storageUrl} -> {pushedAt, pushedBy, version}. The storageUrl names the
+ * legacy JSON in Firebase Storage and is dropped (the projector regenerates the public files). Legacy pushes carry no
+ * version; a published tournament gets version 1, because the projector rebuilds snapshot.json only when
+ * publicSnapshot.version goes up from the old image (absent = 0).
+ */
+const publicSnapshotOf = (snapshot: Record<string, unknown> | undefined, updatedAt: string, state: TransformState): Item | undefined => {
+  if (!snapshot) return undefined;
+  const report = state.section<{ published: number; storageUrlsDropped: number }>('publicSnapshots', () => ({ published: 0, storageUrlsDropped: 0 }));
+  if (str(snapshot.storageUrl)) report.storageUrlsDropped += 1;
+  const version = num(snapshot.version);
+  if (!iso(snapshot.pushedAt) && !str(snapshot.storageUrl) && version === undefined) return undefined;
+  report.published += 1;
+  return { pushedAt: iso(snapshot.pushedAt) ?? updatedAt, pushedBy: str(snapshot.pushedBy) ?? 'migration', version: version !== undefined && version >= 1 ? version : 1 };
+};
 
 export interface TournamentSummary {
   readonly id: string;
@@ -604,7 +676,7 @@ export const transformTournament = (t: TournamentSource, index: SourceIndex, use
     archivedAt: iso(data.archivedAt),
     tournamentLogo: logo && rewritten ? defined({ url: rewritten.url, storagePath: rewritten.key ?? str(logo.storagePath), uploadedAt: iso(logo.uploadedAt) }) : data.tournamentLogo === null ? null : undefined,
     sponsors: sponsorsOf(state, data.sponsors, doc.path),
-    publicSnapshot: snapshot && iso(snapshot.pushedAt) ? defined({ pushedAt: iso(snapshot.pushedAt), pushedBy: str(snapshot.pushedBy) ?? 'migration', version: num(snapshot.version) }) : undefined,
+    publicSnapshot: publicSnapshotOf(snapshot, updatedAt, state),
     statsState: data.statsProcessed === true ? 'done' : undefined,
     organizerCount: organizerIds.size,
     ownerCount: createdBy ? 1 : 0,
@@ -635,8 +707,19 @@ export const transformTournament = (t: TournamentSource, index: SourceIndex, use
   const { matchStates } = transformBrackets(t, registrations, categories, createdAt, state);
   transformCourts(t, matchStates, state);
   transformFeeds(t, categories, state);
-  // pending_score_events must be empty at the freeze (DDB 10.1); the validator blocks when it is not.
-  for (const d of t.pendingScoreEvents) state.reject(d.path, 'PendingScoreEvent', 'pending_score_event', 'the queue must be drained before the freeze');
+  // pending_score_events must be empty at the freeze (DDB 10.1); the validator blocks when it is not. An event that
+  // failed (processingError), never completed and is older than the stale age is dead: reported, not blocking.
+  const staleDays = state.options.staleScoreEventDays ?? DEFAULT_STALE_SCORE_EVENT_DAYS;
+  const runAtMs = Date.parse(state.options.runAt);
+  for (const d of t.pendingScoreEvents) {
+    const data = dataOf(d);
+    const status = str(data.status) ?? '(missing)';
+    const ageDays = (runAtMs - Date.parse(createdAtOf(d, state))) / DAY_MS;
+    const failed = data.processingError !== undefined && data.processingError !== null && data.processingError !== '';
+    if (status !== 'completed' && failed && ageDays > staleDays) {
+      state.reject(d.path, 'PendingScoreEvent', 'stale_pending_score_event', `status ${status}, ${Math.floor(ageDays)} days old, failed processing; not migrated`);
+    } else state.reject(d.path, 'PendingScoreEvent', 'pending_score_event', 'the queue must be drained before the freeze');
+  }
   void index;
   return { id: t.id, slug, matchStates: matchStates.length };
 };
