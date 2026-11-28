@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
-import { shallowMount } from '@vue/test-utils';
+import { flushPromises, shallowMount } from '@vue/test-utils';
 import FrontDeskCheckInView from '@/features/checkin/views/FrontDeskCheckInView.vue';
 
 const mockDeps = vi.hoisted(() => ({
@@ -20,6 +20,8 @@ const mockDeps = vi.hoisted(() => ({
   registrationUnsub: vi.fn(),
   subscribeAllMatches: vi.fn(),
   matchUnsub: vi.fn(),
+  fetchCheckInSummary: vi.fn(),
+  checkInSummary: null as { checkedInPlayers: number; totalPlayers: number } | null,
   isAuthenticated: true,
 }));
 
@@ -59,6 +61,10 @@ vi.mock('@/stores/registrations', () => ({
     subscribeRegistrations: mockDeps.subscribeRegistrations,
     subscribePlayers: mockDeps.subscribePlayers,
     unsubscribeAll: mockDeps.registrationUnsub,
+    fetchCheckInSummary: mockDeps.fetchCheckInSummary,
+    get checkInSummary() {
+      return mockDeps.checkInSummary;
+    },
     checkInRegistration: vi.fn(),
     undoCheckInRegistration: vi.fn(),
     assignBibNumber: vi.fn(),
@@ -85,7 +91,9 @@ vi.mock('@/composables/useParticipantResolver', () => ({
   }),
 }));
 
-vi.mock('@/features/checkin/composables/useFrontDeskCheckInWorkflow', () => ({
+vi.mock('@/features/checkin/composables/useFrontDeskCheckInWorkflow', async (importOriginal) => ({
+  // The counter maths stays real so the PIN desk and the staff desk share it.
+  computeFrontDeskStats: (await importOriginal<typeof import('@/features/checkin/composables/useFrontDeskCheckInWorkflow')>()).computeFrontDeskStats,
   useFrontDeskCheckInWorkflow: () => ({
     urgentItems: ref([]),
     recentItems: ref([]),
@@ -167,6 +175,8 @@ describe('FrontDeskCheckInView', () => {
     mockDeps.registrationUnsub.mockReset();
     mockDeps.subscribeAllMatches.mockReset();
     mockDeps.matchUnsub.mockReset();
+    mockDeps.fetchCheckInSummary.mockReset().mockResolvedValue(undefined);
+    mockDeps.checkInSummary = null;
     mockDeps.isAuthenticated = true;
   });
 
@@ -246,7 +256,7 @@ describe('FrontDeskCheckInView', () => {
     expect(wrapper.text()).toContain('checked in');
   });
 
-  it('hides the roster counts on a volunteer PIN desk, which cannot list registrations (SEC-08)', () => {
+  it('shows no counter on a volunteer PIN desk until the server counts arrive (SEC-08), never 0 of 0', () => {
     mockDeps.isAuthenticated = false;
     const wrapper = mountView();
 
@@ -254,5 +264,39 @@ describe('FrontDeskCheckInView', () => {
     expect(wrapper.find('[data-testid="checkin-rate"]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('checked in');
     expect(wrapper.text()).not.toContain('no-show');
+  });
+
+  it('shows the PIN desk the same people counter as the account view, from the server counts (item 26)', async () => {
+    mockDeps.isAuthenticated = false;
+    mockDeps.checkInSummary = { checkedInPlayers: 9, totalPlayers: 17 };
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(mockDeps.fetchCheckInSummary).toHaveBeenCalledWith('t1');
+    expect(wrapper.find('[data-testid="checkin-rate"]').text()).toBe('9 of 17 players checked in · 53%');
+    expect(wrapper.text()).not.toContain('no-show');
+    expect(wrapper.find('[aria-label="Back to tournament dashboard"]').exists()).toBe(false);
+  });
+
+  it('reloads the PIN desk counter after a check-in and an undo', async () => {
+    mockDeps.isAuthenticated = false;
+    const wrapper = mountView();
+    await flushPromises();
+    const vm = wrapper.vm as unknown as FrontDeskVm & { handleQuickCheckIn: (id: string) => Promise<void> };
+    mockDeps.checkInOne.mockResolvedValueOnce({ registrationId: 'reg-1', name: 'Aanya Karthik', bibNumber: null, partnerNotHere: null });
+
+    await vm.handleQuickCheckIn('reg-1');
+    await vm.handleUndoLatestShortcut();
+
+    expect(mockDeps.fetchCheckInSummary).toHaveBeenCalledTimes(3);
+  });
+
+  it('counts its own list on a staff desk and never asks for the PIN-desk summary', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(mockDeps.fetchCheckInSummary).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="checkin-rate"]').text()).toBe('0 of 0 players checked in · 0%');
+    expect(wrapper.find('[aria-label="Back to tournament dashboard"]').exists()).toBe(true);
   });
 });
