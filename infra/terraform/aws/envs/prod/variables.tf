@@ -52,7 +52,7 @@ variable "spa_release" {
 variable "domain_names" {
   description = "Custom host names (first is the app URL). Empty: the cloudfront.net name."
   type        = list(string)
-  default     = []
+  default     = ["courtmastr.com", "www.courtmastr.com"]
 }
 
 variable "certificate_validated" {
