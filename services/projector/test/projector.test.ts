@@ -22,6 +22,7 @@ import {
   Projector,
   PublicKeyError,
   scopesOf,
+  toPlayerStandings,
   toPublicBracket,
   validateReadModels,
   type ReadModelFile,
@@ -245,6 +246,22 @@ describe('public bracket order (#122)', () => {
     expect((b.pools ?? []).map((p) => p.label)).toEqual(['Pool A', 'Pool B']);
     expect((b.pools ?? []).map((p) => p.matches.length)).toEqual([6, 6]);
     expect(roundLabels(b)).toEqual(['Round 1', 'Round 2']);
+
+    // R-02: once the knockout is played, the published pool tables still count pool matches only (3 in a pool of 4).
+    for (let guard = 0; guard < 20; guard += 1) {
+      const open = playable(expectStatus(await h.call<Awaited<ReturnType<typeof generate>>>('GET', bracketPath, { token: owner.token }), 200).body);
+      if (open.length === 0) break;
+      for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1'), 200);
+    }
+    const source = await loadTournamentSource(h.runtime.deps.table, tournamentId);
+    if (!source) throw new Error('no source');
+    const index = indexSource(source);
+    const scope = scopesOf(index).find((s) => s.category.id === ws.categoryId && s.levelId === null);
+    if (!scope) throw new Error('no scope');
+    const rows = toPlayerStandings(index, scope);
+    expect(rows).toHaveLength(8);
+    expect(rows.every((r) => r.wins + r.losses === 3)).toBe(true);
+    expect(rows.map((r) => r.poolLabel)).toEqual(['Pool A', 'Pool A', 'Pool A', 'Pool A', 'Pool B', 'Pool B', 'Pool B', 'Pool B']);
   });
 });
 

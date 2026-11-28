@@ -7056,10 +7056,13 @@ buildPoolStandingsEntries(members, finishedPool.filter((ms) => ms.groupId === gr
 
 **Rule:** A `groupId` is not a pool unless its match belongs to the pool stage (`stageId === category.poolStageId`, or any match of a `round_robin`); elimination stages have groups too (winners, losers, final, third place). Derive pool membership and pool tables from pool-stage matches only, rank a pool by pool results, and build the row totals over every finished match of the scope with all participants present (`buildPoolStandingsEntries` counts a match only when both sides are in the participant list). `phase=pool` stays pool-only. Also filter by `categoryId` inside the standings function: some callers pass a whole tournament of matches.
 
+**Public pool tables (R-02, 2026-11-28):** the no-phase totals are the staff record (migration parity). A spectator's pool table must show pool games only ("P 5" in a pool of four is wrong), so the projector publishes a `pool_to_elimination` category with `phase: 'pool'` (`toPlayerStandings`); the knockout is published as the bracket.
+
 **Detection:**
 ```bash
 grep -rnE "\.map\(\(?\w+\)? => \w+\.groupId\)|groupOf\.set\(" services/api/src services/projector/src services/realtime/src packages/domain/src src --include=*.ts --include=*.vue
 # every hit must iterate pool-stage matches (poolMatches), never the whole scope
+grep -n "phase:" services/projector/src/serializers.ts   # toPlayerStandings must pass 'pool' for pool_to_elimination
 ```
 
 ---

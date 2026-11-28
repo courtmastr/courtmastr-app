@@ -357,13 +357,15 @@ export const toPublicBracket = (index: ProjectionIndex, scope: Scope): Schema<'P
 
 /**
  * PlayerStanding rows: the staff standings without registration ids. Only this category's matches go in:
- * computeStandings ranks everyone who plays in the matches it is given (#251).
+ * computeStandings ranks everyone who plays in the matches it is given (#251). A pool_to_elimination category
+ * publishes its pool tables (R-02): pool-stage matches only, so "P" in a four-team pool is at most 3 and the knockout
+ * results never change the pool order. The knockout is published as the bracket.
  */
 export const toPlayerStandings = (index: ProjectionIndex, scope: Scope): Schema<'PlayerStanding'>[] =>
   computeStandings({
     category: scope.category,
     levelId: scope.levelId,
-    phase: null,
+    phase: scope.category.format === 'pool_to_elimination' ? 'pool' : null,
     matches: index.source.matches.filter((ms) => ms.categoryId === scope.category.id),
     registrations: index.source.registrations,
     players: index.players,
