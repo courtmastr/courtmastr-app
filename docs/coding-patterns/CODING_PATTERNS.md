@@ -7131,3 +7131,88 @@ watch(needsPlayerNames, async (needed) => {
 ```bash
 grep -rnE "Loading = computed\(\(\) =>[^;]*\.length === 0" src --include=*.vue
 ```
+
+### CP-163: Colour Text Judged on Its Real Background, Including Tonal Tints and Gradients
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Issue #303 (UI round 2, Item 27): the 700 status shades pass 4.5:1 on white but tonal chips put them on a 12% tint of themselves (4.0-4.4:1). Grey helper text at 0.4-0.5 opacity or `#94A3B8` measured 2.4-3.3:1, and active nav text on its gradient tint 2.6-4.3:1. Report: `docs/testing/ui-round2/04-contrast-scan.md` |
+| **Severity** | Medium (WCAG 1.4.3 failures on staff pages) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```scss
+// Checked against white only; on a tint, a grey box or a gradient it fails.
+.stat-label { color: #94a3b8; }                          // 2.6:1 on white
+.helper { color: rgba(var(--v-theme-on-surface), 0.5); } // 3.3:1 on #F1F5F9
+.box { background: rgba(var(--v-theme-surface-variant), 0.26); } // surface-variant is #424242: a mid-grey box
+// theme: success '#15803D' as text on its own tonal tint: 4.1-4.3:1
+```
+
+**Correct Pattern (✅):**
+```scss
+.stat-label { color: #475569; }                          // slate 600 on white and on light tints
+.helper { color: rgba(var(--v-theme-on-surface), 0.7); }
+.box { background: rgba(var(--v-theme-on-surface), 0.05); }
+// theme: success '#166534', warning '#9A3412', secondary '#92400E', error '#B91C1C' (5:1+ on their own tint)
+```
+
+**Rule:** Measure text against the background it actually sits on: tonal underlays, translucent boxes and every stop of a gradient. Secondary text uses slate 500 `#64748B` on white and slate 600 `#475569` on tints, or on-surface at 0.7 or more. Never use `#94A3B8`, or 0.5 opacity or less, on a light surface. Run `node scripts/testing/contrast-scan.mjs` against the local stack after colour changes.
+
+**Detection:**
+```bash
+git grep -nE "color: *#94a3b8|color: *rgba\(var\(--v-theme-on-surface\), *0\.[0-5]\)|rgba\(var\(--v-theme-surface-variant\)" -- 'src/*.vue' 'src/*.scss'
+```
+
+### CP-164: Every Control Has an Accessible Name at Every Breakpoint, Including Vuetify Defaults
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Issue #303 (UI round 2, Item 27): at 390px the Registrations select-all checkbox had no name. Below `mobile-breakpoint`, `v-data-table` renders its own mobile header with an unnamed checkbox and ignores the `header.data-table-select` slot. Row expand chevrons (`show-expand`), an unlabelled `v-slider` and icon-only toggle buttons whose text is hidden on phones (`hidden-sm-and-down`) were unnamed too. Categories had no `h1`. |
+| **Severity** | Medium (screen-reader users cannot tell what the control does) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<!-- Named on desktop only: the mobile header has no slot and draws its own select-all box. -->
+<v-data-table show-select show-expand mobile-breakpoint="sm">
+  <template #[`header.data-table-select`]="{ allSelected, selectAll }">
+    <v-checkbox-btn :model-value="allSelected" aria-label="Select all" @update:model-value="selectAll" />
+  </template>
+</v-data-table>
+<v-btn value="command" prepend-icon="mdi-view-dashboard-variant"><span class="hidden-sm-and-down">Command Center</span></v-btn>
+<v-slider v-model="minimumMatches" hide-details />
+```
+
+**Correct Pattern (✅):**
+```vue
+<v-data-table show-select show-expand mobile-breakpoint="sm" :hide-default-header="xs">
+  <template #[`header.data-table-select`]="{ allSelected, someSelected, selectAll }">
+    <v-checkbox-btn :model-value="allSelected" :indeterminate="someSelected && !allSelected" aria-label="Select all registrations" @update:model-value="selectAll" />
+  </template>
+  <template v-if="xs" #thead="{ allSelected, someSelected, selectAll }">
+    <thead><tr><th colspan="6">
+      <v-checkbox-btn :model-value="allSelected" :indeterminate="someSelected && !allSelected" aria-label="Select all registrations" @update:model-value="selectAll" />
+    </th></tr></thead>
+  </template>
+  <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
+    <v-btn v-bind="expandProps" :aria-label="`Details for ${item.name}`" :aria-expanded="isExpanded(internalItem)" />
+  </template>
+</v-data-table>
+<v-btn value="command" prepend-icon="mdi-view-dashboard-variant" aria-label="Command Center view" :aria-pressed="viewMode === 'command'">
+  <span class="hidden-sm-and-down">Command Center</span>
+</v-btn>
+<v-slider v-model="minimumMatches" aria-label="Minimum matches" hide-details />
+```
+
+**Rule:** Check names at phone and desktop widths, because Vuetify swaps in different markup below `mobile-breakpoint`. Give every `show-expand` table an `item.data-table-expand` slot with a name. A control whose text is hidden at some breakpoint gets an `aria-label` that contains the visible text. Each page has exactly one `h1`. `node scripts/testing/contrast-scan.mjs` reports unnamed controls (from Chromium's accessibility tree) and pages without exactly one `h1`.
+
+**Detection:**
+```bash
+# Tables that show expand chevrons without naming them
+for f in $(git grep -l "show-expand" -- 'src/*.vue'); do grep -q "item.data-table-expand" "$f" || echo "unnamed expand: $f"; done
+# Toggle/icon buttons whose only text is hidden on phones (check each has an aria-label)
+git grep -n -B4 'class="hidden-sm-and-down"' -- 'src/*.vue' | grep "<v-btn"
+```
