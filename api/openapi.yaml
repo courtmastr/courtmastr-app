@@ -15141,6 +15141,14 @@ components:
               reason:
                 type: string
             additionalProperties: false
+        waitedForFeeders:
+          type: integer
+          minimum: 0
+          description: Planned matches that start later than a free court allowed because they wait for their feeder matches (a later knockout round after the round that feeds it, plus the rest time).
+        minRestTimeMinutes:
+          type: integer
+          minimum: 0
+          description: The rest time used between a feeder match's end and the match it feeds.
       additionalProperties: false
     SchedulePublishRequest:
       type: object

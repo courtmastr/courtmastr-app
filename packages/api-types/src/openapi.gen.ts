@@ -4822,6 +4822,10 @@ export interface components {
                 matchId: components["schemas"]["Id"];
                 reason: string;
             }[];
+            /** @description Planned matches that start later than a free court allowed because they wait for their feeder matches (a later knockout round after the round that feeds it, plus the rest time). */
+            waitedForFeeders?: number;
+            /** @description The rest time used between a feeder match's end and the match it feeds. */
+            minRestTimeMinutes?: number;
         };
         SchedulePublishRequest: {
             categoryIds?: components["schemas"]["Id"][];

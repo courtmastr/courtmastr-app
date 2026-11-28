@@ -38,6 +38,7 @@ export * from './pools/elimination';
 // Scheduling
 export * from './scheduling/rules';
 export * from './scheduling/timeScheduler';
+export * from './scheduling/feeders';
 
 // Check-in
 export * from './checkin/dayKey';
