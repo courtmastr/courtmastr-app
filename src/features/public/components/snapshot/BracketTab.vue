@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import MatchScoreRows from '@/features/public/components/snapshot/MatchScoreRows.vue';
 import { inPairs, treeRounds } from '@/features/public/utils/bracketRounds';
-import { matchAriaLabel } from '@/features/public/utils/publicMatch';
+import { finalLabel, matchAriaLabel } from '@/features/public/utils/publicMatch';
 import { formatMatchTime } from '@/utils/dateTime';
 import type { BracketSnapshot, MatchSnapshot } from '@/types';
 
@@ -29,7 +29,7 @@ watch(rounds, (list) => {
 /** The status line at the top of a box: the time, "Live · Court 5", or "Final". */
 const statusLine = (m: MatchSnapshot): { text: string; tone: 'live' | 'final' | 'time' } | null => {
   if (m.status === 'in_progress') return { text: m.court ? `Live · ${m.court}` : 'Live', tone: 'live' };
-  if (m.status === 'completed') return { text: 'Final', tone: 'final' };
+  if (m.status === 'completed') return { text: finalLabel(m.score), tone: 'final' };
   const time = formatMatchTime(m.time);
   return time ? { text: time, tone: 'time' } : null;
 };

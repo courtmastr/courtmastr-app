@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { isPlaceholderName, scoreGames, sideName, winningSide } from '@/features/public/utils/publicMatch';
+import { earlyEndNote, isPlaceholderName, scoreGames, sideName, winningSide } from '@/features/public/utils/publicMatch';
 import type { MatchSnapshot } from '@/types';
 
 // Two player rows of a scoreline (design review items 7 and 8): name on the left, one fixed-width tabular column
@@ -13,6 +13,8 @@ const props = defineProps<Props>();
 
 const games = computed(() => scoreGames(props.match.score));
 const winner = computed(() => winningSide(props.match));
+// "ret." or "W/O" next to the side that stopped (Item 5), so a retirement never reads as a played-out match.
+const note = computed(() => earlyEndNote(props.match.score));
 
 const rows = computed(() =>
   ([1, 2] as const).map((side) => {
@@ -24,6 +26,7 @@ const rows = computed(() =>
       won: winner.value === side,
       lost: winner.value !== undefined && winner.value !== side,
       games: games.value.map(([a, b]) => ({ points: side === 1 ? a : b, won: side === 1 ? a > b : b > a })),
+      note: winner.value !== undefined && winner.value !== side ? note.value : null,
     };
   }),
 );
@@ -60,6 +63,11 @@ const rows = computed(() =>
           class="score-row__game"
           :class="{ 'score-row__game--won': game.won }"
         >{{ game.points }}</span>
+        <span
+          v-if="row.note"
+          class="score-row__note"
+          data-testid="score-row-note"
+        >{{ row.note }}</span>
       </span>
     </div>
   </div>
@@ -116,5 +124,10 @@ const rows = computed(() =>
 }
 .score-row__game--won {
   font-weight: 700;
+}
+.score-row__note {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 </style>

@@ -255,6 +255,8 @@ interface MatchControlAutoAssignVm {
   toggleAutoAssign: (enabled: boolean) => Promise<void>;
   releaseCourt: (courtId: string) => Promise<void>;
   confirmReleaseCourt: () => Promise<void>;
+  getStatusText: (match: Pick<Match, 'status' | 'outcome'>) => string;
+  getScoreLine: (match: Pick<Match, 'scores' | 'outcome'>) => string;
 }
 
 describe('MatchControlView auto-assign reactivity', () => {
@@ -300,6 +302,20 @@ describe('MatchControlView auto-assign reactivity', () => {
     mockDeps.updateTournament.mockReset().mockResolvedValue(undefined);
     mockDeps.unassignMatchCourt.mockReset().mockResolvedValue(undefined);
     mockDeps.unscheduleMatch.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('Item 5: a retirement reads "retired" with "ret." after the score, never "walkover"', () => {
+    activeWrapper = mountView();
+    const vm = activeWrapper.vm as unknown as MatchControlAutoAssignVm;
+    const scores = [
+      { gameNumber: 1, score1: 21, score2: 3, isComplete: true },
+      { gameNumber: 2, score1: 9, score2: 11, isComplete: false },
+    ];
+    expect(vm.getStatusText({ status: 'walkover', outcome: 'retired' })).toBe('retired');
+    expect(vm.getStatusText({ status: 'walkover', outcome: 'walkover' })).toBe('walkover');
+    expect(vm.getStatusText({ status: 'in_progress' })).toBe('in progress');
+    expect(vm.getScoreLine({ scores, outcome: 'retired' })).toBe('21-3, 9-11 ret.');
+    expect(vm.getScoreLine({ scores })).toBe('21-3, 9-11');
   });
 
   it('R-04: releasing a court with hold keeps the published time (unassigns, never unschedules)', async () => {

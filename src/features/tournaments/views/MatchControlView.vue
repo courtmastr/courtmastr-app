@@ -134,6 +134,18 @@ function getStatusColor(status: string): string {
   return STATUS_COLORS[status] ?? 'grey';
 }
 
+/** A retirement is stored as status walkover with outcome retired (Item 5): it reads "Retired", never "Walkover". */
+function getStatusText(match: Pick<Match, 'status' | 'outcome'>): string {
+  if (match.status === 'walkover' && match.outcome === 'retired') return 'retired';
+  return match.status.replace('_', ' ');
+}
+
+/** "21-3, 9-11", with "ret." after the games of a retirement. */
+function getScoreLine(match: Pick<Match, 'scores' | 'outcome'>): string {
+  const line = (match.scores ?? []).map((s) => `${s.score1}-${s.score2}`).join(', ');
+  return match.outcome === 'retired' ? `${line} ret.` : line;
+}
+
 const publicStateQuickFilters = [
   { label: 'All', value: 'all' },
   { label: 'Published', value: 'published' },
@@ -1744,7 +1756,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                   class="mt-1"
                 >
                   <span class="font-mono text-caption text-grey">
-                    {{ item.scores.map((s: { score1: number; score2: number }) => `${s.score1}-${s.score2}`).join(', ') }}
+                    {{ getScoreLine(item) }}
                   </span>
                 </div>
               </div>
@@ -1759,7 +1771,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                   class="text-uppercase font-weight-bold"
                   style="font-size: 10px; height: 20px;"
                 >
-                  {{ item.status.replace('_', ' ') }}
+                  {{ getStatusText(item) }}
                 </v-chip>
                 <v-chip
                   size="x-small"
@@ -1908,7 +1920,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                     <div><strong>Public:</strong> {{ getMatchScheduleStateLabel(item) }}</div>
                     <div v-if="item.scores && item.scores.length > 0">
                       <strong>Score:</strong>
-                      {{ item.scores.map((s: { score1: number; score2: number }) => `${s.score1}-${s.score2}`).join(', ') }}
+                      {{ getScoreLine(item) }}
                     </div>
                   </div>
                 </td>
