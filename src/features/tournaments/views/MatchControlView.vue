@@ -1047,17 +1047,14 @@ async function confirmReleaseCourt() {
     }
     if (match) {
       const shouldClearInProgressState = match.status === 'in_progress' && releaseScoreHandling.value === 'clear';
-      await courtQueueStore.unscheduleMatch(
-        tournamentId.value,
-        match.id,
-        match.categoryId,
-        court.id,
-        match.levelId,
-        {
-          clearInProgressState: shouldClearInProgressState,
-          returnStatus: 'ready',
-        }
-      );
+      // Releasing a court only frees the court (R-04): the match keeps its published time, so Resume can put it
+      // back on a court without publishing the schedule again. A match that has not started leaves its court; a
+      // started one is taken off by the court release.
+      if (match.status === 'ready' || match.status === 'scheduled') {
+        await courtQueueStore.unassignMatchCourt(tournamentId.value, match.id);
+      } else {
+        await tournamentStore.releaseCourtManual(tournamentId.value, court.id);
+      }
       notificationStore.showToast(
         'success',
         holdAfterRelease
