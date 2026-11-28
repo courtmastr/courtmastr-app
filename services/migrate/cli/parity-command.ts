@@ -1,10 +1,13 @@
 // `parity`: compares the snapshot with the API. --dev-token asks a local dev server for an admin token
 // (POST /__dev/token); in staging pass --token env:VAR with a parity service user's access token.
+// Without --api, --table NAME --endpoint URL starts the local API runtime in-process over that DynamoDB Local
+// table (the same wiring as `npm run api:dev`, on an ephemeral port) and reads through it with a dev admin token.
 import { readFile, writeFile } from 'node:fs/promises';
+import type { DocumentSender } from '@courtmastr/services-api';
 import { flagBool, flagString, requireFlag, type ParsedArgs } from './args';
 import { resolveSecret } from './secrets';
-import { readSnapshot } from '../src/snapshot';
-import { checkParity, httpApiReader } from '../src/parity';
+import { readSnapshot, type SourceDoc } from '../src/snapshot';
+import { checkParity, httpApiReader, type ApiReader } from '../src/parity';
 
 const PII_CHECKS = new Set(['player_name']);
 
@@ -19,15 +22,64 @@ const devToken = async (api: string): Promise<string> => {
   return ((await res.json()) as { accessToken: string }).accessToken;
 };
 
+export interface InProcessApi {
+  readonly reader: ApiReader;
+  close(): Promise<void>;
+}
+
+/**
+ * The local API runtime over `tableName`, listening on 127.0.0.1 with an ephemeral port. `endpoint` must be
+ * DynamoDB Local: the API's own local safety rails refuse any other host and real AWS credentials in the
+ * environment. Tests pass a ready `client` (the in-process fake) instead.
+ */
+export const startInProcessApi = async (options: { tableName: string; endpoint?: string; client?: DocumentSender }): Promise<InProcessApi> => {
+  const { assertLocalEnvironment, createLocalRuntime, createRequestListener, listen } = await import('../../api/dev/server');
+  const { createLogger } = await import('../../api/src/logging');
+  if (!options.client) {
+    if (!options.endpoint) throw new Error('--endpoint is required for in-process parity (DynamoDB Local, e.g. http://localhost:8000)');
+    assertLocalEnvironment({ ...process.env, DDB_ENDPOINT: options.endpoint });
+  }
+  // One INFO line per API read would flood the console; warnings and errors still show (POWERTOOLS_LOG_LEVEL overrides).
+  const logger = createLogger({ logLevel: process.env.POWERTOOLS_LOG_LEVEL ? undefined : 'WARN' });
+  const runtime = await createLocalRuntime({ tableName: options.tableName, ddbEndpoint: options.endpoint, client: options.client, logger });
+  const server = await listen(createRequestListener({ logger, app: runtime.app, issuer: runtime.issuer, deps: runtime.deps, identity: runtime.identity, objects: runtime.objects }), 0, '127.0.0.1');
+  runtime.setBaseUrl(server.url);
+  try {
+    const api = `${server.url}/v1`;
+    return { reader: httpApiReader(api, await devToken(api)), close: () => server.close() };
+  } catch (err) {
+    await server.close();
+    throw err;
+  }
+};
+
 export const runParity = async (args: ParsedArgs): Promise<number> => {
   const snapshot = await readSnapshot(requireFlag(args, 'snapshot'));
-  const api = requireFlag(args, 'api');
-  const token = flagBool(args, 'dev-token') ? await devToken(api) : await resolveSecret(requireFlag(args, 'token'));
+  const api = flagString(args, 'api');
+  let inProcess: InProcessApi | undefined;
+  let reader: ApiReader;
+  if (api) {
+    const token = flagBool(args, 'dev-token') ? await devToken(api) : await resolveSecret(requireFlag(args, 'token'));
+    reader = httpApiReader(api, token as string);
+  } else {
+    const tableName = flagString(args, 'table');
+    if (!tableName) throw new Error('parity needs --api URL, or --table NAME --endpoint URL for the in-process API');
+    inProcess = await startInProcessApi({ tableName, endpoint: flagString(args, 'endpoint') ?? process.env.DDB_ENDPOINT });
+    reader = inProcess.reader;
+  }
+  try {
+    return await reportParity(args, snapshot.docs, reader);
+  } finally {
+    await inProcess?.close();
+  }
+};
+
+const reportParity = async (args: ParsedArgs, docs: readonly SourceDoc[], reader: ApiReader): Promise<number> => {
   const only = flagString(args, 'tournaments');
   // --report report.json: documents the dry run rejected are not expected in the API.
   const reportFile = flagString(args, 'report');
   const excludePaths = reportFile ? new Set(((JSON.parse(await readFile(reportFile, 'utf8')) as { rejects?: { path: string }[] }).rejects ?? []).map((r) => r.path)) : undefined;
-  const result = await checkParity(snapshot.docs, httpApiReader(api, token as string), { tournaments: only ? only.split(',') : undefined, checkPublic: flagBool(args, 'check-public'), excludePaths });
+  const result = await checkParity(docs, reader, { tournaments: only ? only.split(',') : undefined, checkPublic: flagBool(args, 'check-public'), excludePaths });
   const out = flagString(args, 'out');
   if (out) await writeFile(out, `${JSON.stringify(result, null, 2)}\n`);
   const byCheck: Record<string, number> = {};

@@ -19,17 +19,46 @@ export const collectionPattern = (docPath: string): string =>
     .map((part, index) => (index % 2 === 1 ? '*' : part))
     .join('/');
 
-/** Depth-first walk of every collection; `concurrency` subcollection listings run at once. */
+type Limiter = <T>(task: () => Promise<T>) => Promise<T>;
+
+/** Runs at most `limit` tasks at once; the others wait their turn in FIFO order. A finishing task hands its slot on. */
+const createLimiter = (limit: number): Limiter => {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active < limit) active += 1;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
+    }
+  };
+};
+
+/**
+ * Walk of every collection, level by level in queue order. Every REST call of the walk (a collection's document
+ * pages, each document's listCollectionIds) goes through one limiter, so at most `concurrency` calls are in flight
+ * in total, however many documents a collection holds. A task holds one slot and its pages run one after another;
+ * no task waits for a slot while holding one, so the limiter cannot deadlock. Documents are yielded in listing
+ * order per collection, collections in queue order.
+ */
 export async function* walkFirestore(client: FirestoreRest, options: { concurrency?: number } = {}): AsyncGenerator<SourceDoc> {
   const concurrency = Math.max(1, options.concurrency ?? 8);
-  const queue: string[] = (await client.listCollectionIds()).map((c) => c);
+  const limit = createLimiter(concurrency);
+  const queue: string[] = await limit(() => client.listCollectionIds());
   while (queue.length > 0) {
     const batch = queue.splice(0, concurrency);
     const results = await Promise.all(
       batch.map(async (collectionPath) => {
-        const docs: SourceDoc[] = [];
-        for await (const doc of client.listDocuments(collectionPath)) docs.push(doc);
-        const children = await Promise.all(docs.map(async (doc) => (await client.listCollectionIds(doc.path)).map((c) => `${doc.path}/${c}`)));
+        const docs = await limit(async () => {
+          const listed: SourceDoc[] = [];
+          for await (const doc of client.listDocuments(collectionPath)) listed.push(doc);
+          return listed;
+        });
+        const children = await Promise.all(docs.map((doc) => limit(async () => (await client.listCollectionIds(doc.path)).map((c) => `${doc.path}/${c}`))));
         return { docs, children: children.flat() };
       }),
     );

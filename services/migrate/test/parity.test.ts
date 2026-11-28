@@ -2,9 +2,12 @@
 // End-to-end over the in-process API (DDB 10.2 steps 4-9): transform the legacy fixture, load it, start the local
 // API on that table and run the parity checker through the API's read paths. Also spot-checks a migrated volunteer
 // PIN and the organizer's membership. With DDB_ENDPOINT set, the table lives in DynamoDB Local.
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeDocumentClient } from '@courtmastr/ddb-local-fake';
-import { connectDynamo, ensureTable, Table, TEST_SCRYPT_COST, type Item } from '@courtmastr/services-api';
+import { connectDynamo, ensureTable, Table, TEST_SCRYPT_COST, type DocumentSender, type Item } from '@courtmastr/services-api';
 import { createLocalRuntime, createRequestListener, listen, type RunningServer } from '../../api/dev/server';
 import { LOCAL_DEV_SECRETS } from '../../api/src/secrets';
 import { transform } from '../src/transform';
@@ -13,7 +16,9 @@ import { loadItems } from '../src/load';
 import { checkParity, expectedMatches, httpApiReader, listAll, type ApiReader } from '../src/parity';
 import { indexSnapshot } from '../src/transform/source-index';
 import { fixtureSnapshot, OPTIONS } from './fixtures';
-import type { Snapshot } from '../src/snapshot';
+import { SNAPSHOT_FILES, writeJsonl, type Snapshot } from '../src/snapshot';
+import { parseArgs } from '../cli/args';
+import { runParity, startInProcessApi } from '../cli/parity-command';
 
 /** The fixture without the documents that block an import (what an owner fixes before rehearsal 2). */
 const BLOCKED = new Set([
@@ -34,6 +39,8 @@ let server: RunningServer;
 let api: ApiReader;
 let items: Item[];
 let rejected: Set<string>;
+let client: DocumentSender;
+let tableName: string;
 const snapshot = cleanSnapshot();
 
 beforeAll(async () => {
@@ -42,8 +49,8 @@ beforeAll(async () => {
   items = result.items;
   rejected = new Set(result.rejects.map((r) => r.path));
   const endpoint = process.env.DDB_ENDPOINT;
-  const tableName = `cm-parity-${Math.random().toString(36).slice(2, 8)}`;
-  const client = endpoint ? connectDynamo({ endpoint }).client : createFakeDocumentClient();
+  tableName = `cm-parity-${Math.random().toString(36).slice(2, 8)}`;
+  client = endpoint ? connectDynamo({ endpoint }).client : createFakeDocumentClient();
   await ensureTable(client, tableName);
   expect(await loadItems(new Table(client, tableName), items, { execute: true })).toMatchObject({ conflicts: [], failed: [] });
   const runtime = await createLocalRuntime({ client, tableName, issuerUrl: 'http://localhost/__dev', scryptCost: TEST_SCRYPT_COST });
@@ -101,6 +108,27 @@ describe('parity through the API', () => {
     const expected = expectedMatches(b as NonNullable<typeof b>);
     expect(expected.get('0')).toMatchObject({ p1: 'r1', p2: 'r2', status: 'completed', winnerId: 'r1' });
     expect(expected.get('1')).toEqual({ p1: 'r3', p2: null });
+  });
+});
+
+describe('in-process parity (--table NAME --endpoint URL)', () => {
+  it('starts the local API runtime over the loaded table and passes', async () => {
+    const inProcess = await startInProcessApi({ tableName, client });
+    try {
+      const result = await checkParity(snapshot.docs, inProcess.reader, { excludePaths: rejected });
+      expect(result.mismatches).toEqual([]);
+      expect(result.tournaments).toBe(2);
+    } finally {
+      await inProcess.close();
+    }
+  });
+
+  it('refuses a non-local endpoint and a run with neither --api nor --table', async () => {
+    await expect(startInProcessApi({ tableName: 't', endpoint: 'https://dynamodb.eu-west-1.amazonaws.com' })).rejects.toThrow('DynamoDB Local');
+    await expect(startInProcessApi({ tableName: 't' })).rejects.toThrow('--endpoint is required');
+    const dir = await mkdtemp(path.join(tmpdir(), 'cm-parity-'));
+    await writeJsonl(path.join(dir, SNAPSHOT_FILES.docs), []);
+    await expect(runParity(parseArgs(['parity', '--snapshot', dir]))).rejects.toThrow('--table NAME --endpoint URL');
   });
 });
 
