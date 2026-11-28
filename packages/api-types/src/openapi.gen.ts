@@ -4922,7 +4922,7 @@ export interface components {
                 standings: components["schemas"]["PoolStandingRow"][];
             }[];
             qualifiedRegistrationIds: components["schemas"]["Id"][];
-            /** @description Pools where teams are level on every tie-break (wins, games, points, head-to-head) across the qualifying cut (top_n_per_pool, complete pools only). The elimination stage cannot be generated until each is settled with a tieResolution (PD-3). */
+            /** @description Teams level on every tie-break (wins, games, points, head-to-head) across the qualifying cut, in every cut mode (complete pools only). A pool tie names its pool; a global cut can also report a tie across pools at the cut line, with poolId `cut`. The elimination stage cannot be generated until each is settled with a tieResolution (PD-3, R-03). */
             ties?: components["schemas"]["PoolQualifierTie"][];
         };
         PoolQualifierTie: {

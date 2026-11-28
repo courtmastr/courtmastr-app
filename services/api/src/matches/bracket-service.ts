@@ -8,7 +8,7 @@ import {
   buildPoolSummaries,
   crossPoolDraw,
   drawEntriesFor,
-  findUnbreakableQualifierTies,
+  findQualifierCutTies,
   tieResolutionProblem,
   buildResolvedPoolMatches,
   calculatePoolGroupCount,
@@ -424,9 +424,11 @@ const applyCut = (
     mode === 'top_n_per_pool'
       ? (input.perPool ?? input.count ?? category.poolQualifiersPerGroup ?? 2)
       : (input.count ?? category.qualifierCount ?? nearestBracketSize(ranking.participants.length));
-  // PD-3: teams level on every tie-break across the per-pool cut need the organizer (only final standings count).
-  const ties = mode === 'top_n_per_pool' && ranking.pendingMatches === 0 ? findUnbreakableQualifierTies(ranking.participants, ranking.matches, count) : [];
-  return { mode, advancing: computeEliminationPreview(ranking.participants, count, mode).advancing, ties };
+  const advancing = computeEliminationPreview(ranking.participants, count, mode).advancing;
+  // PD-3: teams level on every tie-break across the cut need the organizer (only final standings count), in every cut
+  // mode (R-03): a pool tie the cut splits, and for the global cuts a tie across pools at the cut line.
+  const ties = ranking.pendingMatches === 0 ? findQualifierCutTies(ranking.participants, ranking.matches, mode, count) : [];
+  return { mode, advancing, ties };
 };
 
 const poolStageOf = (category: CategoryRecord): string => {
