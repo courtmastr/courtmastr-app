@@ -41,7 +41,12 @@ export interface AuthProvider {
   /** A valid access token, refreshed when it is about to expire; null when signed out. */
   getAccessToken(): Promise<string | null>;
   signOut(): Promise<void>;
+  /** Changes the signed-in user's password; rejects with `invalid_credentials` when the current one is wrong. */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
 }
+
+/** Shortest password the app accepts (sign-up and password change). */
+export const MIN_PASSWORD_LENGTH = 8;
 
 /** Error with a stable code for the sign-in UI to translate. */
 export class AuthProviderError extends Error {

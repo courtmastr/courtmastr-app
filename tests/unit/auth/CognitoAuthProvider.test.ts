@@ -12,6 +12,8 @@ const sdk = vi.hoisted(() => ({
   signUp: vi.fn<(username: string, password: string, attrs: unknown[], cb: (err: unknown, result: unknown) => void) => void>(),
   confirm: vi.fn<(code: string, cb: (err: unknown) => void) => void>(),
   userSignOut: vi.fn(),
+  setSession: vi.fn(),
+  changePassword: vi.fn<(oldPassword: string, newPassword: string, cb: (err: unknown) => void) => void>(),
 }));
 
 vi.mock('amazon-cognito-identity-js', () => {
@@ -41,6 +43,12 @@ vi.mock('amazon-cognito-identity-js', () => {
     }
     signOut(): void {
       sdk.userSignOut();
+    }
+    setSignInUserSession(session: unknown): void {
+      sdk.setSession(session);
+    }
+    changePassword(oldPassword: string, newPassword: string, cb: (err: unknown) => void): void {
+      sdk.changePassword(oldPassword, newPassword, cb);
     }
   }
   class AuthenticationDetails {
@@ -224,5 +232,24 @@ describe('CognitoAuthProvider', () => {
     await expect(provider.completeRedirect('https://app.example.com/login?code=abc&state=wrong')).rejects.toMatchObject({ code: 'invalid_code' });
     // Nothing pending any more: a plain /login visit completes nothing.
     await expect(provider.completeRedirect('https://app.example.com/login')).resolves.toBeNull();
+  });
+
+  it('changes the password on the signed-in session and maps Cognito refusals', async () => {
+    const provider = new CognitoAuthProvider(config, { tokenStore: createMemoryRefreshTokenStore(), redirectStorage: null, now: () => 0 });
+    await expect(provider.changePassword('old-pass', 'new-pass-1')).rejects.toMatchObject({ code: 'not_signed_in' });
+
+    const signedIn = fakeSession({ access: 'access-1', exp: 2_000, refresh: 'refresh-1' });
+    sdk.authenticate.mockImplementation((_u, _p, cb) => cb.onSuccess(signedIn));
+    await provider.signInWithPassword('a@b.co', 'old-pass');
+
+    sdk.changePassword.mockImplementationOnce((_o, _n, cb) => cb(null));
+    await expect(provider.changePassword('old-pass', 'new-pass-1')).resolves.toBeUndefined();
+    expect(sdk.setSession).toHaveBeenCalledWith(signedIn);
+    expect(sdk.changePassword).toHaveBeenCalledWith('old-pass', 'new-pass-1', expect.any(Function));
+
+    sdk.changePassword.mockImplementationOnce((_o, _n, cb) => cb({ code: 'NotAuthorizedException', message: 'Incorrect username or password.' }));
+    await expect(provider.changePassword('bad', 'new-pass-1')).rejects.toMatchObject({ code: 'invalid_credentials' });
+    sdk.changePassword.mockImplementationOnce((_o, _n, cb) => cb({ code: 'LimitExceededException', message: 'Attempt limit exceeded' }));
+    await expect(provider.changePassword('old-pass', 'new-pass-1')).rejects.toMatchObject({ code: 'too_many_attempts' });
   });
 });

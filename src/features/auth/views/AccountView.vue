@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
+import { AuthProviderError, MIN_PASSWORD_LENGTH } from '@/services/auth';
 import { logger } from '@/utils/logger';
 
 const authStore = useAuthStore();
@@ -37,6 +38,68 @@ const saveDetails = async (): Promise<void> => {
     logger.error('Error saving account details:', err);
   } finally {
     saving.value = false;
+  }
+};
+
+// Password change (Item 22 point 5). Values stay in this component and are never logged.
+const passwordDialog = ref(false);
+const currentPassword = ref('');
+const newPassword = ref('');
+const confirmPassword = ref('');
+const passwordAttempted = ref(false);
+const changingPassword = ref(false);
+const currentPasswordServerError = ref('');
+const passwordFormError = ref('');
+
+const currentPasswordError = computed(() => {
+  if (currentPasswordServerError.value) return currentPasswordServerError.value;
+  return passwordAttempted.value && !currentPassword.value ? 'Enter your current password.' : '';
+});
+const newPasswordError = computed(() =>
+  passwordAttempted.value && newPassword.value.length < MIN_PASSWORD_LENGTH ? `Use at least ${MIN_PASSWORD_LENGTH} characters.` : '',
+);
+const confirmPasswordError = computed(() =>
+  passwordAttempted.value && confirmPassword.value !== newPassword.value ? 'The two new passwords do not match.' : '',
+);
+
+const openPasswordDialog = (): void => {
+  currentPassword.value = '';
+  newPassword.value = '';
+  confirmPassword.value = '';
+  passwordAttempted.value = false;
+  currentPasswordServerError.value = '';
+  passwordFormError.value = '';
+  passwordDialog.value = true;
+};
+
+/** Words a failed change; a wrong current password belongs under that field. */
+const applyPasswordError = (err: unknown): void => {
+  const code = err instanceof AuthProviderError ? err.code : '';
+  if (code === 'invalid_credentials') {
+    currentPasswordServerError.value = 'That is not your current password.';
+  } else if (code === 'too_many_attempts') {
+    passwordFormError.value = 'Too many attempts. Try again later.';
+  } else {
+    passwordFormError.value = 'Could not change your password. Try again.';
+  }
+};
+
+const savePassword = async (): Promise<void> => {
+  passwordAttempted.value = true;
+  currentPasswordServerError.value = '';
+  passwordFormError.value = '';
+  if (currentPasswordError.value || newPasswordError.value || confirmPasswordError.value) return;
+  changingPassword.value = true;
+  try {
+    await authStore.changePassword(currentPassword.value, newPassword.value);
+    passwordDialog.value = false;
+    notificationStore.showToast('success', 'Password changed.');
+  } catch (err) {
+    applyPasswordError(err);
+    // Only the error code: the error never carries the password values, but keep the log minimal.
+    logger.error('Error changing password:', err instanceof AuthProviderError ? err.code : 'unknown');
+  } finally {
+    changingPassword.value = false;
   }
 };
 </script>
@@ -100,6 +163,100 @@ const saveDetails = async (): Promise<void> => {
         </v-form>
       </v-card-text>
     </v-card>
+
+    <v-card
+      class="mb-4"
+      rounded="lg"
+    >
+      <v-card-title>Password</v-card-title>
+      <v-card-text>
+        <p class="text-body-2 mb-4">
+          Change the password you sign in with.
+        </p>
+        <v-btn
+          variant="outlined"
+          color="primary"
+          class="account-view__button"
+          data-testid="account-change-password"
+          @click="openPasswordDialog"
+        >
+          Change password
+        </v-btn>
+      </v-card-text>
+    </v-card>
+
+    <v-dialog
+      v-model="passwordDialog"
+      max-width="480"
+      :persistent="changingPassword"
+    >
+      <v-card rounded="lg">
+        <v-card-title>Change password</v-card-title>
+        <v-form @submit.prevent="savePassword">
+          <v-card-text>
+            <v-text-field
+              v-model="currentPassword"
+              label="Current password"
+              type="password"
+              variant="outlined"
+              autocomplete="current-password"
+              :error-messages="currentPasswordError"
+              data-testid="account-current-password"
+              @update:model-value="currentPasswordServerError = ''"
+            />
+            <v-text-field
+              v-model="newPassword"
+              label="New password"
+              type="password"
+              variant="outlined"
+              autocomplete="new-password"
+              :error-messages="newPasswordError"
+              data-testid="account-new-password"
+            />
+            <v-text-field
+              v-model="confirmPassword"
+              label="Confirm new password"
+              type="password"
+              variant="outlined"
+              autocomplete="new-password"
+              :error-messages="confirmPasswordError"
+              data-testid="account-confirm-password"
+            />
+            <v-alert
+              v-if="passwordFormError"
+              type="error"
+              variant="tonal"
+              density="compact"
+              data-testid="account-password-error"
+            >
+              {{ passwordFormError }}
+            </v-alert>
+          </v-card-text>
+          <v-card-actions>
+            <v-spacer />
+            <v-btn
+              variant="text"
+              class="account-view__button"
+              :disabled="changingPassword"
+              @click="passwordDialog = false"
+            >
+              Cancel
+            </v-btn>
+            <v-btn
+              type="submit"
+              color="primary"
+              variant="flat"
+              class="account-view__button"
+              :loading="changingPassword"
+              :disabled="changingPassword"
+              data-testid="account-password-save"
+            >
+              Save password
+            </v-btn>
+          </v-card-actions>
+        </v-form>
+      </v-card>
+    </v-dialog>
 
     <v-card rounded="lg">
       <v-card-title>Alerts</v-card-title>
