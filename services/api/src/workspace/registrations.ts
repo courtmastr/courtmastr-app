@@ -39,6 +39,14 @@ export const loadRegistration = async (ctx: RequestContext, tournamentId: string
 
 export const playersOf = (reg: Pick<RegistrationRecord, 'playerId' | 'partnerPlayerId'>): string[] => [reg.playerId, reg.partnerPlayerId].filter((p): p is string => Boolean(p));
 
+/** Human label for audit descriptions: the team name, else the players' names; the id only when nothing resolves. */
+export const registrationLabel = async (ctx: RequestContext, tournamentId: string, reg: RegistrationRecord): Promise<string> => {
+  if (reg.teamName) return reg.teamName;
+  const players = await Promise.all(playersOf(reg).map((p) => ctx.deps.repos.players.get(tournamentId, p)));
+  const names = players.filter((p) => p !== null).map((p) => `${p.firstName} ${p.lastName}`.trim()).filter(Boolean);
+  return names.length > 0 ? names.join(' / ') : reg.id;
+};
+
 export const getCheckIn = async (ctx: RequestContext, tournamentId: string, day: string, registrationId: string): Promise<CheckInRecord | null> => {
   const item = await ctx.deps.table.get(keys.checkIn(tournamentId, day, registrationId), { consistent: true });
   return item ? (withoutKeys(item) as unknown as CheckInRecord) : null;
@@ -79,7 +87,7 @@ export interface TransitionSpec {
   readonly from: readonly Status[];
   readonly to: Status;
   readonly action: string;
-  readonly describe: (reg: RegistrationRecord) => string;
+  readonly describe: (reg: RegistrationRecord) => string | Promise<string>;
   readonly extra?: (reg: RegistrationRecord) => Record<string, unknown>;
 }
 
@@ -112,7 +120,7 @@ export const transitionRegistration = async (
       extraNames: { '#status': 'status' },
       extraValues: { ':fromStatus': current.status },
     });
-    tx.put(tournamentAudit(ctx, tournament.id, { action: spec.action, entityType: 'registration', entityId: current.id, description: spec.describe(current), ...(metadata ? { metadata } : {}) }));
+    tx.put(tournamentAudit(ctx, tournament.id, { action: spec.action, entityType: 'registration', entityId: current.id, description: await spec.describe(current), ...(metadata ? { metadata } : {}) }));
     withIdempotency(ctx, response)(tx);
     await tx.commit();
     return response;

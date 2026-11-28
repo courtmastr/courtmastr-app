@@ -471,7 +471,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke a partner API credential
-         * @description The key answers 401 from the next request on. Revoking a revoked credential is a no-op.
+         * @description The key is refused from the next request on (401 from the API; 403 when the deployed gateway's authorizer refuses it first). Revoking a revoked credential is a no-op.
          */
         delete: operations["revokePartnerCredential"];
         options?: never;

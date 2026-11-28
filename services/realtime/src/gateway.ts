@@ -6,7 +6,7 @@ import type { AppDeps } from '@courtmastr/services-api';
 import { authenticateConnection, authorizeChannel, ConnectionRejected, parseChannel, type Channel } from './auth';
 import { CONNECTION_TTL_SECONDS, ConnectionStore, TicketExhausted, TooManySubscriptions, type ConnectionRecord } from './connections';
 import { envelope, errorEnvelope, type Envelope } from './envelope';
-import type { PostToConnection } from './post';
+import { GoneConnection, type PostToConnection } from './post';
 
 export interface GatewayOptions {
   readonly deps: AppDeps;
@@ -43,8 +43,14 @@ export class RealtimeGateway {
     return this.options.deps.clock.now();
   }
 
+  /** A client that left before the reply is not an error: drop its record, as the broadcaster does. */
   private async send(connectionId: string, message: Envelope): Promise<void> {
-    await this.options.poster.post(connectionId, JSON.stringify(message));
+    try {
+      await this.options.poster.post(connectionId, JSON.stringify(message));
+    } catch (err) {
+      if (!(err instanceof GoneConnection)) throw err;
+      await this.options.store.remove(connectionId);
+    }
   }
 
   /** $connect. Throws ConnectionRejected (close code 4401 / 4429) when the caller may not connect. */

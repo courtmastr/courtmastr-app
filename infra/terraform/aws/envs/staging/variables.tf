@@ -99,9 +99,9 @@ variable "github_bug_report_repository" {
 }
 
 variable "alert_emails" {
-  description = "Email addresses that get alarms, budget and cost anomaly alerts (each confirms an AWS subscription email). Set in terraform.tfvars."
+  description = "Email addresses that get alarms, budget and cost anomaly alerts (each confirms an AWS subscription email). CI has no terraform.tfvars, so the staging default lives here."
   type        = list(string)
-  default     = []
+  default     = ["support@marvy-labs.com"]
 }
 
 variable "monthly_budget_usd" {

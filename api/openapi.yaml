@@ -1517,7 +1517,8 @@ paths:
     delete:
       operationId: revokePartnerCredential
       summary: Revoke a partner API credential
-      description: The key answers 401 from the next request on. Revoking a revoked credential is a no-op.
+      description: The key is refused from the next request on (401 from the API; 403 when the deployed gateway's authorizer refuses it first).
+        Revoking a revoked credential is a no-op.
       tags:
       - Organizations
       security:
@@ -9913,7 +9914,8 @@ components:
       bearerFormat: CourtMastr-PartnerKey
       description: Partner API key `cmk_<credentialId>.<secret>` (INT-01), issued to one organization with scope `read` or `write` by an org
         admin. Only a SHA-256 hash of the secret is stored. Validated by the cached Lambda authorizer and again by the API function on every
-        request, so a revoked or rotated-out key answers 401 immediately.
+        request, so a revoked or rotated-out key is refused immediately (401 from the API function, or 403 when the gateway authorizer refuses
+        it first, as an HTTP API simple-response deny is always 403).
   parameters:
     TournamentId:
       name: tournamentId

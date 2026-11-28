@@ -57,7 +57,8 @@ export const withMatchVersion = async <T>(
   const versionOf = async (refresh: boolean): Promise<number> => {
     const held = refresh ? undefined : matchStore.serverMatch(matchId);
     if (held && typeof held.version === 'number') return held.version;
-    await matchStore.fetchMatch(tournamentId, matchId);
+    // C-10: the re-read after a 412 goes past the service worker's cache (`fresh`), or it gets the same stale version.
+    await matchStore.fetchMatch(tournamentId, matchId, undefined, undefined, refresh ? { fresh: true } : {});
     const fetched = matchStore.serverMatch(matchId);
     if (!fetched || typeof fetched.version !== 'number') throw new Error('Match not found');
     return fetched.version;

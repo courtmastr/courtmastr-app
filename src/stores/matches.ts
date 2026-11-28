@@ -6,7 +6,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { Match } from '@/types';
-import { api, call, collectPages, type Schema } from '@/services/api';
+import { api, call, collectPages, servedFromSwCache, type Schema } from '@/services/api';
 import { mapCourt, mapMatch } from '@/services/apiMappers';
 import { getRealtimeClient, matchChannel, tournamentChannel, type RealtimeEvent } from '@/services/realtime';
 import { authHeadersFor } from '@/stores/matchApiSupport';
@@ -26,6 +26,8 @@ interface MatchScope {
 type MatchOverlay = (match: Match) => Match;
 
 const RESYNC_MARGIN_MS = 5000;
+// C-10: a fresh (cache-bypassing) match read gives up after this long, so a slow network never blocks scoring.
+const FRESH_READ_TIMEOUT_MS = 5000;
 
 const sortMatchesByRoundAndNumber = (list: Match[]): Match[] =>
   [...list].sort((a, b) => (a.round !== b.round ? a.round - b.round : a.matchNumber - b.matchNumber));
@@ -38,6 +40,8 @@ export const useMatchStore = defineStore('matches', () => {
 
   // Server copies (before the optimistic overlay), keyed by match id.
   const serverCopies = new Map<string, Match>();
+  // C-10: ids whose server copy the service worker answered from its cache (possibly stale, see SW_CACHE_HEADER).
+  const servedFromCache = new Set<string>();
   let overlay: MatchOverlay = (match) => match;
 
   // Live list subscription: one tournament channel, filtered to 'all' or a set of category/level scopes.
@@ -78,7 +82,7 @@ export const useMatchStore = defineStore('matches', () => {
     !held || held.version === undefined || incoming.version === undefined || incoming.version >= held.version;
 
   /** Takes one server match (REST answer or realtime push) into the list and the current match. */
-  function applyServerMatch(apiMatch: ApiMatch | Match): Match {
+  function applyServerMatch(apiMatch: ApiMatch | Match, options: { fromCache?: boolean } = {}): Match {
     const mapped = 'createdAt' in apiMatch && apiMatch.createdAt instanceof Date ? (apiMatch as Match) : mapMatch(apiMatch as ApiMatch);
     const held = serverCopies.get(mapped.id);
     if (!isNewer(mapped, held)) return overlay(held as Match);
@@ -90,6 +94,8 @@ export const useMatchStore = defineStore('matches', () => {
       participant2Name: mapped.participant2Name ?? (held?.participant2Id === mapped.participant2Id ? held?.participant2Name : undefined),
     };
     serverCopies.set(incoming.id, incoming);
+    if (options.fromCache) servedFromCache.add(incoming.id);
+    else servedFromCache.delete(incoming.id);
     if (typeof incoming.version === 'number') getRealtimeClient().noteVersion(incoming.id, incoming.version);
     const shown = overlay(incoming);
 
@@ -128,10 +134,18 @@ export const useMatchStore = defineStore('matches', () => {
     return serverCopies.get(matchId);
   }
 
+  /** C-10: true when the held server copy came from the service worker's cache, not the network. */
+  function isServedFromCache(matchId: string): boolean {
+    return servedFromCache.has(matchId);
+  }
+
   const replaceList = (fetched: Match[], scope: MatchScope | null): void => {
     for (const match of fetched) {
       const held = serverCopies.get(match.id);
-      if (isNewer(match, held)) serverCopies.set(match.id, match);
+      if (isNewer(match, held)) {
+        serverCopies.set(match.id, match);
+        servedFromCache.delete(match.id);
+      }
       if (typeof match.version === 'number') getRealtimeClient().noteVersion(match.id, match.version);
     }
     const shown = fetched.map((m) => overlay(serverCopies.get(m.id) ?? m));
@@ -180,13 +194,20 @@ export const useMatchStore = defineStore('matches', () => {
 
   // `setCurrent: false` refreshes the match without making it the current match (a background refresh for a match
   // other than the one on screen must not replace it).
+  // C-10: `fresh: true` reads past the service worker's cache (`cache: 'no-store'`, which the `scorer-match` rule never
+  // answers from its cache) and gives up after FRESH_READ_TIMEOUT_MS. It stays quiet on failure: the caller goes on
+  // with the copy it holds.
   async function fetchMatch(
     tournamentId: string,
     matchId: string,
     _categoryId?: string,
     _levelId?: string,
-    options: { setCurrent?: boolean } = {},
+    options: { setCurrent?: boolean; fresh?: boolean } = {},
   ): Promise<void> {
+    const fresh = options.fresh === true;
+    const abort = fresh ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), FRESH_READ_TIMEOUT_MS) : undefined;
+    let fromCache = false;
     loading.value = true;
     error.value = null;
     try {
@@ -194,15 +215,27 @@ export const useMatchStore = defineStore('matches', () => {
         api.GET('/tournaments/{tournamentId}/matches/{matchId}', {
           params: { path: { tournamentId, matchId } },
           headers: authHeadersFor(tournamentId),
+          ...(abort ? { cache: 'no-store' as const, signal: abort.signal } : {}),
         }),
-        { toast: 'Failed to load match' },
+        {
+          toast: fresh ? false : 'Failed to load match',
+          quietStatuses: fresh ? [0] : undefined,
+          onResponse: (response) => {
+            fromCache = servedFromSwCache(response);
+          },
+        },
       );
-      const shown = applyServerMatch(fetched);
+      const shown = applyServerMatch(fetched, { fromCache });
       if (options.setCurrent !== false) currentMatch.value = shown;
     } catch (err) {
+      if (fresh) {
+        logger.warn('Fresh match read failed; keeping the held copy', { matchId, err });
+        return;
+      }
       logger.error('Error fetching match:', err);
       error.value = 'Failed to load match';
     } finally {
+      if (timer !== undefined) clearTimeout(timer);
       loading.value = false;
     }
   }
@@ -337,6 +370,7 @@ export const useMatchStore = defineStore('matches', () => {
     matches.value = [];
     currentMatch.value = null;
     serverCopies.clear();
+    servedFromCache.clear();
   }
 
   function clearCurrentMatch(): void {
@@ -375,6 +409,7 @@ export const useMatchStore = defineStore('matches', () => {
     refreshOverlay,
     setOverlay,
     serverMatch,
+    isServedFromCache,
     findMatch,
   };
 });

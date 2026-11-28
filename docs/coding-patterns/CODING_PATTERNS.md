@@ -6808,7 +6808,7 @@ const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u
 
 **Detection:** `grep -n "rm -f dist/" .github/workflows/*.yml`, then confirm each removed file is in `globIgnores`.
 
-### CP-140: A Multi-Step Non-Transactional Write Needs an Undo Journal
+### CP-149: A Multi-Step Non-Transactional Write Needs an Undo Journal
 
 **Anti-pattern:** take a lease, run unconditioned `BatchWrite`s, then finalize, with no way back. A crash part way leaves the resource locked for good (`BRACKET_BUSY`).
 
@@ -6879,3 +6879,145 @@ const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u
 **Correct pattern:** `NetworkFirst` with `networkTimeoutSeconds`. Keep cache-first strategies for immutable assets only.
 
 **Detection:** `grep -n "StaleWhileRevalidate" vite.config.ts`
+
+### CP-150: A Read Behind a Timed-Out NetworkFirst Rule Must Say It Came From the Cache
+
+**Anti-pattern:** `handler: 'NetworkFirst', options: { networkTimeoutSeconds: 3 }` on a read whose `version` or `lastSeq` feeds If-Match or seq numbering. On slow Wi-Fi the page gets the cached copy as if it were fresh, and the refetch after a 412 gets the same stale copy.
+
+**Correct pattern:** a `cachedResponseWillBeUsed` plugin marks cached answers (`x-cm-from-cache: 1`) and returns `null` for `request.cache === 'no-store'`. The store records the flag. Before the first command, and always after a 412, it re-reads with `fetchMatch(..., { fresh: true })`. If that fails it keeps the held copy and queues offline as before.
+
+**Detection:** `grep -rn "isStaleVersion(err)" -A2 src/stores | grep "fetchMatch(" | grep -v "fresh: true"`
+
+### CP-151: Every State-Changing Staff or Kiosk Action Writes an Audit Row With a Human Label
+
+**Source bug:** #196. Staff check-in, check-in undo and kiosk self check-in wrote no audit row, and the no-show rows read `Marked no-show for 01J...` (the raw registration id).
+
+**Anti-pattern:** a state change committed without an audit put, or a description built from an id.
+```typescript
+const checkIn = await writePresence(ctx, { tournament, registration, day, playerIds, present: true, source: sourceOf(ctx) });
+// ...
+describe: (r) => `Marked no-show for ${r.id}`,
+```
+
+**Correct pattern:** put the audit row in the same transaction as the state change (`decorate` on `writePresence`, `tx.put(...)` before `commit()`, or `transitionRegistration`'s audit). Name the subject with `registrationLabel(ctx, tournamentId, reg)` (team name, else player names, the id only when nothing resolves). The actor comes from `actorOf(ctx)` (a kiosk is its volunteer session, `vol:<sessionId>`), never from the body.
+```typescript
+const label = await registrationLabel(ctx, tournamentId, registration);
+await writePresence(ctx, {
+  tournament, registration, day, playerIds, present: true, source,
+  decorate: (tx) => tx.put(tournamentAudit(ctx, tournamentId, { action: 'check_in', entityType: 'registration', entityId: registration.id, description: `Checked in ${label}`, metadata: { dateKey: day, playerIds, source } })),
+});
+```
+
+**Detection:**
+```bash
+# Handlers that write state but never reference an audit helper (review each hit; reads are false positives).
+grep -rLE "tournamentAudit|commandAudit|orgAudit|platformAudit|transitionRegistration" services/api/src/handlers --include=*.ts | xargs grep -lE "tx\.(put|update|delete)\(|writePresence\(|\.commit\(\)"
+# Audit descriptions built from a raw id.
+grep -rnE "describe: \(r\) => .*\\\$\{r\.id\}|description: .*\\\$\{[a-zA-Z.]*\.id\}" services/api/src
+```
+
+### CP-152: Serializers Sort Explicitly, Never by Storage or Insertion Order
+
+**Source bug:** #122. `toPublicBracket` grouped rounds into a `Map` in the order of a match sort keyed on round number only, so a double-elimination bracket came out as `Round 1, Grand final, Losers round 1, Round 2, ...`.
+
+**Anti-pattern:** emitting `[...map.entries()]` (or query results) as-is, relying on whatever order the items arrived in.
+```typescript
+bracket: { rounds: [...rounds.entries()].map(([label, list]) => ({ label, matches: list })) },
+```
+
+**Correct pattern:** carry the sort keys with each group and sort on fields that exist on the data (here `bracket` winners, losers, finals, then `round`, then label as a tiebreak). Test with the input fed in a scrambled order.
+```typescript
+const BRACKET_ORDER: Record<MatchStateRecord['bracket'], number> = { winners: 0, losers: 1, finals: 2 };
+[...rounds.entries()].sort(([la, a], [lb, b]) => BRACKET_ORDER[a.bracket] - BRACKET_ORDER[b.bracket] || a.round - b.round || la.localeCompare(lb));
+```
+
+**Detection:**
+```bash
+# Map/Set contents emitted without a sort in the public serializers (review each hit).
+grep -rnE "\[\.\.\.[a-zA-Z]+\.(entries|values|keys)\(\)\]\.map" services/projector/src services/api/src/views
+```
+
+### CP-153: Reset a Bracket Subtree Leaves First, With the Game Counts Dropped
+
+**Source bug:** #121. A cascading correction of a semi whose final was completed returned 409 `BRACKET_LOCKED` ("The match is locked.") in every scope. brackets-manager's `reset.matchResults` keeps `opponent.score`, so the reset final still reads as Running and the semi's reset is refused. In double elimination, reversing the breadth-first downstream walk also reset a losers-bracket match before the grand final it feeds.
+
+**Anti-pattern:**
+```typescript
+for (const id of [...collectDownstreamMatchIds(id, nextOf)].reverse()) await manager.reset.matchResults(recordId(id));
+```
+
+**Correct pattern:** walk the downstream links into a topological order (post-order DFS, reversed) so the reversed list really is leaves first, and drop `opponent1/2.score` from the stored record before `reset.matchResults`, so the reset match reads as Ready and its previous matches are un-archived.
+```typescript
+session.store.update('match', record.id, { ...record, opponent1: unscored(record.opponent1), opponent2: unscored(record.opponent2) });
+await session.manager().reset.matchResults(record.id);
+```
+
+**Detection:**
+```bash
+# Every reset.matchResults call must be preceded by dropping the scores (review each hit).
+grep -rn -B10 "reset\.matchResults(" services/api/src | grep -E "reset\.matchResults|unscored"
+# Breadth-first downstream lists reversed as a reset order.
+grep -rn "collectDownstreamMatchIds" services/api/src
+```
+
+---
+
+### CP-154: Do Not Show Counts Over a List the Current Session Cannot Load
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | Staging test run: the check-in desk in volunteer PIN mode showed "0/0 checked in · 0%" and "0 no-show" on a live tournament. A volunteer session may not list registrations (SEC-08, CP-131), so the roster store stays empty and every count computed from it reads zero |
+| **Severity** | Medium (a live desk looked like nobody had registered) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<v-chip>{{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%</v-chip>
+<!-- stats come from registrationStore.registrations, which is empty for a volunteer session -->
+```
+
+**Correct Pattern (✅):**
+```vue
+<template v-if="!isVolunteerDesk">
+  <v-chip data-testid="checkin-rate">{{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%</v-chip>
+</template>
+```
+
+**Rule:** A total, rate or count is shown only when the session can load the list it is computed from. When it cannot, hide the figure instead of showing zeros (an empty list is not "none").
+
+**Detection:**
+```bash
+# Views that run under a volunteer session: review each count/rate they render.
+grep -rln "isVolunteerDesk\|!authStore.isAuthenticated" src/features --include=*.vue | xargs grep -n "stats\.\|\.length }}"
+```
+
+---
+
+### CP-155: Never Show a Raw Id as a Display Name Fallback
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | Staging test run: the volunteer PIN page's top bar showed "Tournament 01M8F0…" before sign-in, because `VolunteerLayout` fell back to `` `Tournament ${routeTournamentId}` `` when no tournament was loaded |
+| **Severity** | Low (cosmetic, but the first thing a volunteer sees) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+return routeTournamentId ? `Tournament ${routeTournamentId}` : 'Tournament';
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Use a name the page may read without a token (the public read model), else a neutral title.
+if (publicName.value?.tournamentId === routeTournamentId) return publicName.value.name;
+return route.meta.volunteerAccessPage ? 'Volunteer sign-in' : 'Tournament';
+```
+
+**Rule:** Ids are for URLs and logs. A label shown to people uses the entity's name from a source the current session may read, or a neutral word, never the id.
+
+**Detection:**
+```bash
+grep -rnE '`(Tournament|Match|Player|Court|Category) \$\{[A-Za-z.]*[Ii]d\}`' src --include=*.vue --include=*.ts
+```

@@ -5,8 +5,8 @@ import { defineHandler } from '../../context';
 import { body, json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { loadCategory, loadTournament } from '../../matches/support';
-import { todayKey } from '../../workspace/common';
-import { assertCheckInable, loadRegistration, writePresence } from '../../workspace/registrations';
+import { todayKey, tournamentAudit } from '../../workspace/common';
+import { assertCheckInable, loadRegistration, registrationLabel, writePresence } from '../../workspace/registrations';
 
 export default defineHandler('submitSelfCheckIn', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
@@ -19,7 +19,27 @@ export default defineHandler('submitSelfCheckIn', async (ctx) => {
   const ids = input.participants.map((key) => (key === 'player' ? registration.playerId : registration.partnerPlayerId));
   if (ids.some((p) => !p)) throw errors.unprocessable('NOT_A_PARTICIPANT', 'This registration has no partner.');
   const day = await todayKey(ctx, tournament);
-  const checkIn = await writePresence(ctx, { tournament, registration, day, playerIds: ids as string[], present: true, source: 'kiosk' });
+  const playerIds = ids as string[];
+  const label = await registrationLabel(ctx, tournamentId, registration);
+  // The actor is the kiosk's volunteer session (actorOf: vol:<sessionId>); the source says it was the kiosk.
+  const checkIn = await writePresence(ctx, {
+    tournament,
+    registration,
+    day,
+    playerIds,
+    present: true,
+    source: 'kiosk',
+    decorate: (tx) =>
+      tx.put(
+        tournamentAudit(ctx, tournamentId, {
+          action: 'check_in',
+          entityType: 'registration',
+          entityId: registration.id,
+          description: `Checked in ${label} at the kiosk`,
+          metadata: { dateKey: day, playerIds, source: 'kiosk' },
+        }),
+      ),
+  });
   const participants = (
     [
       ['player', registration.playerId],

@@ -20,6 +20,9 @@ interface AuditEntry {
   readonly action: string;
   readonly entityId?: string;
   readonly actorId?: string;
+  readonly actorRole?: string;
+  readonly description?: string;
+  readonly metadata?: Record<string, unknown>;
   readonly createdAt: string;
 }
 
@@ -114,7 +117,58 @@ describe('status actions (SEC-12)', () => {
     expect(restores[0].actorId).toEqual(expect.any(String));
     expect(restores[0].actorId).toBe(marks[0].actorId);
   });
+
+  it('describes a no-show by the player name, never the raw registration id (#196)', async () => {
+    const categoryId = await createCategory(h, owner, tournamentId);
+    const playerId = await createPlayer(h, owner, tournamentId, 'Nolan');
+    const regId = await register(h, owner, tournamentId, categoryId, playerId);
+    expectStatus(await h.call<Reg>('PUT', `${base()}/registrations/${regId}/no-show`, { token: checkin.token, headers: cmd() }), 200);
+    expectStatus(await h.call<Reg>('DELETE', `${base()}/registrations/${regId}/no-show`, { token: checkin.token }), 200);
+    const [mark] = await auditOf(tournamentId, 'no_show_mark', regId);
+    const [restore] = await auditOf(tournamentId, 'no_show_restore', regId);
+    expect(mark.description).toContain('Nolan Test');
+    expect(mark.description).not.toContain(regId);
+    expect(restore.description).toContain('Nolan Test');
+    expect(restore.description).not.toContain(regId);
+  });
+
+  it('audits a staff check-in as check_in and its undo as check_in_undo, named by the team (#196)', async () => {
+    const categoryId = await createCategory(h, owner, tournamentId, { type: 'doubles' });
+    const a = await createPlayer(h, owner, tournamentId, 'AudA');
+    const b = await createPlayer(h, owner, tournamentId, 'AudB');
+    const reg = await h.call<{ id: string }>('POST', `${base()}/registrations`, {
+      token: owner.token,
+      body: { categoryId, participantType: 'team', playerId: a, partnerPlayerId: b, teamName: 'Audit Aces', status: 'approved' },
+    });
+    const regId = expectStatus(reg, 201).body.id;
+    const path = `${base()}/registrations/${regId}/check-in`;
+    const checked = expectStatus(await h.call<Reg>('PUT', path, { token: checkin.token, body: {}, headers: cmd() }), 200);
+    expectStatus(await h.call<Reg>('DELETE', path, { token: checkin.token, headers: { ...cmd(), 'if-match': checked.headers.get('etag') ?? '' } }), 200);
+
+    const checkIns = await auditOf(tournamentId, 'check_in', regId);
+    expect(checkIns).toHaveLength(1);
+    expect(checkIns[0].description).toContain('Audit Aces');
+    expect(checkIns[0].description).not.toContain(regId);
+    expect(checkIns[0].actorId).toBe(checkin.id);
+    const undos = await auditOf(tournamentId, 'check_in_undo', regId);
+    expect(undos).toHaveLength(1);
+    expect(undos[0].description).toContain('Audit Aces');
+    expect(undos[0].actorId).toBe(checkin.id);
+  });
+
+  it('names singles players in the check-in audit row (#196)', async () => {
+    const categoryId = await createCategory(h, owner, tournamentId);
+    const playerId = await createPlayer(h, owner, tournamentId, 'Solo');
+    const regId = await register(h, owner, tournamentId, categoryId, playerId);
+    expectStatus(await h.call<Reg>('PUT', `${base()}/registrations/${regId}/check-in`, { token: checkin.token, body: {}, headers: cmd() }), 200);
+    const rows = await auditOf(tournamentId, 'check_in', regId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain('Solo Test');
+  });
 });
+
+const auditOf = async (tid: string, name: string, regId: string): Promise<AuditEntry[]> =>
+  expectStatus(await h.call<{ items: AuditEntry[] }>('GET', `/v1/tournaments/${tid}/audit-logs?action=${name}&limit=100`, { token: owner.token }), 200).body.items.filter((e) => e.entityId === regId);
 
 describe('self-registration (O19)', () => {
   it('requires sign-in and an open tournament; status is server-set; no self-approval', async () => {
@@ -307,5 +361,11 @@ describe('check-in (COR-07, O17)', () => {
     const view = await h.call<Reg>('GET', `/v1/tournaments/${t.id}/registrations/${regId}`, { token: owner.token });
     expect(Object.values(view.body.dailyCheckIns ?? {})[0]).toMatchObject({ source: 'kiosk' });
     expectStatus(await h.call('PUT', `/v1/tournaments/${t.id}/registrations/${regId}/check-in`, { token: kiosk, body: {} }), 403);
+    // #196: the kiosk check-in is audited, by the kiosk's volunteer session, with the player's name.
+    const rows = await auditOf(t.id, 'check_in', regId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actorId: expect.stringMatching(/^vol:/), metadata: expect.objectContaining({ source: 'kiosk' }) });
+    expect(rows[0].description).toContain('Kiki Kiosk');
+    expect(rows[0].description).not.toContain(regId);
   });
 });

@@ -11,7 +11,7 @@ export interface CheckInHistoryRow {
   partnerName?: string;     // set for doubles — who this player is waiting for (partial) or paired with
   categoryName: string;
   checkedInAt: Date | null; // null = partial (partner not yet arrived)
-  source: 'admin' | 'kiosk' | 'volunteer' | 'partial';
+  source: 'admin' | 'kiosk' | 'volunteer' | 'self' | 'partial';
   isPartial: boolean;       // true when doubles partner hasn't checked in yet
 }
 
