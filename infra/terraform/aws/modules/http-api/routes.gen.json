@@ -53,7 +53,7 @@
     },
     "me": {
       "tag": "Me",
-      "operations": 13,
+      "operations": 15,
       "volunteerSession": false
     },
     "merge-requests": {
@@ -83,7 +83,7 @@
     },
     "players": {
       "tag": "Players",
-      "operations": 10,
+      "operations": 11,
       "volunteerSession": false
     },
     "public": {
@@ -324,6 +324,12 @@
     },
     "GET /me": {
       "operationId": "getMe",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /me/check-in": {
+      "operationId": "getMyCheckIn",
       "function": "me",
       "authorizer": "jwt",
       "publicWrite": false
@@ -880,6 +886,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /me/player-links": {
+      "operationId": "redeemPlayerCode",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "POST /merge-requests": {
       "operationId": "createMergeRequest",
       "function": "merge-requests",
@@ -1142,6 +1154,12 @@
       "operationId": "createTournamentPlayer",
       "function": "players",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/players/{playerId}/link-code": {
+      "operationId": "createPlayerLinkCode",
+      "function": "players",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/public-snapshot": {

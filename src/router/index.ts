@@ -466,13 +466,13 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/profile',
-    // No separate profile page yet: the dashboard shows what the signed-in role can do (#248).
-    redirect: '/dashboard',
+    name: 'account',
+    component: () => import('@/features/auth/views/AccountView.vue'),
+    meta: { requiresAuth: true },
   },
   {
     path: '/preferences',
-    // No separate profile page yet: the dashboard shows what the signed-in role can do (#248).
-    redirect: '/dashboard',
+    redirect: '/profile',
   },
 
   // OBS Overlay routes (no auth, transparent background)

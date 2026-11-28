@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { IonButton, IonContent, IonHeader, IonPage, IonRefresher, IonRefresherContent, IonSpinner, IonTitle, IonToolbar, onIonViewWillEnter } from '@ionic/vue';
+import { IonButton, IonContent, IonHeader, IonPage, IonRefresher, IonRefresherContent, IonSkeletonText, IonTitle, IonToolbar, onIonViewWillEnter } from '@ionic/vue';
 import MatchCard from '../../components/MatchCard.vue';
 import { usePlayerStore } from '../../stores/player';
 import { useSessionStore } from '../../stores/session';
 import { routeForPush } from '../../logic/alerts';
 import { canCheckIn } from '../../logic/myMatches';
+import { greetingName } from '../../logic/codes';
 import { confirm } from '../../native/feedback';
 
 const route = useRoute();
@@ -16,6 +17,12 @@ const session = useSessionStore();
 const offerAlerts = ref(false);
 
 const next = computed(() => player.next);
+const firstName = computed(() => greetingName(session.me?.user.displayName ?? session.user?.displayName, session.user?.email));
+const email = computed(() => session.user?.email ?? 'your account');
+/** Linked to at least one entry (or a match) of a tournament. */
+const linked = computed(() => player.entries.length > 0 || player.matches.length > 0);
+/** The tournaments named in the "entered, nothing scheduled" state. */
+const enteredTournaments = computed(() => [...new Set(player.entries.map((e) => e.tournamentName))].join(', '));
 const later = computed(() => player.upcomingGroups.flatMap((g) => g.matches).filter((m) => m !== next.value).slice(0, 3));
 
 const load = async (): Promise<void> => {
@@ -58,21 +65,61 @@ const askAlerts = async (): Promise<void> => {
         <ion-refresher-content />
       </ion-refresher>
       <h1 class="cm-page-title">
-        Hi{{ session.displayName ? `, ${session.displayName.split(' ')[0]}` : '' }}
+        Hi{{ firstName ? `, ${firstName}` : '' }}
       </h1>
 
       <div
-        v-if="player.loading && !player.matches.length"
-        class="ion-text-center"
+        v-if="player.loading && !player.loaded"
+        class="cm-card"
+        aria-label="Loading your matches"
       >
-        <ion-spinner />
+        <ion-skeleton-text
+          animated
+          style="width: 70%"
+        />
+        <ion-skeleton-text
+          animated
+          style="width: 90%"
+        />
+        <ion-skeleton-text
+          animated
+          style="width: 50%"
+        />
       </div>
       <p
         v-else-if="player.loadError"
-        class="cm-card"
+        class="cm-card body"
       >
-        {{ player.loadError }}
+        Could not load your matches. Pull down to try again.
       </p>
+
+      <section
+        v-else-if="!linked"
+        class="cm-card cm-stack"
+        data-testid="today-not-linked"
+      >
+        <h2 class="state-title">
+          No matches yet
+        </h2>
+        <p class="body">
+          We could not find a player entry for {{ email }}. If your club entered you with a different email, ask the organizer to add this one, or enter the player code from your check-in slip.
+        </p>
+        <ion-button
+          expand="block"
+          class="tall"
+          router-link="/link"
+        >
+          Enter player code
+        </ion-button>
+        <ion-button
+          expand="block"
+          fill="clear"
+          class="tall"
+          router-link="/welcome"
+        >
+          Find a tournament
+        </ion-button>
+      </section>
 
       <div
         v-else
@@ -100,12 +147,43 @@ const askAlerts = async (): Promise<void> => {
             </ion-button>
           </div>
         </MatchCard>
-        <p
+        <section
           v-else
-          class="cm-card"
+          class="cm-card cm-stack"
+          data-testid="today-entered"
         >
-          No matches coming up. When the organizer schedules yours, it shows here.
-        </p>
+          <p
+            v-if="enteredTournaments"
+            class="body"
+          >
+            You are entered in {{ enteredTournaments }}. Your first match time shows here when the schedule is published.
+          </p>
+          <p
+            v-else
+            class="body"
+          >
+            No matches coming up. When the organizer schedules yours, it shows here.
+          </p>
+          <div
+            v-for="e in player.entries"
+            :key="e.registrationId"
+            class="entry"
+          >
+            <div>
+              <strong>{{ e.categoryName }}</strong>
+              <div
+                v-if="e.partnerName"
+                class="cm-muted"
+              >
+                With {{ e.partnerName }}
+              </div>
+            </div>
+            <span
+              class="chip"
+              :class="{ 'chip--in': e.checkedIn }"
+            >{{ e.checkedIn ? 'Checked in' : 'Entered' }}</span>
+          </div>
+        </section>
 
         <section
           v-if="offerAlerts"
@@ -141,6 +219,34 @@ const askAlerts = async (): Promise<void> => {
   display: flex;
   gap: 8px;
   margin-top: 12px;
+}
+.state-title {
+  font-size: 20px;
+  margin: 0;
+}
+.body {
+  font-size: 16px;
+  line-height: 1.45;
+}
+.tall {
+  min-height: 48px;
+}
+.entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 16px;
+}
+.chip {
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.chip--in {
+  background: #15803d;
+  color: #fff;
 }
 .section {
   font-size: 20px;

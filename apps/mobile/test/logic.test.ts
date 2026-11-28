@@ -5,6 +5,35 @@ import { formatWait } from '../src/logic/wait';
 import { parseScannedCode } from '../src/logic/appLink';
 import { groupByDay, nextMatch } from '../src/logic/myMatches';
 import { routeForPush } from '../src/logic/alerts';
+import { formatPlayerCode, formatTournamentCode, greetingName, isCompletePlayerCode, pinFormProblem } from '../src/logic/codes';
+
+describe('typed codes and greeting', () => {
+  it('formats the tournament join code and leaves slugs and IDs alone', () => {
+    expect(formatTournamentCode('sgp4k7')).toBe('SGP-4K7');
+    expect(formatTournamentCode(' SGP-4K7 ')).toBe('SGP-4K7');
+    expect(formatTournamentCode('summit-grand-prix')).toBe('summit-grand-prix');
+    expect(formatTournamentCode('01M8H91EN0F2KWY9ZN1B4TQBYQ')).toBe('01M8H91EN0F2KWY9ZN1B4TQBYQ');
+  });
+
+  it('formats player codes and says which PIN field is wrong', () => {
+    expect(formatPlayerCode('abcd2345')).toBe('ABCD-2345');
+    expect(formatPlayerCode('ab0')).toBe('AB');
+    expect(isCompletePlayerCode('ABCD-2345')).toBe(true);
+    expect(isCompletePlayerCode('ABCD-234')).toBe(false);
+    expect(pinFormProblem('', '', true)).toBe('both');
+    expect(pinFormProblem('', '123456', true)).toBe('code');
+    expect(pinFormProblem('SGP-4K7', '', true)).toBe('pin');
+    expect(pinFormProblem('SGP-4K7', '12', true)).toBe('pinFormat');
+    expect(pinFormProblem('', '123456', false)).toBeNull();
+  });
+
+  it('greets by first name, never by a piece of the email', () => {
+    expect(greetingName('Liam Novak', 'liam.novak.su1070@example.com')).toBe('Liam');
+    expect(greetingName('liam.novak.su1070', 'liam.novak.su1070@example.com')).toBeNull();
+    expect(greetingName('liam.novak.su1070@example.com', 'liam.novak.su1070@example.com')).toBeNull();
+    expect(greetingName('', null)).toBeNull();
+  });
+});
 import type { MyMatch } from '../src/services/mobileEndpoints';
 
 const base = (scores: PadMatch['scores'], status = 'in_progress'): PadMatch => ({

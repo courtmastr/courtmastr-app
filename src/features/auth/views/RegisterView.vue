@@ -70,7 +70,7 @@ async function handleRegister() {
       awaitingConfirmation.value = true;
       return;
     }
-    router.push('/tournaments');
+    router.push(authStore.landingPath);
   } catch (err) {
     // Error is handled by the store
   } finally {
@@ -86,7 +86,7 @@ async function handleConfirm() {
   try {
     await authStore.confirmSignUp(email.value, confirmationCode.value.trim());
     await authStore.signIn(email.value, password.value);
-    router.push('/tournaments');
+    router.push(authStore.landingPath);
   } catch (err) {
     // Error is handled by the store
   } finally {
@@ -100,7 +100,7 @@ async function handleGoogleRegister() {
 
   try {
     await authStore.signInWithGoogle();
-    router.push('/tournaments');
+    router.push(authStore.landingPath);
   } catch (err) {
     // Error is handled by the store
   } finally {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { RegistrationStatus } from '@/types';
 
 export interface BulkCheckInRow {
@@ -7,6 +8,8 @@ export interface BulkCheckInRow {
   category: string;
   bibNumber?: number | null;
   status?: RegistrationStatus;
+  /** "1 of 2 here" while only one player of a pair is here. */
+  pairLabel?: string | null;
 }
 
 interface Props {
@@ -27,8 +30,20 @@ const emit = defineEmits<{
 
 const isSelected = (registrationId: string): boolean => props.selectedIds.includes(registrationId);
 
+/** Rows that still need check-in: only these can be selected (a checked-in player has no checkbox). */
+const selectableRows = computed(() => props.rows.filter((row) => row.status === 'approved'));
+
+// The same people count as the header and History (item 26).
+const checkedInCount = computed(() => props.rows.filter((row) => row.status === 'checked_in').length);
+const ratePercent = computed(() => (props.rows.length > 0 ? Math.round((checkedInCount.value / props.rows.length) * 100) : 0));
+
+const toggleRow = (row: BulkCheckInRow): void => {
+  if (row.status !== 'approved') return;
+  emit('toggleRow', row.id);
+};
+
 const getStatusLabel = (status?: RegistrationStatus): string => {
-  if (status === 'checked_in') return 'Checked In';
+  if (status === 'checked_in') return 'Checked in';
   if (status === 'no_show') return 'No Show';
   if (status === 'approved') return 'Approved';
   return status ?? 'Unknown';
@@ -51,14 +66,23 @@ const getStatusColor = (status?: RegistrationStatus): string => {
       <div class="d-flex align-center ga-2">
         <v-btn
           variant="text"
+          class="bulk-checkin-panel__button"
+          :disabled="selectableRows.length === 0"
           @click="emit('toggleAll')"
         >
-          Select All ({{ rows.length }})
+          Select all ({{ selectableRows.length }})
         </v-btn>
+        <span
+          class="text-body-2 text-medium-emphasis"
+          data-testid="bulk-checkin-count"
+        >
+          {{ checkedInCount }} of {{ rows.length }} players checked in · {{ ratePercent }}%
+        </span>
         <v-spacer />
         <v-btn
           data-testid="bulk-checkin-btn"
           color="primary"
+          class="bulk-checkin-panel__button"
           :loading="loading"
           :disabled="selectedIds.length === 0"
           @click="emit('bulkCheckIn')"
@@ -87,16 +111,32 @@ const getStatusColor = (status?: RegistrationStatus): string => {
           ]"
           :title="row.name"
           :subtitle="row.category"
-          @click="emit('toggleRow', row.id)"
+          @click="toggleRow(row)"
         >
           <template #prepend>
             <v-checkbox-btn
+              v-if="row.status === 'approved'"
               :model-value="isSelected(row.id)"
-              @update:model-value="emit('toggleRow', row.id)"
+              :aria-label="`Select ${row.name}`"
+              @click.stop
+              @update:model-value="toggleRow(row)"
+            />
+            <div
+              v-else
+              class="bulk-checkin-panel__checkbox-space"
             />
           </template>
 
           <template #append>
+            <v-chip
+              v-if="row.pairLabel"
+              size="small"
+              color="warning"
+              variant="tonal"
+              class="mr-2"
+            >
+              {{ row.pairLabel }}
+            </v-chip>
             <v-chip
               size="small"
               variant="tonal"
@@ -152,14 +192,23 @@ const getStatusColor = (status?: RegistrationStatus): string => {
   background: rgba(var(--v-theme-primary), 0.12);
 }
 
+/* Row tint and the status chip instead of a coloured side stripe (D-01). */
 .bulk-checkin-panel__row--checked_in {
   background: rgba(var(--v-theme-success), 0.08);
-  border: 1px solid rgba(var(--v-theme-success), 0.5);
+  cursor: default;
 }
 
 .bulk-checkin-panel__row--no_show {
   background: rgba(var(--v-theme-error), 0.06);
-  border: 1px solid rgba(var(--v-theme-error), 0.5);
+  cursor: default;
+}
+
+.bulk-checkin-panel__checkbox-space {
+  width: 40px;
+}
+
+.bulk-checkin-panel__button {
+  min-height: 44px;
 }
 
 @media (max-width: 599px) {

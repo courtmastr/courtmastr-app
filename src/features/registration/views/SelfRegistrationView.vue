@@ -1,19 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, reactive } from 'vue';
 import { useRoute } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
-import { PLAYER_IDENTITY_V2 } from '@/config/featureFlags';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
-import { usePlayerCandidatePicker } from '@/composables/usePlayerCandidatePicker';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { fetchPublicTournament, resolveSlugForTournamentId } from '@/services/publicReadModels';
 import { mapPublicTournament } from '@/services/apiMappers';
 import BrandIconBadge from '@/components/common/BrandIconBadge.vue';
-import PlayerCandidateSuggestions from '@/components/players/PlayerCandidateSuggestions.vue';
 import { logger } from '@/utils/logger';
+import { formatMatchDay } from '@/utils/dateTime';
 import type { Category, Tournament } from '@/types';
 
 const route = useRoute();
@@ -24,6 +22,12 @@ const notificationStore = useNotificationStore();
 
 /** What the form needs of a category: the staff view or the public read model. */
 type RegistrableCategory = Pick<Category, 'id' | 'name' | 'type'>;
+
+/** The partner named for one doubles event. */
+interface PartnerInput {
+  name: string;
+  email: string;
+}
 
 const tournamentId = computed(() => route.params.tournamentId as string);
 // A player has no staff role, so the tournament usually comes from the public read model (no settings there).
@@ -48,33 +52,33 @@ const { loading, execute } = useAsyncOperation<void>();
 const submitted = ref(false);
 /** Whether the server put any of the new registrations on the approval queue. */
 const pendingApproval = ref(false);
+/** The event names of the entries sent, for the success page. */
+const submittedEventNames = ref<string[]>([]);
+/** Set after a submit attempt, so field errors show only once the player has tried. */
+const attempted = ref(false);
 
-// Form
-const firstName = ref('');
-const lastName = ref('');
-const email = ref('');
-const phone = ref('');
+// The server takes the player's name and email from the signed-in profile (O19): they are shown, not sent.
+const nameParts = computed(() => {
+  const parts = (authStore.currentUser?.displayName ?? '').trim().split(/\s+/).filter(Boolean);
+  return { first: parts[0] ?? '', last: parts.slice(1).join(' ') };
+});
+const firstName = computed(() => nameParts.value.first);
+const lastName = computed(() => nameParts.value.last);
+const email = computed(() => authStore.currentUser?.email ?? '');
+
 const selectedCategories = ref<string[]>([]);
-const partnerName = ref('');
-const partnerEmail = ref('');
-const {
-  candidates,
-  selectedCandidate,
-  isLoading: candidatesLoading,
-  search: searchCandidates,
-  selectExisting,
-  selectCreateNew,
-  reset: resetCandidates,
-} = usePlayerCandidatePicker();
-const {
-  candidates: partnerCandidates,
-  selectedCandidate: partnerSelectedCandidate,
-  isLoading: partnerCandidatesLoading,
-  search: searchPartnerCandidates,
-  selectExisting: selectExistingPartner,
-  selectCreateNew: selectCreateNewPartner,
-  reset: resetPartnerCandidates,
-} = usePlayerCandidatePicker();
+/** One partner per doubles event, keyed by category ID. */
+const partners = reactive<Record<string, PartnerInput>>({});
+
+const isDoublesCategory = (category: RegistrableCategory | undefined): boolean =>
+  category?.type === 'doubles' || category?.type === 'mixed_doubles';
+
+const partnerFor = (categoryId: string): PartnerInput => {
+  if (!partners[categoryId]) partners[categoryId] = { name: '', email: '' };
+  return partners[categoryId];
+};
+
+const isSelected = (categoryId: string): boolean => selectedCategories.value.includes(categoryId);
 
 const isRegistrationOpen = computed(() => {
   if (!tournament.value) return false;
@@ -83,14 +87,20 @@ const isRegistrationOpen = computed(() => {
   return staffTournament.value ? staffTournament.value.settings.allowSelfRegistration : true;
 });
 
-const doublesCategories = computed(() => {
-  return selectedCategories.value.filter((catId) => {
-    const cat = categories.value.find((c) => c.id === catId);
-    return cat?.type === 'doubles' || cat?.type === 'mixed_doubles';
+const categoryError = computed(() =>
+  attempted.value && selectedCategories.value.length === 0 ? 'Choose at least one event.' : ''
+);
+
+const partnerError = (categoryId: string): string =>
+  attempted.value && !partnerFor(categoryId).name.trim() ? "Enter your partner's name." : '';
+
+const formProblem = computed((): boolean => {
+  if (selectedCategories.value.length === 0) return true;
+  return selectedCategories.value.some((id) => {
+    const category = categories.value.find((c) => c.id === id);
+    return isDoublesCategory(category) && !partnerFor(id).name.trim();
   });
 });
-
-const needsPartner = computed(() => doublesCategories.value.length > 0);
 
 const loadPublicTournament = async (): Promise<void> => {
   const slug = await resolveSlugForTournamentId(tournamentId.value);
@@ -126,103 +136,54 @@ onMounted(async () => {
   if (!tournament.value) loadFailed.value = true;
 });
 
-function parseFullName(value: string): { firstName: string; lastName: string } | null {
+const parseFullName = (value: string): { firstName: string; lastName: string } | null => {
   const parts = value.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return null;
+  const [first, ...rest] = parts;
+  return { firstName: first, lastName: rest.join(' ') };
+};
 
-  const [firstName, ...lastNameParts] = parts;
+const partnerPayload = (categoryId: string): { firstName: string; lastName: string; email?: string } | undefined => {
+  const input = partnerFor(categoryId);
+  const parsed = parseFullName(input.name);
+  if (!parsed) return undefined;
   return {
-    firstName,
-    lastName: lastNameParts.join(' '),
+    firstName: parsed.firstName,
+    lastName: parsed.lastName || parsed.firstName,
+    email: input.email.trim() || undefined,
   };
-}
+};
 
-async function searchPrimaryPlayerCandidates(): Promise<void> {
-  if (!PLAYER_IDENTITY_V2) return;
-
-  const normalizedFirstName = firstName.value.trim();
-  const normalizedLastName = lastName.value.trim();
-  const normalizedEmail = email.value.trim();
-  const normalizedPhone = phone.value.trim();
-
-  if (!normalizedFirstName || !normalizedLastName || (!normalizedEmail && !normalizedPhone)) {
-    resetCandidates();
-    return;
-  }
-
-  await searchCandidates({
-    firstName: normalizedFirstName,
-    lastName: normalizedLastName,
-    email: normalizedEmail || null,
-    phone: normalizedPhone || null,
-    userId: authStore.currentUser?.id ?? null,
-  });
-}
-
-async function searchPartnerPlayerCandidates(): Promise<void> {
-  if (!PLAYER_IDENTITY_V2 || !needsPartner.value) return;
-
-  const parsedName = parseFullName(partnerName.value);
-  const normalizedEmail = partnerEmail.value.trim();
-
-  if (!parsedName || !normalizedEmail) {
-    resetPartnerCandidates();
-    return;
-  }
-
-  await searchPartnerCandidates({
-    firstName: parsedName.firstName,
-    lastName: parsedName.lastName,
-    email: normalizedEmail,
-  });
-}
-
-async function submitRegistration() {
+const submitRegistration = async (): Promise<void> => {
+  attempted.value = true;
+  if (formProblem.value) return;
   await execute(
     async () => {
       // O19: the signed-in caller is the primary player; the server links their profile. One category per call.
-      const parsedPartnerName = needsPartner.value && partnerName.value ? parseFullName(partnerName.value) : null;
-      const partner = parsedPartnerName
-        ? {
-            firstName: parsedPartnerName.firstName,
-            lastName: parsedPartnerName.lastName || parsedPartnerName.firstName,
-            email: partnerEmail.value.trim() || undefined,
-          }
-        : undefined;
-
+      const names: string[] = [];
       for (const categoryId of selectedCategories.value) {
         const category = categories.value.find((c) => c.id === categoryId);
-        const isDoubles = category?.type === 'doubles' || category?.type === 'mixed_doubles';
         const registration = await registrationStore.selfRegister(tournamentId.value, {
           categoryId,
-          partner: isDoubles ? partner : undefined,
+          partner: isDoublesCategory(category) ? partnerPayload(categoryId) : undefined,
         });
         if (registration.status === 'pending') pendingApproval.value = true;
+        names.push(category?.name ?? categoryId);
       }
 
+      submittedEventNames.value = names;
       submitted.value = true;
-      resetCandidates();
-      resetPartnerCandidates();
-      notificationStore.showToast('success', 'Registration submitted successfully!');
+      notificationStore.showToast('success', 'Entry sent.');
     },
     {
       onError: (err) => {
         logger.error('Error submitting registration:', err);
-        notificationStore.showToast('error', 'Failed to submit registration');
+        notificationStore.showToast('error', 'Could not send your entry. Try again.');
       }
     },
-    'Failed to submit registration'
+    'Could not send your entry'
   );
-}
-
-function formatDate(date: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(date);
-}
+};
 </script>
 
 <template>
@@ -242,7 +203,7 @@ function formatDate(date: Date): string {
             {{ tournament.name }}
           </v-card-title>
           <v-card-subtitle>
-            {{ formatDate(tournament.startDate) }}
+            {{ formatMatchDay(tournament.startDate) }}
             <span v-if="tournament.location"> | {{ tournament.location }}</span>
           </v-card-subtitle>
           <v-card-text v-if="tournament.description">
@@ -302,6 +263,7 @@ function formatDate(date: Date): string {
         <v-card
           v-else-if="submitted"
           class="text-center py-8"
+          data-testid="self-registration-success"
         >
           <v-icon
             size="64"
@@ -310,120 +272,124 @@ function formatDate(date: Date): string {
             mdi-check-circle
           </v-icon>
           <h2 class="text-h5 font-weight-bold mt-4">
-            Registration Submitted!
+            Entry sent
           </h2>
-          <p class="text-body-1 text-grey mt-2">
+          <ul class="self-registration__events text-body-1 mt-3">
+            <li
+              v-for="name in submittedEventNames"
+              :key="name"
+            >
+              {{ name }}
+            </li>
+          </ul>
+          <p class="text-body-1 text-medium-emphasis mt-2">
             {{ pendingApproval
-              ? 'Your registration is pending approval. You will be notified once approved.'
-              : 'Your registration has been confirmed.' }}
+              ? 'The organizer will confirm your entry.'
+              : 'Your entry is confirmed.' }}
           </p>
           <v-btn
             color="primary"
             class="mt-4"
-            :to="`/tournaments/${tournamentId}/bracket`"
+            to="/dashboard"
           >
-            View Tournament
+            My dashboard
           </v-btn>
         </v-card>
 
         <!-- Registration Form -->
         <v-card v-else-if="isRegistrationOpen">
-          <v-card-title>Register for Tournament</v-card-title>
+          <v-card-title>Enter this tournament</v-card-title>
           <v-card-text>
             <v-form @submit.prevent="submitRegistration">
               <h3 class="text-subtitle-1 font-weight-bold mb-3">
-                Your Information
+                Your details
               </h3>
 
               <v-row>
-                <v-col cols="6">
+                <v-col
+                  cols="12"
+                  sm="6"
+                >
                   <v-text-field
-                    v-model="firstName"
-                    label="First Name"
-                    required
+                    :model-value="firstName"
+                    label="First name"
+                    variant="outlined"
+                    readonly
+                    hint="From your account"
+                    persistent-hint
                   />
                 </v-col>
-                <v-col cols="6">
+                <v-col
+                  cols="12"
+                  sm="6"
+                >
                   <v-text-field
-                    v-model="lastName"
-                    label="Last Name"
-                    required
+                    :model-value="lastName"
+                    label="Last name"
+                    variant="outlined"
+                    readonly
+                    hint="From your account"
+                    persistent-hint
                   />
                 </v-col>
               </v-row>
 
               <v-text-field
-                v-model="email"
+                :model-value="email"
                 label="Email"
                 type="email"
-                required
-                @blur="searchPrimaryPlayerCandidates"
-              />
-
-              <v-text-field
-                v-model="phone"
-                label="Phone (optional)"
-                @blur="searchPrimaryPlayerCandidates"
-              />
-              <PlayerCandidateSuggestions
-                v-if="PLAYER_IDENTITY_V2 && (candidatesLoading || candidates.length > 0)"
-                :candidates="candidates"
-                :selected-player-id="selectedCandidate"
-                :is-loading="candidatesLoading"
-                class="mb-4"
-                @select-existing="selectExisting"
-                @create-new="selectCreateNew"
+                variant="outlined"
+                readonly
+                hint="From your account"
+                persistent-hint
+                class="mt-2"
               />
 
               <v-divider class="my-4" />
 
-              <h3 class="text-subtitle-1 font-weight-bold mb-3">
-                Select Categories
+              <h3 class="text-subtitle-1 font-weight-bold mb-1">
+                Events
               </h3>
+              <p
+                v-if="categoryError"
+                class="text-body-2 text-error mb-2"
+                role="alert"
+              >
+                {{ categoryError }}
+              </p>
 
-              <v-checkbox
+              <div
                 v-for="category in categories"
                 :key="category.id"
-                v-model="selectedCategories"
-                :value="category.id"
-                :label="category.name"
-                hide-details
-                density="compact"
-              />
-
-              <template v-if="needsPartner">
-                <v-divider class="my-4" />
-
-                <h3 class="text-subtitle-1 font-weight-bold mb-3">
-                  Partner Information
-                </h3>
-                <p class="text-body-2 text-grey mb-4">
-                  You selected doubles categories. Please provide your partner's information.
-                </p>
-
-                <v-text-field
-                  v-model="partnerName"
-                  label="Partner's Full Name"
-                  required
-                  @blur="searchPartnerPlayerCandidates"
+                class="self-registration__event"
+              >
+                <v-checkbox
+                  v-model="selectedCategories"
+                  :value="category.id"
+                  :label="category.name"
+                  hide-details
+                  density="comfortable"
                 />
-
-                <v-text-field
-                  v-model="partnerEmail"
-                  label="Partner's Email (optional)"
-                  type="email"
-                  @blur="searchPartnerPlayerCandidates"
-                />
-                <PlayerCandidateSuggestions
-                  v-if="PLAYER_IDENTITY_V2 && (partnerCandidatesLoading || partnerCandidates.length > 0)"
-                  :candidates="partnerCandidates"
-                  :selected-player-id="partnerSelectedCandidate"
-                  :is-loading="partnerCandidatesLoading"
-                  class="mb-4"
-                  @select-existing="selectExistingPartner"
-                  @create-new="selectCreateNewPartner"
-                />
-              </template>
+                <div
+                  v-if="isDoublesCategory(category) && isSelected(category.id)"
+                  class="self-registration__partner"
+                >
+                  <v-text-field
+                    v-model="partnerFor(category.id).name"
+                    label="Partner's name"
+                    variant="outlined"
+                    :error-messages="partnerError(category.id)"
+                  />
+                  <v-text-field
+                    v-model="partnerFor(category.id).email"
+                    label="Partner's email (optional)"
+                    type="email"
+                    variant="outlined"
+                    hint="Your partner gets the entry on their account if the email matches."
+                    persistent-hint
+                  />
+                </div>
+              </div>
 
               <v-btn
                 type="submit"
@@ -432,9 +398,8 @@ function formatDate(date: Date): string {
                 block
                 class="mt-6"
                 :loading="loading"
-                :disabled="!firstName || !lastName || !email || selectedCategories.length === 0"
               >
-                Submit Registration
+                Submit entry
               </v-btn>
             </v-form>
           </v-card-text>
@@ -481,5 +446,22 @@ function formatDate(date: Date): string {
   border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
   border-radius: 20px;
   background: rgb(var(--v-theme-surface));
+}
+
+.self-registration__partner {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0 16px 40px;
+}
+
+.self-registration__events {
+  list-style: none;
+  padding: 0;
+}
+
+@media (max-width: 600px) {
+  .self-registration__partner {
+    padding-left: 0;
+  }
 }
 </style>

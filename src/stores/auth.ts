@@ -75,6 +75,8 @@ export const useAuthStore = defineStore('auth', () => {
   const isViewer = computed(() => !!currentUser.value);
   const userRole = computed<UserRole>(() => (me.value ? effectiveRoleOf(me.value) : 'viewer'));
   const playerId = computed(() => me.value?.playerId ?? null);
+  /** Where sign-in and sign-up land (#248, item 22): staff on their tournaments, everyone else on the player dashboard. */
+  const landingPath = computed(() => (isScorekeeper.value ? '/tournaments' : '/dashboard'));
 
   const tournamentRole = (tournamentId: string): TournamentMemberRole | null =>
     tournamentMemberships.value.find((t) => t.tournamentId === tournamentId)?.role ?? null;
@@ -314,6 +316,7 @@ export const useAuthStore = defineStore('auth', () => {
     isViewer,
     userRole,
     playerId,
+    landingPath,
     tournamentRole,
     orgRole,
     canManageTournament,

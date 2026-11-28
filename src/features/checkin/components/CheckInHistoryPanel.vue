@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
-import { useCheckInHistory } from '@/features/checkin/composables/useCheckInHistory';
+import { useCheckInHistory, type CheckInHistoryRow } from '@/features/checkin/composables/useCheckInHistory';
 import { formatCheckInDateKey } from '@courtmastr/domain';
+import { formatMatchDay, formatMatchTime } from '@/utils/dateTime';
 
 const { rows, loading, error, selectedDate, canGoForward, goBack, goForward, refresh } =
   useCheckInHistory();
@@ -9,26 +10,23 @@ const { rows, loading, error, selectedDate, canGoForward, goBack, goForward, ref
 const dateLabel = computed(() => {
   const today = new Date();
   const isToday = formatCheckInDateKey(selectedDate.value) === formatCheckInDateKey(today);
-  const label = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Chicago',
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(selectedDate.value);
+  const label = formatMatchDay(selectedDate.value);
   return isToday ? `${label} · Today` : label;
 });
 
-const checkedInCount = computed(() => rows.value.filter(r => !r.isPartial).length);
+// Counted in people (item 26): every row is a player who is here, including one of a pair still waiting.
+const checkedInCount = computed(() => rows.value.length);
 
-function formatTime(date: Date | null): string {
-  if (!date) return '';
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Chicago',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(date);
-}
+/** Rule R1: the viewer's local time, the same as Recent Check-ins. */
+const formatTime = (date: Date | null): string => formatMatchTime(date);
+
+/** Who checked the player in. The record keeps the channel, not the person. */
+const actorLabel = (row: CheckInHistoryRow): string => {
+  if (row.isPartial) return 'Waiting for partner';
+  if (row.source === 'admin') return 'Staff';
+  if (row.source === 'self') return 'Player';
+  return 'Front-desk PIN';
+};
 
 function chipColor(source: 'admin' | 'kiosk' | 'volunteer' | 'self' | 'partial'): string {
   if (source === 'admin') return 'primary';
@@ -71,7 +69,7 @@ onMounted(() => {
             {{ dateLabel }}
           </div>
           <div class="text-caption text-medium-emphasis">
-            {{ checkedInCount }} checked in
+            {{ checkedInCount }} {{ checkedInCount === 1 ? 'player' : 'players' }} checked in
           </div>
         </div>
         <v-btn
@@ -136,7 +134,7 @@ onMounted(() => {
     >
       <div
         v-for="row in rows"
-        :key="row.registrationId"
+        :key="`${row.registrationId}:${row.playerId}`"
         class="checkin-history-panel__row mb-2 rounded-lg pa-3 d-flex align-center justify-space-between"
         :class="
           row.isPartial
@@ -165,7 +163,7 @@ onMounted(() => {
             size="small"
             label
           >
-            {{ row.source }}
+            {{ actorLabel(row) }}
           </v-chip>
           <div
             class="text-caption font-weight-bold"
@@ -190,18 +188,18 @@ onMounted(() => {
   background: rgb(var(--v-theme-surface));
 }
 
+/* Row tint instead of a coloured side stripe (D-01). */
 .checkin-history-panel__row {
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgb(var(--v-theme-surface));
 }
 
 .checkin-history-panel__row--full {
-  border-color: rgb(var(--v-theme-success));
+  background: rgba(var(--v-theme-success), 0.05);
 }
 
 .checkin-history-panel__row--partial {
-  border-color: rgb(var(--v-theme-warning));
-  background: rgba(var(--v-theme-warning), 0.05);
+  background: rgba(var(--v-theme-warning), 0.07);
 }
 
 .checkin-history-panel__empty {

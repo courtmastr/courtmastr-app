@@ -358,6 +358,23 @@ function getPlayerItemTitle(player: unknown): string {
   return getPlayerDisplayName(player as PlayerNameSource | undefined);
 }
 
+/** The entry's player IDs (one for singles, two for doubles). */
+function entryPlayerIds(registration: { playerId?: string; partnerPlayerId?: string }): string[] {
+  return [registration.playerId, registration.partnerPlayerId].filter((p): p is string => Boolean(p));
+}
+
+/** Copies the roster entry's player code so the desk can hand it to a player who signed up with another email. */
+async function copyPlayerCode(playerId: string): Promise<void> {
+  try {
+    const code = await registrationStore.fetchPlayerLinkCode(tournamentId.value, playerId);
+    await navigator.clipboard.writeText(code);
+    notificationStore.showToast('success', `Player code ${code} copied for ${getPlayerName(playerId)}.`);
+  } catch (err) {
+    logger.error('Error copying a player code:', err);
+    notificationStore.showToast('error', 'Could not copy the player code.');
+  }
+}
+
 function getPlayerName(playerId: string | undefined): string {
   if (!playerId) return 'Unknown';
   const player = players.value.find((p) => p.id === playerId) as PlayerNameSource | undefined;
@@ -1566,6 +1583,26 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
             </template>
             <template #item.actions="{ item }">
               <div class="d-flex justify-end">
+                <v-menu location="bottom end">
+                  <template #activator="{ props: menuProps }">
+                    <v-btn
+                      v-bind="menuProps"
+                      icon="mdi-dots-vertical"
+                      size="small"
+                      variant="text"
+                      :aria-label="`More actions for ${getParticipantDisplay(item)}`"
+                    />
+                  </template>
+                  <v-list density="compact">
+                    <v-list-item
+                      v-for="pid in entryPlayerIds(item)"
+                      :key="pid"
+                      prepend-icon="mdi-card-account-details-outline"
+                      :title="item.partnerPlayerId ? `Copy player code: ${getPlayerName(pid)}` : 'Copy player code'"
+                      @click="copyPlayerCode(pid)"
+                    />
+                  </v-list>
+                </v-menu>
                 <!-- Pending actions -->
                 <template v-if="item.status === 'pending'">
                   <v-btn

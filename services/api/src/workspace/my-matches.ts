@@ -61,7 +61,7 @@ const durationSetting = (t: TournamentRecord): number => {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : DEFAULT_DURATION_MINUTES;
 };
 
-const tournamentView = (t: TournamentRecord): Schema<'MyMatchTournament'> => ({
+export const tournamentView = (t: TournamentRecord): Schema<'MyMatchTournament'> => ({
   id: t.id,
   name: t.name,
   slug: t.slug,

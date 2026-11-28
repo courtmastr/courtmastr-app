@@ -3,30 +3,6 @@ import { flushPromises, shallowMount } from '@vue/test-utils';
 import SelfRegistrationView from '@/features/registration/views/SelfRegistrationView.vue';
 import type { Category } from '@/types';
 
-const pickerRuntime = vi.hoisted(() => ({
-  callCount: 0,
-  primary: {
-    candidates: { value: [] as unknown[] },
-    selectedCandidate: { value: null as string | null },
-    isLoading: { value: false },
-    error: { value: null as string | null },
-    search: vi.fn(),
-    selectExisting: vi.fn(),
-    selectCreateNew: vi.fn(),
-    reset: vi.fn(),
-  },
-  partner: {
-    candidates: { value: [] as unknown[] },
-    selectedCandidate: { value: null as string | null },
-    isLoading: { value: false },
-    error: { value: null as string | null },
-    search: vi.fn(),
-    selectExisting: vi.fn(),
-    selectCreateNew: vi.fn(),
-    reset: vi.fn(),
-  },
-}));
-
 const mockDeps = vi.hoisted(() => ({
   fetchTournament: vi.fn(),
   addPlayer: vi.fn(),
@@ -118,7 +94,7 @@ vi.mock('@/stores/registrations', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    currentUser: { id: 'user-1', role: 'player' },
+    currentUser: { id: 'user-1', role: 'player', displayName: 'Alice Anderson', email: 'alice@example.com' },
     isSuperAdmin: false,
     tournamentRole: () => null,
     orgMemberships: [],
@@ -129,18 +105,6 @@ vi.mock('@/stores/notifications', () => ({
   useNotificationStore: () => ({
     showToast: mockDeps.showToast,
   }),
-}));
-
-vi.mock('@/config/featureFlags', () => ({
-  PLAYER_IDENTITY_V2: true,
-}));
-
-vi.mock('@/composables/usePlayerCandidatePicker', () => ({
-  usePlayerCandidatePicker: () => {
-    const picker = pickerRuntime.callCount === 0 ? pickerRuntime.primary : pickerRuntime.partner;
-    pickerRuntime.callCount += 1;
-    return picker;
-  },
 }));
 
 vi.mock('@/composables/useAsyncOperation', () => ({
@@ -168,7 +132,6 @@ const mountView = () => shallowMount(SelfRegistrationView, {
       'v-text-field',
       'v-checkbox',
       'v-divider',
-      'PlayerCandidateSuggestions',
     ],
   },
 });
@@ -177,11 +140,12 @@ interface SelfRegistrationVm {
   firstName: string;
   lastName: string;
   email: string;
-  phone: string;
   selectedCategories: string[];
-  partnerName: string;
-  partnerEmail: string;
+  partnerFor: (categoryId: string) => { name: string; email: string };
   submitRegistration: () => Promise<void>;
+  categoryError: string;
+  partnerError: (categoryId: string) => string;
+  submittedEventNames: string[];
 }
 
 describe('SelfRegistrationView', () => {
@@ -190,7 +154,6 @@ describe('SelfRegistrationView', () => {
     staffView = true;
     mockDeps.resolveSlugForTournamentId.mockReset().mockResolvedValue('spring-open');
     mockDeps.fetchPublicTournament.mockReset();
-    pickerRuntime.callCount = 0;
     mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
     mockDeps.addPlayer.mockReset()
       .mockResolvedValueOnce('player-1')
@@ -198,35 +161,19 @@ describe('SelfRegistrationView', () => {
     mockDeps.createRegistration.mockReset().mockResolvedValue('reg-1');
     mockDeps.selfRegister.mockReset().mockResolvedValue({ id: 'reg-1' });
     mockDeps.showToast.mockReset();
-    pickerRuntime.primary.candidates.value = [];
-    pickerRuntime.primary.selectedCandidate.value = null;
-    pickerRuntime.primary.isLoading.value = false;
-    pickerRuntime.primary.error.value = null;
-    pickerRuntime.primary.search.mockReset();
-    pickerRuntime.primary.selectExisting.mockReset();
-    pickerRuntime.primary.selectCreateNew.mockReset();
-    pickerRuntime.primary.reset.mockReset();
-    pickerRuntime.partner.candidates.value = [];
-    pickerRuntime.partner.selectedCandidate.value = null;
-    pickerRuntime.partner.isLoading.value = false;
-    pickerRuntime.partner.error.value = null;
-    pickerRuntime.partner.search.mockReset();
-    pickerRuntime.partner.selectExisting.mockReset();
-    pickerRuntime.partner.selectCreateNew.mockReset();
-    pickerRuntime.partner.reset.mockReset();
   });
 
   it('self-registers the signed-in player for doubles with the named partner (O19)', async () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as SelfRegistrationVm;
 
-    vm.firstName = 'Alice';
-    vm.lastName = 'Anderson';
-    vm.email = 'alice@example.com';
-    vm.phone = '555-1000';
+    // Prefilled from the account (#298): read-only, the server takes them from the profile.
+    expect(vm.firstName).toBe('Alice');
+    expect(vm.lastName).toBe('Anderson');
+    expect(vm.email).toBe('alice@example.com');
     vm.selectedCategories = ['cat-doubles'];
-    vm.partnerName = 'Bob Brown';
-    vm.partnerEmail = 'bob@example.com';
+    vm.partnerFor('cat-doubles').name = 'Bob Brown';
+    vm.partnerFor('cat-doubles').email = 'bob@example.com';
 
     await vm.submitRegistration();
 
@@ -237,10 +184,28 @@ describe('SelfRegistrationView', () => {
       categoryId: 'cat-doubles',
       partner: { firstName: 'Bob', lastName: 'Brown', email: 'bob@example.com' },
     });
-    expect(mockDeps.showToast).toHaveBeenCalledWith(
-      'success',
-      'Registration submitted successfully!'
-    );
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Entry sent.');
+    expect(vm.submittedEventNames).toEqual(["Men's Doubles"]);
+  });
+
+  it('shows field errors and sends nothing when no event or no partner is given', async () => {
+    const wrapper = mountView();
+    const vm = wrapper.vm as unknown as SelfRegistrationVm;
+
+    await vm.submitRegistration();
+    expect(vm.categoryError).toBe('Choose at least one event.');
+
+    vm.selectedCategories = ['cat-doubles'];
+    await vm.submitRegistration();
+    expect(vm.partnerError('cat-doubles')).toBe("Enter your partner's name.");
+    expect(mockDeps.selfRegister).not.toHaveBeenCalled();
+  });
+
+  it('keeps a separate partner for each doubles event', async () => {
+    const wrapper = mountView();
+    const vm = wrapper.vm as unknown as SelfRegistrationVm;
+    vm.partnerFor('cat-doubles').name = 'Bob Brown';
+    expect(vm.partnerFor('cat-other').name).toBe('');
   });
 
   it('self-registers singles without a partner', async () => {
@@ -248,13 +213,7 @@ describe('SelfRegistrationView', () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as SelfRegistrationVm;
 
-    vm.firstName = 'Chris';
-    vm.lastName = 'Carter';
-    vm.email = 'chris@example.com';
-    vm.phone = '555-2000';
     vm.selectedCategories = ['cat-singles'];
-    vm.partnerName = '';
-    vm.partnerEmail = '';
 
     await vm.submitRegistration();
 

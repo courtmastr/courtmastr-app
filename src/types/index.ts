@@ -58,6 +58,8 @@ export interface TournamentVolunteerAccessEntry {
 export interface TournamentVolunteerAccess {
   checkin?: TournamentVolunteerAccessEntry;
   scorekeeper?: TournamentVolunteerAccessEntry;
+  /** 6-character tournament code volunteers type on the mobile PIN screen (shown as "SGP-4K7"). */
+  joinCode?: string | null;
 }
 
 export interface User {
