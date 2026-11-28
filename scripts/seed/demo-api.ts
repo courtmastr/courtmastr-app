@@ -340,7 +340,14 @@ const playAll = async (t: Tournament, scorers: readonly Tournament[], categoryId
   };
   await drain();
   if (format === 'pool_to_elimination') {
-    await t.send('POST', `/categories/${categoryId}/elimination`, { qualifierCutMode: 'top_n_per_pool', qualifiersPerPool: 2, eliminationFormat: 'single_elimination' }, [200, 201]);
+    // Seeded pools can end level on every tie-break; settle each tie by lot, as an organizer would (#286).
+    const preview = expectOk<{ ties?: { poolId: string; places: number; registrationIds: string[] }[] }>(
+      'preview pool cut',
+      await request('GET', `/v1/tournaments/${t.id}/categories/${categoryId}/pool-cut?mode=top_n_per_pool&count=2`, t.token),
+      [200],
+    );
+    const tieResolutions = (preview.ties ?? []).map((tie) => ({ poolId: tie.poolId, advancingRegistrationIds: tie.registrationIds.slice(0, tie.places), method: 'lots' as const }));
+    await t.send('POST', `/categories/${categoryId}/elimination`, { qualifierCutMode: 'top_n_per_pool', qualifiersPerPool: 2, eliminationFormat: 'single_elimination', ...(tieResolutions.length > 0 ? { tieResolutions } : {}) }, [200, 201]);
     await drain();
   }
 };
