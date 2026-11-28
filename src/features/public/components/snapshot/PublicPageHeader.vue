@@ -1,26 +1,65 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { gsap } from 'gsap';
+import { formatMatchDateTime } from '@/utils/dateTime';
+import type { RouteLocationRaw } from 'vue-router';
 import type { TournamentSnapshot } from '@/types';
 
 interface Props {
   meta: TournamentSnapshot['meta'];
   /** The tournament status from the public tournament read model (#250). Without it no state badge is shown. */
   status?: string | null;
+  /** When entries close (ISO), from the public tournament read model (#292). */
+  registrationDeadline?: string | null;
+  /** Where "Register" leads; null hides the action row. */
+  registerTo?: RouteLocationRaw | null;
+  /** The signed-in player already entered: the button reads "View my entry" and leads here instead. */
+  myEntryTo?: RouteLocationRaw | null;
 }
 
-const props = withDefaults(defineProps<Props>(), { status: null });
+const props = withDefaults(defineProps<Props>(), { status: null, registrationDeadline: null, registerTo: null, myEntryTo: null });
 
-/** The header badge follows the tournament state: Upcoming, Live, Completed (#250). */
+/** "Now", ticking every 30 seconds, so "Updated" and the deadline line stay true while the page is open. */
+const now = ref(Date.now());
+let clock: ReturnType<typeof setInterval> | null = null;
+
+const deadlineMs = computed((): number | null => {
+  if (!props.registrationDeadline) return null;
+  const ms = new Date(props.registrationDeadline).getTime();
+  return Number.isNaN(ms) ? null : ms;
+});
+const registrationClosed = computed(() => props.status === 'registration' && deadlineMs.value !== null && deadlineMs.value <= now.value);
+const registrationOpen = computed(() => props.status === 'registration' && !registrationClosed.value);
+
+/** The header badge follows the tournament state: Upcoming, Registration open/closed, Live, Completed (#250, #292). */
 const stateBadge = computed((): { label: string; tone: 'live' | 'done' | 'upcoming' } | null => {
   switch (props.status) {
     case 'active': return { label: 'Live', tone: 'live' };
     case 'completed': return { label: 'Completed', tone: 'done' };
     case 'cancelled': return { label: 'Cancelled', tone: 'done' };
-    case 'draft':
-    case 'registration': return { label: 'Upcoming', tone: 'upcoming' };
+    case 'registration': return registrationClosed.value ? { label: 'Registration closed', tone: 'done' } : { label: 'Registration open', tone: 'upcoming' };
+    case 'draft': return { label: 'Upcoming', tone: 'upcoming' };
     default: return null;
   }
+});
+
+const STALE_MS = 5 * 60_000;
+/** During a live event a snapshot older than 5 minutes says so (design review item 6). */
+const stale = computed(() => props.status === 'active' && now.value - new Date(props.meta.pushedAt).getTime() > STALE_MS);
+const updatedLabel = computed(() => {
+  const ago = timeAgo(props.meta.pushedAt, now.value);
+  return stale.value ? `Updated ${ago}. Scores may be behind.` : `Updated ${ago}`;
+});
+
+/** "Entries close Fri 8 Jan, 6:00 PM"; within 48 hours "Entries close in {n} hours" (amber). */
+const deadlineLine = computed((): { text: string; soon: boolean } | null => {
+  if (!registrationOpen.value || deadlineMs.value === null) return null;
+  const left = deadlineMs.value - now.value;
+  if (left <= 48 * 3_600_000) {
+    const hours = Math.max(1, Math.ceil(left / 3_600_000));
+    return { text: `Entries close in ${hours} hour${hours === 1 ? '' : 's'}`, soon: true };
+  }
+  return { text: `Entries close ${formatMatchDateTime(deadlineMs.value)}`, soon: false };
 });
 const headerRef = ref<HTMLElement | null>(null);
 let ctx: ReturnType<typeof gsap.context> | null = null;
@@ -55,8 +94,13 @@ onMounted(() => {
   }, headerRef.value);
 });
 
+onMounted(() => {
+  clock = setInterval(() => { now.value = Date.now(); }, 30_000);
+});
+
 onUnmounted(() => {
   ctx?.revert();
+  if (clock) clearInterval(clock);
 });
 
 function formatDateRange(start: string, end: string): string {
@@ -71,8 +115,8 @@ function formatDateRange(start: string, end: string): string {
   return `${startStr} – ${endStr}`;
 }
 
-function timeAgo(isoDate: string): string {
-  const diff = Date.now() - new Date(isoDate).getTime();
+function timeAgo(isoDate: string, at: number): string {
+  const diff = at - new Date(isoDate).getTime();
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return 'Just now';
   if (mins < 60) return `${mins}m ago`;
@@ -157,10 +201,50 @@ function timeAgo(isoDate: string): string {
             />
             {{ stateBadge.label }}
           </span>
-          <span class="pub-badge pub-badge--updated">
-            Updated {{ timeAgo(meta.pushedAt) }}
+          <span
+            class="pub-badge pub-badge--updated"
+            :class="{ 'pub-badge--stale': stale }"
+            data-testid="public-updated-pill"
+          >
+            <v-icon
+              v-if="stale"
+              size="12"
+              aria-hidden="true"
+            >mdi-alert-circle-outline</v-icon>
+            {{ updatedLabel }}
           </span>
         </div>
+        <!-- Entry action (registration open, #292) -->
+        <div
+          v-if="registrationOpen && (registerTo || myEntryTo)"
+          class="pub-header__actions"
+          data-testid="public-register-row"
+        >
+          <v-btn
+            :to="myEntryTo ?? registerTo ?? undefined"
+            class="pub-header__register"
+            height="48"
+            variant="flat"
+            data-testid="public-register-button"
+          >
+            {{ myEntryTo ? 'View my entry' : 'Register' }}
+          </v-btn>
+          <span
+            v-if="deadlineLine && registrationDeadline"
+            class="pub-header__deadline"
+            :class="{ 'pub-header__deadline--soon': deadlineLine.soon }"
+            data-testid="public-deadline"
+          >
+            <time :datetime="registrationDeadline">{{ deadlineLine.text }}</time>
+          </span>
+        </div>
+        <p
+          v-else-if="registrationClosed"
+          class="pub-header__closed"
+          data-testid="public-registration-closed"
+        >
+          Registration is closed.
+        </p>
       </div>
     </div>
   </div>
@@ -292,6 +376,49 @@ function timeAgo(isoDate: string): string {
 .pub-badge--updated {
   background: rgba(255,255,255,0.08);
   color: rgba(255,255,255,0.7);
+}
+.pub-badge--stale {
+  color: #F59E0B;
+  background: rgba(245,158,11,0.12);
+}
+
+/* ── Register row (#292) ─────────────────────── */
+.pub-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+.pub-header__register {
+  background: #F59E0B !important;
+  color: #0F172A !important;
+  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-weight: 600;
+  font-size: 18px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.pub-header__register:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.pub-header__deadline {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.82);
+}
+.pub-header__deadline--soon {
+  color: #F59E0B;
+  font-weight: 600;
+}
+.pub-header__closed {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.82);
+}
+@media (max-width: 599px) {
+  .pub-header__actions { flex-direction: column; align-items: stretch; }
+  .pub-header__register { width: 100%; }
 }
 @keyframes livePulse {
   0%, 100% { opacity: 1; transform: scale(1); }

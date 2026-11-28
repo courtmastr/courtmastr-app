@@ -315,6 +315,15 @@ export const useRegistrationStore = defineStore('registrations', () => {
     rememberCheckIn(mapRegistration(updated), Boolean(headers));
   }
 
+  /** The roster entry's player code ("ABCD-EFGH"), which links it to a player account with a different email (PD-2). */
+  async function fetchPlayerLinkCode(tournamentId: string, playerId: string): Promise<string> {
+    const result = await call(
+      api.POST('/tournaments/{tournamentId}/players/{playerId}/link-code', { params: { path: { tournamentId, playerId } } }),
+      { toast: 'Could not get the player code' },
+    );
+    return result.displayCode;
+  }
+
   async function undoCheckInRegistration(tournamentId: string, registrationId: string): Promise<void> {
     const headers = volunteerHeaders(tournamentId);
     const updated = await call(
@@ -661,6 +670,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
     rejectRegistration,
     checkInRegistration,
     undoCheckInRegistration,
+    fetchPlayerLinkCode,
     searchCheckInCandidates,
     withdrawRegistration,
     reinstateRegistration,

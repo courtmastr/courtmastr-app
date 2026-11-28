@@ -234,7 +234,8 @@ describe('B-01: a migrated bracket with Firestore string ids stays playable', ()
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(204);
     const pools = await bracket('pe');
     expect(pools.length).toBe(before.length - 1);
-    for (const m of pools) expect((await complete(await fresh('pe', m.id), 1)).status).toBe(200);
+    // The lower registration id wins: a total order, so the pool never ends in an unbreakable tie (PD-3).
+    for (const m of pools) expect((await complete(await fresh('pe', m.id), String(m.participant1Id) < String(m.participant2Id) ? 1 : 2)).status).toBe(200);
 
     const cut = await call<{ poolsComplete: boolean; qualifiedRegistrationIds: string[]; pools: { standings: { name: string; wins: number }[] }[] }>('GET', '/categories/pe/pool-cut?mode=top_n_per_pool&perPool=2');
     expect(cut.status, JSON.stringify(cut.body)).toBe(200);

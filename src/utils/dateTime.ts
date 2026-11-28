@@ -1,0 +1,42 @@
+// Date and time display (design review rule R1): always the viewer's local time zone, from the ISO value.
+// Time "2:36 PM", day "Sat 28 Nov" (year only when it is not this year), combined "Sat 28 Nov, 2:36 PM".
+// Never an ISO string, seconds or a UTC marker.
+
+type DateInput = string | number | Date | null | undefined;
+
+const toDate = (value: DateInput): Date | null => {
+  if (value === null || value === undefined || value === '') return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+/** "2:36 PM" in the viewer's time zone; '' when the value is not a date. */
+export const formatMatchTime = (value: DateInput, locale = 'en'): string => {
+  const date = toDate(value);
+  return date ? new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(date) : '';
+};
+
+/** "Sat 28 Nov" (plus the year when it differs from `now`'s); '' when the value is not a date. */
+export const formatMatchDay = (value: DateInput, locale = 'en', now: Date = new Date()): string => {
+  const date = toDate(value);
+  if (!date) return '';
+  const options: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' };
+  if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric';
+  const parts = new Intl.DateTimeFormat(locale, options).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((p) => p.type === type)?.value ?? '';
+  return [part('weekday'), part('day'), part('month'), part('year')].filter(Boolean).join(' ');
+};
+
+/** "Sat 28 Nov, 2:36 PM"; '' when the value is not a date. */
+export const formatMatchDateTime = (value: DateInput, locale = 'en', now: Date = new Date()): string => {
+  const date = toDate(value);
+  return date ? `${formatMatchDay(date, locale, now)}, ${formatMatchTime(date, locale)}` : '';
+};
+
+/** A local calendar-day key ("2026-11-28") for grouping by the viewer's day; '' when the value is not a date. */
+export const localDayKey = (value: DateInput): string => {
+  const date = toDate(value);
+  if (!date) return '';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};

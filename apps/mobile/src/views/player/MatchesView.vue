@@ -53,7 +53,7 @@ const openResult = (m: MyMatch): void => {
           v-if="!player.upcomingGroups.length"
           class="cm-muted"
         >
-          No upcoming matches.
+          No matches to show. Matches appear after the draw is made.
         </p>
         <section
           v-for="group in player.upcomingGroups"

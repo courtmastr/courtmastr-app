@@ -6,6 +6,7 @@ import { body, json, nowIso, userPrincipal } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { cacheKeys } from '../../middleware/membership-cache';
 import { loadMe } from '../../views/me';
+import { autoLinkQuietly } from '../../workspace/player-links';
 
 export default defineHandler('createMyProfile', async (ctx) => {
   const principal = userPrincipal(ctx);
@@ -16,6 +17,7 @@ export default defineHandler('createMyProfile', async (ctx) => {
     // Migrated users arrive with custom:uid and no link yet: link the sign-in lazily (409 if linked elsewhere).
     await users.ensureLink(principal.sub, principal.userId, nowIso(ctx));
     ctx.deps.membershipCache.invalidate(cacheKeys.userIdForSub(principal.sub));
+    await autoLinkQuietly(ctx, principal.userId, principal.email);
     return json(200, await loadMe(ctx, principal, principal.userId));
   }
   if (!principal.email) throw errors.unprocessable('EMAIL_CLAIM_MISSING', 'The access token carries no verified email.');
@@ -31,5 +33,7 @@ export default defineHandler('createMyProfile', async (ctx) => {
     now: nowIso(ctx),
   });
   ctx.deps.membershipCache.invalidate(cacheKeys.userIdForSub(principal.sub));
+  // PD-2: roster entries the organizer made with this verified email link at first sign-in.
+  await autoLinkQuietly(ctx, userId, principal.email);
   return json(201, await loadMe(ctx, { ...principal, userId }, userId));
 });

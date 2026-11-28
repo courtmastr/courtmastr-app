@@ -17,7 +17,7 @@ export default defineHandler('updateOrgMember', async (ctx) => {
   const current = await memberships.getOrgMember(orgId, targetId, { consistent: true });
   if (!current) throw errors.notFound('MEMBER_NOT_FOUND', 'This user is not a member of the org.');
   const displayName = (await users.getUsers([targetId])).get(targetId)?.displayName;
-  if (current.role === input.role) return json(200, orgMemberToApi(current, displayName));
+  if (current.role === input.role) return json(200, orgMemberToApi(current, { displayName }));
 
   const updated = await orgs.changeMemberRole(
     current,
@@ -33,5 +33,5 @@ export default defineHandler('updateOrgMember', async (ctx) => {
     }),
   );
   ctx.deps.membershipCache.invalidate(cacheKeys.orgMember(orgId, targetId));
-  return json(200, orgMemberToApi(updated, displayName));
+  return json(200, orgMemberToApi(updated, { displayName }));
 });

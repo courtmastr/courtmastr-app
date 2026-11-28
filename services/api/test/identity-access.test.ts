@@ -346,10 +346,50 @@ describe('platform user administration', () => {
     expect((await h.call('GET', `/v1/users/${admin.id}`, { token: someone.token })).status).toBe(403);
   });
 
-  it('serves the platform overview with active tournaments and zeroed counters before E7', async () => {
-    const res = await h.call<{ orgs: number; users: number; activeTournaments: number; activeTournamentList: unknown[] }>('GET', '/v1/admin/overview', { token: admin.token });
+  it('lists each user with the highest access and the orgs it comes from (T-31, T-32)', async () => {
+    const clubAdmin = await h.user('pa-club-admin');
+    const organizer = await h.user('pa-club-organizer');
+    const scorer = await h.user('pa-club-scorer');
+    const player = await h.user('pa-club-player');
+    const orgId = await h.org(clubAdmin, [{ user: organizer, role: 'organizer' }]);
+    const tournamentId = (await h.tournament(clubAdmin, orgId)).id;
+    expect((await h.addMember(clubAdmin, tournamentId, scorer, 'scorekeeper')).status).toBe(201);
+    const res = await h.call<{ items: { id: string; accessRole: string; orgIds: string[] }[] }>('GET', '/v1/users?limit=100', { token: admin.token });
+    const byId = new Map(res.body.items.map((u) => [u.id, u]));
+    expect(byId.get(admin.id)?.accessRole).toBe('platform_admin');
+    expect(byId.get(clubAdmin.id)).toMatchObject({ accessRole: 'club_admin', orgIds: [orgId] });
+    expect(byId.get(organizer.id)).toMatchObject({ accessRole: 'organizer', orgIds: [orgId] });
+    expect(byId.get(scorer.id)).toMatchObject({ accessRole: 'scorekeeper', orgIds: [orgId] });
+    expect(byId.get(player.id)).toMatchObject({ accessRole: 'player', orgIds: [] });
+  });
+
+  it('shows member emails to org admins only, and flags platform admins in the member list (T-34)', async () => {
+    const clubAdmin = await h.user('pa-members-admin');
+    const organizer = await h.user('pa-members-organizer');
+    const orgId = await h.org(clubAdmin, [{ user: organizer, role: 'organizer' }]);
+    type Members = { items: { uid: string; email?: string; isPlatformAdmin?: boolean }[] };
+    const asAdmin = await h.call<Members>('GET', `/v1/orgs/${orgId}/members`, { token: clubAdmin.token });
+    expect(asAdmin.status).toBe(200);
+    expect(asAdmin.body.items.every((m) => typeof m.email === 'string' && m.email.includes('@'))).toBe(true);
+    expect(asAdmin.body.items.every((m) => m.isPlatformAdmin === false)).toBe(true);
+    const asOrganizer = await h.call<Members>('GET', `/v1/orgs/${orgId}/members`, { token: organizer.token });
+    expect(asOrganizer.status).toBe(200);
+    expect(asOrganizer.body.items.some((m) => m.email !== undefined)).toBe(false);
+  });
+
+  it('serves the platform overview with counters equal to the admin lists (T-30)', async () => {
+    const res = await h.call<{ orgs: number; users: number; tournamentsCreatedLast30d: number; activeTournaments: number; activeTournamentList: unknown[] }>(
+      'GET',
+      '/v1/admin/overview',
+      { token: admin.token },
+    );
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ orgs: 0, users: 0 });
+    const orgList = await h.call<{ items: unknown[] }>('GET', '/v1/orgs?limit=100', { token: admin.token });
+    const userList = await h.call<{ items: unknown[] }>('GET', '/v1/users?limit=100', { token: admin.token });
+    expect(res.body.orgs).toBe(orgList.body.items.length);
+    expect(res.body.users).toBe(userList.body.items.length);
+    expect(res.body.users).toBeGreaterThan(0);
+    expect(res.body.tournamentsCreatedLast30d).toBeGreaterThanOrEqual(0);
     expect(res.body.activeTournaments).toBe(res.body.activeTournamentList.length);
   });
 });

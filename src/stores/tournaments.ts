@@ -66,7 +66,7 @@ const NON_NULLABLE_CATEGORY_FIELDS = new Set<string>([
 const SETTINGS_FIELDS = [
   'minRestTimeMinutes', 'matchDurationMinutes', 'bufferMinutes', 'allowSelfRegistration', 'requireApproval',
   'autoAssignEnabled', 'autoStartEnabled', 'autoReadyLeadMinutes', 'emergencyScheduleBufferMinutes',
-  'autoAssignDueWindowMinutes', 'gamesPerMatch', 'pointsToWin', 'mustWinBy', 'maxPoints', 'rankingPresetDefault',
+  'autoAssignDueWindowMinutes', 'autoAssignHeldMatchIds', 'gamesPerMatch', 'pointsToWin', 'mustWinBy', 'maxPoints', 'rankingPresetDefault',
   'progressionModeDefault',
 ] as const;
 
@@ -355,7 +355,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
         params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
         body: { to, status, unlock },
       }),
-      { toast: 'Failed to change tournament state' },
+      { toast: 'Could not change the tournament state' },
     );
     return rememberTournament(mapTournament(updated));
   }
@@ -488,6 +488,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
     const mapped: TournamentVolunteerAccess = {
       checkin: mapVolunteerEntry(access.checkin),
       scorekeeper: mapVolunteerEntry(access.scorekeeper),
+      joinCode: access.joinCode ?? null,
     };
     patchTournament(tournamentId, { volunteerAccess: mapped });
     return mapped;

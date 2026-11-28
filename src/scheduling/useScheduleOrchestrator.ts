@@ -62,6 +62,10 @@ export interface DraftSummary {
   estimatedEndTime: Date | null;
   unscheduledList: ScheduleResult['unscheduled'];
   scheduledCategoryIds: string[];
+  /** Matches that had to wait for the matches feeding them (later knockout rounds, T-09). */
+  waitedForFeeders: number;
+  /** Rest time between a feeder's end and the match it feeds, when the server reported it. */
+  restMinutes: number | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -84,6 +88,9 @@ export function useScheduleOrchestrator(
   const isPublishing = ref(false);
   const lastResult = ref<DraftSummary | null>(null);
   let lastScheduleVersion: number | undefined;
+  // Feeder waits of the current run, summed over its scopes.
+  let feederWaits = 0;
+  let restMinutes: number | null = null;
 
   /** Schedule targets of every category: one per generated level, else the category itself. */
   const scheduleTargets = computed<ScheduleTarget[]>(() =>
@@ -132,6 +139,8 @@ export function useScheduleOrchestrator(
       respectLockedTimes: true,
     });
     lastScheduleVersion = generated.scheduleVersion;
+    feederWaits += generated.waitedForFeeders ?? 0;
+    if (generated.minRestTimeMinutes !== null && generated.minRestTimeMinutes !== undefined) restMinutes = generated.minRestTimeMinutes;
     const scheduled = scheduledRows(target, params.matchDurationMinutes, start);
     return {
       scheduled,
@@ -212,6 +221,8 @@ export function useScheduleOrchestrator(
 
     isRunning.value = true;
     lastResult.value = null;
+    feederWaits = 0;
+    restMinutes = null;
     try {
       const result = partitioned ? await runPartitioned(params) : await runSequential(targets, params);
       lastResult.value = {
@@ -220,6 +231,8 @@ export function useScheduleOrchestrator(
         estimatedEndTime: latestEnd(result.scheduled),
         unscheduledList: result.unscheduled,
         scheduledCategoryIds: [...params.selectedCategoryIds],
+        waitedForFeeders: feederWaits,
+        restMinutes,
       };
       if (result.stats.unscheduledCount > 0) {
         notificationStore.showToast(
@@ -250,10 +263,11 @@ export function useScheduleOrchestrator(
     isPublishing.value = true;
     try {
       const result = await scheduleStore.publishSchedule(tournamentId, categoryIds, lastScheduleVersion);
-      notificationStore.showToast('success', `Published schedule (${result.publishedCount} matches)`);
+      notificationStore.showToast('success', `Schedule published for ${result.publishedCount} matches.`);
       return result;
     } catch (error) {
-      notificationStore.showToast('error', error instanceof Error && error.message ? error.message : 'Failed to publish schedule');
+      const reason = error instanceof Error && error.message ? ` ${error.message}` : '';
+      notificationStore.showToast('error', `Schedule not published.${reason}`);
       throw error;
     } finally {
       isPublishing.value = false;

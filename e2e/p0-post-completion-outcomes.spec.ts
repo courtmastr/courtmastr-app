@@ -33,8 +33,9 @@ test.describe('P0 - Post Completion Outcomes', () => {
     await expect(page.getByText('Registration Status')).toBeVisible({ timeout: 30000 });
 
     await page.goto(`/tournaments/${scenario.tournamentId}/categories/${scenario.categoryId}/leaderboard`);
-    await expect(page.getByRole('heading', { name: 'Category Leaderboard' })).toBeVisible({ timeout: 30000 });
+    // Round 2 (#295): the category leaderboard is titled "Leaderboard".
+    await expect(page.getByRole('heading', { level: 1, name: 'Leaderboard', exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText('Leader').first()).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Current Leader')).toBeVisible({ timeout: 30000 });
   });
 });

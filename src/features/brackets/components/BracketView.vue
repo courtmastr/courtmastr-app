@@ -425,7 +425,6 @@ function getScoreDisplay(match: Match): string {
 
 .participant.winner {
   background: rgba(var(--v-theme-success), 0.08);
-  border-left: 3px solid rgb(var(--v-theme-success));
 }
 
 .participant.winner .participant-name {

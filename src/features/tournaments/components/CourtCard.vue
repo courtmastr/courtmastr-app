@@ -63,6 +63,19 @@ const currentScore = computed(() => {
     isComplete: game.isComplete,
   };
 });
+
+// Games won so far (finished games only), shown before the current points.
+const gamesWon = computed(() => {
+  const won = { p1: 0, p2: 0 };
+  for (const game of props.match?.scores ?? []) {
+    if (!game.isComplete) continue;
+    if (game.score1 > game.score2) won.p1 += 1;
+    else if (game.score2 > game.score1) won.p2 += 1;
+  }
+  return won;
+});
+
+const showLiveScore = computed(() => Boolean(currentScore.value) && props.match?.status === 'in_progress');
 </script>
 
 <template>
@@ -112,40 +125,36 @@ const currentScore = computed(() => {
           </span>
         </div>
 
-        <!-- Players + Live Score -->
+        <!-- Players + Live Score: games won ("G") before the current points ("Pts") -->
         <div class="players text-body-2">
-          <div class="d-flex align-center justify-space-between">
-            <div class="player-name text-truncate font-weight-medium flex-grow-1">
+          <div
+            v-if="showLiveScore"
+            class="score-row score-row--header text-caption text-medium-emphasis"
+          >
+            <span class="flex-grow-1" />
+            <span class="score-games">G</span>
+            <span class="score-points">Pts</span>
+          </div>
+          <div class="score-row">
+            <div class="player-name font-weight-medium flex-grow-1">
               {{ participant1Name }}
             </div>
-            <div
-              v-if="currentScore && match?.status === 'in_progress'"
-              class="score-display text-h6 font-weight-bold ml-2 flex-shrink-0"
-            >
-              {{ currentScore.score1 }}
-            </div>
+            <template v-if="showLiveScore">
+              <span class="score-games">{{ gamesWon.p1 }}</span>
+              <span class="score-display score-points">{{ currentScore?.score1 }}</span>
+            </template>
           </div>
-          <div class="d-flex align-center justify-space-between">
-            <div class="vs text-caption text-medium-emphasis flex-grow-1 text-center">
-              vs
-            </div>
-            <div
-              v-if="currentScore && match?.status === 'in_progress'"
-              class="text-caption text-medium-emphasis ml-2 flex-shrink-0 text-right"
-            >
-              <span v-if="(currentScore.totalGames ?? 1) > 1">G{{ currentScore.gameNumber }}</span>
-            </div>
+          <div class="vs text-caption text-medium-emphasis">
+            vs
           </div>
-          <div class="d-flex align-center justify-space-between">
-            <div class="player-name text-truncate font-weight-medium flex-grow-1">
+          <div class="score-row">
+            <div class="player-name font-weight-medium flex-grow-1">
               {{ participant2Name }}
             </div>
-            <div
-              v-if="currentScore && match?.status === 'in_progress'"
-              class="score-display text-h6 font-weight-bold ml-2 flex-shrink-0"
-            >
-              {{ currentScore.score2 }}
-            </div>
+            <template v-if="showLiveScore">
+              <span class="score-games">{{ gamesWon.p2 }}</span>
+              <span class="score-display score-points">{{ currentScore?.score2 }}</span>
+            </template>
           </div>
         </div>
 
@@ -240,31 +249,26 @@ const currentScore = computed(() => {
   display: flex;
   flex-direction: column;
   transition: border-color 0.15s ease, background 0.15s ease;
-  border-left-width: 4px !important;
-  border-left-style: solid !important;
 }
 
+/* D-01: a 1px full border in the status colour plus the status chip, no side stripe. */
 .court-card--live {
-  border-color: #bbf7d0 !important;
-  border-left-color: #16a34a !important;
+  border: 1px solid #15803d !important;
   background: rgb(var(--v-theme-surface)) !important;
 }
 
 .court-card--ready {
-  border-color: #bfdbfe !important;
-  border-left-color: #1d4ed8 !important;
+  border: 1px solid #1d4ed8 !important;
   background: rgb(var(--v-theme-surface)) !important;
 }
 
 .court-card--free {
-  border-color: #e2e8f0 !important;
-  border-left-color: #e2e8f0 !important;
+  border: 1px solid #e2e8f0 !important;
   background: #fafafa !important;
 }
 
 .court-card--blocked {
-  border-color: #fed7aa !important;
-  border-left-color: #f97316 !important;
+  border: 1px solid #c2410c !important;
   background: #fff7ed !important;
   opacity: 0.85;
 }
@@ -278,14 +282,48 @@ const currentScore = computed(() => {
 }
 
 .player-name {
-  max-width: 100%;
+  min-width: 0;
   font-weight: 600;
+  /* Doubles names wrap to two lines per side; never cut mid-pair. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.score-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.score-row--header {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.score-games {
+  min-width: 16px;
+  text-align: right;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-points {
+  min-width: 24px;
+  text-align: right;
+  flex-shrink: 0;
 }
 
 .vs {
   text-align: center;
-  font-size: 10px;
-  color: #94a3b8;
+  font-size: 11px;
+  color: #64748b;
   padding: 1px 0;
 }
 
@@ -300,7 +338,7 @@ const currentScore = computed(() => {
 .score-display {
   min-width: 24px;
   text-align: right;
-  color: #16a34a;
+  color: #15803d;
   line-height: 1.2;
   font-size: 17px !important;
   font-weight: 800 !important;

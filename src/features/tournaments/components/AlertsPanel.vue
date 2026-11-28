@@ -6,7 +6,7 @@ import type { Court, Match } from '@/types';
 
 interface Alert {
   id: string;
-  type: 'idle_court' | 'late_match' | 'unassigned_ready' | 'maintenance' | 'assignment_blocked' | 'auto_assign_decision';
+  type: 'idle_court' | 'late_match' | 'unassigned_ready' | 'maintenance' | 'assignment_blocked' | 'schedule_unpublished' | 'auto_assign_decision';
   severity: 'warning' | 'error' | 'info';
   title: string;
   message: string;
@@ -54,6 +54,7 @@ const emit = defineEmits<{
   viewMatch: [match: Match];
   releaseCourt: [courtId: string];
   goToCheckIn: [];
+  publishSchedule: [];
 }>();
 
 const { getMatchDisplayName } = useMatchDisplay();
@@ -65,23 +66,19 @@ const now = computed(() => new Date());
 const alerts = computed((): Alert[] => {
   const result: Alert[] = [];
 
-  // 1. Idle courts (available but no match assigned for > threshold)
+  // 1. Idle courts while matches are ready: identical rows collapse into one ("{n} courts free").
   const availableCourts = props.courts.filter(c => c.status === 'available');
-  
-  for (const court of availableCourts) {
-    // Check if court has been available for a while (using court.updatedAt if available)
-    // For now, just alert on all available courts if there are ready matches
-    const readyMatches = props.matches.filter(m => m.status === 'ready');
-    if (readyMatches.length > 0) {
-      result.push({
-        id: `idle-${court.id}`,
-        type: 'idle_court',
-        severity: 'info',
-        title: `${court.name} Available`,
-        message: `Ready to assign matches`,
-        courtId: court.id,
-      });
-    }
+  const hasReadyMatches = props.matches.some(m => m.status === 'ready');
+  if (hasReadyMatches && availableCourts.length > 0) {
+    const [firstCourt] = availableCourts;
+    result.push({
+      id: 'idle-courts',
+      type: 'idle_court',
+      severity: 'info',
+      title: availableCourts.length === 1 ? `${firstCourt.name} available` : `${availableCourts.length} courts free`,
+      message: 'Ready to assign matches',
+      courtId: firstCourt.id,
+    });
   }
 
   // 2. Late matches (in_progress for > threshold)
@@ -154,26 +151,29 @@ const alerts = computed((): Alert[] => {
     });
   }
 
-  // 5. Assignment gate blockers
+  // 5. Assignment gate blockers: an unpublished time has its own row with a "Publish schedule" action;
+  // matches waiting only for check-in open the check-in desk.
   if (props.assignmentGateSummary && props.assignmentGateSummary.blocked > 0) {
     const summary = props.assignmentGateSummary;
-    const reasons: string[] = [];
-    if (summary.blockedByCheckIn > 0) {
-      reasons.push(`${summary.blockedByCheckIn} waiting for check-in`);
-    }
-    if (summary.blockedBySchedule > 0) {
-      reasons.push(`${summary.blockedBySchedule} missing planned time`);
-    }
     if (summary.blockedByPublish > 0) {
-      reasons.push(`${summary.blockedByPublish} not published`);
+      result.push({
+        id: 'schedule_unpublished',
+        type: 'schedule_unpublished',
+        severity: 'warning',
+        title: `${summary.blockedByPublish} ${summary.blockedByPublish === 1 ? 'match has' : 'matches have'} no published time`,
+        message: 'Publish the schedule to assign courts.',
+        action: { label: 'Publish schedule', handler: () => emit('publishSchedule') },
+      });
     }
-    result.push({
-      id: 'assignment_blocked',
-      type: 'assignment_blocked',
-      severity: 'warning',
-      title: `${summary.blocked} matches blocked from assignment`,
-      message: reasons.join(', '),
-    });
+    if (summary.blockedByCheckIn > 0) {
+      result.push({
+        id: 'assignment_blocked',
+        type: 'assignment_blocked',
+        severity: 'warning',
+        title: `${summary.blockedByCheckIn} ${summary.blockedByCheckIn === 1 ? 'match is' : 'matches are'} waiting for check-in`,
+        message: 'Open the check-in desk to mark players present.',
+      });
+    }
   }
 
   if (props.recentAutoAssignDecision) {
@@ -209,6 +209,8 @@ function getAlertIcon(type: Alert['type']): string {
       return 'mdi-wrench';
     case 'assignment_blocked':
       return 'mdi-shield-alert';
+    case 'schedule_unpublished':
+      return 'mdi-calendar-alert';
     case 'auto_assign_decision':
       return 'mdi-robot-happy-outline';
     default:
@@ -229,7 +231,9 @@ function getAlertColor(severity: Alert['severity']): string {
 }
 
 function handleAlertClick(alert: Alert) {
-  if (alert.type === 'assignment_blocked') {
+  if (alert.action) {
+    alert.action.handler();
+  } else if (alert.type === 'assignment_blocked') {
     emit('goToCheckIn');
   } else if (alert.courtId && alert.type === 'idle_court') {
     emit('assignToCourt', alert.courtId);
@@ -304,7 +308,17 @@ function handleAlertClick(alert: Alert) {
           </v-list-item-subtitle>
 
           <template #append>
+            <v-btn
+              v-if="alert.action"
+              size="small"
+              variant="flat"
+              color="primary"
+              @click.stop="alert.action.handler()"
+            >
+              {{ alert.action.label }}
+            </v-btn>
             <v-icon
+              v-else
               size="16"
               color="grey-lighten-1"
             >
@@ -367,15 +381,11 @@ function handleAlertClick(alert: Alert) {
 }
 
 .alerts-panel__item--error {
-  border-left: 3px solid rgb(var(--v-theme-error));
+  background-color: rgba(var(--v-theme-error), 0.06);
 }
 
 .alerts-panel__item--warning {
-  border-left: 3px solid rgb(var(--v-theme-warning));
-}
-
-.alerts-panel__item--info {
-  border-left: 3px solid rgb(var(--v-theme-info));
+  background-color: rgba(var(--v-theme-warning), 0.06);
 }
 
 .alerts-panel__empty {

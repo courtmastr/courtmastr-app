@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useMatchStore } from '@/stores/matches';
+import StateChangeDialog from '@/features/tournaments/dialogs/StateChangeDialog.vue';
+import {
+  countOutstandingMatches,
+  type OutstandingMatchCounts,
+} from '@/features/tournaments/dialogs/stateChangeCopy';
 import {
   getTournamentStateColor,
   getTournamentStateDescription,
@@ -15,6 +21,8 @@ const props = withDefaults(defineProps<{
   nextState: TournamentLifecycleState | null;
   isAdmin: boolean;
   transitionLoading?: boolean;
+  /** Used to count unfinished matches before completing when the parent has no `liveStats`. */
+  tournamentId?: string;
   /** Optional live stats — when provided, LIVE state renders as a compact strip */
   liveStats?: {
     inProgress: number;
@@ -25,14 +33,18 @@ const props = withDefaults(defineProps<{
   };
 }>(), {
   transitionLoading: false,
+  tournamentId: undefined,
   liveStats: undefined,
 });
 
+/** `advance` and `revert` are emitted only after the organizer confirms them in StateChangeDialog. */
 const emit = defineEmits<{
   (e: 'advance'): void;
   (e: 'unlock'): void;
   (e: 'revert'): void;
 }>();
+
+const matchStore = useMatchStore();
 
 const stateLabel = computed(() => getTournamentStateLabel(props.state));
 const stateDescription = computed(() => getTournamentStateDescription(props.state));
@@ -46,6 +58,67 @@ const isCompact = computed(() => props.state === 'LIVE' && !!props.liveStats);
 
 /** Expand details panel in compact mode */
 const showDetails = ref(false);
+
+// ---- Confirm dialog (design review item 1) ----
+const dialogOpen = ref(false);
+const dialogTarget = ref<TournamentLifecycleState | null>(null);
+const loadedCounts = ref<OutstandingMatchCounts | null>(null);
+const countsLoading = ref(false);
+const countsError = ref(false);
+
+const dialogCounts = computed<OutstandingMatchCounts | null>(() => {
+  if (props.liveStats) {
+    return {
+      onCourt: props.liveStats.inProgress,
+      notPlayed: Math.max(0, props.liveStats.remaining),
+      total: props.liveStats.total,
+    };
+  }
+  return loadedCounts.value;
+});
+
+const loadCounts = async (): Promise<void> => {
+  loadedCounts.value = null;
+  countsError.value = false;
+  if (props.liveStats) return;
+  if (!props.tournamentId) {
+    countsError.value = true;
+    return;
+  }
+  countsLoading.value = true;
+  try {
+    loadedCounts.value = countOutstandingMatches(await matchStore.listAll(props.tournamentId, {}));
+  } catch (error) {
+    console.error('Error loading matches before completing the tournament:', error);
+    countsError.value = true;
+  } finally {
+    countsLoading.value = false;
+  }
+};
+
+const openDialog = (target: TournamentLifecycleState): void => {
+  dialogTarget.value = target;
+  dialogOpen.value = true;
+  if (target === 'COMPLETED') void loadCounts();
+};
+
+const requestAdvance = (): void => {
+  if (props.nextState) openDialog(props.nextState);
+};
+
+const requestReopen = (): void => {
+  openDialog('LIVE');
+};
+
+const confirmDialog = (): void => {
+  if (dialogTarget.value === 'LIVE' && props.state === 'COMPLETED') emit('revert');
+  else emit('advance');
+};
+
+// The parent runs the transition; the dialog closes once the state actually changed (a failure keeps it open).
+watch(() => props.state, () => {
+  dialogOpen.value = false;
+});
 
 const completionPercent = computed(() => {
   if (!props.liveStats || props.liveStats.total === 0) return 0;
@@ -154,7 +227,7 @@ const completionPercent = computed(() => {
             variant="outlined"
             prepend-icon="mdi-flag-checkered"
             :loading="transitionLoading"
-            @click="emit('advance')"
+            @click="requestAdvance"
           >
             {{ nextStateLabel }}
           </v-btn>
@@ -211,16 +284,27 @@ const completionPercent = computed(() => {
 
       <div
         v-if="isAdmin"
-        class="d-flex gap-2"
+        class="state-banner__actions"
       >
         <v-btn
           v-if="nextStateLabel"
           color="primary"
           variant="flat"
           :loading="transitionLoading"
-          @click="emit('advance')"
+          @click="requestAdvance"
         >
           Move to {{ nextStateLabel }}
+        </v-btn>
+        <v-btn
+          v-if="state === 'COMPLETED'"
+          color="primary"
+          variant="outlined"
+          prepend-icon="mdi-restore"
+          :loading="transitionLoading"
+          data-testid="reopen-tournament"
+          @click="requestReopen"
+        >
+          Reopen tournament
         </v-btn>
         <v-btn
           v-if="state === 'BRACKET_LOCKED'"
@@ -234,6 +318,18 @@ const completionPercent = computed(() => {
       </div>
     </v-card-text>
   </v-card>
+
+  <StateChangeDialog
+    v-if="dialogTarget"
+    v-model="dialogOpen"
+    :from-state="state"
+    :to-state="dialogTarget"
+    :loading="transitionLoading"
+    :counts="dialogCounts"
+    :counts-loading="countsLoading"
+    :counts-error="countsError"
+    @confirm="confirmDialog"
+  />
 </template>
 
 <style scoped>
@@ -258,6 +354,23 @@ const completionPercent = computed(() => {
   font-weight: 500;
   opacity: 0.95;
   white-space: nowrap;
+}
+
+.state-banner__actions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 599px) {
+  .state-banner__actions {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .state-banner__actions .v-btn {
+    width: 100%;
+    min-height: 44px;
+  }
 }
 
 .state-strip__details {

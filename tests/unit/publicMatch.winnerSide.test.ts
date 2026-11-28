@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withWinnerSide } from '@/features/public/utils/publicMatch';
+import { earlyEndNote, finalLabel, withWinnerSide } from '@/features/public/utils/publicMatch';
 import type { MatchSnapshot } from '@/types';
 
 const names: Record<string, string> = { reg1: 'Aiden Patel / Bryce Trivedi', reg2: 'Rishi Kapoor / Sahil Patel' };
@@ -21,5 +21,16 @@ describe('withWinnerSide', () => {
   it('leaves the side unset when there is no winner or the id is unknown', () => {
     expect(withWinnerSide(match(), nameOf).winnerSide).toBeUndefined();
     expect(withWinnerSide(match('unknown'), nameOf).winnerSide).toBeUndefined();
+  });
+});
+
+describe('early end notes (Item 5)', () => {
+  it('marks a retirement and a walkover, and nothing for a played-out match', () => {
+    expect(earlyEndNote('21-3, 9-11 ret.')).toBe('ret.');
+    expect(earlyEndNote('W/O')).toBe('W/O');
+    expect(earlyEndNote('21-15, 21-18')).toBeNull();
+    expect(earlyEndNote(undefined)).toBeNull();
+    expect(finalLabel('21-3, 9-11 ret.')).toBe('Final · ret.');
+    expect(finalLabel('21-15, 21-18')).toBe('Final');
   });
 });

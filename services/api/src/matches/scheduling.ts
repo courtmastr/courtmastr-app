@@ -1,7 +1,9 @@
 // Draft schedule generation (ARCH-05): the time-first scheduler of packages/domain runs here, server-side, and writes
 // draft planned times onto MatchState items only. Publishing is a separate command (not part of E6).
+// Later knockout rounds wait for their feeder matches (computeFeeders, T-09): a feeder on court counts as ending at
+// now plus its remaining estimate, a finished one at its completion time.
 import type { Schema } from '@courtmastr/api-types';
-import { computeEpochs, scheduleTimes, type SchedulableMatch } from '@courtmastr/domain';
+import { computeEpochs, computeFeeders, scheduleTimes, type FeederStageType, type SchedulableMatch } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import { bracketKeys, scopeOf } from '../data/bracket/scope';
 import { id, keys } from '../data/keys';
@@ -27,19 +29,46 @@ const numberSetting = (settings: Record<string, unknown> | undefined, name: stri
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 };
 
-const loadCandidates = async (ctx: RequestContext, tournamentId: string, categoryId: string, levelIds: readonly string[] | undefined): Promise<MatchStateRecord[]> => {
+interface Candidates {
+  states: MatchStateRecord[];
+  /** `${scope}#${stageId}` -> brackets-manager stage type. */
+  stageTypes: Map<string, string>;
+}
+
+const stageKey = (scope: string, stageId: string): string => `${scope}#${stageId}`;
+
+const loadCandidates = async (ctx: RequestContext, tournamentId: string, categoryId: string, levelIds: readonly string[] | undefined): Promise<Candidates> => {
   // Without levelIds every scope of the category (its own and each level's) is a candidate.
   const prefixes = levelIds && levelIds.length > 0 ? levelIds.map((l) => bracketKeys.scopePrefix(scopeOf(categoryId, l))) : [`S#${id(categoryId)}#`];
-  const out: MatchStateRecord[] = [];
+  const out: Candidates = { states: [], stageTypes: new Map() };
   for (const prefix of prefixes) {
     const items = await ctx.deps.table.queryAll({
       KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
       ExpressionAttributeValues: { ':pk': keys.bracketPartition(tournamentId), ':prefix': prefix },
       ConsistentRead: true,
     });
-    for (const item of items) if (item.type === 'MatchState') out.push(fromMatchStateItem(item));
+    for (const item of items) {
+      if (item.type === 'MatchState') out.states.push(fromMatchStateItem(item));
+      else if (item.type === 'BracketRecord' && item.table === 'stage') {
+        const data = item.data as { id?: unknown; type?: unknown } | undefined;
+        if (data && typeof data.type === 'string') out.stageTypes.set(stageKey(String(item.scope), String(data.id)), data.type);
+      }
+    }
   }
   return out;
+};
+
+const feederStageType = (type: string | undefined): FeederStageType =>
+  type === 'single_elimination' || type === 'double_elimination' ? type : 'round_robin';
+
+/** When a feeder that is not planned in this run ends: on court now, or already finished (BYEs never wait). */
+const knownEnd = (ms: MatchStateRecord, now: Date, durationMinutes: number): Date | null => {
+  if (ms.status === 'in_progress') {
+    const estimate = ms.startedAt ? new Date(ms.startedAt).getTime() + durationMinutes * 60_000 : now.getTime() + durationMinutes * 60_000;
+    return new Date(Math.max(now.getTime(), estimate));
+  }
+  if ((ms.status === 'completed' || ms.status === 'walkover') && !ms.bye && ms.completedAt) return new Date(ms.completedAt);
+  return null;
 };
 
 export const generateSchedule = async (ctx: RequestContext, tournamentId: string, request: ScheduleRequest): Promise<ApiResponse> => {
@@ -57,15 +86,37 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
   if (usable.length === 0) throw errors.unprocessable('NO_USABLE_COURTS', 'Every selected court is in maintenance.');
 
   const candidates: MatchStateRecord[] = [];
+  const stageTypes = new Map<string, string>();
   for (const categoryId of request.categoryIds) {
     await loadCategory(ctx, tournamentId, categoryId);
-    candidates.push(...(await loadCandidates(ctx, tournamentId, categoryId, request.levelIds)));
+    const loaded = await loadCandidates(ctx, tournamentId, categoryId, request.levelIds);
+    candidates.push(...loaded.states);
+    for (const [key, type] of loaded.stageTypes) stageTypes.set(key, type);
   }
   // Only matches that still have to be played get a planned time; BYEs and final matches are left alone.
   const open = candidates.filter((ms) => (ms.status === 'scheduled' || ms.status === 'ready') && !ms.bye);
   const byApiId = new Map(open.map((ms) => [ms.apiMatchId, ms]));
 
   const settings = tournament.settings as Record<string, unknown> | undefined;
+  const matchDurationMinutes = request.matchDurationMinutes ?? numberSetting(settings, 'matchDurationMinutes', DEFAULT_DURATION_MINUTES);
+  const minRestTimeMinutes = request.minRestTimeMinutes ?? numberSetting(settings, 'minRestTimeMinutes', DEFAULT_REST_MINUTES);
+  const feeders = computeFeeders(
+    candidates.map((ms) => ({
+      id: ms.apiMatchId,
+      scope: ms.scope,
+      stageId: ms.stageId,
+      stageType: feederStageType(stageTypes.get(stageKey(ms.scope, ms.stageId))),
+      bracket: ms.bracket,
+      round: ms.round,
+      matchNumber: ms.matchNumber,
+    })),
+  );
+  const knownEndTimes = new Map<string, Date>();
+  for (const ms of candidates) {
+    if (byApiId.has(ms.apiMatchId)) continue;
+    const end = knownEnd(ms, ctx.now, matchDurationMinutes);
+    if (end) knownEndTimes.set(ms.apiMatchId, end);
+  }
   const schedulable: SchedulableMatch[] = open.map((ms) => ({
     id: ms.apiMatchId,
     round: ms.round,
@@ -73,14 +124,16 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
     ...(ms.groupId !== null && ms.groupId !== undefined ? { groupId: `${ms.scope}#${ms.groupId}` } : {}),
     ...(ms.participant1Id ? { participant1Id: ms.participant1Id } : {}),
     ...(ms.participant2Id ? { participant2Id: ms.participant2Id } : {}),
+    ...(feeders.has(ms.apiMatchId) ? { feederIds: feeders.get(ms.apiMatchId) } : {}),
   }));
   const plan = scheduleTimes(computeEpochs(schedulable), {
     startTime: start,
     ...(end ? { endTime: end } : {}),
-    matchDurationMinutes: request.matchDurationMinutes ?? numberSetting(settings, 'matchDurationMinutes', DEFAULT_DURATION_MINUTES),
+    matchDurationMinutes,
     bufferMinutes: request.bufferMinutes ?? numberSetting(settings, 'bufferMinutes', DEFAULT_BUFFER_MINUTES),
     concurrency: usable.length,
-    minRestTimeMinutes: request.minRestTimeMinutes ?? numberSetting(settings, 'minRestTimeMinutes', DEFAULT_REST_MINUTES),
+    minRestTimeMinutes,
+    knownEndTimes,
   });
 
   // The new version is above every version already written on these matches, so draft rows are distinguishable.
@@ -89,6 +142,8 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
     scheduleVersion,
     scheduledCount: plan.planned.length,
     unscheduled: plan.unscheduled.map((u) => ({ matchId: u.matchId, reason: u.reason ?? 'unscheduled' })),
+    waitedForFeeders: plan.stats.waitedForFeeders,
+    minRestTimeMinutes,
   };
   const response = json(200, result);
 

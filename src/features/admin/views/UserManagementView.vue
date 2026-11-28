@@ -4,17 +4,21 @@ import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useUserStore } from '@/stores/users';
 import { useNotificationStore } from '@/stores/notifications';
+import { useSuperAdminStore } from '@/stores/superAdmin';
 import FilterBar from '@/components/common/FilterBar.vue';
+import { USER_ACCESS_ROLE_LABEL, userAccessRoleLabel } from '@/constants/statusLabels';
 
-import type { User, UserRole } from '@/types';
+import type { User, UserAccessRole } from '@/types';
 
 const router = useRouter();
 const authStore = useAuthStore();
 const userStore = useUserStore();
 const notificationStore = useNotificationStore();
+const superAdminStore = useSuperAdminStore();
 
 const searchQuery = ref('');
-const selectedRole = ref<'all' | UserRole>('all');
+const selectedRole = ref<'all' | UserAccessRole>('all');
+const platformRoleTarget = ref<User | null>(null);
 
 
 const showEditDialog = ref(false);
@@ -27,13 +31,14 @@ const editForm = ref<{ id: string; displayName: string; email: string; phone: st
   phone: '',
 });
 
-const roleOptions = [
-  { title: 'Admin', value: 'admin' },
-  { title: 'Organizer', value: 'organizer' },
-  { title: 'Scorekeeper', value: 'scorekeeper' },
-  { title: 'Player', value: 'player' },
-  { title: 'Viewer', value: 'viewer' },
-];
+// T-31: the highest access from memberships, not the platform role (which is only ever admin or nothing).
+const roleOptions = (Object.keys(USER_ACCESS_ROLE_LABEL) as UserAccessRole[]).map((value) => ({ title: USER_ACCESS_ROLE_LABEL[value], value }));
+
+const accessRoleOf = (user: User): UserAccessRole => user.accessRole ?? (user.role === 'admin' ? 'platform_admin' : 'player');
+
+const orgNames = computed(() => new Map(superAdminStore.allOrgs.map((o) => [o.id, o.name])));
+const clubsOf = (user: User): string =>
+  (user.orgIds ?? []).map((id) => orgNames.value.get(id)).filter((name): name is string => Boolean(name)).join(', ') || '—';
 
 const hasActiveFilters = computed(() =>
   Boolean(searchQuery.value.trim()) ||
@@ -48,7 +53,7 @@ const filteredUsers = computed(() => {
       user.displayName.toLowerCase().includes(query) ||
       user.email.toLowerCase().includes(query);
 
-    const matchesRole = selectedRole.value === 'all' || user.role === selectedRole.value;
+    const matchesRole = selectedRole.value === 'all' || accessRoleOf(user) === selectedRole.value;
 
     return matchesSearch && matchesRole;
   });
@@ -61,6 +66,7 @@ function clearFilters() {
 
 onMounted(() => {
   userStore.subscribeUsers();
+  void superAdminStore.fetchAllOrgs().catch((err: unknown) => console.error('Error loading clubs for the user list:', err));
 });
 
 onUnmounted(() => {
@@ -76,20 +82,26 @@ function formatDate(value?: Date): string {
   });
 }
 
-async function handleRoleChange(user: User, newRole: UserRole): Promise<void> {
-  if (newRole === user.role) return;
-
-  if (user.id === authStore.currentUser?.id && newRole !== 'admin') {
+function requestPlatformRoleChange(user: User): void {
+  if (user.id === authStore.currentUser?.id && user.role === 'admin') {
     notificationStore.showToast('error', 'You cannot remove your own admin role');
     return;
   }
+  platformRoleTarget.value = user;
+}
 
+async function confirmPlatformRoleChange(): Promise<void> {
+  const user = platformRoleTarget.value;
+  if (!user) return;
+  const makeAdmin = user.role !== 'admin';
   try {
-    await userStore.updateUserRole(user.id, newRole);
-    notificationStore.showToast('success', 'User role updated');
+    await userStore.updateUserRole(user.id, makeAdmin ? 'admin' : 'viewer');
+    notificationStore.showToast('success', makeAdmin ? 'Platform admin added' : 'Platform admin removed');
   } catch (error) {
     // The store already surfaced the API's reason as a toast.
     console.error('Error updating user role:', error);
+  } finally {
+    platformRoleTarget.value = null;
   }
 }
 
@@ -153,7 +165,7 @@ async function confirmStatusChange(): Promise<void> {
         <h1 class="text-h4 font-weight-bold">
           User Management
         </h1>
-        <div class="text-body-2 text-grey">
+        <div class="text-body-2 text-medium-emphasis">
           Manage user access, roles, and account status
         </div>
       </div>
@@ -177,7 +189,7 @@ async function confirmStatusChange(): Promise<void> {
       search-placeholder="Search by name or email"
       :has-active-filters="hasActiveFilters"
       @update:search="searchQuery = $event"
-      @update:category="selectedRole = ($event || 'all') as UserRole | 'all'"
+      @update:category="selectedRole = ($event || 'all') as UserAccessRole | 'all'"
       @clear="clearFilters"
     />
 
@@ -186,7 +198,8 @@ async function confirmStatusChange(): Promise<void> {
         :items="filteredUsers"
         :headers="[
           { title: 'User', key: 'user', sortable: true },
-          { title: 'Role', key: 'role', sortable: true },
+          { title: 'Role', key: 'role', sortable: false },
+          { title: 'Club', key: 'club', sortable: false },
           { title: 'Actions', key: 'actions', sortable: false },
         ]"
         :loading="userStore.loading"
@@ -197,24 +210,33 @@ async function confirmStatusChange(): Promise<void> {
         <template #item.user="{ item }">
           <div class="d-flex flex-column py-1">
             <span class="font-weight-medium">{{ item.displayName }}</span>
-            <span class="text-caption text-grey">{{ item.email }}</span>
+            <span class="text-caption text-medium-emphasis">{{ item.email }}</span>
           </div>
         </template>
 
         <template #item.role="{ item }">
-          <v-select
-            :model-value="item.role"
-            :items="roleOptions"
-            density="compact"
-            hide-details
-            variant="outlined"
-            style="max-width: 140px;"
-            @update:model-value="(value: UserRole) => handleRoleChange(item, value)"
-          />
+          <v-chip
+            size="small"
+            label
+          >
+            {{ userAccessRoleLabel(accessRoleOf(item)) }}
+          </v-chip>
+        </template>
+
+        <template #item.club="{ item }">
+          {{ clubsOf(item) }}
         </template>
 
         <template #item.actions="{ item }">
           <div class="d-flex ga-1 justify-end">
+            <v-btn
+              :icon="item.role === 'admin' ? 'mdi-shield-remove-outline' : 'mdi-shield-crown-outline'"
+              size="small"
+              variant="text"
+              :title="item.role === 'admin' ? 'Remove platform admin' : 'Make platform admin'"
+              :aria-label="item.role === 'admin' ? `Remove platform admin from ${item.displayName}` : `Make ${item.displayName} a platform admin`"
+              @click="requestPlatformRoleChange(item)"
+            />
             <v-btn
               icon="mdi-pencil"
               size="small"
@@ -291,6 +313,39 @@ async function confirmStatusChange(): Promise<void> {
             @click="saveUserProfile"
           >
             Save
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog
+      :model-value="platformRoleTarget !== null"
+      max-width="480"
+      persistent
+    >
+      <v-card>
+        <v-card-title>
+          {{ platformRoleTarget?.role === 'admin' ? 'Remove platform admin?' : 'Make platform admin?' }}
+        </v-card-title>
+        <v-card-text>
+          {{ platformRoleTarget?.role === 'admin'
+            ? `${platformRoleTarget?.displayName} loses access to every club.`
+            : `${platformRoleTarget?.displayName} gets access to every club and this page.` }}
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn
+            variant="text"
+            @click="platformRoleTarget = null"
+          >
+            Cancel
+          </v-btn>
+          <v-btn
+            :color="platformRoleTarget?.role === 'admin' ? 'error' : 'warning'"
+            variant="flat"
+            @click="confirmPlatformRoleChange"
+          >
+            {{ platformRoleTarget?.role === 'admin' ? 'Remove admin' : 'Make admin' }}
           </v-btn>
         </v-card-actions>
       </v-card>

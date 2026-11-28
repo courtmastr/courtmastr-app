@@ -28,7 +28,8 @@ const playOut = async (categoryId: string, path = bracketPath(categoryId)): Prom
     const bracket = expectStatus(await h.call<BracketView>('GET', path, { token: owner.token }), 200).body;
     const open = playable(bracket);
     if (open.length === 0) return bracket;
-    for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m), 200);
+    // A total order of results (the lower registration id wins): pool play never ends in an unbreakable tie (PD-3).
+    for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2'), 200);
   }
   throw new Error(`playOut did not finish for ${categoryId}`);
 };
@@ -133,7 +134,8 @@ describe('double elimination and round robin', () => {
         const bracket = expectStatus(await h.call<BracketView>('GET', bracketPath(categoryId), { token: owner.token }), 200).body;
         const open = playable(bracket).filter((m) => !isFinals(m));
         if (open.length === 0) return bracket;
-        for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m), 200);
+        // A total order of results (the lower registration id wins): pool play never ends in an unbreakable tie (PD-3).
+    for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2'), 200);
       }
       throw new Error('untilGrandFinal did not finish');
     };
@@ -250,6 +252,134 @@ describe('pool play to elimination', () => {
     // Pool match ids are untouched by the elimination stage lifecycle.
     const poolIds = regen.body.matches.map((m) => m.id);
     expect(again.body.matches.filter((m) => poolIds.includes(m.id))).toHaveLength(12);
+  });
+});
+
+describe('pool to knockout draw (T-08, PD-3)', () => {
+  const eliminationPath = (categoryId: string) => `/v1/tournaments/${tournamentId}/categories/${categoryId}/elimination`;
+  /** Pool membership (registration id -> pool group id) from the pool matches. */
+  const poolsOf = (matches: readonly MatchView[]): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const m of matches) for (const p of [m.participant1Id, m.participant2Id]) if (p && m.groupId) out.set(p, m.groupId);
+    return out;
+  };
+
+  it('crosses the pools in the semi-finals (A1 v B2, B1 v A2)', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
+    const pools = await generate(h, owner, ws, { poolGroupCount: 2 });
+    await playOut(ws.categoryId);
+    const elim = expectStatus(
+      await h.call<BracketView>('POST', eliminationPath(ws.categoryId), { token: owner.token, body: { qualifierCutMode: 'top_n_per_pool', qualifiersPerPool: 2 }, headers: cmd() }),
+      201,
+    ).body;
+    const pool = poolsOf(pools.matches);
+    const stageId = (elim.stages.find((s) => s.type === 'single_elimination') as { id: string }).id;
+    const semis = elim.matches.filter((m) => m.stageId === stageId && m.round === 1);
+    expect(semis).toHaveLength(2);
+    for (const semi of semis) expect(pool.get(semi.participant1Id as string)).not.toBe(pool.get(semi.participant2Id as string));
+  });
+
+  it('blocks a full three-way tie until the organizer chooses or draws lots, and audits the method', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
+    const pools = await generate(h, owner, ws, { poolGroupCount: 2 });
+    const pool = poolsOf(pools.matches);
+    const [groupA] = [...new Set(pool.values())].sort();
+    const teamsA = [...pool].filter(([, g]) => g === groupA).map(([id]) => id).sort();
+    const [p0, p1, p2] = teamsA;
+    // Pool A: p0 beats p1, p1 beats p2, p2 beats p0 by the same score, and all three beat the fourth team.
+    const cycleWinner = (m: MatchView): 'participant1' | 'participant2' => {
+      const a = m.participant1Id as string;
+      const b = m.participant2Id as string;
+      const beats = (x: string, y: string) => (x === p0 && y === p1) || (x === p1 && y === p2) || (x === p2 && y === p0) || (teamsA.indexOf(y) === 3 && teamsA.indexOf(x) < 3);
+      if (pool.get(a) !== groupA) return a < b ? 'participant1' : 'participant2';
+      return beats(a, b) ? 'participant1' : 'participant2';
+    };
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, cycleWinner(m)), 200);
+
+    const preview = expectStatus(
+      await h.call<{ ties: { poolId: string; places: number; registrationIds: string[] }[] }>('GET', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/pool-cut?mode=top_n_per_pool&perPool=2`, { token: owner.token }),
+      200,
+    ).body;
+    expect(preview.ties).toHaveLength(1);
+    const [tie] = preview.ties;
+    expect(tie.places).toBe(2);
+    expect([...tie.registrationIds].sort()).toEqual([p0, p1, p2]);
+
+    const body = { qualifierCutMode: 'top_n_per_pool', qualifiersPerPool: 2 };
+    const blocked = await h.call<{ code: string }>('POST', eliminationPath(ws.categoryId), { token: owner.token, body, headers: cmd() });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe('UNRESOLVED_POOL_TIE');
+    const wrong = await h.call('POST', eliminationPath(ws.categoryId), { token: owner.token, body: { ...body, tieResolutions: [{ poolId: tie.poolId, advancingRegistrationIds: [p0], method: 'organizer' }] }, headers: cmd() });
+    expect(wrong.status).toBe(409);
+
+    const elim = expectStatus(
+      await h.call<BracketView>('POST', eliminationPath(ws.categoryId), {
+        token: owner.token,
+        body: { ...body, tieResolutions: [{ poolId: tie.poolId, advancingRegistrationIds: [p2, p1], method: 'lots' }] },
+        headers: cmd(),
+      }),
+      201,
+    ).body;
+    const stageId = (elim.stages.find((s) => s.type === 'single_elimination') as { id: string }).id;
+    const entrants = elim.matches.filter((m) => m.stageId === stageId && m.round === 1).flatMap((m) => [m.participant1Id, m.participant2Id]);
+    expect(entrants).toContain(p1);
+    expect(entrants).toContain(p2);
+    expect(entrants).not.toContain(p0);
+    const audit = await h.call<{ items: { action: string; description: string }[] }>('GET', `/v1/tournaments/${tournamentId}/audit-logs`, { token: owner.token });
+    if (audit.status === 200) {
+      expect(audit.body.items.find((a) => a.action === 'bracket.elimination_generated' && a.description.includes('drawn by lot'))).toBeDefined();
+    }
+  });
+
+  it('R-03: a global cut through level teams asks too, and a pool tie it splits is settled with it', async () => {
+    const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
+    const pools = await generate(h, owner, ws, { poolGroupCount: 2 });
+    const pool = poolsOf(pools.matches);
+    const [groupA] = [...new Set(pool.values())].sort();
+    const teamsA = [...pool].filter(([, g]) => g === groupA).map(([id]) => id).sort();
+    const [p0, p1, p2] = teamsA;
+    const cycleWinner = (m: MatchView): 'participant1' | 'participant2' => {
+      const a = m.participant1Id as string;
+      const b = m.participant2Id as string;
+      const beats = (x: string, y: string) => (x === p0 && y === p1) || (x === p1 && y === p2) || (x === p2 && y === p0) || (teamsA.indexOf(y) === 3 && teamsA.indexOf(x) < 3);
+      if (pool.get(a) !== groupA) return a < b ? 'participant1' : 'participant2';
+      return beats(a, b) ? 'participant1' : 'participant2';
+    };
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, cycleWinner(m)), 200);
+    // Pool A: p0, p1, p2 at 2-1, level on everything. Pool B: 3-0, 2-1, 1-2, 0-3. The global top 3 is B1 and two of
+    // the four teams at 2-1 (three from pool A, one from pool B): one tie across pools.
+    for (const mode of ['global_top_n', 'pool_first_global']) {
+      const preview = expectStatus(
+        await h.call<{ ties: { poolId: string; places: number; registrationIds: string[] }[] }>('GET', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/pool-cut?mode=${mode}&count=3`, { token: owner.token }),
+        200,
+      ).body;
+      expect(preview.ties.length).toBeGreaterThan(0);
+      const blocked = await h.call<{ code: string }>('POST', eliminationPath(ws.categoryId), { token: owner.token, body: { qualifierCutMode: mode, qualifierCount: 3 }, headers: cmd() });
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.code).toBe('UNRESOLVED_POOL_TIE');
+    }
+    const preview = expectStatus(
+      await h.call<{ ties: { poolId: string; places: number; registrationIds: string[] }[] }>('GET', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/pool-cut?mode=global_top_n&count=3`, { token: owner.token }),
+      200,
+    ).body;
+    expect(preview.ties).toHaveLength(1);
+    const [tie] = preview.ties;
+    expect(tie.places).toBe(2);
+    expect(tie.registrationIds).toHaveLength(4);
+    for (const id of [p0, p1, p2]) expect(tie.registrationIds).toContain(id);
+    const elim = expectStatus(
+      await h.call<BracketView>('POST', eliminationPath(ws.categoryId), {
+        token: owner.token,
+        body: { qualifierCutMode: 'global_top_n', qualifierCount: 3, tieResolutions: [{ poolId: tie.poolId, advancingRegistrationIds: [p1, p2], method: 'organizer' }] },
+        headers: cmd(),
+      }),
+      201,
+    ).body;
+    const stageId = (elim.stages.find((s) => s.type === 'single_elimination') as { id: string }).id;
+    const entrants = elim.matches.filter((m) => m.stageId === stageId).flatMap((m) => [m.participant1Id, m.participant2Id]);
+    expect(entrants).toContain(p1);
+    expect(entrants).toContain(p2);
+    expect(entrants).not.toContain(p0);
   });
 });
 

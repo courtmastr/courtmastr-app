@@ -14,6 +14,11 @@ const runtime = {
 const mockDeps = vi.hoisted(() => ({
   toggleCategoryCheckin: vi.fn(),
   showToast: vi.fn(),
+  routerPush: vi.fn(),
+}));
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: mockDeps.routerPush }),
 }));
 
 vi.mock('@/stores/tournaments', () => ({
@@ -173,6 +178,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     runtime.matches = [];
     mockDeps.toggleCategoryCheckin.mockReset().mockResolvedValue(undefined);
     mockDeps.showToast.mockReset();
+    mockDeps.routerPush.mockReset();
   });
 
   it('shows level creation CTA when pool play is complete and levels are not started', async () => {
@@ -253,7 +259,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Schedule Level Matches');
+    expect(actionButton.text()).toContain('Schedule matches');
 
     await actionButton.trigger('click');
     expect(wrapper.emitted('schedule-times')?.[0]?.[0]).toMatchObject({ id: 'cat-1' });
@@ -281,10 +287,10 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('View Standings');
+    expect(actionButton.text()).toContain('Open Match Control');
 
     await actionButton.trigger('click');
-    expect(wrapper.emitted('view-bracket')?.[0]?.[0]).toMatchObject({ id: 'cat-1' });
+    expect(mockDeps.routerPush).toHaveBeenCalledWith({ name: 'match-control', params: { tournamentId: 't-1' } });
   });
 
   it('shows setup CTA for single-elimination categories before bracket creation', () => {
@@ -321,7 +327,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Publish Schedule');
+    expect(actionButton.text()).toContain('Publish schedule');
 
     await actionButton.trigger('click');
     expect(wrapper.emitted('publish-schedule')?.[0]?.[0]).toMatchObject({ id: 'cat-1' });
@@ -357,7 +363,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Schedule Pool Matches');
+    expect(actionButton.text()).toContain('Schedule matches');
   });
 
   it('shows pool publish CTA when pool matches are scheduled but not published', async () => {
@@ -380,7 +386,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Publish Pool Schedule');
+    expect(actionButton.text()).toContain('Publish schedule');
 
     await actionButton.trigger('click');
     expect(wrapper.emitted('publish-schedule')?.[0]?.[0]).toMatchObject({ id: 'cat-1' });
@@ -411,7 +417,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Publish Level Schedule');
+    expect(actionButton.text()).toContain('Publish schedule');
 
     await actionButton.trigger('click');
     expect(wrapper.emitted('publish-schedule')?.[0]?.[0]).toMatchObject({ id: 'cat-1' });
@@ -463,7 +469,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Publish Level Schedule');
+    expect(actionButton.text()).toContain('Publish schedule');
   });
 
   it('shows bracket CTA when elimination stage already exists', async () => {
@@ -480,10 +486,10 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('View Bracket');
+    expect(actionButton.text()).toContain('Open Match Control');
 
     await actionButton.trigger('click');
-    expect(wrapper.emitted('view-bracket')?.[0]?.[0]).toMatchObject({ id: 'cat-1' });
+    expect(mockDeps.routerPush).toHaveBeenCalledWith({ name: 'match-control', params: { tournamentId: 't-1' } });
   });
 
   it('shows results CTA for completed categories', () => {
@@ -499,7 +505,50 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('View Results');
+    expect(actionButton.text()).toContain('View results');
+  });
+
+  it('reads "In play" for a knockout category with a published schedule and a match on court (T-19)', () => {
+    runtime.categories = [
+      makeCategory({ name: "Men's Singles", format: 'single_elimination', stageId: 5, maxParticipants: 32 }),
+    ];
+    runtime.registrations = Array.from({ length: 8 }, (_, i) => makeRegistration(`r${i}`));
+    // brackets-manager gives knockout matches a group id ("0"): they must not count as pool matches.
+    runtime.matches = [
+      makeMatch('m1', { groupId: '0', participant1Id: 'r0', participant2Id: 'r1', status: 'ready', courtId: 'c1', plannedStartAt: baseDate, scheduleStatus: 'published', publishedAt: baseDate }),
+      makeMatch('m2', { groupId: '0', matchNumber: 2, participant1Id: 'r2', participant2Id: 'r3', status: 'scheduled', plannedStartAt: baseDate, scheduleStatus: 'published', publishedAt: baseDate }),
+    ];
+
+    const wrapper = mountComponent();
+
+    expect(wrapper.text()).toContain('In play');
+    expect(wrapper.text()).not.toContain('Not scheduled');
+    expect(getPrimaryActionButton(wrapper).text()).toContain('Open Match Control');
+    // Readiness uses the draw size, not the cap.
+    expect(wrapper.text()).toContain('8 / 8');
+  });
+
+  it('shows the entry count only for a category without a cap or draw', () => {
+    runtime.categories = [makeCategory({ name: 'Open', format: 'single_elimination', maxParticipants: undefined })];
+    runtime.registrations = [makeRegistration('r1')];
+
+    const wrapper = mountComponent();
+
+    expect(wrapper.text()).toContain('1 entry');
+    expect(wrapper.text()).not.toContain('∞');
+  });
+
+  it('counts people for Total Players, a doubles pair as two', () => {
+    runtime.categories = [makeCategory({ name: 'Doubles', format: 'single_elimination' })];
+    runtime.registrations = [
+      { ...makeRegistration('r1'), playerId: 'p1', partnerPlayerId: 'p2' },
+      { ...makeRegistration('r2'), playerId: 'p3', partnerPlayerId: 'p4' },
+    ];
+
+    const wrapper = mountComponent();
+    const playersTile = wrapper.findAll('.text-center').find((tile) => tile.text().includes('Total Players'));
+
+    expect(playersTile?.text()).toContain('4');
   });
 
   it('shows single-elimination schedule CTA when bracket exists but matches are not yet scheduled', () => {
@@ -515,6 +564,6 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Schedule Matches');
+    expect(actionButton.text()).toContain('Schedule matches');
   });
 });

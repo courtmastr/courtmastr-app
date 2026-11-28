@@ -87,8 +87,6 @@ const orgFiles = (source: TournamentSource, nowIso: string): ReadModelFile[] => 
 };
 
 export interface BuildOptions {
-  /** Rebuild snapshot.json too (only on an explicit publish: the snapshot keeps today's push-to-public model). */
-  readonly snapshot: boolean;
   readonly now: Date;
 }
 
@@ -113,7 +111,8 @@ export const buildReadModels = (source: TournamentSource, options: BuildOptions)
     file('listPublicAnnouncements', { slug }, toAnnouncements(index)),
     { key: `public/tid/${t.id}.json`, body: { slug }, cacheControl: 'public, max-age=300', operationId: null },
   );
-  if (options.snapshot) files.push(file('getPublicSnapshot', { slug }, toSnapshot(index)));
+  // The snapshot follows live scoring (#282): every change of a public tournament rebuilds it, not only "Update now".
+  files.push(file('getPublicSnapshot', { slug }, toSnapshot(index, nowIso)));
   for (const scope of scopesOf(index)) {
     const params = { slug, categoryId: scope.category.id, ...(scope.levelId ? { levelId: scope.levelId } : {}) };
     files.push(file('getPublicBracket', params, toPublicBracket(index, scope)), file('getPublicStandings', params, toPublicStandings(index, scope, nowIso)));

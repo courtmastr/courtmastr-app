@@ -332,11 +332,15 @@ export const autoAssignCourt = async (ctx: RequestContext, tournamentId: string,
   if (page.items.length === 0) return null;
   const busy = await busyParticipants(ctx, tournamentId, '');
   const tournament = await loadTournament(ctx, tournamentId);
+  const heldIds = tournament.settings.autoAssignHeldMatchIds;
+  const held = new Set(Array.isArray(heldIds) ? heldIds.filter((id): id is string => typeof id === 'string') : []);
   for (const item of page.items) {
     const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
     if (!court || court.status !== 'available' || court.currentMatch) return null;
     if (activeBulkLease(item, now)) continue;
     const ms = fromMatchStateItem(item);
+    // A match the organizer put on hold stays queued until it is resumed.
+    if (held.has(ms.apiMatchId)) continue;
     // Auto-assignment never overrides a blocker: a busy, resting or absent participant keeps the match queued.
     if ((await assignmentBlockers(ctx, tournament, ms, court, busy)).length > 0) continue;
     const tx = transaction(ctx.deps.table);

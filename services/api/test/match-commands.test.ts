@@ -319,6 +319,52 @@ describe('completion, walkover and scores (COR-01, SEC-03)', () => {
     expect([finalNow.participant1Id, finalNow.participant2Id]).toContain(semi1.participant2Id);
   });
 
+  it('#281: a retirement keeps every game with play, including the game in play; it needs a point first', async () => {
+    const { semi1 } = await semis();
+    const early = await h.call<Problem>('POST', matchPath(semi1.id, '/walkover'), {
+      token: scorekeeper.token,
+      body: { winnerId: semi1.participant1Id, reason: 'injury', outcome: 'retired' },
+      headers: cmd(semi1.version),
+    });
+    expect(early.status).toBe(422);
+    expect(early.body.code).toBe('RETIREMENT_BEFORE_PLAY');
+    const live = expectStatus(
+      await h.call<ScoreResult>('PUT', matchPath(semi1.id, '/scores'), { token: owner.token, body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }, { gameNumber: 2, score1: 2, score2: 1 }] }, headers: cmd(semi1.version) }),
+      200,
+    );
+    const res = expectStatus(
+      await h.call<ScoreResult>('POST', matchPath(semi1.id, '/walkover'), {
+        token: scorekeeper.token,
+        body: { winnerId: semi1.participant1Id, reason: 'injury', outcome: 'retired' },
+        headers: cmd(live.body.match.version),
+      }),
+      200,
+    );
+    expect(res.body.match.status).toBe('walkover');
+    expect((res.body.match as MatchView & { outcome?: string; score?: string }).outcome).toBe('retired');
+    expect((res.body.match as MatchView & { score?: string }).score).toBe('5-3, 2-1 ret.');
+    expect(res.body.match.scores).toHaveLength(2);
+  });
+
+  it('#301: a shared-PIN scorer cannot enter a score sheet (manual entry) or record a walkover', async () => {
+    const { semi1 } = await semis();
+    await h.setPin(owner, tournamentId, 'scorekeeper', '480213');
+    const pin = await h.volunteer(tournamentId, 'scorekeeper', '480213');
+    const manual = await h.call<Problem>('PUT', matchPath(semi1.id, '/scores'), { token: pin, body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }] }, headers: cmd(semi1.version) });
+    expect(manual.status).toBe(401);
+    const sheet = await h.call<Problem>('POST', matchPath(semi1.id, '/complete'), {
+      token: pin,
+      body: { scores: [{ gameNumber: 1, score1: 5, score2: 1 }, { gameNumber: 2, score1: 5, score2: 2 }] },
+      headers: cmd(semi1.version),
+    });
+    expect(sheet.status).toBe(403);
+    expect(sheet.body.code).toBe('PIN_RALLY_ONLY');
+    const walkover = await h.call<Problem>('POST', matchPath(semi1.id, '/walkover'), { token: pin, body: { winnerId: semi1.participant1Id, reason: 'no_show' }, headers: cmd(semi1.version) });
+    // The walkover route does not accept a volunteer session at all.
+    expect(walkover.status).toBe(401);
+    expect((await getMatch(h, owner, tournamentId, semi1.id)).status).toBe('scheduled');
+  });
+
   it('replaces live scores and completes through PUT /scores with complete=true', async () => {
     const { semi2 } = await semis();
     const live = await h.call<ScoreResult>('PUT', matchPath(semi2.id, '/scores'), { token: owner.token, body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }, { gameNumber: 2, score1: 2, score2: 1 }] }, headers: cmd(semi2.version) });
@@ -417,7 +463,8 @@ describe('corrections and resets (COR-08, COR-09)', () => {
   it('POOL_LOCKED: a pool winner cannot change once the elimination stage exists', async () => {
     const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'pool_to_elimination' }, seeded: true });
     const pools = await generate(h, owner, ws, { poolGroupCount: 1 });
-    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
+    // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2', 5), 200);
     expectStatus(
       await h.call('POST', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`, { token: owner.token, body: { qualifierCutMode: 'global_top_n', qualifierCount: 2 }, headers: cmd() }),
       201,
@@ -486,7 +533,8 @@ describe('corrections and resets (COR-08, COR-09)', () => {
   it('#121: cascades a semi correction over a completed final (elimination stage of pool to elimination)', async () => {
     const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
     const pools = await generate(h, owner, ws, { poolGroupCount: 2 });
-    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
+    // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2', 5), 200);
     const elim = expectStatus(
       await h.call<BracketView>('POST', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`, {
         token: owner.token,
@@ -504,7 +552,8 @@ describe('corrections and resets (COR-08, COR-09)', () => {
   it('#121: corrects a winner inside a level bracket over a completed final, within the level scope only', async () => {
     const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'pool_to_elimination' }, seeded: true });
     const pools = await generate(h, owner, ws, { poolGroupCount: 2 });
-    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
+    // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
+    for (const m of pools.matches) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2', 5), 200);
     const levelsPath = `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/levels`;
     expectStatus(await h.call('POST', levelsPath, { token: owner.token, body: { mode: 'global_bands', levelCount: 2, levelNames: ['Gold', 'Silver'] }, headers: cmd() }), 200);
     const gold = expectStatus(await h.call<{ id: string }[]>('GET', levelsPath, { token: owner.token }), 200).body[0].id;
@@ -677,6 +726,46 @@ describe('auto-assign and scheduling', () => {
     const next = await getMatch(h, owner, auto, s2.id);
     expect(next.courtId).toBe(c);
     expect(next.status).toBe('ready');
+  });
+
+  it('describes a finished match with the event and player names, never registration ids (#296)', async () => {
+    const orgId = await h.org(owner);
+    const t = (await h.tournament(owner, orgId, { settings: { gamesPerMatch: 1, pointsToWin: 5, mustWinBy: 1, maxPoints: 5 } })).id;
+    const ws = await workspace(h, owner, t, 4, { seeded: true });
+    const bracket = await generate(h, owner, ws);
+    const [s1] = bracket.matches.filter((m) => m.round === 1);
+    const current = await getMatch(h, owner, t, s1.id);
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/matches/${s1.id}/complete`, {
+      token: owner.token,
+      body: { scores: [{ gameNumber: 1, score1: 2, score2: 5 }] },
+      headers: cmd(current.version),
+    }), 200);
+    const audit = await h.call<{ items: { action: string; description: string }[] }>('GET', `/v1/tournaments/${t}/audit-logs?limit=100`, { token: owner.token });
+    const entry = expectStatus(audit, 200).body.items.find((item) => item.action === 'match.completed');
+    expect(entry?.description).toMatch(/ R1 M\d+ finished\. .+ beat .+ 5-2\.$/);
+    expect(entry?.description).not.toContain(current.participant1Id as string);
+    expect(entry?.description).not.toContain(current.participant2Id as string);
+  });
+
+  it('does not auto-assign a match the organizer put on hold', async () => {
+    const orgId = await h.org(owner);
+    const auto = (await h.tournament(owner, orgId, { settings: { autoAssignEnabled: true, gamesPerMatch: 1, pointsToWin: 5, mustWinBy: 1, maxPoints: 5 } })).id;
+    const ws = await workspace(h, owner, auto, 4, { seeded: true });
+    const bracket = await generate(h, owner, ws);
+    const [s1, s2] = bracket.matches.filter((m) => m.round === 1);
+    const c = await createCourt(h, owner, auto, 1);
+    expectStatus(await h.call('PATCH', `/v1/tournaments/${auto}/settings`, { token: owner.token, body: { autoAssignHeldMatchIds: [s2.id] } }), 200);
+    const current = await getMatch(h, owner, auto, s1.id);
+    expectStatus(await h.call('PUT', `/v1/tournaments/${auto}/matches/${s1.id}/court-assignment`, { token: owner.token, body: { courtId: c }, headers: cmd(current.version) }), 200);
+    const done = await h.call<ScoreResult>('POST', `/v1/tournaments/${auto}/matches/${s1.id}/complete`, {
+      token: owner.token,
+      body: { scores: [{ gameNumber: 1, score1: 5, score2: 2 }] },
+      headers: cmd(current.version + 1),
+    });
+    expectStatus(done, 200);
+    const held = await getMatch(h, owner, auto, s2.id);
+    expect(held.courtId ?? null).toBeNull();
+    expect(held.status).toBe('scheduled');
   });
 
   it('generates a draft schedule server-side (ARCH-05) and validates its inputs', async () => {

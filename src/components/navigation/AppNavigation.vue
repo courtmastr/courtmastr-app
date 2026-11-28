@@ -188,8 +188,8 @@
         />
       </template>
 
-      <!-- Tournament-specific sections -->
-      <template v-if="currentTournamentId">
+      <!-- Tournament-specific sections: staff of this tournament only (a player sees Overview, Tournaments, Help). -->
+      <template v-if="currentTournamentId && isTournamentStaff">
         <!-- Event Center (standalone anchor — always visible) -->
         <v-divider class="my-2" />
         <v-list-item
@@ -202,6 +202,7 @@
         />
 
         <!-- ── DAY OF ─────────────────────────────────── -->
+        <template v-if="showDayOf">
         <v-divider class="my-2" />
         <div
           v-if="!rail"
@@ -232,7 +233,7 @@
             :ripple="false"
           />
           <v-list-item
-            v-if="isOrganizer"
+            v-if="isOrganizer || isCheckinHere"
             :to="`/tournaments/${currentTournamentId}/checkin`"
             :prepend-icon="NAVIGATION_ICONS.checkIn"
             title="Check-in"
@@ -249,6 +250,7 @@
             rounded="lg"
             :ripple="false"
           />
+        </template>
         </template>
 
         <!-- ── RESULTS ────────────────────────────────── -->
@@ -290,7 +292,8 @@
           />
         </template>
 
-        <!-- ── PREPARE ────────────────────────────────── -->
+        <!-- ── PREPARE (organizers only: every item is) ── -->
+        <template v-if="isOrganizer">
         <v-divider class="my-2" />
         <div
           v-if="!rail"
@@ -338,6 +341,7 @@
             rounded="lg"
             :ripple="false"
           />
+        </template>
         </template>
 
         <!-- ── SHARE & STREAM ──────────────────────────── -->
@@ -470,6 +474,16 @@ const currentTournamentId = computed(() => {
   const routeParams = route.params;
   return routeParams.tournamentId as string || tournamentStore.currentTournament?.id || '';
 });
+
+/** Staff of the current tournament: organizer rights somewhere, or a membership of this tournament. */
+const isTournamentStaff = computed(() =>
+  isOrganizer.value || (currentTournamentId.value !== '' && authStore.tournamentRole(currentTournamentId.value) !== null)
+);
+const isCheckinHere = computed(() =>
+  currentTournamentId.value !== '' && authStore.tournamentRole(currentTournamentId.value) === 'checkin'
+);
+/** A group header is shown only when it has an item for this role (no empty "Day Of" for scorers). */
+const showDayOf = computed(() => isOrganizer.value || isCheckinHere.value);
 
 const isTournamentLive = computed(() =>
   tournamentStore.currentTournament?.state === 'LIVE'

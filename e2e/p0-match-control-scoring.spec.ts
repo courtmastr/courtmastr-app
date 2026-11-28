@@ -28,9 +28,9 @@ test.describe('P0 - Match Control and Scoring', () => {
     await page.getByText(scenario.participantOneTeamName).first().click();
 
     await expect(page.getByText('Enter Match Scores')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('button', { name: /^Walkover$/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^End match early$/i })).toBeVisible();
 
-    await page.getByRole('button', { name: /^Walkover$/i }).click();
+    await page.getByRole('button', { name: /^End match early$/i }).click();
     await expect(page.getByRole('radio', { name: scenario.participantOneTeamName })).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: /^Record Walkover$/i })).toBeVisible();
 
@@ -58,11 +58,14 @@ test.describe('P0 - Match Control and Scoring', () => {
     await expect(page.getByText(scenario.blockedAbsentTeamName)).toBeVisible({ timeout: 30000 });
     await expect(page.getByText(scenario.blockedPublishTeamName)).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Waiting for check-in').first()).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText('Publish schedule first')).toBeVisible({ timeout: 30000 });
+    // Round 2: one short reason for a missing or unpublished time.
+    await expect(page.getByText('Needs a published time').first()).toBeVisible({ timeout: 30000 });
 
     await expect(page.getByText('Auto-assign skipped blocked match')).toBeVisible({ timeout: 30000 });
     await expect(page.getByText(/Auto-assigned .* to Court 1\./i).first()).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText(/matches blocked from assignment/i)).toBeVisible({ timeout: 30000 });
+    // Round 2: the blocked-assignment alert is split by cause (unpublished time / waiting for check-in).
+    await expect(page.getByText(/(match has|matches have) no published time/)).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText(/(match is|matches are) waiting for check-in/)).toBeVisible({ timeout: 30000 });
 
     // The server puts an assigned match on its court as `ready`; the scorer starts it.
     await expect.poll(async () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { GameScore, ScoringConfig } from '@/types';
-import { validateCompletedGameScore } from '@courtmastr/domain';
+import { describeGameScoreProblem, validateCompletedGameScore } from '@courtmastr/domain';
 
 interface Props {
   modelValue: GameScore[];
@@ -70,6 +70,12 @@ function updateScore(gameIndex: number, player: 'score1' | 'score2', value: numb
   emit('change');
 }
 
+/** The R2 message for a filled game that is not a final score (#279); none for an empty 0-0 row. */
+function rowProblem(game: GameScore): string | null {
+  if (game.score1 === 0 && game.score2 === 0) return null;
+  return describeGameScoreProblem(game.gameNumber, game.score1, game.score2, props.scoringConfig);
+}
+
 function getWinnerName(game: GameScore): string {
   if (!game.isComplete || !game.winnerId) return '';
   return game.winnerId === props.participant1Id ? props.participant1Name : props.participant2Name;
@@ -108,9 +114,13 @@ function canAddGame(): boolean {
             :model-value="game.score1"
             type="number"
             :label="participant1Name"
+            :aria-label="`Game ${game.gameNumber}, ${participant1Name}`"
             density="compact"
             hide-details
+            inputmode="numeric"
             min="0"
+            :max="scoringConfig.maxPoints ?? undefined"
+            :error="Boolean(rowProblem(game))"
             @update:model-value="(val: string | number) => updateScore(index, 'score1', Number(val))"
           />
         </v-col>
@@ -127,9 +137,13 @@ function canAddGame(): boolean {
             :model-value="game.score2"
             type="number"
             :label="participant2Name"
+            :aria-label="`Game ${game.gameNumber}, ${participant2Name}`"
             density="compact"
             hide-details
+            inputmode="numeric"
             min="0"
+            :max="scoringConfig.maxPoints ?? undefined"
+            :error="Boolean(rowProblem(game))"
             @update:model-value="(val: string | number) => updateScore(index, 'score2', Number(val))"
           />
         </v-col>
@@ -173,6 +187,13 @@ function canAddGame(): boolean {
           />
         </v-col>
       </v-row>
+      <div
+        v-if="rowProblem(game)"
+        class="text-caption text-error mt-1 px-2"
+        role="alert"
+      >
+        {{ rowProblem(game) }}
+      </div>
     </div>
 
     <v-btn

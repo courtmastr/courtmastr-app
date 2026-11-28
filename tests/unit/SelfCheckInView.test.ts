@@ -14,7 +14,16 @@ const mockDeps = vi.hoisted(() => ({
   requestSession: vi.fn(),
 }));
 
-const authRuntime = vi.hoisted(() => ({ isAuthenticated: true, hasKioskSession: false }));
+const authRuntime = vi.hoisted(() => ({
+  isAuthenticated: true,
+  hasKioskSession: false,
+  isSuperAdmin: true,
+  orgMemberships: [] as unknown[],
+  tournamentRole: (): string | null => null,
+  currentUser: { email: 'ada@example.com' },
+}));
+
+const playerRuntime = vi.hoisted(() => ({ load: vi.fn(), checkIn: vi.fn() }));
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => authRuntime,
@@ -49,6 +58,21 @@ vi.mock('@/features/checkin/composables/useSelfCheckIn', () => ({
     submit: mockDeps.submit,
   }),
 }));
+
+vi.mock('@/features/checkin/composables/usePlayerSelfCheckIn', async () => {
+  const { ref, computed } = await import('vue');
+  return {
+    usePlayerSelfCheckIn: () => ({
+      data: ref(null),
+      firstMatch: ref(null),
+      state: computed(() => 'ready'),
+      submitting: ref(false),
+      submitError: ref(null),
+      load: playerRuntime.load,
+      checkIn: playerRuntime.checkIn,
+    }),
+  };
+});
 
 vi.mock('@/stores/tournaments', () => ({
   useTournamentStore: () => ({
@@ -124,6 +148,20 @@ describe('SelfCheckInView', () => {
     mockDeps.requestSession.mockReset();
     authRuntime.isAuthenticated = true;
     authRuntime.hasKioskSession = false;
+    authRuntime.isSuperAdmin = true;
+    playerRuntime.load.mockReset().mockResolvedValue(undefined);
+    playerRuntime.checkIn.mockReset();
+  });
+
+  it('gives a signed-in player their own check-in and never reads the staff tournament (item 15)', async () => {
+    authRuntime.isSuperAdmin = false;
+    const wrapper = mountView();
+    await flushPromises();
+
+    const vm = wrapper.vm as unknown as { playerMode: boolean };
+    expect(vm.playerMode).toBe(true);
+    expect(playerRuntime.load).toHaveBeenCalled();
+    expect(mockDeps.fetchTournament).not.toHaveBeenCalled();
   });
 
   it('loads tournament metadata for branded header rendering', async () => {

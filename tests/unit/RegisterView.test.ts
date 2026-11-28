@@ -24,6 +24,7 @@ vi.mock('@/stores/auth', () => ({
     confirmSignUp: vi.fn(),
     signInWithGoogle: mockDeps.signInWithGoogle,
     googleAvailable: false,
+    landingPath: '/dashboard',
   }),
 }));
 
@@ -98,7 +99,8 @@ describe('RegisterView', () => {
     await vm.handleRegister();
 
     expect(mockDeps.register).toHaveBeenCalledWith('pat@example.com', 'longenough1', 'Pat Player');
-    expect(mockDeps.routerPush).toHaveBeenCalledWith('/tournaments');
+    // A new account is a player: it lands on the player dashboard (#298).
+    expect(mockDeps.routerPush).toHaveBeenCalledWith('/dashboard');
   });
 
   it('asks for the emailed code when the identity provider needs confirmation', async () => {

@@ -22,6 +22,7 @@ import {
   fetchPublicSnapshot,
   fetchPublicStandings,
   fetchPublicTournament,
+  looksLikeSlug,
   resolveSlugForTournamentId,
   type PublicAnnouncement,
   type PublicBracket,
@@ -65,7 +66,7 @@ const INTERVAL_MS = {
   participants: 60_000,
   champions: 60_000,
   announcements: 30_000,
-  snapshot: 60_000,
+  snapshot: 30_000,
   bracket: 15_000,
   standings: 15_000,
   match: 3_000,
@@ -381,13 +382,26 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
     notFound.value = false;
     loading.value = true;
     try {
-      // A legacy id link first: ids and slugs can look alike (lower-case ids), and the alias is authoritative.
-      const resolved = (await resolveSlugForTournamentId(slugOrId)) ?? slugOrId;
+      // A slug is read as a slug (R-06): asking the id alias first made every /t/<slug> page log a 404 for
+      // public/tid/<slug>.json. Only a value that is not a slug, or a slug-shaped value that names no tournament
+      // (a lower-case legacy id), goes through the alias.
+      const slugFirst = looksLikeSlug(slugOrId);
+      const resolved = slugFirst ? slugOrId : ((await resolveSlugForTournamentId(slugOrId)) ?? slugOrId);
       if (token !== openToken) return false;
       slug.value = resolved;
       const header = tracked.get('tournament') ?? addEntry('tournament', 'tournament');
       await poll(header);
       if (token !== openToken) return false;
+      if (!tournament.value && slugFirst) {
+        const aliased = await resolveSlugForTournamentId(slugOrId);
+        if (token !== openToken) return false;
+        if (aliased && aliased !== slugOrId) {
+          slug.value = aliased;
+          header.etag = null;
+          await poll(header);
+          if (token !== openToken) return false;
+        }
+      }
       if (!tournament.value) {
         notFound.value = true;
         return false;

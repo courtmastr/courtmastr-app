@@ -60,6 +60,11 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
 
   // 3. Close registration and generate the bracket.
   await page.getByRole('button', { name: 'Move to Registration Closed' }).click();
+  // State changes ask first (#277): "Close registration?" with its own confirm button.
+  const closeDialog = page.getByRole('dialog').filter({ hasText: 'Close registration?' });
+  await expect(closeDialog).toBeVisible();
+  await closeDialog.getByRole('button', { name: 'Close registration', exact: true }).click();
+  await expect(closeDialog).toBeHidden();
   await expect.poll(async () => (await api<{ state?: string }>('GET', base, admin)).state).toBe('REG_CLOSED');
   await page.goto(`/tournaments/${t.tournamentId}/categories`);
   const card = page.locator('.category-card', { hasText: categoryName }).first();
@@ -75,15 +80,15 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
   expect(firstRound).toHaveLength(2);
   for (const m of firstRound) expect(m.participant1Id && m.participant2Id).toBeTruthy();
 
-  // 4. Schedule the matches and publish the times.
+  // 4. Schedule the matches and publish the times (round 2 copy: "Schedule matches", "Create draft", "Publish N matches").
   await page.goto(`/tournaments/${t.tournamentId}/categories`);
   await page.getByRole('button', { name: `Schedule Matches for ${categoryName}` }).click();
-  const scheduleDialog = page.getByRole('dialog').filter({ hasText: 'Schedule Times' });
+  const scheduleDialog = page.getByRole('dialog', { name: /^Schedule matches/ });
   await expect(scheduleDialog).toBeVisible();
-  await scheduleDialog.getByRole('button', { name: 'Generate Schedule Draft' }).click();
+  await scheduleDialog.getByRole('button', { name: 'Create draft' }).click();
   await expect(scheduleDialog.getByText('Draft Ready')).toBeVisible();
   await expect.poll(async () => (await matchesOf()).filter((m) => m.plannedStartAt).length).toBe(7);
-  await scheduleDialog.getByRole('button', { name: 'Publish Draft' }).click();
+  await scheduleDialog.getByRole('button', { name: 'Publish 7 matches' }).click();
   await expect(scheduleDialog).toBeHidden();
   await expect.poll(async () => (await matchesOf()).filter((m) => m.scheduleStatus === 'published').length).toBe(7);
 

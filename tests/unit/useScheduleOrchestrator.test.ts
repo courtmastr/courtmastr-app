@@ -152,6 +152,25 @@ describe('useScheduleOrchestrator', () => {
     expect(mockDeps.generateSchedule.mock.calls[0][1].levelIds).toBeUndefined();
   });
 
+  it('sums the feeder waits of every scope into the draft summary (T-09)', async () => {
+    runtime.matches = [
+      makeMatch({ id: 'level-1-a', levelId: 'level-1' }),
+      makeMatch({ id: 'level-2-a', levelId: 'level-2' }),
+    ];
+    const plan = mockDeps.generateSchedule.getMockImplementation()!;
+    mockDeps.generateSchedule.mockImplementation(async (...args: Parameters<typeof plan>) => ({
+      ...(await plan(...args)),
+      waitedForFeeders: 1,
+      minRestTimeMinutes: 15,
+    }));
+    const { useScheduleOrchestrator } = await import('@/scheduling/useScheduleOrchestrator');
+    const orchestrator = useScheduleOrchestrator('t-1', [makeCourt('court-1', 1)], [makeCategory()]);
+
+    await orchestrator.run(runParams);
+
+    expect(orchestrator.lastResult.value).toMatchObject({ waitedForFeeders: 2, restMinutes: 15 });
+  });
+
   it('publishes the draft version the run produced', async () => {
     runtime.matches = [makeMatch({ id: 'base-a' })];
     const { useScheduleOrchestrator } = await import('@/scheduling/useScheduleOrchestrator');
@@ -161,7 +180,7 @@ describe('useScheduleOrchestrator', () => {
     await orchestrator.publish(['cat-1']);
 
     expect(mockDeps.publishSchedule).toHaveBeenCalledWith('t-1', ['cat-1'], 7);
-    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Published schedule (1 matches)');
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Schedule published for 1 matches.');
   });
 
   it('toasts and rethrows a scheduler failure', async () => {

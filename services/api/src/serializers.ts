@@ -76,8 +76,10 @@ export const memberToApi = (m: TournamentMembership, displayName?: string): Tour
     addedAt: m.addedAt,
   });
 
-export const orgMemberToApi = (m: OrgMembership, displayName?: string): OrganizationMember =>
-  defined<OrganizationMember>({ uid: m.userId, role: m.role, joinedAt: m.joinedAt ?? '', displayName });
+export const orgMemberToApi = (
+  m: OrgMembership,
+  extra: { displayName?: string; email?: string; isPlatformAdmin?: boolean } = {},
+): OrganizationMember => defined<OrganizationMember>({ uid: m.userId, role: m.role, joinedAt: m.joinedAt ?? '', ...extra });
 
 /**
  * PIN status only (SEC-05): the hash, salt and any session data never leave the server. `lockedUntil` is shown only

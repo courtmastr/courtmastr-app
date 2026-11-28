@@ -28,6 +28,7 @@ function fmt(val: number): string {
   <v-tooltip
     max-width="420"
     location="top"
+    open-on-click
   >
     <template #activator="{ props: tp }">
       <v-chip
@@ -36,9 +37,9 @@ function fmt(val: number): string {
         color="warning"
         variant="tonal"
         prepend-icon="mdi-scale-balance"
-        class="ml-1 cursor-pointer"
+        class="ml-1 cursor-pointer flex-shrink-0"
       >
-        Tie
+        Tied
       </v-chip>
     </template>
 

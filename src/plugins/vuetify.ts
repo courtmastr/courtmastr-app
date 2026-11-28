@@ -6,16 +6,18 @@ import * as components from 'vuetify/components';
 import * as directives from 'vuetify/directives';
 
 // Custom theme for CourtMastr — Stadium Energy palette
+// Status colours carry white text or sit as text on a light tint, so each one is the 700 shade that
+// measures 4.5:1 or better against white (#303, design review R5).
 const courtmasterTheme = {
   dark: false,
   colors: {
     primary: '#1D4ED8', // Royal Blue 700
-    secondary: '#D97706', // Amber 600
-    accent: '#D97706',
+    secondary: '#B45309', // Amber 700 (was Amber 600 #D97706, 3.2:1 with white)
+    accent: '#B45309',
     error: '#DC2626',
-    info: '#0EA5E9',
-    success: '#16A34A',
-    warning: '#F97316',
+    info: '#0369A1', // Sky 700 (was #0EA5E9, 2.8:1)
+    success: '#15803D', // Green 700 (was #16A34A, 3.3:1)
+    warning: '#C2410C', // Orange 700 (was #F97316, 2.8:1)
     background: '#F8FAFC',
     surface: '#FFFFFF',
     'on-primary': '#FFFFFF',
@@ -23,15 +25,19 @@ const courtmasterTheme = {
     'on-surface': '#0F172A',
     'on-background': '#0F172A',
     // Tournament status colors
-    'tournament-active': '#16A34A',
-    'tournament-draft': '#9E9E9E',
+    'tournament-active': '#15803D',
+    'tournament-draft': '#475569',
     'tournament-registration': '#1D4ED8',
-    'tournament-completed': '#64748B',
+    'tournament-completed': '#475569',
     // Match status colors
-    'match-scheduled': '#94A3B8',
-    'match-ready': '#D97706',
-    'match-in-progress': '#16A34A',
-    'match-completed': '#0EA5E9',
+    'match-scheduled': '#475569',
+    'match-ready': '#B45309',
+    'match-in-progress': '#15803D',
+    'match-completed': '#0369A1',
+  },
+  variables: {
+    // Secondary text (text-medium-emphasis) on white: 0.7 of #0F172A measures about 6:1 (0.6 was borderline).
+    'medium-emphasis-opacity': 0.7,
   },
 };
 

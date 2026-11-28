@@ -12,6 +12,7 @@ import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import { exportTournamentMatchesToCSV } from '../utils/export';
+import { buildDisplayCodeMap, buildGlobalMatchKey } from '../utils/matchDisplayIdentity';
 import { downloadTournamentBackup } from '../utils/tournamentBackupExport';
 import OrganizerChecklist from '../components/OrganizerChecklist.vue';
 import ActiveMatchesSection from '../components/ActiveMatchesSection.vue';
@@ -39,6 +40,15 @@ const categories = computed(() => tournamentStore.categories);
 const courts = computed(() => tournamentStore.courts);
 const matches = computed(() => matchStore.matches);
 const registrations = computed(() => registrationStore.registrations);
+const displayCodeMap = computed(() =>
+  buildDisplayCodeMap(matches.value, (categoryId) => categories.value.find((c) => c.id === categoryId)?.name ?? '')
+);
+// Organizers see the match code ("MS R1 M3"), never the raw match id (#296).
+const getUnscheduledLabel = (matchId: string): string => {
+  const match = matches.value.find((candidate) => candidate.id === matchId);
+  if (!match) return 'Match';
+  return displayCodeMap.value.get(buildGlobalMatchKey(match)) ?? `Round ${match.round} Match ${match.matchNumber}`;
+};
 const loading = computed(() => tournamentStore.loading);
 const isAdmin = computed(() => authStore.isAdmin);
 const isOrganizer = computed(() => authStore.isOrganizer);
@@ -77,6 +87,12 @@ const stats = computed(() => {
     progress: totalMatches > 0 ? Math.round((completedMatches / totalMatches) * 100) : 0,
   };
 });
+
+const isCompleted = computed(() => tournament.value?.state === 'COMPLETED' || tournament.value?.status === 'completed');
+// Matches left without a result when the tournament was completed (cancelled matches are not counted).
+const unfinishedMatches = computed(() =>
+  matches.value.filter((m) => m.status !== 'completed' && m.status !== 'walkover' && m.status !== 'cancelled').length
+);
 
 function getCategoryName(categoryId: string): string {
   const category = categories.value.find((item) => item.id === categoryId);
@@ -385,9 +401,9 @@ function handleBackupExport() {
     <!-- Header band -->
     <div class="ec-header">
       <div class="ec-header__left">
-        <div class="ec-tournament-name">
+        <h1 class="ec-tournament-name">
           {{ tournament.name }}
-        </div>
+        </h1>
         <div class="ec-tournament-meta">
           <span v-if="tournament.startDate">{{ formatDate(tournament.startDate) }}</span>
           <template v-if="tournament.location">
@@ -396,7 +412,7 @@ function handleBackupExport() {
           </template>
           <template v-if="tournament.sport">
             <span class="ec-meta-sep">·</span>
-            <span>{{ tournament.sport }}</span>
+            <span>{{ tournament.sport.charAt(0).toUpperCase() + tournament.sport.slice(1) }}</span>
           </template>
         </div>
       </div>
@@ -598,6 +614,44 @@ function handleBackupExport() {
           />
         </div>
       </template>
+      <!-- Completed: final numbers only, no live tiles (design review item 1) -->
+      <template v-else-if="isCompleted">
+        <div class="ec-stat">
+          <div class="ec-stat__number">
+            {{ stats.approvedRegistrations }}
+          </div>
+          <div class="ec-stat__label">
+            Entries
+          </div>
+        </div>
+        <div class="ec-stat">
+          <div class="ec-stat__number">
+            {{ stats.completedMatches }}
+          </div>
+          <div class="ec-stat__label">
+            Matches played
+          </div>
+        </div>
+        <div
+          v-if="unfinishedMatches > 0"
+          class="ec-stat ec-stat--amber"
+        >
+          <div class="ec-stat__number">
+            {{ unfinishedMatches }}
+          </div>
+          <div class="ec-stat__label">
+            Unfinished
+          </div>
+        </div>
+        <div class="ec-stat ec-stat--green">
+          <div class="ec-stat__number">
+            {{ stats.progress }}<span class="ec-stat__unit">%</span>
+          </div>
+          <div class="ec-stat__label">
+            Complete
+          </div>
+        </div>
+      </template>
       <template v-else>
         <div class="ec-stat">
           <div class="ec-stat__number">
@@ -771,6 +825,7 @@ function handleBackupExport() {
         :categories="categories"
         :slug="tournament.slug"
         :last-pushed-at="publicPageLastPushedAt"
+        :status="tournament.status"
       />
     </div>
 
@@ -809,7 +864,7 @@ function handleBackupExport() {
               color="warning"
             />
           </template>
-          <v-list-item-title>Match ID: {{ item.matchId }}</v-list-item-title>
+          <v-list-item-title>{{ getUnscheduledLabel(item.matchId) }}</v-list-item-title>
           <v-list-item-subtitle class="text-warning">
             {{ item.reason || 'Unknown reason' }}
           </v-list-item-subtitle>
@@ -1002,6 +1057,7 @@ function handleBackupExport() {
 }
 
 .ec-tournament-name {
+  margin: 0;
   font-size: 20px;
   font-weight: 800;
   color: #0f172a;
@@ -1087,6 +1143,10 @@ function handleBackupExport() {
   &--purple {
     background: #f5f3ff;
   }
+
+  &--amber {
+    background: #fffbeb;
+  }
 }
 
 .ec-stat__number {
@@ -1097,15 +1157,19 @@ function handleBackupExport() {
   font-variant-numeric: tabular-nums;
 
   .ec-stat--orange & {
-    color: #ea580c;
+    color: #c2410c;
   }
 
   .ec-stat--green & {
-    color: #16a34a;
+    color: #15803d;
   }
 
   .ec-stat--purple & {
     color: #7c3aed;
+  }
+
+  .ec-stat--amber & {
+    color: #b45309;
   }
 }
 
@@ -1114,8 +1178,8 @@ function handleBackupExport() {
 }
 
 .ec-stat__label {
-  font-size: 10px;
-  color: #94a3b8;
+  font-size: 11px;
+  color: #475569;
   text-transform: uppercase;
   letter-spacing: 0.6px;
   margin-top: 4px;
@@ -1133,9 +1197,9 @@ function handleBackupExport() {
 }
 
 .ec-status-bar__eyebrow {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  color: #94a3b8;
+  color: #475569;
   text-transform: uppercase;
   letter-spacing: 0.6px;
   margin-bottom: 5px;

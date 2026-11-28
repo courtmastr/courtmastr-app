@@ -197,6 +197,30 @@ describe('FrontDeskCheckInView', () => {
     );
   });
 
+  it('offers "Check in partner too" after one player of a pair checks in (item 26)', async () => {
+    mockDeps.processScan.mockResolvedValueOnce({
+      registrationId: 'reg-pair',
+      name: 'Chloe Lim',
+      bibNumber: 102,
+      partnerNotHere: { playerId: 'daniel', name: 'Daniel Okafor' },
+    });
+    mockDeps.checkInOne.mockResolvedValueOnce({ registrationId: 'reg-pair', name: 'Daniel Okafor', bibNumber: 102, partnerNotHere: null });
+
+    const wrapper = mountView();
+    const vm = wrapper.vm as unknown as FrontDeskVm & {
+      partnerPrompt: { partnerName: string } | null;
+      checkInPartnerToo: () => Promise<void>;
+    };
+    await vm.handleScanSubmit('Chloe Lim');
+
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Chloe Lim checked in (Bib 102). Partner Daniel Okafor is not here yet.');
+    expect(vm.partnerPrompt?.partnerName).toBe('Daniel Okafor');
+
+    await vm.checkInPartnerToo();
+    expect(mockDeps.checkInOne).toHaveBeenCalledWith('daniel', 101);
+    expect(vm.partnerPrompt).toBeNull();
+  });
+
   it('uses workflow undoLatest for keyboard shortcut path', async () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as FrontDeskVm;

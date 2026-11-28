@@ -72,6 +72,23 @@ describe('lifecycle', () => {
     const meta = (await h.scanTable()).find((i) => i.PK === `TOURN#${t.id}` && i.SK === 'META');
     expect(meta?.statsState).toBe('done');
   });
+
+  it('reopens a completed tournament to LIVE only with unlock, audits it and lets the next completion re-aggregate (PD-1)', async () => {
+    const t = await h.tournament(owner, orgId);
+    for (const to of ['REG_OPEN', 'REG_CLOSED', 'SEEDING', 'BRACKET_GENERATED', 'BRACKET_LOCKED', 'LIVE', 'COMPLETED']) expectStatus(await transition(t.id, to), 200);
+    expectStatus(await transition(t.id, 'LIVE'), 409);
+    expectStatus(await transition(t.id, 'SEEDING', { unlock: true }), 409);
+    expectStatus(await transition(t.id, 'LIVE', { unlock: true }, stranger), 403);
+    const reopened = expectStatus(await transition(t.id, 'LIVE', { unlock: true, reason: 'late result' }), 200).body;
+    expect(reopened).toMatchObject({ state: 'LIVE', status: 'active' });
+    let meta = (await h.scanTable()).find((i) => i.PK === `TOURN#${t.id}` && i.SK === 'META');
+    expect(meta?.statsState).toBe('none');
+    const audit = await h.call<{ items: { action: string }[] }>('GET', `/v1/tournaments/${t.id}/audit-logs`, { token: owner.token });
+    if (audit.status === 200) expect(audit.body.items.map((a) => a.action)).toContain('tournament_reopen');
+    expectStatus(await transition(t.id, 'COMPLETED'), 200);
+    meta = (await h.scanTable()).find((i) => i.PK === `TOURN#${t.id}` && i.SK === 'META');
+    expect(meta?.statsState).toBe('done');
+  });
 });
 
 describe('archive', () => {

@@ -47,6 +47,18 @@ export const PARTNER_FORBIDDEN_ROUTES: readonly RegExp[] = [
   /^DELETE \/orgs\/\{orgId\}$/,
 ];
 
+/**
+ * The static part of the partner rule (method, scope, forbidden routes), checked before the body is validated so a
+ * key whose scope cannot reach the route always gets 403, never a field list (T-35). The org check stays in authorize().
+ */
+export const partnerMayReach = (operation: OperationAuthz | undefined, principal: PartnerPrincipal, routeKey: string): boolean => {
+  if (PARTNER_FORBIDDEN_ROUTES.some((route) => route.test(routeKey))) return false;
+  const method = routeKey.split(' ')[0];
+  return (operation?.authz.anyOf ?? []).some(
+    (term) => isPartnerTerm(term) && (term !== 'partner:read' || method === 'GET') && partnerScopeMeets(principal.scope, term),
+  );
+};
+
 /** Resolves `tournament:{tournamentId}` or `org:{body.orgId}` against validated path params and body. */
 export const resolveResource = (template: string | null, request: ApiRequest): ResourceRef | null => {
   if (!template) return null;

@@ -15,15 +15,18 @@
           >
             {{ stepIcon }}
           </v-icon>
-          <span class="text-caption text-medium-emphasis font-weight-medium text-uppercase tracking-wide">
-            Step {{ currentStep }} of 4
-          </span>
-          <v-divider
-            class="mx-3"
-            vertical
-            thickness="1"
-            style="height:14px;opacity:.3"
-          />
+          <!-- Completed is the end of the flow, not a step to work through (design review item 1). -->
+          <template v-if="currentStep < 4">
+            <span class="text-caption text-medium-emphasis font-weight-medium text-uppercase tracking-wide">
+              Step {{ currentStep }} of 4
+            </span>
+            <v-divider
+              class="mx-3"
+              vertical
+              thickness="1"
+              style="height:14px;opacity:.3"
+            />
+          </template>
           <span class="text-caption text-medium-emphasis">
             {{ stepLabel }}
           </span>

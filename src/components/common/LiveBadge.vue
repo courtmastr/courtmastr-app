@@ -20,7 +20,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background-color: #16a34a;
+  background-color: #15803d;
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;

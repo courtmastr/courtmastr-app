@@ -17,11 +17,14 @@ const props = defineProps<{
   getCategoryName: (id: string) => string;
   getMatchScopeLabel: (match: Match) => string | null;
   getMatchDisplayCode: (match: Match) => string;
+  /** Waiting matches that cannot be assigned because their time is not published. */
+  unpublishedCount?: number;
 }>();
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
   'assigned': [];
+  'publishSchedule': [];
 }>();
 
 const courtQueueStore = useCourtQueueStore();
@@ -93,11 +96,30 @@ async function assignMatch(): Promise<void> {
       class="mb-4"
     >
       <div class="text-subtitle-2">
-        No matches ready to assign.
+        <template v-if="unpublishedCount && unpublishedCount > 0">
+          No matches are ready. {{ unpublishedCount }} {{ unpublishedCount === 1 ? 'is' : 'are' }} waiting for a published time.
+        </template>
+        <template v-else>
+          No matches are ready.
+        </template>
       </div>
-      <div class="text-body-2">
-        Only published, scheduled, checked-in matches can be assigned to court.
+      <div
+        v-if="!unpublishedCount"
+        class="text-body-2"
+      >
+        Only matches with a published time and checked-in players can go on court.
       </div>
+      <v-btn
+        v-if="unpublishedCount && unpublishedCount > 0"
+        color="primary"
+        variant="flat"
+        class="mt-3"
+        min-height="44"
+        prepend-icon="mdi-calendar-check"
+        @click="emit('publishSchedule')"
+      >
+        Publish schedule
+      </v-btn>
     </v-alert>
 
     <!-- Match list -->

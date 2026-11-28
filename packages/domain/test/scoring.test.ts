@@ -11,6 +11,8 @@ import {
   resolveScoringConfig,
   sanitizeScoringConfig,
   validateCompletedGameScore,
+  describeGameScoreProblem,
+  validateMatchEntry,
   type GameScore,
   type ScoringConfig,
 } from '../src';
@@ -36,13 +38,52 @@ describe('validateCompletedGameScore (rally scoring, BWF defaults)', () => {
   });
 
   it('rejects scores above the cap, ties, negatives, short games and 1-point leads', () => {
-    expect(validateCompletedGameScore(31, 29, config)).toEqual({ isValid: false, message: 'Score cannot exceed 30.' });
-    expect(validateCompletedGameScore(21, 21, config)).toEqual({ isValid: false, message: 'Game cannot end in a tie.' });
-    expect(validateCompletedGameScore(-1, 21, config)).toEqual({ isValid: false, message: 'Scores cannot be negative.' });
-    expect(validateCompletedGameScore(20, 15, config)).toEqual({ isValid: false, message: 'Winner must reach 21 points.' });
-    expect(validateCompletedGameScore(22, 21, config)).toEqual({ isValid: false, message: 'Winner must lead by 2 points.' });
+    expect(validateCompletedGameScore(31, 29, config)).toEqual({ isValid: false, reason: 'not_possible', message: 'Score cannot exceed 30.' });
+    expect(validateCompletedGameScore(21, 21, config)).toEqual({ isValid: false, reason: 'not_finished', message: 'Game cannot end in a tie.' });
+    expect(validateCompletedGameScore(-1, 21, config)).toEqual({ isValid: false, reason: 'not_possible', message: 'Scores cannot be negative.' });
+    expect(validateCompletedGameScore(20, 15, config)).toEqual({ isValid: false, reason: 'not_finished', message: 'Winner must reach 21 points.' });
+    expect(validateCompletedGameScore(22, 21, config)).toEqual({ isValid: false, reason: 'not_finished', message: 'Winner must lead by 2 points.' });
   });
 
+  it('rule R2: past 21 the winner leads by exactly 2, up to the cap', () => {
+    for (const [a, b] of [[21, 19], [22, 20], [29, 27], [30, 29], [21, 0], [30, 28]]) {
+      expect(validateCompletedGameScore(a, b, config).isValid).toBe(true);
+      expect(validateCompletedGameScore(b, a, config).isValid).toBe(true);
+    }
+    expect(validateCompletedGameScore(25, 10, config).reason).toBe('not_possible');
+    expect(validateCompletedGameScore(30, 27, config).reason).toBe('not_possible');
+    expect(validateCompletedGameScore(31, 29, config).reason).toBe('not_possible');
+    expect(validateCompletedGameScore(21, 20, config).reason).toBe('not_finished');
+    expect(validateCompletedGameScore(29, 28, config).reason).toBe('not_finished');
+  });
+
+  it('describes a bad game score with the scorer-facing copy', () => {
+    expect(describeGameScoreProblem(1, 21, 20, config)).toBe('Game 1 is not finished. A game ends at 21 with a 2-point lead, or at 30-29.');
+    expect(describeGameScoreProblem(2, 25, 10, config)).toBe('Game 2: 25-10 is not a possible score. Past 20-20 the winner leads by exactly 2, up to 30-29.');
+    expect(describeGameScoreProblem(1, 21, 19, config)).toBeNull();
+  });
+});
+
+describe('validateMatchEntry (manual entry and corrections)', () => {
+  const config: ScoringConfig = BADMINTON_CONFIG;
+  const row = (score1: number | null, score2: number | null) => ({ score1, score2 });
+
+  it('accepts a two-game and a three-game match, treating 0-0 and blank rows as not played', () => {
+    expect(validateMatchEntry([row(21, 19), row(22, 20), row(0, 0)], config)).toMatchObject({ isValid: true, winner: 1, matchError: null });
+    expect(validateMatchEntry([row(21, 19), row(19, 21), row(29, 27)], config)).toMatchObject({ isValid: true, winner: 1 });
+    expect(validateMatchEntry([row(18, 21), row(30, 29), row(null, null)], config)).toMatchObject({ isValid: false, matchError: 'Enter enough games for one side to win 2.' });
+  });
+
+  it('flags each bad row, games after the decider and a missing winner', () => {
+    const bad = validateMatchEntry([row(25, 10), row(21, 20), row(null, null)], config);
+    expect(bad.rowErrors[0]).toContain('25-10 is not a possible score');
+    expect(bad.rowErrors[1]).toContain('Game 2 is not finished');
+    expect(bad.isValid).toBe(false);
+    expect(validateMatchEntry([row(21, 10), row(21, 10), row(21, 10)], config).rowErrors[2]).toBe('Game 3 was not needed. Clear it or correct games 1 and 2.');
+  });
+});
+
+describe('validateCompletedGameScore without a cap', () => {
   it('applies no cap when maxPoints is null', () => {
     const uncapped: ScoringConfig = { ...SCORING_PRESETS.badminton_standard, maxPoints: null };
     expect(validateCompletedGameScore(35, 33, uncapped).isValid).toBe(true);

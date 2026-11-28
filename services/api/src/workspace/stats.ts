@@ -1,12 +1,12 @@
 // Player stats aggregation when a tournament completes (COR-12): a claim on META (statsState none -> processing ->
-// done) so only one run proceeds, one GPLAYER#p/TSTAT#t contribution per player written with attribute_not_exists
-// (a re-run never double counts), and STATS recomputed from the TSTAT items (idempotent by construction).
+// done) so only one run proceeds, one GPLAYER#p/TSTAT#t contribution per player (overwritten, so a re-run never double
+// counts and a completion after a reopen recalculates), and STATS recomputed from the TSTAT items (idempotent).
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { keys } from '../data/keys';
 import type { RegistrationRecord, TournamentPlayerRecord } from '../data/repositories';
 import type { TournamentRecord } from '../data/repositories/tournaments';
-import { isConditionalCheckFailed, type Item } from '../data/table';
+import type { Item } from '../data/table';
 import { transaction } from '../data/transaction';
 import { listMatchStates } from '../matches/match-list';
 import { emptyTotals, type PlayerStatsTotals } from './global-players';
@@ -208,7 +208,8 @@ const contributions = async (ctx: RequestContext, tournament: TournamentRecord):
 
 /**
  * Runs the aggregation once per tournament. Returns false when another run holds or finished the claim. Safe to
- * call again after a crash: TSTAT writes are attribute_not_exists and STATS is recomputed from them.
+ * call again after a crash: TSTAT writes overwrite the same item and STATS is recomputed from them. A reopen (PD-1) resets
+ * the claim to none so the next completion runs again.
  */
 export const aggregateTournamentStats = async (ctx: RequestContext, tournament: TournamentRecord): Promise<boolean> => {
   if (!(await claim(ctx, tournament.id))) return false;
@@ -221,14 +222,9 @@ export const aggregateTournamentStats = async (ctx: RequestContext, tournament: 
       ...c,
       createdAt: ctx.now.toISOString(),
     };
-    try {
-      await ctx.deps.table.put({
-        Item: item,
-        ConditionExpression: 'attribute_not_exists(PK)',
-      });
-    } catch (err) {
-      if (!isConditionalCheckFailed(err)) throw err;
-    }
+    // One TSTAT item per player and tournament, overwritten on each completion: a re-run never double counts, and a
+    // completion after a reopen (PD-1) replaces the earlier contribution with the recalculated one.
+    await ctx.deps.table.put({ Item: item });
     await recomputePlayerStats(ctx, playerId);
   }
   await ctx.deps.table.update({

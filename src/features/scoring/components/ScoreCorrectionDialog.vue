@@ -3,8 +3,9 @@ import { ref, computed, watch } from 'vue';
 import type { GameScore, ScoringConfig } from '@/types';
 import { useNotificationStore } from '@/stores/notifications';
 import { useScoringStore } from '@/stores/scoring';
+import { useTournamentStore } from '@/stores/tournaments';
 import GameScoreEditor from './GameScoreEditor.vue';
-import { getGamesNeeded, validateCompletedGameScore } from '@courtmastr/domain';
+import { getGamesNeeded, validateCompletedGameScore, validateMatchEntry } from '@courtmastr/domain';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { logger } from '@/utils/logger';
 
@@ -21,6 +22,7 @@ const emit = defineEmits(['update:modelValue', 'corrected']);
 
 const scoringStore = useScoringStore();
 const notificationStore = useNotificationStore();
+const tournamentStore = useTournamentStore();
 const { getParticipantName } = useParticipantResolver();
 
 const editedScores = ref<GameScore[]>([]);
@@ -47,12 +49,28 @@ const showDialog = computed({
 
 const participant1Name = computed(() => {
   if (!props.match?.participant1Id) return 'Player 1';
-  return getParticipantName(props.match.participant1Id);
+  return props.match.participant1Name || getParticipantName(props.match.participant1Id);
 });
 
 const participant2Name = computed(() => {
   if (!props.match?.participant2Id) return 'Player 2';
-  return getParticipantName(props.match.participant2Id);
+  return props.match.participant2Name || getParticipantName(props.match.participant2Id);
+});
+
+// "Men's Singles · Round 1 · M3": the event and the match, never an id (#296).
+const matchEyebrow = computed(() => {
+  const categoryId = props.categoryId ?? props.match?.categoryId;
+  const eventName = tournamentStore.categories.find((c) => c.id === categoryId)?.name ?? 'Event';
+  const parts = [eventName];
+  if (props.match?.round) parts.push(`Round ${props.match.round}`);
+  if (props.match?.matchNumber) parts.push(`M${props.match.matchNumber}`);
+  return parts.join(' · ');
+});
+
+const firstEnteredLabel = computed(() => {
+  if (!props.match?.completedAt) return 'Not finished yet';
+  const time = new Date(props.match.completedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `First entered ${time}`;
 });
 
 const winnerOptions = computed(() => [
@@ -115,34 +133,18 @@ function determineWinnerFromScores() {
 }
 
 function validateScores() {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-
   if (!props.match) return;
 
-  for (const game of editedScores.value) {
-    if (game.score1 < 0 || game.score2 < 0) {
-      errors.push(`Game ${game.gameNumber}: Scores cannot be negative`);
-      continue;
-    }
-
-    if (game.isComplete) {
-      const validation = validateCompletedGameScore(game.score1, game.score2, props.scoringConfig);
-      if (!validation.isValid) {
-        errors.push(`Game ${game.gameNumber}: ${validation.message}`);
-      }
-    }
-  }
-
-  const gamesNeeded = getGamesNeeded(props.scoringConfig);
-  const completedGames = editedScores.value.filter(g => g.isComplete).length;
-  
-  if (completedGames > 0 && completedGames < gamesNeeded) {
-    warnings.push('Match does not have enough completed games for a winner');
-  }
+  // Rule R2 for every filled game and a decided match (#279): the same check the API runs.
+  const result = validateMatchEntry(
+    editedScores.value.map((game) => ({ score1: game.score1, score2: game.score2 })),
+    props.scoringConfig,
+  );
+  const errors = result.rowErrors.filter((error): error is string => error !== null);
+  if (errors.length === 0 && result.matchError) errors.push(result.matchError);
 
   validationErrors.value = errors;
-  validationWarnings.value = warnings;
+  validationWarnings.value = [];
 }
 
 function handleGameComplete(game: GameScore) {
@@ -181,7 +183,7 @@ async function submitCorrection() {
     showDialog.value = false;
   } catch (err) {
     logger.error('Error correcting score:', err);
-    notificationStore.showToast('error', err instanceof Error ? `Failed to correct score: ${err.message}` : 'Failed to correct score');
+    notificationStore.showToast('error', err instanceof Error && err.message ? `Score not saved. ${err.message}` : 'Score not saved. Please try again.');
   } finally {
     isSubmitting.value = false;
   }
@@ -209,18 +211,19 @@ function onGameComplete(game: GameScore) {
   >
     <v-card class="correction-dialog-card">
       <v-toolbar
-        color="warning"
+        color="surface"
         flat
         class="correction-dialog-toolbar"
       >
         <v-toolbar-title class="text-h6 font-weight-bold d-flex align-center">
           <v-icon
             start
+            color="warning"
             class="mr-2"
           >
             mdi-clipboard-edit-outline
           </v-icon>
-          Score Correction & Audit
+          Correct score
         </v-toolbar-title>
         <v-spacer />
         <v-btn
@@ -252,7 +255,7 @@ function onGameComplete(game: GameScore) {
         <div class="match-context-header mb-6 pa-4 rounded-xl d-flex align-center">
           <div class="match-info">
             <div class="text-overline text-primary font-weight-bold mb-1">
-              {{ categoryId || 'General' }} · Match #{{ match.matchNumber }}
+              {{ matchEyebrow }}
             </div>
             <div class="text-h5 font-weight-black d-flex align-center flex-wrap ga-3">
               <span>{{ participant1Name }}</span>
@@ -268,11 +271,8 @@ function onGameComplete(game: GameScore) {
           </div>
           <v-spacer />
           <div class="text-right d-none d-sm-block">
-            <div class="text-caption text-medium-emphasis">
-              Original Entry
-            </div>
             <div class="text-body-2 font-weight-bold">
-              {{ match.completedAt ? new Date(match.completedAt).toLocaleTimeString() : 'Not completed' }}
+              {{ firstEnteredLabel }}
             </div>
           </div>
         </div>
@@ -508,7 +508,8 @@ function onGameComplete(game: GameScore) {
 }
 
 .correction-dialog-toolbar {
-  background: rgb(var(--v-theme-warning)) !important;
+  background: rgb(var(--v-theme-surface)) !important;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .match-context-header {

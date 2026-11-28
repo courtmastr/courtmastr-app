@@ -22,6 +22,7 @@ import {
   Projector,
   PublicKeyError,
   scopesOf,
+  toPlayerStandings,
   toPublicBracket,
   validateReadModels,
   type ReadModelFile,
@@ -75,10 +76,10 @@ afterAll(async () => {
   await h.close();
 });
 
-const build = async (id: string, snapshot = true): Promise<ReadModelFile[]> => {
+const build = async (id: string, now = new Date()): Promise<ReadModelFile[]> => {
   const source = await loadTournamentSource(h.runtime.deps.table, id);
   if (!source) throw new Error('no source');
-  return buildReadModels(source, { snapshot, now: new Date() });
+  return buildReadModels(source, { now });
 };
 
 describe('allow-list serializers', () => {
@@ -130,8 +131,10 @@ describe('allow-list serializers', () => {
     expect(all.items.map((i) => i.id)).not.toContain(draftId);
   });
 
-  it('only builds snapshot.json on an explicit publish', async () => {
-    expect((await build(tournamentId, false)).some((f) => f.operationId === 'getPublicSnapshot')).toBe(false);
+  it('rebuilds snapshot.json on every change, stamped with the build time (#282)', async () => {
+    const now = new Date('2026-11-28T10:00:00.000Z');
+    const snapshot = (await build(tournamentId, now)).find((f) => f.operationId === 'getPublicSnapshot')?.body as { meta: { pushedAt: string } } | undefined;
+    expect(snapshot?.meta.pushedAt).toBe(now.toISOString());
   });
 });
 
@@ -228,7 +231,8 @@ describe('public bracket order (#122)', () => {
     for (let guard = 0; guard < 20; guard += 1) {
       const open = playable(expectStatus(await h.call<Awaited<ReturnType<typeof generate>>>('GET', bracketPath, { token: owner.token }), 200).body);
       if (open.length === 0) break;
-      for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m), 200);
+      // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
+      for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m, String(m.participant1Id) < String(m.participant2Id) ? 'participant1' : 'participant2'), 200);
     }
     expectStatus(
       await h.call('POST', `/v1/tournaments/${tournamentId}/categories/${ws.categoryId}/elimination`, {
@@ -242,6 +246,22 @@ describe('public bracket order (#122)', () => {
     expect((b.pools ?? []).map((p) => p.label)).toEqual(['Pool A', 'Pool B']);
     expect((b.pools ?? []).map((p) => p.matches.length)).toEqual([6, 6]);
     expect(roundLabels(b)).toEqual(['Round 1', 'Round 2']);
+
+    // R-02: once the knockout is played, the published pool tables still count pool matches only (3 in a pool of 4).
+    for (let guard = 0; guard < 20; guard += 1) {
+      const open = playable(expectStatus(await h.call<Awaited<ReturnType<typeof generate>>>('GET', bracketPath, { token: owner.token }), 200).body);
+      if (open.length === 0) break;
+      for (const m of open) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1'), 200);
+    }
+    const source = await loadTournamentSource(h.runtime.deps.table, tournamentId);
+    if (!source) throw new Error('no source');
+    const index = indexSource(source);
+    const scope = scopesOf(index).find((s) => s.category.id === ws.categoryId && s.levelId === null);
+    if (!scope) throw new Error('no scope');
+    const rows = toPlayerStandings(index, scope);
+    expect(rows).toHaveLength(8);
+    expect(rows.every((r) => r.wins + r.losses === 3)).toBe(true);
+    expect(rows.map((r) => r.poolLabel)).toEqual(['Pool A', 'Pool A', 'Pool A', 'Pool A', 'Pool B', 'Pool B', 'Pool B', 'Pool B']);
   });
 });
 
@@ -324,8 +344,8 @@ describe('Projector', () => {
     projector.notify([change]);
     await projector.flush();
     expect(projector.results).toHaveLength(2);
-    // Nothing changed between the rebuilds except the timestamped boards.
-    expect(projector.results[1].written.every((k) => /\/(courts|live)\.json$|standings-/.test(k))).toBe(true);
+    // Nothing changed between the rebuilds except the timestamped boards and the snapshot (stamped per build, #282).
+    expect(projector.results[1].written.every((k) => /\/(courts|live|snapshot)\.json$|standings-/.test(k))).toBe(true);
   });
 
   it('handleBatch rebuilds once per tournament in the batch', async () => {

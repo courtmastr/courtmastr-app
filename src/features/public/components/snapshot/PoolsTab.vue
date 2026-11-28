@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { gsap } from 'gsap';
-import type { PoolSnapshot, MatchSnapshot } from '@/types';
+import { isInPlay, poolRows, rankRows } from '@/features/public/utils/standingsDisplay';
+import { formatMatchTime } from '@/utils/dateTime';
+import type { PlayerStanding, PoolSnapshot } from '@/types';
 
 interface Props {
   pools: PoolSnapshot[];
+  /** The division's ranked rows from the snapshot: the same order the Standings tab shows (design review item 9). */
+  standings?: PlayerStanding[];
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { standings: () => [] });
 
 const tabRef = ref<HTMLElement | null>(null);
 let ctx: ReturnType<typeof gsap.context> | null = null;
@@ -42,48 +46,20 @@ const POOL_COLORS = [
   { accent: '#06b6d4', glow: 'rgba(6,182,212,0.15)',   text: '#67e8f9' },   // cyan
 ];
 
-interface PoolStanding {
-  name: string;
-  w: number;
-  l: number;
-  pd: number;
-}
-
-function buildPoolStandings(matches: MatchSnapshot[]): PoolStanding[] {
-  const map = new Map<string, PoolStanding>();
-  function ensure(name: string) {
-    if (!map.has(name)) map.set(name, { name, w: 0, l: 0, pd: 0 });
-  }
-  for (const m of matches) {
-    if (!m.player1 || !m.player2) continue;
-    ensure(m.player1);
-    ensure(m.player2);
-    if (m.status !== 'completed' || !m.score) continue;
-    let p1Total = 0, p2Total = 0, p1Sets = 0, p2Sets = 0;
-    for (const set of m.score.split(/[,;]/).map((s) => s.trim())) {
-      const parts = set.split(/[–-]/).map((x) => parseInt(x.trim(), 10));
-      if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-        p1Total += parts[0]; p2Total += parts[1];
-        if (parts[0] > parts[1]) p1Sets++; else if (parts[1] > parts[0]) p2Sets++;
-      }
-    }
-    const p1 = map.get(m.player1)!;
-    const p2 = map.get(m.player2)!;
-    if (m.winnerSide === 1 || p1Sets > p2Sets) { p1.w++; p2.l++; }
-    else if (m.winnerSide === 2 || p2Sets > p1Sets) { p2.w++; p1.l++; }
-    p1.pd += p1Total - p2Total;
-    p2.pd += p2Total - p1Total;
-  }
-  return [...map.values()].sort((a, b) => b.w - a.w || b.pd - a.pd);
-}
-
+// The pool tables read the snapshot's ranked rows; this tab never sorts on its own (one ranking rule, #285).
 const poolsWithMeta = computed(() =>
-  props.pools.map((pool, i) => ({
-    ...pool,
-    color: POOL_COLORS[i % POOL_COLORS.length],
-    standings: buildPoolStandings(pool.matches),
-    upcoming: pool.matches.filter((m) => m.status === 'upcoming'),
-  }))
+  props.pools.map((pool, i) => {
+    const inPlay = isInPlay(pool.matches);
+    const ranked = rankRows(poolRows(props.standings, pool.label));
+    return {
+      ...pool,
+      color: POOL_COLORS[i % POOL_COLORS.length],
+      standings: ranked,
+      inPlay,
+      topHighlight: !inPlay && ranked[0]?.rankLabel === '1',
+      upcoming: pool.matches.filter((m) => m.status === 'upcoming'),
+    };
+  })
 );
 </script>
 
@@ -119,80 +95,90 @@ const poolsWithMeta = computed(() =>
         <div class="pool-card__title-row">
           <span class="pool-card__dot" />
           <span class="pool-card__name">{{ pool.label }}</span>
+          <span
+            v-if="pool.inPlay"
+            class="pool-card__chip"
+            data-testid="pool-in-play"
+          >In play</span>
         </div>
         <span class="pool-card__meta">{{ pool.standings.length }} teams · {{ pool.matches.length }} matches</span>
       </div>
 
       <!-- Standings -->
-      <div
+      <table
         v-if="pool.standings.length"
         class="pool-standings"
-        role="table"
         :aria-label="`${pool.label} standings`"
       >
-        <div
-          class="pool-standings__head"
-          role="row"
-        >
-          <span
-            class="col-r"
-            role="columnheader"
-            aria-label="Rank"
-          >#</span>
-          <span
-            class="col-n"
-            role="columnheader"
-          >Team</span>
-          <span
-            class="col-s"
-            role="columnheader"
-            aria-label="Wins"
-          >W</span>
-          <span
-            class="col-s"
-            role="columnheader"
-            aria-label="Losses"
-          >L</span>
-          <span
-            class="col-s"
-            role="columnheader"
-            aria-label="Point difference"
-          >PD</span>
-        </div>
-        <div
-          v-for="(s, i) in pool.standings"
-          :key="s.name"
-          class="pool-standings__row"
-          role="row"
-          :class="{ 'pool-standings__row--leader': i === 0 }"
-          :style="{ '--row-delay': `${pi * 60 + i * 40}ms` }"
-        >
-          <span
-            role="cell"
-            class="col-r col-r--val"
-            :class="{ 'col-r--leader': i === 0 }"
-          >{{ i + 1 }}</span>
-          <span
-            role="cell"
-            class="col-n col-n--val"
-          >{{ s.name }}</span>
-          <span
-            role="cell"
-            class="col-s col-s--w"
-          >{{ s.w }}</span>
-          <span
-            role="cell"
-            class="col-s col-s--l"
-          >{{ s.l }}</span>
-          <span
-            role="cell"
-            class="col-s"
-            :class="s.pd >= 0 ? 'col-s--pos' : 'col-s--neg'"
+        <thead>
+          <tr class="pool-standings__head">
+            <th
+              scope="col"
+              class="col-r"
+              aria-label="Rank"
+            >
+              #
+            </th>
+            <th
+              scope="col"
+              class="col-n"
+            >
+              Team
+            </th>
+            <th
+              scope="col"
+              class="col-s"
+              aria-label="Wins"
+            >
+              W
+            </th>
+            <th
+              scope="col"
+              class="col-s"
+              aria-label="Losses"
+            >
+              L
+            </th>
+            <th
+              scope="col"
+              class="col-s"
+              aria-label="Point difference"
+            >
+              +/−
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(s, i) in pool.standings"
+            :key="s.row.name"
+            class="pool-standings__row"
+            :class="{ 'pool-standings__row--leader': i === 0 && pool.topHighlight }"
           >
-            {{ s.pd >= 0 ? `+${s.pd}` : s.pd }}
-          </span>
-        </div>
-      </div>
+            <td
+              class="col-r col-r--val"
+              :class="{ 'col-r--leader': i === 0 && pool.topHighlight }"
+            >
+              {{ s.rankLabel }}
+            </td>
+            <td class="col-n col-n--val">
+              {{ s.row.name }}
+            </td>
+            <td class="col-s col-s--w">
+              {{ s.row.wins }}
+            </td>
+            <td class="col-s col-s--l">
+              {{ s.row.losses }}
+            </td>
+            <td
+              class="col-s"
+              :class="s.row.pointsDiff >= 0 ? 'col-s--pos' : 'col-s--neg'"
+            >
+              {{ s.row.pointsDiff >= 0 ? `+${s.row.pointsDiff}` : s.row.pointsDiff }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
 
       <!-- Upcoming -->
       <div
@@ -212,7 +198,15 @@ const poolsWithMeta = computed(() =>
           :key="m.id"
           class="pool-upcoming__row"
         >
-          <span class="pool-upcoming__time">{{ m.time ?? '—' }}</span>
+          <time
+            v-if="m.time"
+            :datetime="m.time"
+            class="pool-upcoming__time"
+          >{{ formatMatchTime(m.time) }}</time>
+          <span
+            v-else
+            class="pool-upcoming__time"
+          >—</span>
           <span class="pool-upcoming__vs">
             {{ m.player1 }}<em> vs </em>{{ m.player2 }}
           </span>
@@ -291,46 +285,51 @@ const poolsWithMeta = computed(() =>
 }
 
 /* ── Standings ─────────────────────────── */
-.pool-standings {
-  padding: 4px 0 6px;
+.pool-card__chip {
+  padding: 1px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.6);
+  color: #fcd34d;
+  font-size: 10px;
+  font-weight: 600;
 }
-.pool-standings__head {
-  display: grid;
-  grid-template-columns: 22px 1fr 28px 28px 38px;
-  gap: 4px;
-  padding: 2px 14px 4px;
+.pool-standings {
+  width: calc(100% - 12px);
+  margin: 4px 6px 6px;
+  border-collapse: separate;
+  border-spacing: 0 1px;
+}
+.pool-standings__head th {
+  padding: 2px 8px 4px;
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.7px;
   color: rgba(255,255,255,0.7);
 }
-.pool-standings__row {
-  display: grid;
-  grid-template-columns: 22px 1fr 28px 28px 38px;
-  gap: 4px;
-  align-items: center;
-  padding: 5px 14px;
-  border-radius: 6px;
-  margin: 1px 6px;
+.pool-standings__row td {
+  padding: 5px 8px;
   transition: background 0.15s;
 }
-.pool-standings__row:hover {
+.pool-standings__row td:first-child { border-radius: 6px 0 0 6px; }
+.pool-standings__row td:last-child { border-radius: 0 6px 6px 0; }
+.pool-standings__row:hover td {
   background: rgba(255,255,255,0.04);
 }
-.pool-standings__row--leader {
+.pool-standings__row--leader td {
   background: var(--glow);
 }
 
 /* Columns */
-.col-r { font-size: 11px; color: rgba(255,255,255,0.7); text-align: center; }
+.col-r { width: 34px; font-size: 11px; color: rgba(255,255,255,0.7); text-align: center; font-variant-numeric: tabular-nums; }
 .col-r--val { font-weight: 700; }
 .col-r--leader { color: var(--text); }
-.col-n { font-size: 10px; color: rgba(255,255,255,0.7); }
+.col-n { width: 100%; font-size: 10px; color: rgba(255,255,255,0.7); text-align: left; }
 .col-n--val {
   font-size: 12px;
   font-weight: 500;
   color: rgba(255,255,255,0.75);
+  max-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -339,7 +338,7 @@ const poolsWithMeta = computed(() =>
   color: #e6edf3;
   font-weight: 700;
 }
-.col-s { font-size: 10px; color: rgba(255,255,255,0.7); text-align: right; }
+.col-s { min-width: 30px; font-size: 10px; color: rgba(255,255,255,0.7); text-align: right; font-variant-numeric: tabular-nums; }
 .col-s--w  { font-size: 12px; color: #4ade80; font-weight: 700; text-align: right; }
 .col-s--l  { font-size: 12px; color: #fca5a5; font-weight: 700; text-align: right; }
 .col-s--pos { font-size: 12px; color: #4ade80; font-weight: 600; text-align: right; }

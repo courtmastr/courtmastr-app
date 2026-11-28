@@ -5,6 +5,12 @@ import type { Match } from '@/types';
 import MatchControlView from '@/features/tournaments/views/MatchControlView.vue';
 import { useMatchSlotState } from '@/composables/useMatchSlotState';
 
+// The phone layout reads the breakpoint; these tests mount without the Vuetify plugin.
+vi.mock('vuetify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vuetify')>()),
+  useDisplay: () => ({ xs: { value: false } }),
+}));
+
 const runtimeState = {
   isAdmin: false,
   matches: [] as Match[],
@@ -439,7 +445,7 @@ describe('MatchControlView assignment actions', () => {
       publishedAt: undefined,
     });
 
-    expect(vm.getQueueBlockedReason(match)).toBe('Waiting for check-in • Publish schedule first');
+    expect(vm.getQueueBlockedReason(match)).toBe('Waiting for check-in • Needs a published time');
   });
 
   it('hydrates schedule view + draft filters from query params', () => {
