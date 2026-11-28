@@ -27,6 +27,7 @@ import { logger } from '@/utils/logger';
 
 type ApiMatch = Schema<'Match'>;
 type WalkoverReason = Schema<'WalkoverRequest'>['reason'];
+type WalkoverOutcome = NonNullable<Schema<'WalkoverRequest'>['outcome']>;
 
 const toGameInputs = (games: GameScore[]): Schema<'GameScoreInput'>[] =>
   games.map((g, index) => ({ gameNumber: g.gameNumber ?? index + 1, score1: g.score1, score2: g.score2 }));
@@ -384,6 +385,10 @@ export const useScoringStore = defineStore('scoring', () => {
     matchStore.refreshOverlay(matchId);
   };
 
+  /**
+   * Ends a match early (#281). A walkover (no play) supersedes any queued taps; a retirement keeps the score at the
+   * time, so every queued point is synced first.
+   */
   async function recordWalkover(
     tournamentId: string,
     matchId: string,
@@ -392,13 +397,15 @@ export const useScoringStore = defineStore('scoring', () => {
     _levelId?: string,
     reason: WalkoverReason = 'no_show',
     note?: string,
+    outcome: WalkoverOutcome = 'walkover',
   ): Promise<void> {
+    if (outcome === 'retired') await drain(matchId);
     await versioned(tournamentId, matchId, (version, headers) =>
       call(
         api.POST('/tournaments/{tournamentId}/matches/{matchId}/walkover', {
           params: { path: { tournamentId, matchId }, header: commandHeader(version) },
           headers,
-          body: { winnerId, reason, ...(note ? { note } : {}) },
+          body: { winnerId, reason, outcome, ...(note ? { note } : {}) },
         }),
         { toast: false },
       ),

@@ -168,11 +168,10 @@ vi.mock('@/stores/activities', () => ({
   }),
 }));
 
+const authState = vi.hoisted(() => ({ isAdmin: false, isScorekeeper: false, isOrganizer: false, isAuthenticated: false }));
+
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({
-    isAdmin: false,
-    isScorekeeper: false,
-  }),
+  useAuthStore: () => authState,
 }));
 
 vi.mock('@/stores/volunteerAccess', () => ({
@@ -274,6 +273,7 @@ describe('ScoringInterfaceView volunteer mode', () => {
     mockDeps.hasValidSession.mockReset().mockReturnValue(false);
     sessionExpiredRef.value = false;
     deviceState.isVolunteerDevice = false;
+    window.localStorage.clear();
   });
 
   it('asks for the PIN again only on a PIN device when the outbox credential is refused (C-04)', async () => {
@@ -326,7 +326,7 @@ describe('ScoringInterfaceView volunteer mode', () => {
     expect(mockDeps.routerBack).not.toHaveBeenCalled();
   });
 
-  it('allows volunteer scorekeepers to correct completed matches', () => {
+  it('#301: a shared PIN cannot correct completed matches; an organizer can', () => {
     routeState.meta = {
       requiresVolunteerSession: true,
       volunteerRole: 'scorekeeper',
@@ -354,7 +354,21 @@ describe('ScoringInterfaceView volunteer mode', () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as ScoringVm;
 
-    expect(vm.canCorrectMatch).toBe(true);
+    expect(vm.canCorrectMatch).toBe(false);
+    wrapper.unmount();
+
+    routeState.meta = {};
+    authState.isOrganizer = true;
+    const organizer = mountView();
+    expect((organizer.vm as unknown as ScoringVm).canCorrectMatch).toBe(true);
+    authState.isOrganizer = false;
+  });
+
+  it('#301: scorer pages never load the roster for scorekeepers or PIN volunteers', async () => {
+    mountView();
+    await flushPromises();
+    expect(mockDeps.subscribeRegistrations).not.toHaveBeenCalled();
+    expect(mockDeps.subscribePlayers).not.toHaveBeenCalled();
   });
 
   it('locks point entry at game point and requires explicit complete-game action', async () => {
@@ -419,5 +433,84 @@ describe('ScoringInterfaceView volunteer mode', () => {
 
     await vm.completeCurrentGame();
     expect(mockDeps.completeCurrentGame).toHaveBeenCalledTimes(1);
+  });
+
+  describe('score pad (#279, #280)', () => {
+    interface PadVm extends ScoringVm {
+      undoLastPoint: () => Promise<void>;
+      undoTarget: string | null;
+      confirmLabel: string;
+      gameWonMessage: string;
+      showEndMatchDialog: boolean;
+      startReady: boolean;
+      firstServer: string | null;
+      serve: { servingSide: string; court: string } | null;
+      cues: { text: string }[];
+    }
+    const game = (gameNumber: number, score1: number, score2: number, isComplete = false, winnerId?: string) => ({ gameNumber, score1, score2, isComplete, ...(winnerId ? { winnerId } : {}) });
+
+    it('at 30-29 "Undo last point" removes the last rally and no confirm shows afterwards', async () => {
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 29, 29)] };
+      const vm = mountView().vm as unknown as PadVm;
+      await vm.addPoint('participant1');
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 30, 29)] };
+      await nextTick();
+      expect(vm.currentGameReadyToComplete).toBe(true);
+      expect(vm.gameWonMessage).toBe('Game 1 to Player One, 30-29. Confirm to continue.');
+      expect(vm.undoTarget).toBe('participant1');
+      await vm.undoLastPoint();
+      expect(mockDeps.decrementScore).toHaveBeenCalledWith('t1', 'm1', 'participant1', 'cat-1', undefined);
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 29, 29)] };
+      await nextTick();
+      expect(vm.currentGameReadyToComplete).toBe(false);
+    });
+
+    it('asks which side to undo when the rally order is unknown', () => {
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 5, 3)] };
+      const vm = mountView().vm as unknown as PadVm;
+      expect(vm.undoTarget).toBe('ask');
+    });
+
+    it('the deciding game is confirmed only through the "End the match?" dialog', async () => {
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 21, 15, true, 'reg-1'), game(2, 21, 19)] };
+      const vm = mountView().vm as unknown as PadVm;
+      expect(vm.confirmLabel).toBe('Confirm game and end match');
+      await vm.completeCurrentGame();
+      expect(vm.showEndMatchDialog).toBe(true);
+      expect(mockDeps.completeCurrentGame).not.toHaveBeenCalled();
+    });
+
+    it('labels a non-deciding game "Confirm game n"', () => {
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 21, 19)] };
+      const vm = mountView().vm as unknown as PadVm;
+      expect(vm.confirmLabel).toBe('Confirm game 1');
+    });
+
+    it('needs the first server before Start, then shows who serves from which court', async () => {
+      matchRef.value = { ...inProgressMatch, status: 'ready', scores: [] };
+      const vm = mountView().vm as unknown as PadVm;
+      expect(vm.startReady).toBe(false);
+      vm.firstServer = 'participant2';
+      await nextTick();
+      expect(vm.startReady).toBe(true);
+      categoriesRef.value = [{ id: 'cat-1', name: "Men's Singles", type: 'singles', scoringOverrideEnabled: false, scoringConfig: null }];
+      await nextTick();
+      vm.firstServer = 'participant1';
+      await nextTick();
+      vm.firstServer = 'participant2';
+      await nextTick();
+      expect(vm.startReady).toBe(true);
+    });
+
+    it('follows the rally winner for the serve and shows game point', async () => {
+      categoriesRef.value = [{ id: 'cat-1', name: "Men's Singles", type: 'singles', scoringOverrideEnabled: false, scoringConfig: null }];
+      window.localStorage.setItem('courtmastr:rally-log:m1', JSON.stringify({ games: { 1: { anchor: { score1: 0, score2: 0, server: 'participant1', serverPlayer: 0 }, rallies: ['participant1', 'participant2', 'participant2'] } }, swapped: false }));
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 1, 2)] };
+      const vm = mountView().vm as unknown as PadVm;
+      expect(vm.serve).toMatchObject({ servingSide: 'participant2', court: 'right' });
+      matchRef.value = { ...inProgressMatch, scores: [game(1, 20, 15)] };
+      await nextTick();
+      expect(vm.cues.map((c) => c.text)).toEqual(['Game point, Player One']);
+    });
   });
 });

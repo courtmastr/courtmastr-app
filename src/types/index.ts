@@ -511,6 +511,8 @@ export interface Match {
   // Score correction tracking
   corrected?: boolean; // Whether this match has been corrected
   correctionCount?: number; // How many times the score has been corrected
+  /** How a match with status walkover ended: no play (walkover) or a side stopped during play (retired). */
+  outcome?: 'walkover' | 'retired';
   categoryName?: string;
   courtName?: string;
   score?: string;

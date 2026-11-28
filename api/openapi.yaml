@@ -14477,8 +14477,7 @@ components:
           enum:
           - walkover
           - retired
-          default: walkover
-          description: 'walkover: one side did not play (no score is recorded). retired: one side stopped during play; every finished game
+          description: 'Defaults to walkover. walkover: one side did not play (no score is recorded). retired: one side stopped during play; every finished game
             and the game in play are kept (422 RETIREMENT_BEFORE_PLAY when no point was scored).'
         note:
           type: string

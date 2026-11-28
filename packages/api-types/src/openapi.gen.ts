@@ -4582,11 +4582,10 @@ export interface components {
             /** @enum {string} */
             reason: "no_show" | "injury" | "withdrawal" | "disqualification" | "other";
             /**
-             * @description walkover: one side did not play (no score is recorded). retired: one side stopped during play; every finished game and the game in play are kept (422 RETIREMENT_BEFORE_PLAY when no point was scored).
-             * @default walkover
+             * @description Defaults to walkover. walkover: one side did not play (no score is recorded). retired: one side stopped during play; every finished game and the game in play are kept (422 RETIREMENT_BEFORE_PLAY when no point was scored).
              * @enum {string}
              */
-            outcome: "walkover" | "retired";
+            outcome?: "walkover" | "retired";
             note?: string;
         };
         /** @description Correction reverses only this match's own advancement (scoped by levelId), writes the audit entry in the same transaction and refreshes downstream matches (COR-01, COR-08). */

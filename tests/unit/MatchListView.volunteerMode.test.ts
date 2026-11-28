@@ -128,6 +128,12 @@ vi.mock('@/stores/notifications', () => ({
   }),
 }));
 
+const authState = vi.hoisted(() => ({ isOrganizer: true }));
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => authState,
+}));
+
 vi.mock('@/stores/volunteerAccess', () => ({
   useVolunteerAccessStore: () => ({
     currentSession: volunteerSession,
@@ -214,6 +220,7 @@ describe('MatchListView volunteer scoring mode', () => {
     mockDeps.registrationUnsubscribe.mockReset();
     mockDeps.showToast.mockReset();
     mockDeps.hasValidSession.mockReset().mockReturnValue(false);
+    authState.isOrganizer = true;
   });
 
   it('routes volunteer scorekeepers into the point-by-point scoring screen', () => {
@@ -273,5 +280,18 @@ describe('MatchListView volunteer scoring mode', () => {
     expect(vm.showCorrectionDialog).toBe(true);
     expect(vm.selectedMatchScoringConfig.gamesPerMatch).toBe(3);
     expect(vm.selectedMatchScoringConfig.pointsToWin).toBe(15);
+  });
+
+  it('#301: PIN volunteers and scorekeepers never load the roster, and only organizers may correct', async () => {
+    routeState.meta = { requiresVolunteerSession: true, volunteerRole: 'scorekeeper' };
+    mockDeps.hasValidSession.mockReturnValue(true);
+    authState.isOrganizer = false;
+    const wrapper = mountView();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockDeps.fetchRegistrations).not.toHaveBeenCalled();
+    expect(mockDeps.fetchPlayers).not.toHaveBeenCalled();
+    const vm = wrapper.vm as unknown as MatchListVm;
+    vm.openScoreDialog({ ...sampleMatch, status: 'completed', winnerId: 'reg-1' });
+    expect(vm.showCorrectionDialog).toBe(false);
   });
 });

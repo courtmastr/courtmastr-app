@@ -48,9 +48,9 @@ describe('serveState (doubles rotation)', () => {
 });
 
 describe('reconcileRallies', () => {
-  it('drops rallies undone elsewhere and appends points from another device', () => {
+  it('drops rallies undone elsewhere and puts points this pad did not see first', () => {
     expect(reconcileRallies(start, [A, B, A], 1, 1)).toEqual([A, B]);
-    expect(reconcileRallies(start, [A], 2, 1)).toEqual([A, A, B]);
+    expect(reconcileRallies(start, [A], 2, 1)).toEqual([A, B, A]);
     expect(reconcileRallies({ score1: 3, score2: 0 }, [], 1, 0)).toBeNull();
   });
 });
@@ -82,7 +82,7 @@ describe('formatResultLine', () => {
     expect(formatResultLine(games, 'retired')).toBe('21-18, 11-9 ret.');
     expect(formatResultLine([], 'walkover')).toBe('W/O');
     expect(formatResultLine(games)).toBe('21-18, 11-9');
-    expect(hasPlayStarted([{ gameNumber: 1, score1: 0, score2: 0, isComplete: false }])).toBe(false);
+    expect(hasPlayStarted([{ score1: 0, score2: 0, isComplete: false }])).toBe(false);
     expect(hasPlayStarted(games)).toBe(true);
   });
 });

@@ -85,8 +85,9 @@ export const nextGameAnchor = (finalState: ServeState, gameWinner: RallySide): S
 
 /**
  * Lines a pad's local rally log up with the confirmed score (points from another device, an undo elsewhere):
- * rallies a side no longer has are dropped from the end, missing ones are appended. Returns null when the score is
- * below the anchor (the log cannot describe it; ask for the server again).
+ * rallies a side no longer has are dropped from the end; missing ones are put first, since a pad usually misses the
+ * points played before it opened the match, so the log's own rallies stay the most recent ones. Returns null when
+ * the score is below the anchor (the log cannot describe it; ask for the server again).
  */
 export const reconcileRallies = (
   anchor: Pick<ServeAnchor, 'score1' | 'score2'>,
@@ -99,11 +100,12 @@ export const reconcileRallies = (
   if (need1 < 0 || need2 < 0) return null;
   const out = [...rallies];
   const count = (side: RallySide): number => out.filter((s) => s === side).length;
+  const missing: RallySide[] = [];
   for (const [side, need] of [['participant1', need1], ['participant2', need2]] as const) {
     while (count(side) > need) out.splice(out.lastIndexOf(side), 1);
-    while (count(side) < need) out.push(side);
+    for (let n = count(side); n < need; n++) missing.push(side);
   }
-  return out;
+  return [...missing, ...out];
 };
 
 export interface PointCue {
