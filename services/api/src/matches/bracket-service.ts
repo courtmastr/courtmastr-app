@@ -4,13 +4,17 @@
 import { randomInt } from 'node:crypto';
 import type { Schema } from '@courtmastr/api-types';
 import {
+  applyTieResolutions,
   buildPoolSummaries,
+  crossPoolDraw,
+  drawEntriesFor,
+  findUnbreakableQualifierTies,
+  tieResolutionProblem,
   buildResolvedPoolMatches,
   calculatePoolGroupCount,
   computeEliminationPreview,
   createSeedingArray,
   createSeedingArrayWithExistingOrder,
-  createSeedingFromParticipantIds,
   createSequentialSeeding,
   nearestBracketSize,
   orderRegistrationsForPool,
@@ -18,10 +22,14 @@ import {
   rngSeedFromString,
   SeededRng,
   sortRegistrationsBySeed,
+  type DrawEntry,
   type PoolLevelParticipant,
+  type PoolStandingsMatch,
   type PoolStoredMatch,
   type PoolStoredScore,
   type PoolSummary,
+  type QualifierTie,
+  type TieResolution,
 } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import type { CategoryBracketFields, CategoryRecord, RegistrationRecord } from '../data/repositories';
@@ -41,7 +49,7 @@ type Bracket = Schema<'Bracket'>;
 type GenerationRequest = Schema<'BracketGenerationRequest'>;
 type QualifierCutMode = 'global_top_n' | 'pool_first_global' | 'top_n_per_pool';
 type StageType = 'single_elimination' | 'double_elimination' | 'round_robin';
-type SeedOrdering = 'inner_outer' | 'groups.effort_balanced';
+type SeedOrdering = 'inner_outer' | 'natural' | 'groups.effort_balanced';
 
 /** O18: the synchronous (201) path covers up to 200 matches per category; larger events need the Operation path. */
 export const MAX_MATCHES_PER_SCOPE = 200;
@@ -359,6 +367,8 @@ export interface PoolRanking {
   readonly participants: PoolLevelParticipant[];
   readonly pendingMatches: number;
   readonly poolLabelById: Map<string, string>;
+  /** Finished and pending pool matches by registration id (head-to-head for the tie check). */
+  readonly matches: PoolStandingsMatch[];
 }
 
 /** Pool standings from the bracket records and MatchStates of the pool stage (packages/domain ranking). */
@@ -395,7 +405,7 @@ export const rankPoolStage = async (ctx: RequestContext, session: BracketSession
     resolved.matches,
     summary.poolLabelById,
   );
-  return { pools: summary.pools, participants, pendingMatches: resolved.pendingMatches, poolLabelById: summary.poolLabelById };
+  return { pools: summary.pools, participants, pendingMatches: resolved.pendingMatches, poolLabelById: summary.poolLabelById, matches: resolved.matches };
 };
 
 export interface CutInput {
@@ -404,13 +414,19 @@ export interface CutInput {
   readonly perPool?: number;
 }
 
-const applyCut = (category: CategoryRecord, ranking: PoolRanking, input: CutInput): { mode: QualifierCutMode; advancing: PoolLevelParticipant[] } => {
+const applyCut = (
+  category: CategoryRecord,
+  ranking: PoolRanking,
+  input: CutInput,
+): { mode: QualifierCutMode; advancing: PoolLevelParticipant[]; ties: QualifierTie[] } => {
   const mode = input.mode ?? category.qualifierCutMode ?? 'top_n_per_pool';
   const count =
     mode === 'top_n_per_pool'
       ? (input.perPool ?? input.count ?? category.poolQualifiersPerGroup ?? 2)
       : (input.count ?? category.qualifierCount ?? nearestBracketSize(ranking.participants.length));
-  return { mode, advancing: computeEliminationPreview(ranking.participants, count, mode).advancing };
+  // PD-3: teams level on every tie-break across the per-pool cut need the organizer (only final standings count).
+  const ties = mode === 'top_n_per_pool' && ranking.pendingMatches === 0 ? findUnbreakableQualifierTies(ranking.participants, ranking.matches, count) : [];
+  return { mode, advancing: computeEliminationPreview(ranking.participants, count, mode).advancing, ties };
 };
 
 const poolStageOf = (category: CategoryRecord): string => {
@@ -422,7 +438,7 @@ export const previewPoolCut = async (ctx: RequestContext, tournamentId: string, 
   const category = await loadCategoryOr404(ctx, tournamentId, categoryId);
   const session = await BracketSession.load(ctx.deps.table, tournamentId, scopeOf(categoryId));
   const ranking = await rankPoolStage(ctx, session, poolStageOf(category));
-  const { mode, advancing } = applyCut(category, ranking, input);
+  const { mode, advancing, ties } = applyCut(category, ranking, input);
   const qualified = new Set(advancing.map((p) => p.registrationId));
   return {
     categoryId,
@@ -455,6 +471,7 @@ export const previewPoolCut = async (ctx: RequestContext, tournamentId: string, 
         })),
     })),
     qualifiedRegistrationIds: advancing.map((p) => p.registrationId),
+    ties: ties.map((t) => ({ poolId: t.poolId, label: t.poolLabel, places: t.places, registrationIds: t.registrationIds })),
   };
 };
 
@@ -478,29 +495,50 @@ export const generateEliminationFromPool = async (
       throw errors.conflict('POOLS_INCOMPLETE', `Pool play is not complete: ${ranking.pendingMatches} match(es) pending.`);
     }
     const { request } = input;
-    const { advancing } = applyCut(category, ranking, { mode: request.qualifierCutMode, count: request.qualifierCount, perPool: request.qualifiersPerPool });
+    const { advancing, ties } = applyCut(category, ranking, { mode: request.qualifierCutMode, count: request.qualifierCount, perPool: request.qualifiersPerPool });
+    // PD-3: an unbreakable tie for a qualifying place blocks the draw until the organizer chooses or draws lots.
+    const resolutions: TieResolution[] = (request.tieResolutions ?? []).map((r) => ({ poolId: r.poolId, advancingRegistrationIds: [...r.advancingRegistrationIds], method: r.method }));
+    for (const tie of ties) {
+      const problem = tieResolutionProblem(tie, resolutions.find((r) => r.poolId === tie.poolId));
+      if (problem) throw errors.conflict('UNRESOLVED_POOL_TIE', problem);
+    }
+    const settled = ties.flatMap((tie) => {
+      const resolution = resolutions.find((r) => r.poolId === tie.poolId) as TieResolution;
+      return [{ poolId: tie.poolId, poolLabel: tie.poolLabel, tiedRegistrationIds: tie.registrationIds, advancingRegistrationIds: resolution.advancingRegistrationIds, method: resolution.method }];
+    });
     // Seeding is built on numeric positions (packages/domain) and mapped back to the stored participant ids, which
     // are Firestore strings in a migrated scope (B-01).
     const storedParticipants = session.store.records('participant');
     const participantIdByRegistration = new Map(storedParticipants.map((p, index) => [String(p.name), index]));
     const excluded = new Set(request.excludeRegistrationIds ?? []);
-    const qualifiers = [...advancing.map((p) => p.registrationId), ...(request.includeRegistrationIds ?? [])].filter(
+    const qualifiers = [...applyTieResolutions(advancing.map((p) => p.registrationId), ties, resolutions), ...(request.includeRegistrationIds ?? [])].filter(
       (id, index, all) => !excluded.has(id) && all.indexOf(id) === index,
     );
     const unknown = qualifiers.filter((id) => !participantIdByRegistration.has(id));
     if (unknown.length > 0) throw errors.unprocessable('REGISTRATION_NOT_IN_POOLS', `Not a pool participant: ${unknown.join(', ')}.`);
     if (qualifiers.length < 2) throw errors.unprocessable('NOT_ENOUGH_QUALIFIERS', 'At least 2 qualifiers are needed for an elimination stage.');
-    const participantIds = qualifiers.map((id) => participantIdByRegistration.get(id) as number);
     const format = request.eliminationFormat ?? 'single_elimination';
-    const seeding = (format === 'playoff_8' ? createSeedingArrayWithExistingOrder(participantIds, 8) : createSeedingFromParticipantIds(participantIds)).map((index) =>
-      index === null ? null : storedParticipants[index].id,
+    // T-08: the draw crosses pools (A1 v B2, B1 v A2; runners-up in the other half from their pool's winner). A
+    // qualifier without a pool ranking (an unranked manual inclusion) is seeded after everyone else.
+    const ranked = drawEntriesFor(qualifiers, ranking.participants, ties, resolutions);
+    const rankedIds = new Set(ranked.map((e) => e.registrationId));
+    const entries: DrawEntry[] = [
+      ...ranked,
+      ...qualifiers
+        .filter((id) => !rankedIds.has(id))
+        .map((id, index) => ({ registrationId: id, poolId: `unranked-${id}`, poolRank: Number.MAX_SAFE_INTEGER, globalRank: index })),
+    ];
+    const slots = crossPoolDraw(entries, format === 'playoff_8' ? { bracketSize: 8 } : {});
+    const seeding = slots.map((registrationId) =>
+      registrationId === null ? null : storedParticipants[participantIdByRegistration.get(registrationId) as number].id,
     );
     const stageId = await createStage(session, {
       tournamentKey: bracketTournamentId(category.id, null),
       name: `${category.name} - Elimination`,
       type: format === 'double_elimination' ? 'double_elimination' : 'single_elimination',
       seeding,
-      seedOrdering: ['inner_outer'],
+      // The slots are already arranged by crossPoolDraw.
+      seedOrdering: ['natural'],
       grandFinal: format === 'double_elimination' ? 'double' : undefined,
     });
     syncMatchStates(session, { now, ids: ctx.deps.ids });
@@ -523,8 +561,11 @@ export const generateEliminationFromPool = async (
           action: 'bracket.elimination_generated',
           entityType: 'category',
           entityId: category.id,
-          description: `Generated the elimination stage of ${category.name} with ${qualifiers.length} qualifiers.`,
-          metadata: { qualifierCutMode: request.qualifierCutMode, qualifiers },
+          description: [
+            `Generated the elimination stage of ${category.name} with ${qualifiers.length} qualifiers.`,
+            ...settled.map((t) => `${t.poolLabel} tie: ${t.method === 'lots' ? 'drawn by lot' : 'chosen by organizer'}.`),
+          ].join(' '),
+          metadata: { qualifierCutMode: request.qualifierCutMode, qualifiers, ...(settled.length > 0 ? { tieResolutions: settled } : {}) },
         },
         response: input.respond(bracket),
       },

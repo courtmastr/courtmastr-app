@@ -57,13 +57,20 @@ export const mutateTournament = async (
     return { next, response };
   });
 
-/** Allowed moves: one step forward, or BRACKET_LOCKED -> BRACKET_GENERATED with unlock (legacy tournamentState guard). */
+/**
+ * Allowed moves: one step forward, BRACKET_LOCKED -> BRACKET_GENERATED with unlock (legacy tournamentState guard), or
+ * COMPLETED -> LIVE with unlock (reopen a completed tournament, PD-1).
+ */
+/** COMPLETED -> LIVE: reopening a completed tournament (organizers and club admins, audited as tournament_reopen). */
+export const isReopen = (from: string, to: string): boolean => from === 'COMPLETED' && to === 'LIVE';
+
 export const assertTransition = (from: string, to: LifecycleState, unlock: boolean): void => {
   const fromIndex = LIFECYCLE.indexOf(from as LifecycleState);
   const toIndex = LIFECYCLE.indexOf(to);
   if (fromIndex === -1) throw errors.conflict('INVALID_STATE', `The tournament is in an unknown state ${from}.`);
   if (toIndex === fromIndex + 1) return;
   if (unlock && from === 'BRACKET_LOCKED' && to === 'BRACKET_GENERATED') return;
+  if (unlock && isReopen(from, to)) return;
   if (toIndex < fromIndex && !unlock) throw errors.conflict('INVALID_TRANSITION', `Moving back from ${from} to ${to} requires unlock: true.`);
   throw errors.conflict('INVALID_TRANSITION', `The tournament cannot move from ${from} to ${to}.`);
 };

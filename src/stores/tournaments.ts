@@ -355,7 +355,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
         params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
         body: { to, status, unlock },
       }),
-      { toast: 'Failed to change tournament state' },
+      { toast: 'Could not change the tournament state' },
     );
     return rememberTournament(mapTournament(updated));
   }

@@ -25,6 +25,10 @@ export interface GeneratedSchedule {
   readonly scheduleVersion: number;
   readonly scheduledCount: number;
   readonly unscheduled: Array<{ matchId: string; reason: string }>;
+  /** Matches planned later than a free court allowed because they wait for their feeder matches (T-09). */
+  readonly waitedForFeeders: number;
+  /** Rest time the server used between a feeder's end and the match it feeds. */
+  readonly minRestTimeMinutes: number | null;
 }
 
 export const useMatchScheduleStore = defineStore('matchSchedule', () => {
@@ -64,7 +68,13 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
       );
       await Promise.all(body.categoryIds.map((categoryId) => matchStore.fetchMatches(tournamentId, categoryId)));
       const generated = result as Schema<'ScheduleResult'>;
-      return { scheduleVersion: generated.scheduleVersion ?? 0, scheduledCount: generated.scheduledCount ?? 0, unscheduled: generated.unscheduled ?? [] };
+      return {
+        scheduleVersion: generated.scheduleVersion ?? 0,
+        scheduledCount: generated.scheduledCount ?? 0,
+        unscheduled: generated.unscheduled ?? [],
+        waitedForFeeders: generated.waitedForFeeders ?? 0,
+        minRestTimeMinutes: generated.minRestTimeMinutes ?? null,
+      };
     } catch (err) {
       logger.error('Error generating schedule:', err);
       error.value = err instanceof Error ? err.message : 'Failed to generate schedule';

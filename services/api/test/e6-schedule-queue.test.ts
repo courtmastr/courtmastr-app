@@ -137,6 +137,43 @@ describe('schedule', () => {
     expect((await h.call('POST', `${base()}/schedule/publish`, { token: scorekeeper.token, body: { scheduleVersion: 1 }, headers: cmd() })).status).toBe(403);
   });
 
+  it('T-09: plans a knockout final after both semi-finals plus the rest time, also while a semi-final is on court', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 15 } })).id;
+    const { ws, semi1, semi2, final } = await semis(t);
+    const courts = [await newCourt(t), await newCourt(t), await newCourt(t), await newCourt(t)];
+    const first = expectStatus(
+      await h.call<{ scheduledCount: number; waitedForFeeders: number; minRestTimeMinutes: number }>('POST', `${base(t)}/schedule`, {
+        token: owner.token,
+        body: { categoryIds: [ws.categoryId], courtIds: courts, startTime: '2026-12-05T15:45:00Z', matchDurationMinutes: 30, bufferMinutes: 5 },
+        headers: cmd(),
+      }),
+      200,
+    ).body;
+    expect(first).toMatchObject({ scheduledCount: 3, waitedForFeeders: 1, minRestTimeMinutes: 15 });
+    const planned = async (id: string) => (await getMatch(h, owner, t, id)).plannedStartAt as string;
+    expect(await planned(semi1.id)).toBe('2026-12-05T15:45:00.000Z');
+    expect(await planned(semi2.id)).toBe('2026-12-05T15:45:00.000Z');
+    expect(await planned(final.id)).toBe('2026-12-05T16:30:00.000Z');
+
+    // Semi-final 2 is finished and semi-final 1 is on court now: the final waits for semi-final 1's estimated end
+    // (now + 30 min) plus the rest time, even though the run starts now and a court is free.
+    expectStatus(await completeWith(h, owner, t, semi2), 200);
+    expectStatus(await assign(semi1.id, courts[0], { t, force: true }), 200);
+    const current = await getMatch(h, owner, t, semi1.id);
+    expectStatus(await h.call('POST', `${base(t)}/matches/${semi1.id}/start`, { token: owner.token, body: {}, headers: cmd(current.version) }), 200);
+    const now = h.clock.now().getTime();
+    expectStatus(
+      await h.call('POST', `${base(t)}/schedule`, {
+        token: owner.token,
+        body: { categoryIds: [ws.categoryId], courtIds: courts, startTime: new Date(now).toISOString(), matchDurationMinutes: 30, bufferMinutes: 5 },
+        headers: cmd(),
+      }),
+      200,
+    );
+    const startedAt = Date.parse(((await getMatch(h, owner, t, semi1.id)) as { startedAt?: string }).startedAt as string);
+    expect(Date.parse(await planned(final.id))).toBeGreaterThanOrEqual(Math.max(now, startedAt + 30 * 60_000) + 15 * 60_000 - 1000);
+  });
+
   it('#141: generates, publishes and clears a schedule of more than one 95-match transaction chunk', async () => {
     // 15 players round robin = 105 matches: two chunks (95 + 10) for every bulk schedule write. Own tournament, so
     // the 105 matches stay out of the shared tournament's queue.

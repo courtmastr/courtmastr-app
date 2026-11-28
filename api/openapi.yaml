@@ -11722,7 +11722,7 @@ components:
         unlock:
           type: boolean
           default: false
-          description: Allow a backwards transition (e.g. BRACKET_LOCKED -> BRACKET_GENERATED). Audited as tournament_state_unlock.
+          description: Allow a backwards transition (BRACKET_LOCKED -> BRACKET_GENERATED, audited as tournament_state_unlock; or COMPLETED -> LIVE to reopen a completed tournament, audited as tournament_reopen, after which the next completion recalculates player stats).
         reason:
           type: string
           maxLength: 500
@@ -15098,6 +15098,56 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Id'
+        ties:
+          type: array
+          description: Pools where teams are level on every tie-break (wins, games, points, head-to-head) across the qualifying cut (top_n_per_pool, complete pools only). The elimination stage cannot be generated until each is settled with a tieResolution (PD-3).
+          items:
+            $ref: '#/components/schemas/PoolQualifierTie'
+      additionalProperties: false
+    PoolQualifierTie:
+      type: object
+      required:
+      - poolId
+      - label
+      - places
+      - registrationIds
+      properties:
+        poolId:
+          $ref: '#/components/schemas/Id'
+        label:
+          type: string
+        places:
+          type: integer
+          minimum: 1
+          description: How many of the tied teams advance.
+        registrationIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    PoolTieResolution:
+      type: object
+      required:
+      - poolId
+      - advancingRegistrationIds
+      - method
+      properties:
+        poolId:
+          $ref: '#/components/schemas/Id'
+        advancingRegistrationIds:
+          type: array
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
+          description: The tied teams that advance, in the order they take the tied places.
+        method:
+          type: string
+          enum:
+          - organizer
+          - lots
+          description: Chosen by the organizer, or drawn by lot. Recorded in the audit trail.
       additionalProperties: false
     EliminationFromPoolRequest:
       type: object
@@ -15128,6 +15178,12 @@ components:
         allowIncompletePools:
           type: boolean
           default: false
+        tieResolutions:
+          type: array
+          maxItems: 64
+          description: How each unbreakable qualifier tie of the pool-cut preview is settled. Without them a tie answers 409 UNRESOLVED_POOL_TIE.
+          items:
+            $ref: '#/components/schemas/PoolTieResolution'
       additionalProperties: false
     ScheduleGenerationRequest:
       type: object
@@ -15202,6 +15258,14 @@ components:
               reason:
                 type: string
             additionalProperties: false
+        waitedForFeeders:
+          type: integer
+          minimum: 0
+          description: Planned matches that start later than a free court allowed because they wait for their feeder matches (a later knockout round after the round that feeds it, plus the rest time).
+        minRestTimeMinutes:
+          type: integer
+          minimum: 0
+          description: The rest time used between a feeder match's end and the match it feeds.
       additionalProperties: false
     SchedulePublishRequest:
       type: object
@@ -16639,6 +16703,7 @@ components:
       - court_release
       - tournament_state_change
       - tournament_state_unlock
+      - tournament_reopen
       - registration_approve
       - registration_reject
       - bracket_generate

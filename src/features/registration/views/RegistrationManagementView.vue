@@ -986,7 +986,7 @@ const canApprove = computed(() => {
 const isAdmin = computed(() => authStore.isAdmin);
 const showUnlockDialog = ref(false);
 
-const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(tournamentId);
+const { advanceState, getNextState, transitionTo, transitioning } = useTournamentStateAdvance(tournamentId);
 </script>
 
 <template>
@@ -997,6 +997,8 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
       :state="tournament.state || 'DRAFT'"
       :next-state="getNextState(tournament.state || 'DRAFT')"
       :is-admin="isAdmin"
+      :tournament-id="tournamentId"
+      :transition-loading="transitioning"
       @advance="advanceState"
       @unlock="showUnlockDialog = true"
       @revert="transitionTo('LIVE')"

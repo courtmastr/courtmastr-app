@@ -3573,7 +3573,7 @@ export interface components {
             /** @description Legacy coarse status; derived from `to` when omitted. */
             status?: components["schemas"]["TournamentStatus"];
             /**
-             * @description Allow a backwards transition (e.g. BRACKET_LOCKED -> BRACKET_GENERATED). Audited as tournament_state_unlock.
+             * @description Allow a backwards transition (BRACKET_LOCKED -> BRACKET_GENERATED, audited as tournament_state_unlock; or COMPLETED -> LIVE to reopen a completed tournament, audited as tournament_reopen, after which the next completion recalculates player stats).
              * @default false
              */
             unlock: boolean;
@@ -4817,6 +4817,25 @@ export interface components {
                 standings: components["schemas"]["PoolStandingRow"][];
             }[];
             qualifiedRegistrationIds: components["schemas"]["Id"][];
+            /** @description Pools where teams are level on every tie-break (wins, games, points, head-to-head) across the qualifying cut (top_n_per_pool, complete pools only). The elimination stage cannot be generated until each is settled with a tieResolution (PD-3). */
+            ties?: components["schemas"]["PoolQualifierTie"][];
+        };
+        PoolQualifierTie: {
+            poolId: components["schemas"]["Id"];
+            label: string;
+            /** @description How many of the tied teams advance. */
+            places: number;
+            registrationIds: components["schemas"]["Id"][];
+        };
+        PoolTieResolution: {
+            poolId: components["schemas"]["Id"];
+            /** @description The tied teams that advance, in the order they take the tied places. */
+            advancingRegistrationIds: components["schemas"]["Id"][];
+            /**
+             * @description Chosen by the organizer, or drawn by lot. Recorded in the audit trail.
+             * @enum {string}
+             */
+            method: "organizer" | "lots";
         };
         EliminationFromPoolRequest: {
             qualifierCutMode: components["schemas"]["QualifierCutMode"];
@@ -4828,6 +4847,8 @@ export interface components {
             excludeRegistrationIds?: components["schemas"]["Id"][];
             /** @default false */
             allowIncompletePools: boolean;
+            /** @description How each unbreakable qualifier tie of the pool-cut preview is settled. Without them a tie answers 409 UNRESOLVED_POOL_TIE. */
+            tieResolutions?: components["schemas"]["PoolTieResolution"][];
         };
         /** @description Scheduling runs server-side and writes draft times only (ARCH-05). */
         ScheduleGenerationRequest: {
@@ -4851,6 +4872,10 @@ export interface components {
                 matchId: components["schemas"]["Id"];
                 reason: string;
             }[];
+            /** @description Planned matches that start later than a free court allowed because they wait for their feeder matches (a later knockout round after the round that feeds it, plus the rest time). */
+            waitedForFeeders?: number;
+            /** @description The rest time used between a feeder match's end and the match it feeds. */
+            minRestTimeMinutes?: number;
         };
         SchedulePublishRequest: {
             categoryIds?: components["schemas"]["Id"][];
@@ -5384,7 +5409,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.generated";
+        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "tournament_reopen" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.generated";
         /** @enum {string} */
         AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access" | "category" | "level" | "level_assignment" | "player" | "merge_request" | "org" | "partner_credential" | "review" | "snapshot" | "schedule";
         /** @description Written only by the server as a side effect of commands; there is no client write path. */

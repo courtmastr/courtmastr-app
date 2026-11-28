@@ -341,6 +341,14 @@ async function publishDraftSchedule() {
   }
 }
 
+// T-09: say so when later knockout rounds had to wait for the matches feeding them.
+const feederWaitText = computed(() => {
+  const rest = lastResult.value?.restMinutes;
+  return rest === null || rest === undefined
+    ? 'Later rounds start after the matches that feed them.'
+    : `Later rounds start after the matches that feed them, with ${rest} min rest.`;
+});
+
 function formatTime(date: Date | null): string {
   if (!date) return '—';
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -579,7 +587,7 @@ function formatTime(date: Date | null): string {
 
     <v-alert
       v-if="lastResult"
-      type="success"
+      :type="lastResult.totalUnscheduled > 0 ? 'warning' : 'success'"
       variant="tonal"
       class="mb-4"
     >
@@ -595,10 +603,19 @@ function formatTime(date: Date | null): string {
       </div>
       <div class="text-body-2">
         <div>Scheduled: <strong>{{ lastResult.totalScheduled }}</strong> matches</div>
-        <div v-if="lastResult.totalUnscheduled > 0">
-          Unscheduled: <strong>{{ lastResult.totalUnscheduled }}</strong> matches
-        </div>
         <div>Estimated end: <strong>{{ formatTime(lastResult.estimatedEndTime) }}</strong></div>
+        <div
+          v-if="lastResult.waitedForFeeders > 0"
+          data-testid="draft-feeder-wait"
+        >
+          {{ feederWaitText }}
+        </div>
+        <div
+          v-if="lastResult.totalUnscheduled > 0"
+          data-testid="draft-unplaced"
+        >
+          {{ lastResult.totalUnscheduled }} {{ lastResult.totalUnscheduled === 1 ? 'match' : 'matches' }} could not be placed. Add court time or shorten matches.
+        </div>
       </div>
     </v-alert>
 

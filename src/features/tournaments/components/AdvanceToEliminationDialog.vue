@@ -3,10 +3,18 @@ import { ref, computed, watch } from 'vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import { usePoolLeveling } from '@/composables/usePoolLeveling';
 import {
+  applyTieResolutions,
   computeEliminationPreview,
+  crossPoolDraw,
+  drawEntriesFor,
+  firstRoundMatchLabel,
   suggestBracketFormat,
   quickPickSizes,
   nearestBracketSize,
+  type PoolLevelParticipant,
+  type QualifierTie,
+  type TieResolution,
+  type TieResolutionMethod,
 } from '@courtmastr/domain';
 import { useNotificationStore } from '@/stores/notifications';
 import { useBracketStore } from '@/stores/brackets';
@@ -88,8 +96,105 @@ const formatSuggestion = computed(() =>
 
 const quickPicks = computed(() => quickPickSizes(totalPlayers.value));
 
+// ---------------------------------------------------------------------------
+// Unbreakable ties for a qualifying place (PD-3): the server finds them; the organizer chooses or draws lots.
+// ---------------------------------------------------------------------------
+const ties = ref<QualifierTie[]>([]);
+const tieChoices = ref<Record<string, string[]>>({});
+const tieMethods = ref<Record<string, TieResolutionMethod>>({});
+const tiesLoading = ref(false);
+let tieRequest = 0;
+
+async function loadTies(): Promise<void> {
+  const request = ++tieRequest;
+  ties.value = [];
+  tieChoices.value = {};
+  tieMethods.value = {};
+  if (!props.modelValue || cutMode.value !== 'top_n_per_pool' || !isPoolComplete.value || totalPlayers.value === 0) return;
+  tiesLoading.value = true;
+  try {
+    const cut = await bracketStore.previewPoolCut(props.tournamentId, props.categoryId, { mode: 'top_n_per_pool', perPool: qualifierCount.value });
+    if (request !== tieRequest) return;
+    ties.value = (cut.ties ?? []).map((t) => ({ poolId: t.poolId, poolLabel: t.label, places: t.places, registrationIds: t.registrationIds }));
+  } catch (err) {
+    console.error('Error loading pool qualifier ties:', err);
+  } finally {
+    if (request === tieRequest) tiesLoading.value = false;
+  }
+}
+
+watch([() => props.modelValue, cutMode, qualifierCount, totalPlayers, pendingMatches], () => {
+  void loadTies();
+});
+
+const participantById = computed(() => new Map(allParticipants.value.map((p) => [p.registrationId, p])));
+const participantName = (id: string): string => participantById.value.get(id)?.participantName ?? 'Unknown';
+
+const tieResolutions = computed<TieResolution[]>(() =>
+  ties.value
+    .filter((tie) => (tieChoices.value[tie.poolId] ?? []).length === tie.places)
+    .map((tie) => ({ poolId: tie.poolId, advancingRegistrationIds: tieChoices.value[tie.poolId], method: tieMethods.value[tie.poolId] ?? 'organizer' }))
+);
+const unresolvedTies = computed(() => ties.value.filter((tie) => !tieResolutions.value.some((r) => r.poolId === tie.poolId)));
+
+function tieItems(tie: QualifierTie): { title: string; value: string }[] {
+  return tie.registrationIds.map((id) => ({ title: participantName(id), value: id }));
+}
+
+function chooseTie(tie: QualifierTie, ids: string[]): void {
+  tieChoices.value = { ...tieChoices.value, [tie.poolId]: ids.slice(-tie.places) };
+  tieMethods.value = { ...tieMethods.value, [tie.poolId]: 'organizer' };
+}
+
+function drawLots(tie: QualifierTie): void {
+  const pool = [...tie.registrationIds];
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  tieChoices.value = { ...tieChoices.value, [tie.poolId]: pool.slice(0, tie.places) };
+  tieMethods.value = { ...tieMethods.value, [tie.poolId]: 'lots' };
+}
+
+// The qualifier list with every settled tie applied, and the rows of the ranked table.
+const advancingRows = computed<PoolLevelParticipant[]>(() => {
+  if (!preview.value) return [];
+  return applyTieResolutions(preview.value.advancing.map((p) => p.registrationId), ties.value, tieResolutions.value)
+    .map((id) => participantById.value.get(id))
+    .filter((p): p is PoolLevelParticipant => Boolean(p));
+});
+const eliminatedRows = computed<PoolLevelParticipant[]>(() => {
+  if (!preview.value) return [];
+  const advancing = new Set(advancingRows.value.map((p) => p.registrationId));
+  return [...preview.value.advancing, ...preview.value.eliminated].filter((p) => !advancing.has(p.registrationId));
+});
+
+// Knockout draw preview (T-08): the same cross-pool placement the server uses.
+const drawPreview = computed<{ label: string; text: string }[]>(() => {
+  if (advancingRows.value.length < 2 || unresolvedTies.value.length > 0) return [];
+  const entries = drawEntriesFor(advancingRows.value.map((p) => p.registrationId), allParticipants.value, ties.value, tieResolutions.value);
+  const rankOf = new Map(entries.map((e) => [e.registrationId, e.poolRank]));
+  const describe = (id: string | null): string => {
+    if (!id) return 'Bye';
+    const p = participantById.value.get(id);
+    const code = (p?.poolLabel ?? '').replace(/^pool\s+/i, '');
+    return `${code}${rankOf.get(id) ?? ''} ${participantName(id)}`;
+  };
+  const slots = crossPoolDraw(entries);
+  const count = slots.length / 2;
+  return Array.from({ length: count }, (_, i) => ({
+    label: firstRoundMatchLabel(count, i),
+    text: `${describe(slots[2 * i])} v ${describe(slots[2 * i + 1])}`,
+  }));
+});
+
 const canGenerate = computed(
-  () => isPoolComplete.value && (preview.value?.advancing.length ?? 0) >= 2 && !isGenerating.value
+  () =>
+    isPoolComplete.value &&
+    advancingRows.value.length >= 2 &&
+    unresolvedTies.value.length === 0 &&
+    !tiesLoading.value &&
+    !isGenerating.value
 );
 
 // ---------------------------------------------------------------------------
@@ -114,17 +219,20 @@ async function generate() {
       props.tournamentId,
       props.categoryId,
       {
-        advancingRegistrationIds: preview.value.advancing.map((p) => p.registrationId),
+        advancingRegistrationIds: advancingRows.value.map((p) => p.registrationId),
         eliminationFormat: formatSuggestion.value?.format === 'double_elimination'
           ? 'double_elimination'
           : 'single_elimination',
-        qualifierCount: preview.value.advancing.length,
+        qualifierCount: advancingRows.value.length,
         qualifierCutMode: cutMode.value,
+        // Per-pool cut: the server needs the per-pool count to apply the same cut and find the same ties.
+        ...(cutMode.value === 'top_n_per_pool' ? { qualifiersPerPool: qualifierCount.value } : {}),
+        tieResolutions: tieResolutions.value,
       }
     );
     notificationStore.showToast(
       'success',
-      `Bracket generated — ${preview.value.advancing.length} players advancing`
+      `Bracket generated — ${advancingRows.value.length} players advancing`
     );
     emit('generated');
     emit('update:modelValue', false);
@@ -262,12 +370,10 @@ async function generate() {
           :disabled="!canGenerate"
           :loading="isGenerating"
           block
+          data-testid="create-knockout-draw"
           @click="generate"
         >
-          Generate Bracket
-          <v-icon end>
-            mdi-arrow-right
-          </v-icon>
+          Create knockout draw
         </v-btn>
       </div>
 
@@ -275,6 +381,66 @@ async function generate() {
       <!-- Right panel: ranked table with cutline                           -->
       <!-- ---------------------------------------------------------------- -->
       <div class="flex-grow-1">
+        <!-- Unbreakable ties for a qualifying place (PD-3) -->
+        <div
+          v-for="tie in ties"
+          :key="tie.poolId"
+          class="mb-4"
+          data-testid="pool-tie"
+        >
+          <v-alert
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mb-2"
+          >
+            {{ tie.poolLabel }}: {{ tie.registrationIds.length }} teams are level on wins, games, points and head-to-head. Choose who advances.
+          </v-alert>
+          <div class="d-flex align-center gap-2">
+            <v-select
+              :model-value="tieChoices[tie.poolId] ?? []"
+              :items="tieItems(tie)"
+              :label="`Advancing from ${tie.poolLabel}`"
+              :hint="`Choose ${tie.places}`"
+              persistent-hint
+              multiple
+              chips
+              density="compact"
+              class="flex-grow-1"
+              @update:model-value="(ids: string[]) => chooseTie(tie, ids)"
+            />
+            <v-btn
+              variant="text"
+              color="primary"
+              min-height="44"
+              data-testid="draw-lots"
+              @click="drawLots(tie)"
+            >
+              Draw lots
+            </v-btn>
+          </div>
+        </div>
+
+        <!-- Knockout draw preview (T-08) -->
+        <div
+          v-if="drawPreview.length > 0"
+          class="mb-4"
+          data-testid="knockout-draw-preview"
+        >
+          <div class="text-subtitle-2 mb-1">
+            Knockout draw preview
+          </div>
+          <ul class="draw-preview">
+            <li
+              v-for="row in drawPreview"
+              :key="row.label"
+              class="text-body-2"
+            >
+              <span class="font-weight-medium">{{ row.label }}:</span> {{ row.text }}
+            </li>
+          </ul>
+        </div>
+
         <div class="d-flex justify-space-between align-center mb-2">
           <span class="text-caption text-medium-emphasis">
             Players — ranked by
@@ -284,7 +450,7 @@ async function generate() {
             v-if="preview"
             class="text-caption text-medium-emphasis"
           >
-            {{ preview.eliminated.length }} eliminated
+            {{ eliminatedRows.length }} eliminated
           </span>
         </div>
 
@@ -313,7 +479,7 @@ async function generate() {
             <!-- Advancing rows -->
             <template v-if="preview">
               <tr
-                v-for="(p, index) in preview.advancing"
+                v-for="(p, index) in advancingRows"
                 :key="p.registrationId"
               >
                 <td class="text-primary font-weight-bold">
@@ -346,7 +512,7 @@ async function generate() {
               </tr>
 
               <!-- Cutline -->
-              <tr v-if="preview.eliminated.length > 0">
+              <tr v-if="eliminatedRows.length > 0">
                 <td
                   colspan="6"
                   class="pa-0"
@@ -363,19 +529,19 @@ async function generate() {
                     <v-icon size="small">
                       mdi-content-cut
                     </v-icon>
-                    CUTLINE — {{ preview.eliminated.length }} player{{ preview.eliminated.length === 1 ? '' : 's' }} eliminated
+                    CUTLINE — {{ eliminatedRows.length }} player{{ eliminatedRows.length === 1 ? '' : 's' }} eliminated
                   </div>
                 </td>
               </tr>
 
               <!-- Eliminated rows -->
               <tr
-                v-for="(p, index) in preview.eliminated"
+                v-for="(p, index) in eliminatedRows"
                 :key="p.registrationId"
                 style="opacity: 0.45;"
               >
                 <td class="text-disabled">
-                  {{ preview.advancing.length + index + 1 }}
+                  {{ advancingRows.length + index + 1 }}
                 </td>
                 <td
                   class="text-disabled"
@@ -445,3 +611,10 @@ async function generate() {
     </div>
   </BaseDialog>
 </template>
+
+<style scoped>
+.draw-preview {
+  margin: 0;
+  padding-left: 20px;
+}
+</style>

@@ -23,7 +23,7 @@ test('org organizer: create a tournament and publish it', async ({ page }) => {
   await create.configureCourts(2);
   await create.submit();
 
-  await expect(page.getByText('Tournament created successfully!')).toBeVisible();
+  await expect(page.getByText('Tournament created.')).toBeVisible();
 
   // The organizer's dashboard lists it as an upcoming draft; open it.
   await page.goto('/dashboard');

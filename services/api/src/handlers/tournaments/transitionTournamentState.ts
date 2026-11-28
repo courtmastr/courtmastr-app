@@ -1,12 +1,14 @@
 // POST /tournaments/{tournamentId}/state-transitions: the legacy lifecycle (one step forward; BRACKET_LOCKED ->
-// BRACKET_GENERATED only with unlock, audited as tournament_state_unlock). COMPLETED aggregates player stats once (COR-12).
+// BRACKET_GENERATED only with unlock, audited as tournament_state_unlock; COMPLETED -> LIVE only with unlock, audited as
+// tournament_reopen). COMPLETED aggregates player stats once per completion (COR-12); reopening clears the claim so
+// the next completion recalculates them (PD-1).
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { body, json } from '../../handler-support';
 import { etag } from '../../middleware/conditional';
 import { tournamentToApi } from '../../serializers';
 import { aggregateTournamentStats } from '../../workspace/stats';
-import { assertTransition, mutateTournament, statusIndex, statusOfState, tournamentAudit } from '../../workspace/tournaments';
+import { assertTransition, isReopen, mutateTournament, statusIndex, statusOfState, tournamentAudit } from '../../workspace/tournaments';
 
 export default defineHandler('transitionTournamentState', async (ctx) => {
   const input = body<Schema<'TournamentStateTransition'>>(ctx);
@@ -14,14 +16,15 @@ export default defineHandler('transitionTournamentState', async (ctx) => {
   const { next, response } = await mutateTournament(ctx, tournamentId, (t) => {
     assertTransition(t.state, input.to, input.unlock === true);
     const backwards = input.unlock === true && t.state === 'BRACKET_LOCKED';
+    const reopen = input.unlock === true && isReopen(t.state, input.to);
     const status = input.status ?? statusOfState(input.to);
     return {
-      changes: { state: input.to, status },
+      changes: { state: input.to, status, ...(reopen ? { statsState: 'none' } : {}) },
       derived: statusIndex(status, t),
       decorate: (tx) =>
         tx.put(
           tournamentAudit(ctx, tournamentId, {
-            action: backwards ? 'tournament_state_unlock' : 'tournament_state_change',
+            action: reopen ? 'tournament_reopen' : backwards ? 'tournament_state_unlock' : 'tournament_state_change',
             entityType: 'tournament',
             entityId: tournamentId,
             description: `${t.state} -> ${input.to}${input.reason ? `: ${input.reason}` : ''}`,
