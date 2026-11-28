@@ -29,6 +29,8 @@ export const useRegistrationStore = defineStore('registrations', () => {
   const error = ref<string | null>(null);
   /** The tournament the lists above belong to. */
   const loadedTournamentId = ref<string | null>(null);
+  /** People counter for a volunteer desk, which cannot list the roster (SEC-08): counts only, from the kiosk search. */
+  const checkInSummary = ref<Schema<'KioskCheckInSummary'> | null>(null);
 
   // Getters
   const pendingRegistrations = computed(() =>
@@ -126,6 +128,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
         }),
         { toast: 'Failed to search participants' },
       );
+      if (result.checkInSummary) checkInSummary.value = result.checkInSummary;
       const todayKey = formatCheckInDateKey(new Date());
       for (const candidate of result.items) {
         remember({
@@ -148,6 +151,23 @@ export const useRegistrationStore = defineStore('registrations', () => {
     }
   }
 
+
+  /** The volunteer desk's header counter: the kiosk search without a query returns only the counts (item 26). */
+  async function fetchCheckInSummary(tournamentId: string): Promise<void> {
+    try {
+      const result = await call(
+        api.GET('/tournaments/{tournamentId}/kiosk/check-in-candidates', {
+          params: { path: { tournamentId } },
+          headers: volunteerHeaders(tournamentId),
+        }),
+        { toast: false },
+      );
+      checkInSummary.value = result.checkInSummary ?? null;
+    } catch (err) {
+      logger.error('Error loading the check-in counter:', err);
+      throw err;
+    }
+  }
 
   async function fetchRegistrations(tournamentId: string, categoryId?: string): Promise<void> {
     loading.value = true;
@@ -639,6 +659,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
 
   function unsubscribeAll(): void {
     // Nothing to tear down: registrations and players are fetched, not streamed.
+    checkInSummary.value = null;
   }
 
   return {
@@ -647,6 +668,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
     players,
     loading,
     error,
+    checkInSummary,
     // Getters
     pendingRegistrations,
     approvedRegistrations,
@@ -672,6 +694,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
     undoCheckInRegistration,
     fetchPlayerLinkCode,
     searchCheckInCandidates,
+    fetchCheckInSummary,
     withdrawRegistration,
     reinstateRegistration,
     setSeed,

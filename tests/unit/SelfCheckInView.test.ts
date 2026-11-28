@@ -23,7 +23,12 @@ const authRuntime = vi.hoisted(() => ({
   currentUser: { email: 'ada@example.com' },
 }));
 
-const playerRuntime = vi.hoisted(() => ({ load: vi.fn(), checkIn: vi.fn() }));
+const playerRuntime = vi.hoisted(() => ({
+  load: vi.fn(),
+  checkIn: vi.fn(),
+  state: 'ready' as string,
+  data: null as Record<string, unknown> | null,
+}));
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => authRuntime,
@@ -63,9 +68,9 @@ vi.mock('@/features/checkin/composables/usePlayerSelfCheckIn', async () => {
   const { ref, computed } = await import('vue');
   return {
     usePlayerSelfCheckIn: () => ({
-      data: ref(null),
+      data: ref(playerRuntime.data),
       firstMatch: ref(null),
-      state: computed(() => 'ready'),
+      state: computed(() => playerRuntime.state),
       submitting: ref(false),
       submitError: ref(null),
       load: playerRuntime.load,
@@ -99,8 +104,9 @@ const baseCandidate: SelfCheckInCandidate = {
   status: 'approved',
 };
 
-const mountView = () => shallowMount(SelfCheckInView, {
+const mountView = (renderSlots = false) => shallowMount(SelfCheckInView, {
   global: {
+    renderStubDefaultSlot: renderSlots,
     stubs: [
       'v-container',
       'v-row',
@@ -151,6 +157,8 @@ describe('SelfCheckInView', () => {
     authRuntime.isSuperAdmin = true;
     playerRuntime.load.mockReset().mockResolvedValue(undefined);
     playerRuntime.checkIn.mockReset();
+    playerRuntime.state = 'ready';
+    playerRuntime.data = null;
   });
 
   it('gives a signed-in player their own check-in and never reads the staff tournament (item 15)', async () => {
@@ -162,6 +170,23 @@ describe('SelfCheckInView', () => {
     expect(vm.playerMode).toBe(true);
     expect(playerRuntime.load).toHaveBeenCalled();
     expect(mockDeps.fetchTournament).not.toHaveBeenCalled();
+  });
+
+  it('tells the player self check-in is off and shows no check-in button (PD-4)', async () => {
+    authRuntime.isSuperAdmin = false;
+    playerRuntime.state = 'disabled';
+    playerRuntime.data = {
+      tournament: { id: 't1', name: 'Spring Open', slug: 'spring-open', status: 'active' },
+      selfCheckInEnabled: false,
+      dateKey: '2026-11-28',
+      entries: [{ registrationId: 'r1', categoryId: 'c1', categoryName: "Men's Singles", partnerName: null, status: 'approved', checkInOpen: true, checkedIn: false, checkedInAt: null, bibNumber: null }],
+    };
+    const wrapper = mountView(true);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Self check-in is off for this tournament. See the front desk.');
+    expect(wrapper.find('[data-testid="player-check-in"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('not allowed');
   });
 
   it('loads tournament metadata for branded header rendering', async () => {

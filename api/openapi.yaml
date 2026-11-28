@@ -5541,7 +5541,7 @@ paths:
       summary: 'Kiosk: search registrations by name'
       tags:
       - Check-in
-      description: At most 20 results, minimal projection (SEC-08).
+      description: At most 20 results, minimal projection (SEC-08). `checkInSummary` carries the tournament's people counter for the desk header (counts only, no names); without `q` the response has no items and only the counter.
       security:
       - cognitoJwt: []
       - volunteerSession: []
@@ -5563,7 +5563,8 @@ paths:
       - $ref: '#/components/parameters/TournamentId'
       - name: q
         in: query
-        required: true
+        required: false
+        description: Name to search for. Leave it out to read only `checkInSummary`.
         schema:
           type: string
           minLength: 2
@@ -5583,6 +5584,8 @@ paths:
                     items:
                       $ref: '#/components/schemas/SelfCheckInCandidate'
                     maxItems: 20
+                  checkInSummary:
+                    $ref: '#/components/schemas/KioskCheckInSummary'
                 additionalProperties: false
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -13785,6 +13788,20 @@ components:
               code:
                 type: string
             additionalProperties: false
+      additionalProperties: false
+    KioskCheckInSummary:
+      type: object
+      description: 'People checked in today, for the check-in desk header: "9 of 17 players checked in". Counts the players of approved and no-show registrations in every category; counts only (SEC-08).'
+      required:
+      - checkedInPlayers
+      - totalPlayers
+      properties:
+        checkedInPlayers:
+          type: integer
+          minimum: 0
+        totalPlayers:
+          type: integer
+          minimum: 0
       additionalProperties: false
     SelfCheckInCandidate:
       type: object

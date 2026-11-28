@@ -205,6 +205,34 @@ describe('registration store', () => {
     expect(store.registrations[0]).toMatchObject({ id: 'reg-1', playerId: 'reg-1', teamName: 'Robert A.', status: 'checked_in' });
   });
 
+  it('reads the volunteer desk counter from the kiosk search, with no query and no names (item 26)', async () => {
+    runtime.authenticated = false;
+    runtime.volunteerSession = {
+      tournamentId: 't1',
+      role: 'checkin',
+      sessionToken: 'volunteer-token',
+      pinRevision: 1,
+      expiresAtMs: Date.now() + 60_000,
+    };
+    api.GET.mockResolvedValueOnce(apiOk({ items: [], checkInSummary: { checkedInPlayers: 9, totalPlayers: 17 } }));
+    api.GET.mockResolvedValueOnce(apiOk({ items: [], checkInSummary: { checkedInPlayers: 10, totalPlayers: 17 } }));
+    const store = await loadStore();
+
+    await store.fetchCheckInSummary('t1');
+
+    expect(api.GET).toHaveBeenCalledWith('/tournaments/{tournamentId}/kiosk/check-in-candidates', {
+      params: { path: { tournamentId: 't1' } },
+      headers: { Authorization: 'Bearer volunteer-token' },
+    });
+    expect(store.checkInSummary).toEqual({ checkedInPlayers: 9, totalPlayers: 17 });
+
+    // Every search carries the counter too.
+    await store.searchCheckInCandidates('t1', 'Rob', []);
+    expect(store.checkInSummary).toEqual({ checkedInPlayers: 10, totalPlayers: 17 });
+    store.unsubscribeAll();
+    expect(store.checkInSummary).toBeNull();
+  });
+
   it('assigns a bib number with PATCH', async () => {
     api.PATCH.mockResolvedValueOnce(apiOk(apiRegistration({ bibNumber: 42 })));
     const store = await loadStore();

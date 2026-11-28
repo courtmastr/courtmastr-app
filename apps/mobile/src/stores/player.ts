@@ -5,6 +5,7 @@ import { api, call, isApiError, type Schema } from '../services/api';
 import {
   deleteMyDevice,
   getMyNotificationPreferences,
+  isSelfCheckInEnabled,
   listMyMatches,
   myEntries,
   myRegistrations,
@@ -126,6 +127,19 @@ export const usePlayerStore = defineStore('player', () => {
     matches.value = matches.value.map((m) => (m.registrationId === match.registrationId ? { ...m, checkedIn: result.checkedIn } : m));
   };
 
+  /**
+   * Whether "I am here" works without the venue QR in this tournament. Null when it could not be read: the screen
+   * then keeps the button and the server still refuses with VENUE_CODE_REQUIRED when self check-in is off.
+   */
+  const selfCheckInEnabled = async (tournamentId: string): Promise<boolean | null> => {
+    try {
+      return await isSelfCheckInEnabled(tournamentId);
+    } catch (err) {
+      console.error('Error loading the self check-in setting:', err);
+      return null;
+    }
+  };
+
   const loadPreferences = async (): Promise<void> => {
     try {
       preferences.value = await getMyNotificationPreferences();
@@ -211,6 +225,7 @@ export const usePlayerStore = defineStore('player', () => {
     loadMatches,
     linkWithCode,
     findMatch,
+    selfCheckInEnabled,
     loadNotifications,
     markRead,
     checkIn,

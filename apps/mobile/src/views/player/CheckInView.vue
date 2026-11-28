@@ -2,7 +2,7 @@
 // Self check-in inside the organizer's check-in window (PD-4): allowed without the venue QR while the tournament's
 // "Self check-in" setting is on (default); with it off the venue QR is needed. The server checks in only the caller's
 // own linked player; a doubles partner checks in separately.
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonInput, IonItem, IonPage, IonSpinner, IonTitle, IonToolbar } from '@ionic/vue';
 import MatchCard from '../../components/MatchCard.vue';
@@ -22,6 +22,16 @@ const match = computed(() => player.findMatch(String(route.params.tournamentId),
 const venueCode = ref(typeof route.query.venue === 'string' ? route.query.venue : '');
 const typedCode = ref('');
 const busy = ref(false);
+/** False when the organizer turned self check-in off: then only the venue QR (at the desk) checks in. */
+const selfCheckInOn = ref<boolean | null>(null);
+
+watch(
+  () => match.value?.tournamentId,
+  async (tournamentId) => {
+    if (tournamentId) selfCheckInOn.value = await player.selfCheckInEnabled(tournamentId);
+  },
+  { immediate: true },
+);
 
 const useCode = async (raw: string): Promise<void> => {
   const code = parseScannedCode(raw);
@@ -126,10 +136,20 @@ const checkIn = async (): Promise<void> => {
             class="cm-card cm-stack"
           >
             <strong>At the venue?</strong>
-            <p class="cm-muted">
+            <p
+              v-if="selfCheckInOn === false"
+              data-testid="self-check-in-off"
+            >
+              Self check-in is off for this tournament. See the front desk.
+            </p>
+            <p
+              v-else
+              class="cm-muted"
+            >
               This checks in you only. Your partner checks in separately.
             </p>
             <ion-button
+              v-if="selfCheckInOn !== false"
               expand="block"
               size="large"
               color="dark"
