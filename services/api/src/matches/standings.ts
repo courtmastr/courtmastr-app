@@ -67,7 +67,7 @@ const toRow = (entry: PoolStandingsEntry, rank: number, label: string | undefine
 
 /** Standings rows of one category scope. Pure: no I/O (the projector calls it with the same inputs). */
 export const computeStandings = (input: StandingsInput): StandingsRows => {
-  const inScope = input.matches.filter((ms) => (ms.levelId ?? null) === input.levelId && !ms.bye);
+  const inScope = input.matches.filter((ms) => ms.categoryId === input.category.id && (ms.levelId ?? null) === input.levelId && !ms.bye);
   const matches = phaseMatches(input.category, inScope, input.phase);
   const registrationsById = new Map(input.registrations.map((r) => [r.id, r]));
   const playing = new Set(matches.flatMap((ms) => [ms.participant1Id, ms.participant2Id]).filter((p): p is string => Boolean(p)));
@@ -87,23 +87,35 @@ export const computeStandings = (input: StandingsInput): StandingsRows => {
     scores: ms.scores.filter((g) => g.isComplete).map((g) => ({ score1: g.score1, score2: g.score2 })),
   });
 
-  // Pools: one table per group, in group order. A participant belongs to the group of the matches it plays.
+  // Pools: one table per POOL-STAGE group, in group order; a participant belongs to the pool group it plays in. Groups
+  // of the elimination stage are never pools (CP-156): without a phase, a pool_to_elimination scope holds both stages.
+  // Rank inside a pool table by pool results only (the pool order that decides advancement); the row totals are the
+  // participant's record over every finished match of the scope, so no result is dropped.
   const pooled = input.phase !== 'elimination' && (input.category.format === 'round_robin' || input.category.format === 'pool_to_elimination');
-  const groups = [...new Set(matches.map((ms) => ms.groupId).filter((g): g is string => g !== null && g !== undefined))].sort((a, b) =>
+  const isPoolStage = (ms: MatchStateRecord): boolean => input.category.format === 'round_robin' || ms.stageId === input.category.poolStageId;
+  const poolMatches = pooled ? matches.filter((ms) => ms.groupId && isPoolStage(ms)) : [];
+  const groups = [...new Set(poolMatches.map((ms) => ms.groupId).filter((g): g is string => g !== null && g !== undefined))].sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true }),
   );
+  const finishedPool = finished.filter((ms) => ms.groupId && isPoolStage(ms));
+  const overall = new Map(buildPoolStandingsEntries(participants, finished.map(asDomain)).map((e) => [e.registrationId, e]));
   const rows: Schema<'CategoryStanding'>[] = [];
+  /** Ranks `members` by `ranking` and emits their overall rows in that order. */
+  const pushTable = (members: typeof participants, ranking: readonly MatchStateRecord[], label: string | undefined): void => {
+    const order = buildPoolStandingsEntries(members, ranking.map(asDomain)).sort(comparePoolStandingsEntries);
+    order.forEach((entry, i) => rows.push(toRow(overall.get(entry.registrationId) ?? entry, i + 1, label)));
+  };
   if (pooled && groups.length > 1) {
     const groupOf = new Map<string, string>();
-    for (const ms of matches) for (const p of [ms.participant1Id, ms.participant2Id]) if (p && ms.groupId) groupOf.set(p, ms.groupId);
+    for (const ms of poolMatches) for (const p of [ms.participant1Id, ms.participant2Id]) if (p && ms.groupId) groupOf.set(p, ms.groupId);
     for (const [index, group] of groups.entries()) {
-      const members = participants.filter((p) => groupOf.get(p.registrationId) === group);
-      const entries = buildPoolStandingsEntries(members, finished.filter((ms) => ms.groupId === group).map(asDomain)).sort(comparePoolStandingsEntries);
-      entries.forEach((entry, i) => rows.push(toRow(entry, i + 1, poolLabel(index))));
+      pushTable(participants.filter((p) => groupOf.get(p.registrationId) === group), finishedPool.filter((ms) => ms.groupId === group), poolLabel(index));
     }
+    // Anyone who plays in the scope but in no pool group (elimination only) still gets a row, unlabelled.
+    const ungrouped = participants.filter((p) => !groupOf.has(p.registrationId) && playing.has(p.registrationId));
+    if (ungrouped.length > 0) pushTable(ungrouped, finished, undefined);
   } else {
-    const entries = buildPoolStandingsEntries(participants, finished.map(asDomain)).sort(comparePoolStandingsEntries);
-    entries.forEach((entry, i) => rows.push(toRow(entry, i + 1, pooled && groups.length === 1 ? poolLabel(0) : undefined)));
+    pushTable(participants, groups.length === 1 ? finishedPool : finished, groups.length === 1 ? poolLabel(0) : undefined);
   }
   return { rows, version: matches.reduce((sum, ms) => sum + ms.ver, 0) };
 };

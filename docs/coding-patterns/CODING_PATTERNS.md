@@ -7021,3 +7021,43 @@ return route.meta.volunteerAccessPage ? 'Volunteer sign-in' : 'Tournament';
 ```bash
 grep -rnE '`(Tournament|Match|Player|Court|Category) \$\{[A-Za-z.]*[Ii]d\}`' src --include=*.vue --include=*.ts
 ```
+
+---
+
+### CP-156: Pool Tables Come From Pool-Stage Groups Only, and Totals Count Every Finished Match
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Migration parity run on production data: `GET .../categories/{id}/standings` without `phase` on three `pool_to_elimination` categories lost 17 to 20 wins and losses each against the legacy app. `computeStandings` took every `groupId` of the scope as a pool, so the knockout groups became extra "pools", and `groupOf.set(p, ms.groupId)` let the last match seen move a knockout player into a knockout group with only its knockout results |
+| **Severity** | High (published standings silently drop results) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Without a phase, `matches` holds the pool stage AND the elimination stage.
+const groups = [...new Set(matches.map((ms) => ms.groupId).filter(Boolean))];
+for (const ms of matches) for (const p of [ms.participant1Id, ms.participant2Id]) if (p && ms.groupId) groupOf.set(p, ms.groupId);
+// each table counts only its own group's matches: cross-group knockout results vanish
+buildPoolStandingsEntries(members, finished.filter((ms) => ms.groupId === group));
+```
+
+**Correct Pattern (✅):**
+```typescript
+const isPoolStage = (ms) => category.format === 'round_robin' || ms.stageId === category.poolStageId;
+const poolMatches = pooled ? matches.filter((ms) => ms.groupId && isPoolStage(ms)) : [];
+const groups = [...new Set(poolMatches.map((ms) => ms.groupId))];          // pools only
+for (const ms of poolMatches) /* groupOf.set(...) */;                       // membership from the pool stage
+const overall = new Map(buildPoolStandingsEntries(participants, finished).map((e) => [e.registrationId, e]));
+// rank a pool table by its pool matches, emit each member's overall entry in that order
+buildPoolStandingsEntries(members, finishedPool.filter((ms) => ms.groupId === group)).sort(compare)
+  .forEach((e, i) => rows.push(toRow(overall.get(e.registrationId) ?? e, i + 1, poolLabel(index))));
+```
+
+**Rule:** A `groupId` is not a pool unless its match belongs to the pool stage (`stageId === category.poolStageId`, or any match of a `round_robin`); elimination stages have groups too (winners, losers, final, third place). Derive pool membership and pool tables from pool-stage matches only, rank a pool by pool results, and build the row totals over every finished match of the scope with all participants present (`buildPoolStandingsEntries` counts a match only when both sides are in the participant list). `phase=pool` stays pool-only. Also filter by `categoryId` inside the standings function: some callers pass a whole tournament of matches.
+
+**Detection:**
+```bash
+grep -rnE "\.map\(\(?\w+\)? => \w+\.groupId\)|groupOf\.set\(" services/api/src services/projector/src services/realtime/src packages/domain/src src --include=*.ts --include=*.vue
+# every hit must iterate pool-stage matches (poolMatches), never the whole scope
+```
