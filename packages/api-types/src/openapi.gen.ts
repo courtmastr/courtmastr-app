@@ -139,6 +139,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/player-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link the caller's account to a roster entry with a player code
+         * @description The fallback when the organizer entered the player with a different email (PD-2). The code comes from the desk or the organizer (POST /tournaments/{tournamentId}/players/{playerId}/link-code). Links that one roster entry, so its matches show in the app. A player is never linked by name. 404 PLAYER_CODE_NOT_FOUND for an unknown code; 409 PLAYER_ALREADY_LINKED when another account holds the entry.
+         */
+        post: operations["redeemPlayerCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's entries in one tournament with their check-in state (web self check-in)
+         * @description Every non-withdrawn registration of a roster entry linked to the caller in this tournament, with the category, the partner name, whether check-in is open, and whether the caller is checked in today. `selfCheckInEnabled` mirrors the tournament setting `allowSelfCheckIn` (default on). An empty `entries` list means the caller has no entry here. Linking by verified email runs first.
+         */
+        get: operations["getMyCheckIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/devices/{deviceId}": {
         parameters: {
             query?: never;
@@ -1221,6 +1261,26 @@ export interface paths {
         patch: operations["updateTournamentPlayer"];
         trace?: never;
     };
+    "/tournaments/{tournamentId}/players/{playerId}/link-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the player code that links a roster entry to a player's account
+         * @description Returns the roster entry's 8-character player code, created on first request and the same afterwards. The desk hands it to a player whose account email differs from the roster email; the player enters it in the app (POST /me/player-links).
+         */
+        post: operations["createPlayerLinkCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/players": {
         parameters: {
             query?: never;
@@ -1645,8 +1705,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mobile: a signed-in player checks themselves in with the venue QR code
-         * @description The caller must be a player of the registration (the registrant or the partner, through the linked roster entry) and must hold a current venue code from the QR poster at the desk (POST /venue-check-in-codes). That proves the player is at the venue. Only approved registrations in categories with check-in open (`checkInOpen`). Only the caller's own player is marked present; a doubles partner checks in on their own phone or at the desk. Source recorded as `self`. Replaying the same check-in returns the same result.
+         * A signed-in player checks themselves in (web or app)
+         * @description The caller must be a player of the registration (the registrant or the partner, through the linked roster entry). While the tournament allows self check-in (`settings.allowSelfCheckIn`, default on) no venue code is needed (web and app); otherwise the caller must hold a current venue code from the QR poster at the desk (POST /venue-check-in-codes). A given venue code is always verified. Only approved registrations in categories with check-in open (`checkInOpen`). Only the caller's own player is marked present; a doubles partner checks in on their own phone or at the desk. Source recorded as `self`. Replaying the same check-in returns the same result.
          */
         post: operations["selfCheckIn"];
         delete?: never;
@@ -3437,6 +3497,8 @@ export interface components {
             bufferMinutes?: number;
             allowSelfRegistration: boolean;
             requireApproval: boolean;
+            /** @description Signed-in players may check themselves in while their category's check-in is open. Absent means on. */
+            allowSelfCheckIn?: boolean;
             autoAssignEnabled?: boolean;
             autoStartEnabled?: boolean;
             autoReadyLeadMinutes?: number;
@@ -3457,6 +3519,8 @@ export interface components {
             bufferMinutes?: number;
             allowSelfRegistration?: boolean;
             requireApproval?: boolean;
+            /** @description Signed-in players may check themselves in while their category's check-in is open. Absent means on. */
+            allowSelfCheckIn?: boolean;
             autoAssignEnabled?: boolean;
             autoStartEnabled?: boolean;
             autoReadyLeadMinutes?: number;
@@ -3602,6 +3666,8 @@ export interface components {
             readonly lockedUntil?: string | null;
         };
         TournamentVolunteerAccess: {
+            /** @description The 6-character tournament code volunteers type on the mobile PIN screen (shown as "SGP-4K7"). Null only if no code could be claimed. */
+            joinCode?: string | null;
             checkin?: components["schemas"]["TournamentVolunteerAccessEntry"];
             scorekeeper?: components["schemas"]["TournamentVolunteerAccessEntry"];
         };
@@ -3620,6 +3686,7 @@ export interface components {
             pin?: string;
         };
         VolunteerSessionRequest: {
+            /** @description The tournament ID, its 6-character join code (any case, hyphen optional) or its slug. The session names the resolved ID. */
             tournamentId: components["schemas"]["Id"];
             role: components["schemas"]["VolunteerRole"];
             pin: string;
@@ -4392,8 +4459,46 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        /** @description 8-character player code (letters and digits without 0, O, 1, I, L), shown as "ABCD-EFGH". Case, spaces and hyphens are ignored. */
+        PlayerCode: string;
+        PlayerCodeRedeemRequest: {
+            code: components["schemas"]["PlayerCode"];
+        };
+        PlayerLinkCode: {
+            tournamentId: components["schemas"]["Id"];
+            playerId: components["schemas"]["Id"];
+            code: string;
+            /** @description The code with a hyphen in the middle ("ABCD-EFGH"). */
+            displayCode: string;
+        };
+        PlayerLinkResult: {
+            tournamentId: components["schemas"]["Id"];
+            playerId: components["schemas"]["Id"];
+            tournamentName: string;
+            playerName: string;
+        };
+        MyCheckIn: {
+            tournament: components["schemas"]["MyMatchTournament"];
+            selfCheckInEnabled: boolean;
+            dateKey: components["schemas"]["DateKey"];
+            entries: components["schemas"]["MyCheckInEntry"][];
+        };
+        MyCheckInEntry: {
+            registrationId: components["schemas"]["Id"];
+            categoryId: components["schemas"]["Id"];
+            categoryName: string;
+            partnerName: string | null;
+            status: components["schemas"]["RegistrationStatus"];
+            checkInOpen: boolean;
+            /** @description The caller's own presence today (a doubles partner checks in separately). */
+            checkedIn: boolean;
+            /** Format: date-time */
+            checkedInAt: string | null;
+            bibNumber: number | null;
+        };
         PlayerSelfCheckInRequest: {
-            venueCode: components["schemas"]["AppLinkCode"];
+            /** @description The venue QR code. Optional while the tournament allows self check-in (`allowSelfCheckIn`, default on); required when the organizer turned it off. */
+            venueCode?: components["schemas"]["AppLinkCode"];
             /** @description Must be today in the tournament timezone when given (the app may send it to guard against a stale screen). */
             dateKey?: components["schemas"]["DateKey"];
         };
@@ -6157,6 +6262,65 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    redeemPlayerCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerCodeRedeemRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerLinkResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getMyCheckIn: {
+        parameters: {
+            query: {
+                tournamentId: components["schemas"]["Id"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCheckIn"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
@@ -8859,6 +9023,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Player"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createPlayerLinkCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                playerId: components["parameters"]["PlayerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerLinkCode"];
                 };
             };
             400: components["responses"]["BadRequest"];

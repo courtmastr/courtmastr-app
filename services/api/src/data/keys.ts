@@ -6,6 +6,8 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 /** Cognito subs are UUIDs; local personas use ID-shaped subs. */
 const SUB_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+/** Join and player codes: upper-case letters and digits without the look-alikes 0, O, 1, I and L. */
+export const SHORT_CODE_PATTERN = /^[A-HJKMNP-Z2-9]{6,10}$/;
 /** Idempotency keys are UUIDs (spec `format: uuid`). */
 const IDEMPOTENCY_KEY_PATTERN = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
 /** Principal and subject segments: IDs joined with ':' (e.g. `vol:<sessionId>`), never '#'. */
@@ -110,6 +112,12 @@ export const keys = {
   tournamentMember: (t: string, u: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `MEMBER#${id(u)}` }),
   memberPrefix: 'MEMBER#',
   tournamentSlug: (s: string): TableKey => ({ PK: `TSLUG#${slug(s)}`, SK: 'CLAIM' }),
+  /** TJOIN#code / CLAIM: the short tournament join code volunteers type on the mobile PIN screen (workspace/join-codes). */
+  tournamentJoinCode: (code: string): TableKey => ({ PK: `TJOIN#${check('join code', SHORT_CODE_PATTERN, code)}`, SK: 'CLAIM' }),
+  /** TOURN#t / PCODE#p: the player code of a roster entry (workspace/player-links); the reverse of the PCODE claim. */
+  playerLinkCode: (t: string, p: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `PCODE#${id(p)}` }),
+  /** PCODE#code / CLAIM: a player code names one roster entry (redeemed with POST /me/player-links). */
+  playerLinkCodeClaim: (code: string): TableKey => ({ PK: `PCODE#${check('player code', SHORT_CODE_PATTERN, code)}`, SK: 'CLAIM' }),
   tournamentLogPartition: (t: string): string => `TOURN#${id(t)}#LOG`,
   auditEntry: (t: string, at: string, entryId: string): TableKey => ({ PK: `TOURN#${id(t)}#LOG`, SK: `AUDIT#${time(at)}#${id(entryId)}` }),
   alert: (t: string, at: string, alertId: string): TableKey => ({ PK: `TOURN#${id(t)}#LOG`, SK: `ALERT#${time(at)}#${id(alertId)}` }),
