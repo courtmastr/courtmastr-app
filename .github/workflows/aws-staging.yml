@@ -133,14 +133,18 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          # The deploy job marks each commit it applied with the commit status `deploy/staging`. The base is the newest
-          # marked commit on master's first-parent history (30 commits back at most; none found means deploy).
+          # The deploy job marks each master commit it applied with the commit status `deploy/staging` = success; a PR
+          # deploy marks master's head `failure` (staging no longer serves master). The newest marked commit on master's
+          # first-parent history decides: success is the diff base, anything else means deploy. 30 commits back at most.
           last=""
           while read -r sha; do
             state="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/statuses?per_page=100" \
               --jq '[.[] | select(.context == "deploy/staging")][0].state // ""')"
             if [[ "$state" == "success" ]]; then
               last="$sha"
+              break
+            elif [[ -n "$state" ]]; then
+              echo "Commit ${sha} is marked deploy/staging=${state}; deploying."
               break
             fi
           done < <(git rev-list --first-parent --max-count=30 "${HEAD_SHA}~1" 2>/dev/null || true)
@@ -164,12 +168,13 @@ jobs:
     # After CI-CD passes on a master push, or on a same-repo PR carrying the `deploy-staging` label (only people with
     # write access can label). Prod never deploys from here.
     if: >-
-      always() && vars.AWS_PLAN_ROLE_ARN_STAGING != '' && (
+      !cancelled() && vars.AWS_PLAN_ROLE_ARN_STAGING != '' && (
         (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
          needs.changes.outputs.deploy == 'true' &&
          github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master') ||
         (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
          github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.action != 'ready_for_review' &&
          (github.event.action != 'labeled' || github.event.label.name == 'deploy-staging')))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -294,6 +299,18 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" -f state=success -f context=deploy/staging \
             -f description='Applied and published to staging' >/dev/null
 
+      # Staging now serves PR code, so the next master run must deploy even for a docs-only merge.
+      - name: Mark master as no longer on staging
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          master="$(gh api "repos/${GITHUB_REPOSITORY}/commits/master" --jq .sha)"
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${master}" -f state=failure -f context=deploy/staging \
+            -f description="Staging replaced by PR #${PR_NUMBER}" >/dev/null
+
   # Demo data for people trying staging: three badminton clubs, each with a completed, a live and an upcoming tournament
   # (scripts/seed/demo-api.ts, through the public API), then the multi-club Playwright checks (e2e/demo) against it.
   # Runs on a same-repo PR with the `seed-staging-demo` label. Signs in as the Cognito users of
@@ -307,6 +324,7 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'seed-staging-demo') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') &&
+      github.event.action != 'ready_for_review' &&
       (github.event.action != 'labeled' || github.event.label.name == 'seed-staging-demo')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
