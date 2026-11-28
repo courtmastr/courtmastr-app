@@ -62,9 +62,9 @@ test('five concurrent mobile scorers keep every point, including an undo, and co
 
     // Undo on the first phone reaches the API and leaves the others alone.
     const first = pages[0];
-    await first.locator('.score-card__undo').first().tap();
+    await first.getByTestId('undo-last-point').tap();
     await expect.poll(() => participantOneScore(first), { timeout: 10_000 }).toBe(0);
-    await expect(first.locator('.score-card__undo').first()).toBeDisabled();
+    await expect(first.getByTestId('undo-last-point')).toBeDisabled();
     await expect.poll(() => apiScore(scenario.tournamentId, scenario.matches[0].matchId), { timeout: 30_000 }).toEqual([0, 0]);
 
     // Everyone scores to game point (first to 3) at once; no point is lost.
@@ -75,9 +75,11 @@ test('five concurrent mobile scorers keep every point, including an undo, and co
 
     // Completing the only game completes the match with participant 1 as the winner.
     await Promise.all(pages.map(async (page) => {
-      const complete = page.getByRole('button', { name: 'Complete Game' });
+      // The only game decides the match: confirm it through the "End the match?" dialog (#279).
+      const complete = page.getByRole('button', { name: 'Confirm game and end match' });
       await expect(complete).toBeEnabled({ timeout: 15_000 });
       await complete.tap();
+      await page.getByRole('button', { name: 'End match' }).tap();
     }));
     for (const match of scenario.matches) {
       await expect.poll(async () => {
