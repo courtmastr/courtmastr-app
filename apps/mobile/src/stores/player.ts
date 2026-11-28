@@ -3,17 +3,21 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { api, call, isApiError, type Schema } from '../services/api';
 import {
-  checkedInRegistrations,
   deleteMyDevice,
   getMyNotificationPreferences,
   listMyMatches,
+  myEntries,
+  myRegistrations,
   putMyDevice,
+  redeemPlayerCode,
   selfCheckIn,
   toMyMatch,
   updateMyNotificationPreferences,
   type AlertType,
+  type MyEntry,
   type MyMatch,
   type NotificationPreferences,
+  type PlayerLinkResult,
 } from '../services/mobileEndpoints';
 import { APNS_SANDBOX, CLIENT_VERSION, platform } from '../services/config';
 import { groupByDay, nextMatch } from '../logic/myMatches';
@@ -24,9 +28,15 @@ import { enablePush, pushPermission } from '../native/push';
 type Notification = Schema<'Notification'>;
 
 const PUSH_ASKED_KEY = 'courtmastr.mobile.pushAsked';
+/** Tournaments whose entries Today lists before a schedule exists (newest registrations first). */
+const ENTRY_TOURNAMENT_LIMIT = 3;
 
 export const usePlayerStore = defineStore('player', () => {
   const matches = ref<MyMatch[]>([]);
+  /** The caller's entries (with names), so a player sees their entry before any match exists. */
+  const entries = ref<MyEntry[]>([]);
+  /** False until a load finishes; then true when the account has at least one linked entry. */
+  const loaded = ref(false);
   const notifications = ref<Notification[]>([]);
   const preferences = ref<NotificationPreferences>({ push: DEFAULT_PREFERENCES.push, types: { ...DEFAULT_PREFERENCES.types } });
   const loading = ref(false);
@@ -43,7 +53,7 @@ export const usePlayerStore = defineStore('player', () => {
     loadError.value = null;
     try {
       // Check-in state comes from the caller's registrations; a failure there only hides the check-in hint.
-      const checkedIn = checkedInRegistrations().catch((err: unknown) => {
+      const registrations = myRegistrations().catch((err: unknown) => {
         console.error('Error loading my registrations:', err);
         return null;
       });
@@ -55,14 +65,38 @@ export const usePlayerStore = defineStore('player', () => {
         if (!result.nextCursor) break;
         cursor = result.nextCursor;
       }
-      const ids = await checkedIn;
+      const regs = await registrations;
+      const ids = regs ? new Set(regs.filter((r) => r.isCheckedIn || r.status === 'checked_in').map((r) => r.id)) : null;
       matches.value = all.map((item) => toMyMatch(item, ids ? ids.has(item.registrationId) : undefined));
+      if (regs) await loadEntries(regs.filter((r) => r.status !== 'withdrawn' && r.status !== 'rejected').map((r) => r.tournamentId));
+      loaded.value = true;
     } catch (err) {
       console.error('Error loading my matches:', err);
       loadError.value = isApiError(err) ? err.userMessage : 'Could not load your matches.';
     } finally {
       loading.value = false;
     }
+  };
+
+  /** Entry cards for Today: names come from GET /me/check-in for the few most recent tournaments. */
+  const loadEntries = async (tournamentIds: string[]): Promise<void> => {
+    const distinct = [...new Set(tournamentIds)].slice(0, ENTRY_TOURNAMENT_LIMIT);
+    const lists = await Promise.all(
+      distinct.map((id) =>
+        myEntries(id).catch((err: unknown) => {
+          console.error('Error loading my entries:', err);
+          return [] as MyEntry[];
+        }),
+      ),
+    );
+    entries.value = lists.flat();
+  };
+
+  /** Links an organizer-entered player with the code from the desk, then reloads Today. */
+  const linkWithCode = async (code: string): Promise<PlayerLinkResult> => {
+    const result = await redeemPlayerCode(code);
+    await loadMatches();
+    return result;
   };
 
   const findMatch = (tournamentId: string, matchId: string): MyMatch | undefined =>
@@ -86,8 +120,8 @@ export const usePlayerStore = defineStore('player', () => {
     }
   };
 
-  /** "I am here": checks in the caller's own linked player(s) on the registration with the venue QR code. */
-  const checkIn = async (match: MyMatch, venueCode: string): Promise<void> => {
+  /** "I am here": checks in the caller's own linked player(s), with the venue QR code when one was scanned. */
+  const checkIn = async (match: MyMatch, venueCode?: string): Promise<void> => {
     const result = await selfCheckIn(match.tournamentId, match.registrationId, venueCode);
     matches.value = matches.value.map((m) => (m.registrationId === match.registrationId ? { ...m, checkedIn: result.checkedIn } : m));
   };
@@ -156,11 +190,15 @@ export const usePlayerStore = defineStore('player', () => {
       if (!(isApiError(err) && err.status === 404)) console.error('Error removing this device from alerts:', err);
     }
     matches.value = [];
+    entries.value = [];
+    loaded.value = false;
     notifications.value = [];
   };
 
   return {
     matches,
+    entries,
+    loaded,
     notifications,
     preferences,
     loading,
@@ -171,6 +209,7 @@ export const usePlayerStore = defineStore('player', () => {
     results,
     unread,
     loadMatches,
+    linkWithCode,
     findMatch,
     loadNotifications,
     markRead,

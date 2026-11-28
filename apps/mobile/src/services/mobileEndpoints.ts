@@ -1,5 +1,5 @@
 // The mobile endpoints of api/openapi.yaml (listMyMatches, putMyDevice, deleteMyDevice, notification preferences,
-// selfCheckIn, resolveAppLink), called through the typed client and mapped to the flat view models the screens
+// selfCheckIn, resolveAppLink, getMyCheckIn, redeemPlayerCode), called through the typed client and mapped to the flat view models the screens
 // use. The mapping lives here so the screens do not depend on the wire shape.
 import { api, call, type Schema } from './api';
 
@@ -64,11 +64,44 @@ export const toMyMatch = (item: ApiMyMatch, checkedIn?: boolean): MyMatch => {
 export const listMyMatches = async (status: 'upcoming' | 'live' | 'completed' | 'all' = 'all', cursor?: string): Promise<{ items: ApiMyMatch[]; nextCursor?: string | null }> =>
   call(api.GET('/me/matches', { params: { query: { status, cursor, limit: 100 } } }));
 
+/** The caller's registrations (roster entries linked to the account), newest first. */
+export const myRegistrations = async (): Promise<Schema<'Registration'>[]> =>
+  (await call(api.GET('/me/registrations', { params: { query: { limit: 100 } } }))).items;
+
 /** Registrations of the caller that are checked in, by registration id. */
 export const checkedInRegistrations = async (): Promise<Set<string>> => {
-  const page = await call(api.GET('/me/registrations', { params: { query: { limit: 100 } } }));
-  return new Set(page.items.filter((r) => r.isCheckedIn || r.status === 'checked_in').map((r) => r.id));
+  const items = await myRegistrations();
+  return new Set(items.filter((r) => r.isCheckedIn || r.status === 'checked_in').map((r) => r.id));
 };
+
+/** One entry of the caller, shown on Today before any match is scheduled. */
+export interface MyEntry {
+  readonly tournamentId: string;
+  readonly tournamentName: string;
+  readonly registrationId: string;
+  readonly categoryName: string;
+  readonly partnerName: string | null;
+  readonly checkedIn: boolean;
+}
+
+/** The caller's entries in one tournament, with names (GET /me/check-in). */
+export const myEntries = async (tournamentId: string): Promise<MyEntry[]> => {
+  const result = await call(api.GET('/me/check-in', { params: { query: { tournamentId } } }));
+  if (!Array.isArray(result.entries)) return [];
+  return result.entries.map((e) => ({
+    tournamentId,
+    tournamentName: result.tournament.name,
+    registrationId: e.registrationId,
+    categoryName: e.categoryName,
+    partnerName: e.partnerName,
+    checkedIn: e.checkedIn,
+  }));
+};
+
+export type PlayerLinkResult = Schema<'PlayerLinkResult'>;
+
+/** Links the roster entry a player code names to the caller (404 PLAYER_CODE_NOT_FOUND, 409 PLAYER_ALREADY_LINKED). */
+export const redeemPlayerCode = (code: string): Promise<PlayerLinkResult> => call(api.POST('/me/player-links', { body: { code } }));
 
 export type DevicePlatform = Schema<'DevicePlatform'>;
 export type DeviceRegistration = Schema<'DeviceRegistration'>;
@@ -101,9 +134,9 @@ export const updateMyNotificationPreferences = async (patch: { push?: boolean; t
 
 export type SelfCheckInResult = Schema<'SelfCheckInResult'>;
 
-/** Checks in the caller's own linked player(s) on a registration with the venue QR code. */
-export const selfCheckIn = (tournamentId: string, registrationId: string, venueCode: string): Promise<SelfCheckInResult> =>
-  call(api.POST('/tournaments/{tournamentId}/registrations/{registrationId}/self-check-in', { params: { path: { tournamentId, registrationId } }, body: { venueCode } }));
+/** Checks in the caller's own linked player(s) on a registration, with the venue QR code when one was scanned. */
+export const selfCheckIn = (tournamentId: string, registrationId: string, venueCode?: string): Promise<SelfCheckInResult> =>
+  call(api.POST('/tournaments/{tournamentId}/registrations/{registrationId}/self-check-in', { params: { path: { tournamentId, registrationId } }, body: venueCode ? { venueCode } : {} }));
 
 export type AppLinkTarget = Schema<'PublicAppLink'>;
 

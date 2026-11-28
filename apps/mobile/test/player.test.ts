@@ -68,6 +68,41 @@ describe('player store', () => {
     expect(player.matches[0].checkedIn).toBe(true);
   });
 
+  it('lists entries before any match exists, and links with a player code', async () => {
+    const { player, calls } = await setup((m, path) => {
+      if (path.startsWith('/v1/me/registrations')) return json(200, { items: [{ id: 'r9', tournamentId: 't9', status: 'approved' }], nextCursor: null });
+      if (path.startsWith('/v1/me/check-in')) {
+        return json(200, {
+          tournament: { id: 't9', name: 'Summit Grand Prix', slug: 'summit' },
+          selfCheckInEnabled: true,
+          dateKey: '2026-11-28',
+          entries: [{ registrationId: 'r9', categoryId: 'c9', categoryName: 'Mixed Doubles', partnerName: 'Daniel Okafor', status: 'approved', checkInOpen: false, checkedIn: false, checkedInAt: null, bibNumber: null }],
+        });
+      }
+      if (m === 'POST' && path === '/v1/me/player-links') return json(200, { tournamentId: 't9', playerId: 'p9', tournamentName: 'Summit Grand Prix', playerName: 'Liam Novak' });
+      return json(200, { items: [], nextCursor: null });
+    });
+    await player.loadMatches();
+    expect(player.loaded).toBe(true);
+    expect(player.matches).toHaveLength(0);
+    expect(player.entries).toEqual([{ tournamentId: 't9', tournamentName: 'Summit Grand Prix', registrationId: 'r9', categoryName: 'Mixed Doubles', partnerName: 'Daniel Okafor', checkedIn: false }]);
+
+    const linked = await player.linkWithCode('ABCD-EFGH');
+    expect(linked.playerName).toBe('Liam Novak');
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ code: 'ABCD-EFGH' });
+  });
+
+  it('self checks in without a venue code', async () => {
+    const { player, calls } = await setup((m, path) => {
+      if (path.startsWith('/v1/me/registrations')) return registrations(false);
+      if (m === 'GET') return json(200, { items: [wire('m1', 'ready')], nextCursor: null });
+      return json(200, { registrationId: 'r1', checkedIn: true });
+    });
+    await player.loadMatches();
+    await player.checkIn(player.matches[0]);
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({});
+  });
+
   it('reverts an alert toggle the server refused', async () => {
     const { player } = await setup(() => json(500, { status: 500, title: 'Server error' }));
     await expect(player.setPreference('match_next_up', false)).rejects.toBeTruthy();

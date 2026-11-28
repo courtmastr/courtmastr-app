@@ -109,11 +109,15 @@ export const useSessionStore = defineStore('session', () => {
 
   const devPersonas = async (): Promise<readonly { email: string; label: string }[]> => (await getAuthProvider()).personas;
 
-  /** Exchanges a scorekeeper PIN for a tournament session (POST /public/volunteer-sessions). */
-  const enterPin = async (tournamentId: string, pin: string): Promise<PinSession> => {
+  /**
+   * Exchanges a scorekeeper PIN for a tournament session (POST /public/volunteer-sessions). `tournament` may be the ID,
+   * the 6-character join code or the slug; the session is kept under the ID the server resolved.
+   */
+  const enterPin = async (tournament: string, pin: string): Promise<PinSession> => {
     const issued = await call(
-      api.POST('/public/volunteer-sessions', { body: { tournamentId, role: 'scorekeeper', pin, mode: 'staff', deviceLabel: 'CourtMastr app' } }),
+      api.POST('/public/volunteer-sessions', { body: { tournamentId: tournament, role: 'scorekeeper', pin, mode: 'staff', deviceLabel: 'CourtMastr app' } }),
     );
+    const tournamentId = issued.tournamentId;
     const info = await call(api.GET('/volunteer-sessions/current', { headers: bearer(issued.sessionToken) })).catch(() => null);
     const session: PinSession = {
       tournamentId,
