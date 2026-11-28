@@ -5023,6 +5023,8 @@ export interface components {
         };
         PlayerStanding: {
             rank: number;
+            /** @description Set when the row is level with another row of its table on every tie-break (wins, head-to-head among the tied, game and point difference); the rank they share, shown as "=1". */
+            sharedRank?: number;
             name: string;
             /** @description Match points. */
             mp: number;
@@ -5039,6 +5041,8 @@ export interface components {
         /** @description A PlayerStanding row plus the registration it belongs to. Flat and closed rather than an allOf over the closed PlayerStanding (CP-123). */
         CategoryStanding: {
             rank: number;
+            /** @description Set when the row is level with another row of its table on every tie-break (wins, head-to-head among the tied, game and point difference); the rank they share, shown as "=1". */
+            sharedRank?: number;
             name: string;
             /** @description Match points. */
             mp: number;
@@ -5084,6 +5088,13 @@ export interface components {
             round?: string;
             /** @constant */
             isTbd?: true;
+            /** @description Bracket rounds only. The match number inside its round (1-based), so the public bracket can name an empty slot ("Winner of QF2"). */
+            matchNumber?: number;
+            /**
+             * @description Bracket rounds only. A BYE; the present side advances without playing and the other side is empty.
+             * @constant
+             */
+            bye?: true;
         };
         PoolSnapshot: {
             label: string;

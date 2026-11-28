@@ -325,23 +325,36 @@ export const scopesOf = (index: ProjectionIndex): Scope[] => {
   return [...seen.values()];
 };
 
-const scopeMatches = (index: ProjectionIndex, scope: Scope): MatchStateRecord[] =>
-  visibleMatches(index.source).filter((ms) => ms.categoryId === scope.category.id && (ms.levelId ?? null) === scope.levelId).sort(byPlay);
+const inScope = (scope: Scope) => (ms: MatchStateRecord): boolean => ms.categoryId === scope.category.id && (ms.levelId ?? null) === scope.levelId;
+
+const scopeMatches = (index: ProjectionIndex, scope: Scope): MatchStateRecord[] => visibleMatches(index.source).filter(inScope(scope)).sort(byPlay);
+
+/** A BYE that moved a player on (the other side is empty): the public bracket shows it as "Bye" (#284). */
+const isAdvancingBye = (ms: MatchStateRecord): boolean => ms.bye === true && ms.status === 'walkover' && Boolean(ms.participant1Id ?? ms.participant2Id);
+
+/** A bracket box: the match with its number in the round, and a BYE without its walkover score line. */
+const toBracketSnapshot = (index: ProjectionIndex, ms: MatchStateRecord): MatchSnapshot => {
+  const match = toMatchSnapshot(toPublicMatch(index, ms));
+  if (!ms.bye) return { ...match, matchNumber: ms.matchNumber };
+  const { score: _walkover, ...rest } = match;
+  return { ...rest, matchNumber: ms.matchNumber, bye: true };
+};
 
 export const toPublicBracket = (index: ProjectionIndex, scope: Scope): Schema<'PublicBracket'> => {
   const matches = scopeMatches(index, scope);
   const pools = new Map<string, MatchSnapshot[]>();
   const rounds = new Map<string, { bracket: MatchStateRecord['bracket']; round: number; matches: MatchSnapshot[] }>();
   for (const ms of matches) {
-    const snapshot = toMatchSnapshot(toPublicMatch(index, ms));
-    if (isPoolMatch(scope.category, ms)) {
-      const label = index.poolLabels.get(`${ms.scope}|${ms.groupId}`) ?? 'Pool';
-      pools.set(label, [...(pools.get(label) ?? []), snapshot]);
-    } else {
-      const label = roundLabel(ms);
-      const entry = rounds.get(label) ?? { bracket: ms.bracket, round: ms.round, matches: [] };
-      rounds.set(label, { ...entry, round: Math.min(entry.round, ms.round), matches: [...entry.matches, snapshot] });
-    }
+    if (!isPoolMatch(scope.category, ms)) continue;
+    const label = index.poolLabels.get(`${ms.scope}|${ms.groupId}`) ?? 'Pool';
+    pools.set(label, [...(pools.get(label) ?? []), toMatchSnapshot(toPublicMatch(index, ms))]);
+  }
+  // Knockout rounds also hold the BYEs that moved a player on, so every round keeps its full size and slot order.
+  const knockout = index.source.matches.filter((ms) => inScope(scope)(ms) && (ms.bye ? isAdvancingBye(ms) : ms.status !== 'cancelled'));
+  for (const ms of knockout.filter((m) => !isPoolMatch(scope.category, m)).sort(byPlay)) {
+    const label = roundLabel(ms);
+    const entry = rounds.get(label) ?? { bracket: ms.bracket, round: ms.round, matches: [] };
+    rounds.set(label, { ...entry, round: Math.min(entry.round, ms.round), matches: [...entry.matches, toBracketSnapshot(index, ms)] });
   }
   // Explicit order (#122): winners, then losers, then finals, then round number; never the match sort's interleaving.
   const orderedRounds = [...rounds.entries()].sort(
@@ -371,6 +384,7 @@ export const toPlayerStandings = (index: ProjectionIndex, scope: Scope): Schema<
     players: index.players,
   }).rows.map((r) => ({
     rank: r.rank,
+    ...(r.sharedRank !== undefined ? { sharedRank: r.sharedRank } : {}),
     name: r.name,
     mp: r.mp,
     wins: r.wins,

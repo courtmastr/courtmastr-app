@@ -9,22 +9,16 @@ export interface RankedRow {
   readonly shared: boolean;
 }
 
-/** Rows level on every criterion the ranking uses (match points, wins, game and point difference, games won). */
-const levelKey = (r: PlayerStanding): string => [r.mp, r.wins, r.setWins - r.setLosses, r.pointsDiff, r.setWins].join('|');
-
-/** The rows of one table in snapshot order, with "=" on ranks shared by rows level on every tie-break. */
-export const rankRows = (rows: readonly PlayerStanding[]): RankedRow[] => {
-  const counts = new Map<string, number>();
-  for (const r of rows) counts.set(levelKey(r), (counts.get(levelKey(r)) ?? 0) + 1);
-  const firstRank = new Map<string, number>();
-  return rows.map((row) => {
-    const key = levelKey(row);
-    const shared = (counts.get(key) ?? 0) > 1;
-    if (!firstRank.has(key)) firstRank.set(key, row.rank);
-    const rank = shared ? (firstRank.get(key) ?? row.rank) : row.rank;
-    return { row, rankLabel: shared ? `=${rank}` : String(rank), shared };
+/**
+ * The rows of one table in snapshot order, with "=" on ranks shared by rows level on every tie-break. The server marks
+ * those rows (`sharedRank`, from the pool-table order: wins, head-to-head among the tied, game and point difference),
+ * so rows that head-to-head separates never show "=" even when their columns are equal.
+ */
+export const rankRows = (rows: readonly PlayerStanding[]): RankedRow[] =>
+  rows.map((row) => {
+    const shared = row.sharedRank !== undefined;
+    return { row, rankLabel: shared ? `=${row.sharedRank}` : String(row.rank), shared };
   });
-};
 
 /** True when some row of the table is level with another on every tie-break (shows the "=" footnote). */
 export const hasSharedRank = (rows: readonly RankedRow[]): boolean => rows.some((r) => r.shared);

@@ -157,9 +157,20 @@ export const sideName = (name: string | undefined | null): string => (isPlacehol
 export const matchStatusLabel = (status: MatchSnapshot['status']): string =>
   status === 'in_progress' ? 'Live' : status === 'completed' ? 'Final' : 'Upcoming';
 
-/** "{A} versus {B}, {status}, {score}" for a match card or bracket box (design review item 7). */
-export const matchAriaLabel = (m: Pick<MatchSnapshot, 'player1' | 'player2' | 'status' | 'score'>): string => {
-  const parts = [`${sideName(m.player1)} versus ${sideName(m.player2)}`, matchStatusLabel(m.status)];
+/**
+ * "{A} versus {B}, {status}, {score}" for a match card or bracket box (design review item 7). `slotLabels` name the
+ * sides whose player is not known yet ("Winner of QF2", item 8); a BYE reads "{A} versus Bye".
+ */
+export const matchAriaLabel = (
+  m: Pick<MatchSnapshot, 'player1' | 'player2' | 'status' | 'score' | 'bye'>,
+  slotLabels: Partial<Record<1 | 2, string>> = {},
+): string => {
+  const name = (side: 1 | 2): string => {
+    const raw = side === 1 ? m.player1 : m.player2;
+    return isPlaceholderName(raw) ? (slotLabels[side] ?? sideName(raw)) : sideName(raw);
+  };
+  if (m.bye) return `${name(1)} versus ${name(2)}`;
+  const parts = [`${name(1)} versus ${name(2)}`, matchStatusLabel(m.status)];
   if (m.score) parts.push(m.score);
   return parts.join(', ');
 };

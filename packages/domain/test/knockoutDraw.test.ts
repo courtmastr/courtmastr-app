@@ -146,6 +146,22 @@ describe('unbreakable qualifier ties (PD-3)', () => {
     expect(findUnbreakableQualifierTies(two, [win('x2', 'x3')], 2)).toEqual([]);
   });
 
+  it('#285: head-to-head separates a pool tie at the cut, but never ranks teams of different pools', () => {
+    const level = [
+      participant('e1', 'E', 1, { globalRank: 1 }),
+      participant('f1', 'F', 1, { globalRank: 2 }),
+      participant('e2', 'E', 2, { globalRank: 3 }),
+      participant('f2', 'F', 2, { globalRank: 4 }),
+    ];
+    const played = [win('e1', 'e2'), win('f1', 'f2')];
+    // Per pool: e1 beat e2 and f1 beat f2, so no pool tie.
+    expect(findQualifierCutTies(level, played, 'top_n_per_pool', 1)).toEqual([]);
+    // Global: all four are level on every statistic and never all met, so the organizer decides (R-03).
+    expect(findQualifierCutTies(level, played, 'global_top_n', 2)).toEqual([
+      { poolId: CUT_TIE_ID, poolLabel: 'Last qualifying places', places: 2, registrationIds: ['e1', 'f1', 'e2', 'f2'] },
+    ]);
+  });
+
   it('validates and applies a resolution, and the chosen teams take the tied places in the draw', () => {
     const [tie] = findUnbreakableQualifierTies(pools, matches, 2);
     expect(tieResolutionProblem(tie, undefined)).toContain('Choose who advances');

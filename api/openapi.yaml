@@ -15653,6 +15653,9 @@ components:
       properties:
         rank:
           type: integer
+        sharedRank:
+          type: integer
+          description: Set when the row is level with another row of its table on every tie-break (wins, head-to-head among the tied, game and point difference); the rank they share, shown as "=1".
         name:
           type: string
         mp:
@@ -15695,6 +15698,9 @@ components:
       properties:
         rank:
           type: integer
+        sharedRank:
+          type: integer
+          description: Set when the row is level with another row of its table on every tie-break (wins, head-to-head among the tied, game and point difference); the rank they share, shown as "=1".
         name:
           type: string
         mp:
@@ -15802,6 +15808,14 @@ components:
         isTbd:
           type: boolean
           const: true
+        matchNumber:
+          type: integer
+          minimum: 1
+          description: Bracket rounds only. The match number inside its round (1-based), so the public bracket can name an empty slot ("Winner of QF2").
+        bye:
+          type: boolean
+          const: true
+          description: Bracket rounds only. A BYE; the present side advances without playing and the other side is empty.
       additionalProperties: false
     PoolSnapshot:
       type: object

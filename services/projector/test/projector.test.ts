@@ -216,6 +216,22 @@ describe('public bracket order (#122)', () => {
     expect(roundLabels(b)).toEqual(['Round 1', 'Round 2', 'Round 3']);
   });
 
+  it('#284: a draw with byes keeps every slot: BYEs are marked, every box has its match number', async () => {
+    const ws = await workspace(h, owner, tournamentId, 6, { category: { format: 'single_elimination' } });
+    await generate(h, owner, ws);
+    const b = await publicBracket(ws.categoryId);
+    const rounds = b.bracket?.rounds ?? [];
+    expect(rounds.map((r) => r.matches.length)).toEqual([4, 2, 1]);
+    for (const r of rounds) expect(r.matches.map((m) => m.matchNumber)).toEqual(r.matches.map((_, i) => i + 1));
+    const byes = rounds[0].matches.filter((m) => m.bye);
+    expect(byes).toHaveLength(2);
+    for (const m of byes) {
+      expect([m.player1, m.player2].filter((p) => p === 'TBD')).toHaveLength(1);
+      expect(m.score).toBeUndefined();
+      expect(m.winnerId).toBeDefined();
+    }
+  });
+
   it('double elimination: winners rounds, then losers rounds, then the grand final', async () => {
     const ws = await workspace(h, owner, tournamentId, 8, { category: { format: 'double_elimination' } });
     await generate(h, owner, ws);

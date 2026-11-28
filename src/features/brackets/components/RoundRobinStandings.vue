@@ -284,7 +284,7 @@ watch(
           <template #header.gameDifference="{ column }">
             <v-tooltip
               location="top"
-              text="Game Difference: Games Won minus Games Lost. BWF Tiebreaker #2 (Art. 16.2.3)"
+              text="Game Difference: Games Won minus Games Lost. BWF Tiebreaker #3 (Art. 16.2.3)"
             >
               <template #activator="{ props: tp }">
                 <span
@@ -297,7 +297,7 @@ watch(
           <template #header.pointDifference="{ column }">
             <v-tooltip
               location="top"
-              text="Point Difference: Points For minus Points Against. BWF Tiebreaker #3. Walkovers count as 0-0."
+              text="Point Difference: Points For minus Points Against. BWF Tiebreaker #4. Walkovers count as 0-0."
             >
               <template #activator="{ props: tp }">
                 <span
@@ -405,25 +405,31 @@ watch(
                     dot-color="primary"
                     size="x-small"
                   >
-                    <span class="text-body-2"><strong>1.</strong> Match Points (MP)</span>
+                    <span class="text-body-2"><strong>1.</strong> Match wins (MP)</span>
                   </v-timeline-item>
                   <v-timeline-item
                     dot-color="primary"
                     size="x-small"
                   >
-                    <span class="text-body-2"><strong>2.</strong> Game Difference (GD)</span>
+                    <span class="text-body-2"><strong>2.</strong> Head-to-head among the tied</span>
                   </v-timeline-item>
                   <v-timeline-item
                     dot-color="primary"
                     size="x-small"
                   >
-                    <span class="text-body-2"><strong>3.</strong> Point Difference (PD)</span>
+                    <span class="text-body-2"><strong>3.</strong> Game Difference (GD)</span>
+                  </v-timeline-item>
+                  <v-timeline-item
+                    dot-color="primary"
+                    size="x-small"
+                  >
+                    <span class="text-body-2"><strong>4.</strong> Point Difference (PD)</span>
                   </v-timeline-item>
                   <v-timeline-item
                     dot-color="grey"
                     size="x-small"
                   >
-                    <span class="text-body-2"><strong>4.</strong> Equal standing awarded</span>
+                    <span class="text-body-2"><strong>5.</strong> Equal standing awarded</span>
                   </v-timeline-item>
                 </v-timeline>
               </v-col>
