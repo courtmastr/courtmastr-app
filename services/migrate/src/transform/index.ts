@@ -64,7 +64,7 @@ export const transform = (snapshot: Snapshot, options: TransformOptions): Transf
 
   const userIds = transformUsers(index, snapshot.auth, state);
   const orgIds = transformOrgs(index, userIds, state);
-  transformGlobalPlayers(index, userIds, state);
+  transformGlobalPlayers(index, userIds, snapshot.auth, state);
   const tournaments: TournamentSummary[] = [];
   for (const t of [...index.tournaments.values()].sort((a, b) => a.id.localeCompare(b.id))) {
     const summary = transformTournament(t, index, userIds, orgIds, state);

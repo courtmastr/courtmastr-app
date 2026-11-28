@@ -7367,3 +7367,38 @@ for f in $(git grep -l "show-expand" -- 'src/*.vue'); do grep -q "item.data-tabl
 # Toggle/icon buttons whose only text is hidden on phones (check each has an aria-label)
 git grep -n -B4 'class="hidden-sm-and-down"' -- 'src/*.vue' | grep "<v-btn"
 ```
+
+---
+
+### CP-165: A Migration Re-Proves Every Ownership Link It Copies From a System Whose Writes Were Not Trusted
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Security re-check M1 (issues #111, #134): legacy Firestore rules let any signed-in user create `players/{id}` with any `email`, their own `userId` and `isVerified: true`. The ETL copied `userId`, `isVerified` and the `UserPlayerLink` as they were, and the duplicate-email merge preferred the doc that had a `userId`. A forged doc would have carried a victim's email claim and player link into AWS. |
+| **Severity** | High (account takeover of a player identity through migrated data) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Trusts a field that any legacy client could write.
+const userId = isValidId(data.userId) ? data.userId : undefined;
+const record = { userId: userId ?? null, isVerified: data.isVerified === true };
+group.sort((a, b) => Number(Boolean(b.userId)) - Number(Boolean(a.userId)));
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Keep the link only when the identity provider proves the user owns the player's email.
+const link = trustedLink(legacyUserId, normalizedEmail, accounts); // verified account email, or a Google identity
+if (legacyUserId && link.reason) untrustedLinks(state).push({ playerId: id, userId: legacyUserId, reason: link.reason });
+const record = { userId: link.userId ?? null, isVerified: data.isVerified === true && link.userId !== undefined };
+```
+
+**Rule:** In `services/migrate`, a field that grants access (a user link, a role, a membership, a verified flag) is copied only when a source the legacy client could not write confirms it: Firebase Auth, the owner-approved list, or server-only data. Otherwise import the record without the grant and list it in the report. Tie-breaks between duplicates must not prefer an unproven grant. Each such rule has a test with a forged document.
+
+**Detection:**
+```bash
+# Access-granting legacy fields read straight from document data in the ETL (review each hit)
+git grep -nE "data\.(userId|isVerified|role|organizerIds|adminIds)\b" -- services/migrate/src/transform
+```

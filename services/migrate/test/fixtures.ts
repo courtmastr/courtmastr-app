@@ -228,7 +228,8 @@ export const fixtureAuth = (): AuthAccount[] => [
   { localId: 'uAdmin', email: 'ada.admin@example.test', emailVerified: true, displayName: 'Ada Admin', providerUserInfo: [{ providerId: 'password', email: 'ada.admin@example.test' }] },
   { localId: 'uOrganizer', email: 'olly@example.test', emailVerified: true, providerUserInfo: [{ providerId: 'google.com', email: 'olly@example.test' }] },
   { localId: 'uScorer', email: 'sam@example.test', providerUserInfo: [{ providerId: 'password' }, { providerId: 'google.com' }] },
-  { localId: 'uPlayer', email: 'pat@example.test', disabled: true, providerUserInfo: [{ providerId: 'password' }] },
+  // Owns ann@example.test with a verified email: the link of players/gp1 is trusted (SEC-10).
+  { localId: 'uPlayer', email: 'ann@example.test', emailVerified: true, disabled: true, providerUserInfo: [{ providerId: 'password' }] },
   { localId: 'uDupA', email: 'dup@example.test', providerUserInfo: [{ providerId: 'google.com' }] },
   { localId: 'uDupB', email: 'DUP@example.test', providerUserInfo: [{ providerId: 'password' }] },
   { localId: 'uPhone', phoneNumber: '+15550000009', providerUserInfo: [{ providerId: 'phone' }] },
