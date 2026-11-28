@@ -129,7 +129,7 @@ jobs:
     needs: [detect-changes]
     if: needs.detect-changes.outputs.should_ci == 'true' && needs.detect-changes.outputs.ci_mode == 'full'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       dynamodb-local:
         image: amazon/dynamodb-local:2.5.4
