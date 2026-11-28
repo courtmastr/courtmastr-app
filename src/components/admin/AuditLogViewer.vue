@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { useAuditStore } from '@/stores/audit';
+import { useAuditStore, type AuditRecord } from '@/stores/audit';
 import FilterBar from '@/components/common/FilterBar.vue';
 
 interface Props {
@@ -133,6 +133,27 @@ function getActionIcon(action: string): string {
   if (action.includes('registration')) return 'mdi-account-check-outline';
   if (action.includes('bracket')) return 'mdi-sitemap';
   return 'mdi-history';
+}
+
+interface GameLine {
+  score1?: unknown;
+  score2?: unknown;
+}
+
+/**
+ * The score before or after a correction (R-07). The server records the games in the entry's metadata
+ * (`metadata.before.scores`, `metadata.after.scores`); a display string in before/after wins when one is there.
+ */
+function correctionScore(item: AuditRecord, which: 'before' | 'after'): string {
+  const values = which === 'before' ? item.previousValues : item.newValues;
+  if (typeof values?.score === 'string' && values.score) return values.score;
+  const snapshot = item.details?.[which] as { scores?: GameLine[] } | undefined;
+  const games = Array.isArray(snapshot?.scores) ? snapshot.scores : [];
+  const line = games
+    .filter((g) => typeof g.score1 === 'number' && typeof g.score2 === 'number' && (g.score1 > 0 || g.score2 > 0))
+    .map((g) => `${g.score1}-${g.score2}`)
+    .join(', ');
+  return line || 'no score';
 }
 
 function formatAction(action: string): string {
@@ -332,8 +353,8 @@ onUnmounted(() => {
                     </v-chip>
                   </div>
                   <div class="text-caption mt-1 text-medium-emphasis">
-                    Changed from <span class="text-decoration-line-through">{{ item.previousValues?.score }}</span> 
-                    to <span class="font-weight-bold text-success">{{ item.newValues?.score }}</span>
+                    Changed from <span class="text-decoration-line-through">{{ correctionScore(item, 'before') }}</span>
+                    to <span class="font-weight-bold text-success">{{ correctionScore(item, 'after') }}</span>
                   </div>
                 </template>
                 <template v-else>
