@@ -109,7 +109,7 @@
     },
     {
       "id": "public-views.publish-level-schedule",
-      "title": "publishes a level schedule from Categories and clears the draft state on the public schedule",
+      "title": "publishes a level schedule from Categories and shows it on the public schedule",
       "workflow": "publish",
       "feature": "public schedule",
       "risk": "critical",
@@ -117,12 +117,12 @@
       "automation_status": "active",
       "required_for_release": true,
       "test_file": "e2e/p0-public-views.spec.ts",
-      "test_name_pattern": "publishes a level schedule from Categories and clears the draft state on the public schedule",
+      "test_name_pattern": "publishes a level schedule from Categories and shows it on the public schedule",
       "notes": "Covers the publish flow and the resulting public schedule state."
     },
     {
       "id": "public-views.schedule-shell.loads",
-      "title": "loads public schedule page",
+      "title": "legacy public schedule link opens the Schedule tab of the public page",
       "workflow": "public-views",
       "feature": "public schedule shell",
       "risk": "medium",
@@ -130,8 +130,8 @@
       "automation_status": "active",
       "required_for_release": false,
       "test_file": "e2e/p0-public-views.spec.ts",
-      "test_name_pattern": "loads public schedule page",
-      "notes": "Confirms the public schedule route initializes without relying on organizer-only state."
+      "test_name_pattern": "legacy public schedule link opens the Schedule tab of the public page",
+      "notes": "Confirms the legacy public schedule route redirects to the public page Schedule tab (PD-5) without organizer-only state."
     },
     {
       "id": "tournament-lifecycle.pool-to-elimination.completed-journey",
