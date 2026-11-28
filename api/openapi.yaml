@@ -9021,13 +9021,13 @@ paths:
         - public
       x-courtmastr-cache:
         cdn: cloudfront
-        maxAgeSeconds: 60
+        maxAgeSeconds: 30
         staleWhileRevalidateSeconds: 300
         origin: s3-readmodel
         objectKey: public/t/{slug}/snapshot.json
         varyBy:
         - path
-        notes: Written only by the projector Lambda when an organizer publishes (SEC-11). No Lambda or DynamoDB call on read.
+        notes: Written only by the projector Lambda (SEC-11), rebuilt on every change of a public tournament (scores, results, courts, schedule publish, state) and on an organizer's "Update now". No Lambda or DynamoDB call on read.
       parameters:
       - $ref: '#/components/parameters/Slug'
       - $ref: '#/components/parameters/IfNoneMatch'
@@ -15637,6 +15637,12 @@ components:
           - string
           - 'null'
           format: date-time
+        registrationDeadline:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: When entries close, if the organizer set a deadline.
       additionalProperties: false
     PublicTournamentSummary:
       type: object

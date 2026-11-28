@@ -176,6 +176,7 @@ export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTourna
         status: c.status,
       })),
     lastPublishedAt: t.publicSnapshot?.pushedAt ? isoDateTime(t.publicSnapshot.pushedAt) : null,
+    registrationDeadline: t.registrationDeadline ? isoDateTime(t.registrationDeadline) : null,
   };
 };
 
@@ -424,9 +425,10 @@ export const toChampions = (index: ProjectionIndex): Schema<'PublicChampions'> =
   };
 };
 
-// ------------------------------------------------------------------ snapshot (the explicit "push to public")
+// ------------------------------------------------------------------ snapshot (rebuilt on every change, #282)
 
-export const toSnapshot = (index: ProjectionIndex): Schema<'TournamentSnapshot'> => {
+/** `builtAt` is when this rebuild ran: the public page's "Updated" time is when the snapshot last changed. */
+export const toSnapshot = (index: ProjectionIndex, builtAt: string): Schema<'TournamentSnapshot'> => {
   const t = index.source.tournament;
   const logoUrl = isUri(t.tournamentLogo?.url) ? t.tournamentLogo?.url : undefined;
   return {
@@ -439,7 +441,7 @@ export const toSnapshot = (index: ProjectionIndex): Schema<'TournamentSnapshot'>
       endDate: t.endDate,
       ...optional('location', t.location),
       ...optional('logoUrl', logoUrl),
-      pushedAt: t.publicSnapshot?.pushedAt ?? t.updatedAt,
+      pushedAt: builtAt,
     },
     categories: [...index.source.categories]
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name))

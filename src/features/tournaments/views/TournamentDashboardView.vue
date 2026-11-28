@@ -771,6 +771,7 @@ function handleBackupExport() {
         :categories="categories"
         :slug="tournament.slug"
         :last-pushed-at="publicPageLastPushedAt"
+        :status="tournament.status"
       />
     </div>
 

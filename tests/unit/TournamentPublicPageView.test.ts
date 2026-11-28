@@ -7,14 +7,18 @@ import type { PublicTournamentSnapshot } from '@/services/publicReadModels';
 
 const runtime = vi.hoisted(() => ({
   routerPush: vi.fn(),
+  routerReplace: vi.fn(),
+  query: {} as Record<string, string>,
 }));
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { slug: 'tnf' },
+    query: runtime.query,
   }),
   useRouter: () => ({
     push: runtime.routerPush,
+    replace: runtime.routerReplace,
   }),
 }));
 
@@ -37,6 +41,19 @@ vi.mock('gsap', () => ({
 }));
 
 vi.mock('@/services/publicReadModels', async () => (await import('@tests/fixtures/publicReadModels')).publicReadModelsModule);
+
+const stubs = {
+  PublicPageHeader: true,
+  CategorySelector: true,
+  ScheduleTab: true,
+  PoolsTab: true,
+  StandingsTab: true,
+  BracketTab: true,
+  AddToHomeScreen: true,
+  Transition: false,
+  'v-icon': true,
+  'v-progress-circular': true,
+};
 
 describe('TournamentPublicPageView', () => {
   beforeEach(() => {
@@ -64,25 +81,12 @@ describe('TournamentPublicPageView', () => {
       ],
     } satisfies PublicTournamentSnapshot;
     runtime.routerPush.mockReset();
+    runtime.routerReplace.mockReset();
+    runtime.query = {};
   });
 
-  it('routes the snapshot bracket tab to the public live bracket page', async () => {
-    const wrapper = shallowMount(TournamentPublicPageView, {
-      global: {
-        stubs: {
-          PublicPageHeader: true,
-          CategorySelector: true,
-          ScheduleTab: true,
-          PoolsTab: true,
-          StandingsTab: true,
-          BracketTab: true,
-          AddToHomeScreen: true,
-          Transition: false,
-          'v-icon': true,
-          'v-progress-circular': true,
-        },
-      },
-    });
+  it('renders the Bracket tab inside the public page and puts the tab in the URL (#284)', async () => {
+    const wrapper = shallowMount(TournamentPublicPageView, { global: { stubs } });
 
     await flushPromises();
 
@@ -92,13 +96,35 @@ describe('TournamentPublicPageView', () => {
     };
 
     vm.switchTab(3);
+    await flushPromises();
 
-    expect(runtime.routerPush).toHaveBeenCalledWith({
-      name: 'public-bracket',
-      params: { tournamentId: 'tnf' },
-      query: { category: 'cat-1' },
-    });
-    expect(vm.activeTab).toBe(0);
+    expect(runtime.routerPush).not.toHaveBeenCalled();
+    expect(runtime.routerReplace).toHaveBeenCalledWith({ query: { tab: 'bracket', category: 'cat-1' } });
+    expect(vm.activeTab).toBe(3);
+    wrapper.unmount();
+  });
+
+  it('opens on the tab and division a shared link names', async () => {
+    runtime.query = { tab: 'bracket', category: 'cat-1' };
+    const wrapper = shallowMount(TournamentPublicPageView, { global: { stubs } });
+
+    await flushPromises();
+
+    expect((wrapper.vm as unknown as { activeTab: number }).activeTab).toBe(3);
+    // The bracket renders in place, under the same header and tabs.
+    expect(wrapper.find('bracket-tab-stub').exists()).toBe(true);
+    expect(wrapper.find('public-page-header-stub').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('shows no Standings tab for a knockout-only division (#285)', async () => {
+    const snapshot = publicFixtures.snapshot as PublicTournamentSnapshot;
+    snapshot.categories[0].format = 'single_elimination';
+    const wrapper = shallowMount(TournamentPublicPageView, { global: { stubs } });
+
+    await flushPromises();
+
+    expect(wrapper.findAll('.pub-tab').map((t) => t.text())).toEqual(['Schedule', 'Bracket']);
     wrapper.unmount();
   });
 

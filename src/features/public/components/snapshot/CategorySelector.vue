@@ -6,9 +6,11 @@ import type { CategorySnapshot } from '@/types';
 interface Props {
   categories: CategorySnapshot[];
   modelValue: string;  // selected category id
+  /** Entries per category id, shown on the chip while registration is open ("Mixed Doubles · 6 entered", #292). */
+  entryCounts?: Record<string, number> | null;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { entryCounts: null });
 const emit = defineEmits<{ 'update:modelValue': [id: string] }>();
 
 const selectorRef = ref<HTMLElement | null>(null);
@@ -61,7 +63,9 @@ onUnmounted(() => { ctx?.revert(); });
         :aria-pressed="cat.id === modelValue"
         @click="emit('update:modelValue', cat.id)"
       >
-        {{ cat.name }}
+        {{ cat.name }}<template v-if="props.entryCounts?.[cat.id]">
+          · {{ props.entryCounts[cat.id] }} entered
+        </template>
       </button>
     </div>
   </div>

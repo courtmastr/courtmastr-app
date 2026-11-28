@@ -2,7 +2,9 @@
 import { ref, computed, onUnmounted, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { gsap } from 'gsap';
+import { useAuthStore } from '@/stores/auth';
 import { usePublicTournament } from '@/composables/usePublicTournament';
+import { api, call } from '@/services/api';
 import PublicPageHeader from '@/features/public/components/snapshot/PublicPageHeader.vue';
 import CategorySelector from '@/features/public/components/snapshot/CategorySelector.vue';
 import ScheduleTab from '@/features/public/components/snapshot/ScheduleTab.vue';
@@ -11,10 +13,14 @@ import StandingsTab from '@/features/public/components/snapshot/StandingsTab.vue
 import BracketTab from '@/features/public/components/snapshot/BracketTab.vue';
 import AddToHomeScreen from '@/features/public/components/snapshot/AddToHomeScreen.vue';
 import { withWinnerSide } from '@/features/public/utils/publicMatch';
+import { isKnockoutOnly, provisionalLabels } from '@/features/public/utils/standingsDisplay';
+import { logger } from '@/utils/logger';
+import type { RouteLocationRaw } from 'vue-router';
 import type { MatchSnapshot, TournamentSnapshot } from '@/types';
 
 const route = useRoute();
 const router = useRouter();
+const authStore = useAuthStore();
 // The published snapshot read model (public/t/{slug}/snapshot.json), polled with If-None-Match. The participant list
 // resolves each match's winnerId (a registration id) to the side that won, since the snapshot carries names only.
 const { store: publicStore, initializing } = usePublicTournament(() => String(route.params.slug ?? ''), ['snapshot', 'participants']);
@@ -39,8 +45,14 @@ const loading = computed(() => initializing.value && !snapshot.value);
 const notFound = computed(() => !snapshot.value && (publicStore.notFound || publicStore.snapshotMissing));
 const error = computed(() => (snapshot.value ? null : publicStore.error));
 
-const selectedCategoryId = ref<string>('');
-const activeTab = ref(0);
+/** Tab ids in the URL (`?tab=bracket&category=<id>`), so any tab can be shared (#284). */
+const TAB_KEYS = ['schedule', 'pools', 'standings', 'bracket'] as const;
+type TabKey = (typeof TAB_KEYS)[number];
+const queryString = (value: unknown): string => (typeof value === 'string' ? value : Array.isArray(value) && typeof value[0] === 'string' ? value[0] : '');
+const tabFromQuery = (): number => Math.max(0, TAB_KEYS.indexOf(queryString(route.query?.tab) as TabKey));
+
+const selectedCategoryId = ref<string>(queryString(route.query?.category));
+const activeTab = ref(tabFromQuery());
 const tabTransitionName = ref('tab-right');
 const pageRef = ref<HTMLElement | null>(null);
 const indicatorRef = ref<HTMLElement | null>(null);
@@ -48,18 +60,18 @@ const indicatorRef = ref<HTMLElement | null>(null);
 let ctx: ReturnType<typeof gsap.context> | null = null;
 let manifestBlobUrl: string | null = null;
 
-function switchTab(i: number) {
-  if (i === 3 && snapshot.value) {
-    void router.push({
-      name: 'public-bracket',
-      params: { tournamentId: snapshot.value.meta.slug },
-      query: selectedCategoryId.value ? { category: selectedCategoryId.value } : undefined,
-    });
-    return;
-  }
+/** Keeps the tab and division in the URL without adding history entries. */
+const syncQuery = (): void => {
+  const tab = TAB_KEYS[activeTab.value] ?? 'schedule';
+  const query: Record<string, string> = {};
+  for (const [key, value] of Object.entries(route.query ?? {})) if (typeof value === 'string' && key !== 'tab' && key !== 'category') query[key] = value;
+  if (tab !== 'schedule') query.tab = tab;
+  if (selectedCategoryId.value) query.category = selectedCategoryId.value;
+  if (queryString(route.query?.tab) === (query.tab ?? '') && queryString(route.query?.category) === (query.category ?? '')) return;
+  void router.replace({ query });
+};
 
-  tabTransitionName.value = i > activeTab.value ? 'tab-right' : 'tab-left';
-  activeTab.value = i;
+const moveIndicator = (i: number): void => {
   // GSAP animate the sliding indicator (by position among the visible tabs)
   const position = Math.max(0, visibleTabs.value.findIndex((t) => t.index === i));
   if (indicatorRef.value) {
@@ -69,6 +81,14 @@ function switchTab(i: number) {
       ease: 'back.out(1.4)',
     });
   }
+};
+
+/** Every tab, the Bracket too, renders inside the public page (#284). */
+function switchTab(i: number) {
+  tabTransitionName.value = i > activeTab.value ? 'tab-right' : 'tab-left';
+  activeTab.value = i;
+  moveIndicator(i);
+  syncQuery();
 }
 
 const tabs = [
@@ -82,14 +102,68 @@ const selectedCategory = computed(() =>
   snapshot.value?.categories.find((c) => c.id === selectedCategoryId.value)
 );
 
-/** The Pools tab only for a division that plays pools (#251). `index` stays the tab's fixed id. */
+const playsPools = computed(() => {
+  const c = selectedCategory.value;
+  return (c?.pools.length ?? 0) > 0 || c?.format === 'round_robin' || c?.format === 'pool_to_elimination';
+});
+
+/**
+ * Tabs by format (#251, #285): Pools only for a division that plays pools; no league table (Standings) for a
+ * knockout-only division. `index` stays the tab's fixed id.
+ */
 const visibleTabs = computed(() =>
-  tabs.map((tab, index) => ({ ...tab, index })).filter((tab) => tab.label !== 'Pools' || (selectedCategory.value?.pools.length ?? 0) > 0)
+  tabs
+    .map((tab, index) => ({ ...tab, index }))
+    .filter((tab) => tab.label !== 'Pools' || (selectedCategory.value?.pools.length ?? 0) > 0)
+    .filter((tab) => tab.label !== 'Standings' || !isKnockoutOnly(selectedCategory.value?.format))
 );
 
 watch(visibleTabs, (list) => {
+  if (!selectedCategory.value) return;
   if (!list.some((t) => t.index === activeTab.value)) switchTab(0);
+  else moveIndicator(activeTab.value);
 });
+
+watch(selectedCategoryId, () => syncQuery());
+// A shared link may open on any tab: place the indicator once the tab bar exists.
+watch(indicatorRef, (el) => {
+  if (el) moveIndicator(activeTab.value);
+});
+
+/** Pools (or the division) with matches left: their ranks are provisional (CP-024). */
+const provisional = computed(() => (selectedCategory.value ? provisionalLabels(selectedCategory.value.pools, selectedCategory.value.schedule) : []));
+
+// ── Registration open (#292) ──────────────────────────────────────────
+const publicTournament = computed(() => publicStore.tournament);
+const registrationOpen = computed(() => publicTournament.value?.status === 'registration');
+const registerTo = computed((): RouteLocationRaw | null =>
+  publicTournament.value ? { name: 'self-registration', params: { tournamentId: publicTournament.value.id } } : null,
+);
+/** Entries per division from the public participant list (approved and checked-in entries only). */
+const entryCounts = computed((): Record<string, number> | null => {
+  if (!registrationOpen.value) return null;
+  const counts: Record<string, number> = {};
+  for (const p of publicStore.participants ?? []) counts[p.categoryId] = (counts[p.categoryId] ?? 0) + 1;
+  return counts;
+});
+const alreadyEntered = ref(false);
+const myEntryTo = computed((): RouteLocationRaw | null => (alreadyEntered.value ? { name: 'dashboard' } : null));
+
+watch(
+  () => [publicTournament.value?.id, registrationOpen.value, authStore.isAuthenticated] as const,
+  async ([tournamentId, open, signedIn]) => {
+    alreadyEntered.value = false;
+    if (!tournamentId || !open || !signedIn) return;
+    try {
+      const page = await call(api.GET('/me/registrations', { params: { query: { limit: 100 } } }), { toast: false });
+      alreadyEntered.value = page.items.some((r) => r.tournamentId === tournamentId && r.status !== 'withdrawn' && r.status !== 'rejected');
+    } catch (err) {
+      // The Register button still works; only the "View my entry" shortcut is lost.
+      logger.warn('Could not check the signed-in player\'s entries:', err);
+    }
+  },
+  { immediate: true },
+);
 
 // Run page-load entrance timeline once snapshot arrives
 watch(snapshot, async (val) => {
@@ -331,12 +405,16 @@ onUnmounted(() => {
       <PublicPageHeader
         :meta="snapshot.meta"
         :status="publicStore.tournament?.status"
+        :registration-deadline="publicTournament?.registrationDeadline ?? null"
+        :register-to="registerTo"
+        :my-entry-to="myEntryTo"
       />
 
       <CategorySelector
         v-if="snapshot.categories.length > 1"
         v-model="selectedCategoryId"
         :categories="snapshot.categories"
+        :entry-counts="entryCounts"
       />
 
       <!-- Tab bar -->
@@ -379,18 +457,22 @@ onUnmounted(() => {
             <ScheduleTab
               v-if="activeTab === 0"
               :matches="selectedCategory.schedule"
+              :registration-open="registrationOpen"
             />
             <PoolsTab
               v-else-if="activeTab === 1"
               :pools="selectedCategory.pools"
+              :standings="selectedCategory.standings"
             />
             <StandingsTab
               v-else-if="activeTab === 2"
               :standings="selectedCategory.standings"
+              :provisional="provisional"
             />
             <BracketTab
               v-else-if="activeTab === 3"
               :bracket="selectedCategory.bracket"
+              :has-pools="playsPools"
             />
           </div>
         </Transition>

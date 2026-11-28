@@ -65,7 +65,7 @@ const INTERVAL_MS = {
   participants: 60_000,
   champions: 60_000,
   announcements: 30_000,
-  snapshot: 60_000,
+  snapshot: 30_000,
   bracket: 15_000,
   standings: 15_000,
   match: 3_000,

@@ -7021,3 +7021,34 @@ return route.meta.volunteerAccessPage ? 'Volunteer sign-in' : 'Tournament';
 ```bash
 grep -rnE '`(Tournament|Match|Player|Court|Category) \$\{[A-Za-z.]*[Ii]d\}`' src --include=*.vue --include=*.ts
 ```
+
+---
+
+### CP-156: Public Pages Format ISO Times at Render Time and Never Re-rank the Snapshot
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#283, #285): `/t/<slug>` printed raw ISO strings because `ScheduleTab` split the snapshot time on "," (it expected "Apr 15, 10:00 AM"); `PoolsTab` re-sorted pool rows by wins then point difference and disagreed with the Standings tab |
+| **Severity** | High (spectator-facing, wrong order shown as fact) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+const extractTime = (time?: string) => time?.split(',')[1]?.trim() ?? time; // ISO in, ISO out
+return [...map.values()].sort((a, b) => b.w - a.w || b.pd - a.pd);          // a second ranking rule
+```
+
+**Correct Pattern (✅):**
+```typescript
+import { formatMatchDay, formatMatchTime } from '@/utils/dateTime'; // rule R1, viewer's time zone
+const rows = rankRows(poolRows(snapshot.standings, pool.label));   // server order, "=" for true ties
+```
+
+**Rule:** Read models carry ISO times; format them only when rendering, with `src/utils/dateTime.ts`, inside `<time datetime>`. Public tabs show the ranked rows the server computed (`computeStandings`) and never sort them again.
+
+**Detection:**
+```bash
+grep -rnE "time\??\.split\(','\)|\{\{ *[a-z.]*\.(time|startTime|endTime) *\}\}" src/features/public --include=*.vue
+grep -rnE "\.sort\(\(a, b\) => b\.(w|wins)" src/features/public --include=*.vue
+```

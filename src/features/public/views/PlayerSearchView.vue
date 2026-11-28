@@ -1,25 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { usePlayersStore } from '@/stores/players';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import type { GlobalPlayer } from '@/types';
 
 const playersStore = usePlayersStore();
-const search = ref('');
+const search = ref<string | null>('');
 
 const { execute, loading } = useAsyncOperation();
 const router = useRouter();
 
-onMounted(() => execute(() => playersStore.fetchPlayers()));
+/** The public search needs two letters (GET /public/players). */
+const MIN_QUERY_LENGTH = 2;
+const query = computed(() => (search.value ?? '').trim());
 
-// Signed-out visitors search the public registry by name (the list is not browsable without a query).
+// Everyone, signed in or not, searches the players of public tournaments by name (#297).
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
-watch(search, (value) => {
+watch(search, () => {
   if (searchTimer) clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
-    void execute(() => playersStore.fetchPlayers(value.trim() || undefined));
+    void execute(() => playersStore.fetchPlayers(query.value || undefined, { publicOnly: true }));
   }, 300);
+});
+
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer);
 });
 
 const goToProfile = (playerId: string): void => {
@@ -27,13 +33,10 @@ const goToProfile = (playerId: string): void => {
 };
 
 const filteredPlayers = computed((): GlobalPlayer[] => {
-  const q = search.value.trim().toLowerCase();
+  const q = query.value.toLowerCase();
   if (!q) return playersStore.players;
   return playersStore.players.filter(
-    (p) =>
-      p.firstName.toLowerCase().includes(q) ||
-      p.lastName.toLowerCase().includes(q) ||
-      (p.email ?? '').toLowerCase().includes(q)
+    (p) => `${p.firstName} ${p.lastName}`.toLowerCase().includes(q) || p.lastName.toLowerCase().includes(q)
   );
 });
 
@@ -43,7 +46,7 @@ const initials = (p: GlobalPlayer) =>
 
 <template>
   <!-- Dark header -->
-  <div style="background:#0F172A;padding:24px 24px 0;">
+  <div style="background:#0F172A;padding:24px 24px 8px;">
     <div class="d-flex align-center ga-3 mb-4">
       <div
         style="width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#1D4ED8,#D97706);
@@ -57,35 +60,8 @@ const initials = (p: GlobalPlayer) =>
         <div style="font-size:18px;font-weight:800;color:white;">
           Find a Player
         </div>
-        <div style="font-size:12px;color:#64748b;">
-          Search the global player registry
-        </div>
-      </div>
-    </div>
-    <!-- Stats bar -->
-    <div style="background:#1E293B;border-radius:10px 10px 0 0;display:grid;grid-template-columns:repeat(3,1fr);">
-      <div style="padding:12px;text-align:center;border-right:1px solid #334155;">
-        <div style="font-size:22px;font-weight:800;color:#F59E0B;">
-          {{ playersStore.players.length }}
-        </div>
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;">
-          Total
-        </div>
-      </div>
-      <div style="padding:12px;text-align:center;border-right:1px solid #334155;">
-        <div style="font-size:22px;font-weight:800;color:#F59E0B;">
-          {{ playersStore.players.filter(p => p.isActive).length }}
-        </div>
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;">
-          Active
-        </div>
-      </div>
-      <div style="padding:12px;text-align:center;">
-        <div style="font-size:22px;font-weight:800;color:#F59E0B;">
-          {{ filteredPlayers.length }}
-        </div>
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;">
-          Matching
+        <div style="font-size:12px;color:#94a3b8;">
+          Players of public tournaments
         </div>
       </div>
     </div>
@@ -95,7 +71,8 @@ const initials = (p: GlobalPlayer) =>
     <v-text-field
       v-model="search"
       prepend-inner-icon="mdi-magnify"
-      placeholder="Search by name or email..."
+      placeholder="Search by name"
+      aria-label="Search for a player by name"
       clearable
       variant="outlined"
       class="mb-4"
@@ -109,17 +86,19 @@ const initials = (p: GlobalPlayer) =>
     />
 
     <div
-      v-else-if="filteredPlayers.length === 0 && search"
+      v-else-if="filteredPlayers.length === 0 && query.length >= MIN_QUERY_LENGTH"
       class="text-center py-8 text-medium-emphasis"
+      data-testid="player-search-no-match"
     >
-      No players matching "{{ search }}".
+      No player found for "{{ query }}". Check the spelling or try the surname only.
     </div>
 
     <div
       v-else-if="filteredPlayers.length === 0"
       class="text-center py-8 text-medium-emphasis"
+      data-testid="player-search-prompt"
     >
-      No players registered yet.
+      Search for a player by name.
     </div>
 
     <template v-else>
