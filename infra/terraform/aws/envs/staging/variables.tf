@@ -129,9 +129,9 @@ variable "cost_anomaly_monitor_arn" {
 }
 
 variable "alarm_profile" {
-  description = "CloudWatch alarms: minimal (default here: 10 alarms inside the CloudWatch free tier), critical (29 alarms, about $2-3/month) or all (about 110 alarms, roughly $11/month more)."
+  description = "CloudWatch alarms: off (default here: no alarms, so no idle cost; prod uses the 10 free alarms of the Organization), minimal (10 alarms inside the CloudWatch free tier), critical (29 alarms, about $2-3/month) or all (about 110 alarms, roughly $11/month more)."
   type        = string
-  default     = "minimal"
+  default     = "off"
 }
 
 variable "tracing_functions" {

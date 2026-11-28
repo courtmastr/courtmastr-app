@@ -39,13 +39,13 @@ variable "stream_consumers" {
 }
 
 variable "alarm_profile" {
-  description = "full: every environment alarm (12, plus the per-function alarms in functions). minimal: 10 single-metric alarms that fit the CloudWatch free tier: account-wide Lambda errors and throttles, HTTP API 5xx count and p95 latency, WebSocket errors, DynamoDB read and write throttles, stream iterator age per consumer, and the DLQs marked dlq_alarm_when_minimal. Pass functions = {} with minimal."
+  description = "full: every environment alarm (12, plus the per-function alarms in functions). minimal: 10 single-metric alarms that fit the CloudWatch free tier: account-wide Lambda errors and throttles, HTTP API 5xx count and p95 latency, WebSocket errors, DynamoDB read and write throttles, stream iterator age per consumer, and the DLQs marked dlq_alarm_when_minimal. off: no alarms (zero idle cost). Pass functions = {} with minimal or off."
   type        = string
   default     = "full"
 
   validation {
-    condition     = contains(["full", "minimal"], var.alarm_profile)
-    error_message = "alarm_profile is full or minimal."
+    condition     = contains(["full", "minimal", "off"], var.alarm_profile)
+    error_message = "alarm_profile is full, minimal or off."
   }
 }
 

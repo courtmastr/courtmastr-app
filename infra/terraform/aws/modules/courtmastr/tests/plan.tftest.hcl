@@ -244,6 +244,19 @@ run "observability_minimal" {
   }
 }
 
+run "observability_off" {
+  command = plan
+
+  variables {
+    alarm_profile = "off"
+  }
+
+  assert {
+    condition     = length(module.observability.alarm_names) == 0
+    error_message = "off creates no alarms (zero idle cost)."
+  }
+}
+
 run "rejects_unknown_traced_function" {
   command = plan
 

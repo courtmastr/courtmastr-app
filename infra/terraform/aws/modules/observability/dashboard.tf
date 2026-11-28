@@ -28,10 +28,12 @@ locals {
           [for a in aws_cloudwatch_metric_alarm.lambda_errors : a.arn],
           [for a in aws_cloudwatch_metric_alarm.lambda_throttles : a.arn],
           [for a in aws_cloudwatch_metric_alarm.lambda_duration : a.arn],
-          [aws_cloudwatch_metric_alarm.account_lambda_errors.arn, aws_cloudwatch_metric_alarm.account_lambda_throttles.arn],
+          aws_cloudwatch_metric_alarm.account_lambda_errors[*].arn,
+          aws_cloudwatch_metric_alarm.account_lambda_throttles[*].arn,
           aws_cloudwatch_metric_alarm.api_5xx_rate[*].arn,
           aws_cloudwatch_metric_alarm.api_5xx_count[*].arn,
-          [aws_cloudwatch_metric_alarm.api_latency.arn, aws_cloudwatch_metric_alarm.websocket_errors.arn],
+          aws_cloudwatch_metric_alarm.api_latency[*].arn,
+          aws_cloudwatch_metric_alarm.websocket_errors[*].arn,
           [for a in aws_cloudwatch_metric_alarm.dynamodb : a.arn],
           [for a in aws_cloudwatch_metric_alarm.dynamodb_throttle_events : a.arn],
           [for a in aws_cloudwatch_metric_alarm.iterator_age : a.arn],
@@ -112,6 +114,7 @@ locals {
 resource "aws_cloudwatch_dashboard" "this" {
   dashboard_name = var.name
   dashboard_body = jsonencode({
-    widgets = concat([local.widget.text, local.widget.alarms], local.metric_widgets)
+    # An alarm widget must list at least one alarm, so alarm_profile = off leaves it out.
+    widgets = concat([local.widget.text], local.off ? [] : [local.widget.alarms], local.metric_widgets)
   })
 }

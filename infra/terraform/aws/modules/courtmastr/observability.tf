@@ -37,7 +37,7 @@ locals {
     { for key, _ in module.trigger : "cognito-${replace(key, "_", "-")}" => 5 },
   )
 
-  function_alarms = var.alarm_profile == "minimal" ? {} : var.alarm_profile == "all" ? {
+  function_alarms = contains(["minimal", "off"], var.alarm_profile) ? {} : var.alarm_profile == "all" ? {
     for key, name in local.function_names : key => {
       function_name   = name
       errors          = true
@@ -67,7 +67,7 @@ module "observability" {
   name                = local.prefix
   environment         = var.environment
   alert_emails        = var.alert_emails
-  alarm_profile       = var.alarm_profile == "minimal" ? "minimal" : "full"
+  alarm_profile       = contains(["minimal", "off"], var.alarm_profile) ? var.alarm_profile : "full"
   functions           = local.function_alarms
   dashboard_functions = sort(values(local.function_names))
   # The push consumer is alarmed outside `minimal` only, so minimal stays inside the 10 free alarms.
@@ -76,7 +76,7 @@ module "observability" {
       projector   = { function_name = module.projector.function_name, dlq_name = module.projector_stream.dlq_name, dlq_alarm_when_minimal = true }
       broadcaster = { function_name = module.broadcaster.function_name, dlq_name = module.broadcaster_stream.dlq_name }
     },
-    var.alarm_profile == "minimal" ? {} : { push = { function_name = module.push.function_name, dlq_name = module.push_stream.dlq_name } },
+    contains(["minimal", "off"], var.alarm_profile) ? {} : { push = { function_name = module.push.function_name, dlq_name = module.push_stream.dlq_name } },
   )
   http_api                   = { api_id = module.http_api.api_id, stage = module.http_api.stage_name }
   websocket_api              = { api_id = module.websocket.api_id, stage = module.websocket.stage_name }

@@ -24,13 +24,16 @@ locals {
 
   # minimal: at most 10 alarms, the CloudWatch free tier (shared by every account of an AWS Organization). Single-metric
   # alarms only (a metric math alarm bills each metric it reads), and no composite alarms ($0.50 each, never free).
-  minimal       = var.alarm_profile == "minimal"
-  dlq_consumers = { for key, c in var.stream_consumers : key => c if !local.minimal || c.dlq_alarm_when_minimal }
-  dynamodb_alarms = local.minimal ? {} : {
+  minimal = var.alarm_profile == "minimal"
+  # off: no alarms at all (zero idle cost); the budget and cost anomaly alerts still publish to the topic.
+  off              = var.alarm_profile == "off"
+  stream_consumers = local.off ? {} : var.stream_consumers
+  dlq_consumers    = { for key, c in local.stream_consumers : key => c if !local.minimal || c.dlq_alarm_when_minimal }
+  dynamodb_alarms = local.minimal || local.off ? {} : {
     throttles     = { metric = "ThrottledRequests", description = "DynamoDB throttled requests on ${var.table_name}: the on-demand max throughput ceiling (or a hot key) was hit." }
     system-errors = { metric = "SystemErrors", description = "DynamoDB answered with internal server errors on ${var.table_name}." }
   }
-  dynamodb_throttle_events = local.minimal ? { read = "ReadThrottleEvents", write = "WriteThrottleEvents" } : {}
+  dynamodb_throttle_events = local.minimal && !local.off ? { read = "ReadThrottleEvents", write = "WriteThrottleEvents" } : {}
 }
 
 check "cost_anomaly_monitor" {
@@ -155,6 +158,8 @@ resource "aws_cloudwatch_metric_alarm" "lambda_duration" {
 # The account holds one environment (O2), so the account-wide Lambda metrics cover every function, including the
 # ones without their own alarm.
 resource "aws_cloudwatch_metric_alarm" "account_lambda_errors" {
+  count = local.off ? 0 : 1
+
   alarm_name          = "${var.name}-lambda-errors-all"
   alarm_description   = "Some function of ${var.name} failed in the last 5 minutes; the dashboard's Lambda errors widget shows which."
   namespace           = "AWS/Lambda"
@@ -170,7 +175,14 @@ resource "aws_cloudwatch_metric_alarm" "account_lambda_errors" {
   tags                = var.tags
 }
 
+moved {
+  from = aws_cloudwatch_metric_alarm.account_lambda_errors
+  to   = aws_cloudwatch_metric_alarm.account_lambda_errors[0]
+}
+
 resource "aws_cloudwatch_metric_alarm" "account_lambda_throttles" {
+  count = local.off ? 0 : 1
+
   alarm_name          = "${var.name}-lambda-throttles-all"
   alarm_description   = "Some function of ${var.name} was throttled: check the account concurrency quota (README step 1)."
   namespace           = "AWS/Lambda"
@@ -186,10 +198,15 @@ resource "aws_cloudwatch_metric_alarm" "account_lambda_throttles" {
   tags                = var.tags
 }
 
+moved {
+  from = aws_cloudwatch_metric_alarm.account_lambda_throttles
+  to   = aws_cloudwatch_metric_alarm.account_lambda_throttles[0]
+}
+
 # ------------------------------------------------------------------ HTTP API
 
 resource "aws_cloudwatch_metric_alarm" "api_5xx_rate" {
-  count = local.minimal ? 0 : 1
+  count = local.minimal || local.off ? 0 : 1
 
   alarm_name          = "${var.name}-api-5xx-rate"
   alarm_description   = "HTTP API 5xx above ${local.t.api_5xx_rate_percent}% of requests over 5 minutes (only with at least ${local.t.api_min_requests} requests). Correlate with the access log by requestId."
@@ -257,6 +274,8 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx_count" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "api_latency" {
+  count = local.off ? 0 : 1
+
   alarm_name          = "${var.name}-api-latency-p95"
   alarm_description   = "HTTP API p95 latency above ${local.t.api_latency_p95_ms} ms in 2 of 3 five-minute periods."
   namespace           = "AWS/ApiGateway"
@@ -274,9 +293,16 @@ resource "aws_cloudwatch_metric_alarm" "api_latency" {
   tags                = var.tags
 }
 
+moved {
+  from = aws_cloudwatch_metric_alarm.api_latency
+  to   = aws_cloudwatch_metric_alarm.api_latency[0]
+}
+
 # ------------------------------------------------------------------ WebSocket API
 
 resource "aws_cloudwatch_metric_alarm" "websocket_errors" {
+  count = local.off ? 0 : 1
+
   alarm_name          = "${var.name}-websocket-execution-errors"
   alarm_description   = "WebSocket API could not run its integration (realtime-ws). $connect refusals (401/403/429) are client errors and do not count."
   namespace           = "AWS/ApiGateway"
@@ -291,6 +317,11 @@ resource "aws_cloudwatch_metric_alarm" "websocket_errors" {
   alarm_actions       = local.actions
   ok_actions          = local.actions
   tags                = var.tags
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.websocket_errors
+  to   = aws_cloudwatch_metric_alarm.websocket_errors[0]
 }
 
 # ------------------------------------------------------------------ DynamoDB
@@ -342,7 +373,7 @@ resource "aws_cloudwatch_metric_alarm" "dynamodb_throttle_events" {
 # ------------------------------------------------------------------ streams and dead-letter queues
 
 resource "aws_cloudwatch_metric_alarm" "iterator_age" {
-  for_each = var.stream_consumers
+  for_each = local.stream_consumers
 
   alarm_name          = "${var.name}-stream-iterator-age-${each.key}"
   alarm_description   = "${each.value.function_name} is more than ${local.t.iterator_age_ms / 1000} s behind the table stream (failing batches or not keeping up)."
@@ -383,7 +414,7 @@ resource "aws_cloudwatch_metric_alarm" "dlq_depth" {
 # ------------------------------------------------------------------ CloudFront
 
 resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
-  count = local.minimal ? 0 : 1
+  count = local.minimal || local.off ? 0 : 1
 
   alarm_name          = "${var.name}-cloudfront-5xx-rate"
   alarm_description   = "CloudFront 5xx above ${local.t.cloudfront_5xx_rate_percent}% of requests in 2 of 3 five-minute periods (only with at least ${local.t.cloudfront_min_requests} requests): an origin (S3, HTTP API) is failing."

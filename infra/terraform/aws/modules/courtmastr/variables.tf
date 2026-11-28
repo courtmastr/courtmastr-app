@@ -158,13 +158,13 @@ variable "alert_emails" {
 }
 
 variable "alarm_profile" {
-  description = "CloudWatch alarms. minimal: 10 single-metric alarms that fit the free tier (account-wide Lambda errors and throttles, API 5xx and p95, WebSocket errors, DynamoDB throttles, stream lag, the projector DLQ); no per-function alarms. critical: the per-function alarms on the functions ADR-001 4.9 names plus every environment alarm, 29 alarms (about $2-3/month). all: errors, throttles and p95 duration on every function, about 110 alarms (roughly $11/month more)."
+  description = "CloudWatch alarms. minimal: 10 single-metric alarms that fit the free tier (account-wide Lambda errors and throttles, API 5xx and p95, WebSocket errors, DynamoDB throttles, stream lag, the projector DLQ); no per-function alarms. critical: the per-function alarms on the functions ADR-001 4.9 names plus every environment alarm, 29 alarms (about $2-3/month). all: errors, throttles and p95 duration on every function, about 110 alarms (roughly $11/month more). off: no alarms (zero idle cost; budget and cost anomaly alerts stay)."
   type        = string
   default     = "critical"
 
   validation {
-    condition     = contains(["minimal", "critical", "all"], var.alarm_profile)
-    error_message = "alarm_profile is minimal, critical or all."
+    condition     = contains(["off", "minimal", "critical", "all"], var.alarm_profile)
+    error_message = "alarm_profile is off, minimal, critical or all."
   }
 }
 
