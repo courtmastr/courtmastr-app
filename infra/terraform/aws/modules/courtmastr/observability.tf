@@ -64,12 +64,11 @@ check "alarmed_functions_exist" {
 module "observability" {
   source = "../observability"
 
-  name                = local.prefix
-  environment         = var.environment
-  alert_emails        = var.alert_emails
-  alarm_profile       = contains(["minimal", "off"], var.alarm_profile) ? var.alarm_profile : "full"
-  functions           = local.function_alarms
-  dashboard_functions = sort(values(local.function_names))
+  name          = local.prefix
+  environment   = var.environment
+  alert_emails  = var.alert_emails
+  alarm_profile = contains(["minimal", "off"], var.alarm_profile) ? var.alarm_profile : "full"
+  functions     = local.function_alarms
   # The push consumer is alarmed outside `minimal` only, so minimal stays inside the 10 free alarms.
   stream_consumers = merge(
     {

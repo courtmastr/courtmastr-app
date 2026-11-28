@@ -24,11 +24,6 @@ variable "functions" {
   }))
 }
 
-variable "dashboard_functions" {
-  description = "Function names shown one line each in the dashboard's Lambda widgets (every function of the environment)."
-  type        = list(string)
-}
-
 variable "stream_consumers" {
   description = "DynamoDB Streams consumers: their function (IteratorAge) and on-failure SQS queue (depth > 0). dlq_alarm_when_minimal keeps the DLQ alarm under alarm_profile = minimal (a failing consumer also trips the account-wide Lambda errors alarm)."
   type = map(object({
