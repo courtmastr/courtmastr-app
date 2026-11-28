@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
-import { CATEGORY_TEMPLATES, CATEGORY_TYPE_LABELS, CATEGORY_GENDER_LABELS, type TournamentFormat, type TournamentSettings } from '@/types';
+import { CATEGORY_TEMPLATES, CATEGORY_TYPE_LABELS, CATEGORY_GENDER_LABELS, SCORING_PRESETS, type TournamentFormat, type TournamentSettings } from '@/types';
 import {
   DEFAULT_RANKING_PRESET,
   DEFAULT_RANKING_PROGRESSION,
@@ -51,6 +51,26 @@ const settings = ref<TournamentSettings>({
   progressionModeDefault: DEFAULT_RANKING_PROGRESSION,
 });
 
+// Scoring format (#304): asked in Settings, applied to the badminton scoring fields above.
+const SCORING_FORMAT_OPTIONS = [
+  { title: '3 games to 21, rally point (BWF)', value: 'badminton_standard' },
+  { title: '1 game to 21, rally point', value: 'badminton_single_game' },
+  { title: '3 games to 15, rally point', value: 'badminton_short' },
+];
+const scoringFormat = ref('badminton_standard');
+const applyScoringFormat = (key: string): void => {
+  const preset = SCORING_PRESETS[key];
+  if (!preset) return;
+  scoringFormat.value = key;
+  settings.value = {
+    ...settings.value,
+    gamesPerMatch: preset.gamesPerMatch,
+    pointsToWin: preset.pointsToWin,
+    mustWinBy: preset.mustWinBy,
+    maxPoints: preset.maxPoints,
+  };
+};
+
 // Courts
 const courts = ref<{ name: string; number: number }[]>([
   { name: 'Court 1', number: 1 },
@@ -74,7 +94,7 @@ const endDateError = computed(() => {
   const start = new Date(startDate.value);
   const end = new Date(endDate.value);
   if (end < start) {
-    return 'End date must be after start date';
+    return 'End date must be on or after the start date.';
   }
   return '';
 });
@@ -100,6 +120,7 @@ const dateError = computed(() => {
 
   return '';
 });
+
 
 const endDateErrorMessages = computed(() => {
   return endDateError.value ? [endDateError.value] : [];
@@ -133,7 +154,7 @@ const continueDisabledReason = computed(() => {
     return 'Complete basic info before continuing.';
   }
   if (currentStep.value === 2 && !isStep2Valid.value) {
-    return 'Add at least one category before continuing.';
+    return 'Add at least one category to continue.';
   }
   if (currentStep.value === 3 && !isStep3Valid.value) {
     return 'Add at least one court before continuing.';
@@ -479,15 +500,7 @@ async function handleSubmit() {
                       :error-messages="registrationDeadlineErrorMessages"
                     />
 
-                    <v-alert
-                      v-if="dateError"
-                      type="error"
-                      variant="tonal"
-                      class="mt-4"
-                      data-testid="date-error"
-                    >
-                      {{ dateError }}
-                    </v-alert>
+                    <!-- Each date error shows once, under its own field (#304). -->
                   </v-card-text>
                 </v-card>
               </v-stepper-window-item>
@@ -644,6 +657,17 @@ async function handleSubmit() {
                     </h3>
 
                     <v-row>
+                      <v-col cols="12">
+                        <v-select
+                          :model-value="scoringFormat"
+                          :items="SCORING_FORMAT_OPTIONS"
+                          label="Scoring format"
+                          hint="You can change it in tournament settings until scoring starts"
+                          persistent-hint
+                          data-testid="tournament-scoring-format"
+                          @update:model-value="applyScoringFormat"
+                        />
+                      </v-col>
                       <v-col
                         cols="12"
                         md="6"
@@ -706,6 +730,13 @@ async function handleSubmit() {
                 Back
               </v-btn>
               <v-spacer />
+              <span
+                v-if="currentStep === 2 && continueDisabledReason"
+                class="text-body-2 text-medium-emphasis mr-3"
+                data-testid="continue-hint"
+              >
+                {{ continueDisabledReason }}
+              </span>
               <v-tooltip
                 v-if="currentStep < steps.length"
                 :text="continueDisabledReason"

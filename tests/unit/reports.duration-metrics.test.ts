@@ -29,8 +29,21 @@ describe('DurationMetrics', () => {
     expect(text).toContain('30 min');
     expect(text).toContain('55 min');
     expect(text).toContain('35 min');
-    expect(text).toContain('Observed matches: 5');
-    expect(text).toContain('Excluded: 1');
+    expect(text).toContain('Durations need matches scored live. 5 of 6 matches have timing.');
+  });
+
+  it('explains that manual-entry matches have no timing (#304)', () => {
+    const wrapper = mountComponent({
+      averageMinutes: null,
+      medianMinutes: null,
+      minMinutes: null,
+      maxMinutes: null,
+      observedMatchCount: 0,
+      excludedMatchCount: 4,
+    });
+
+    expect(wrapper.get('[data-testid="duration-coverage"]').text())
+      .toBe('Durations need matches scored live. 0 of 4 matches have timing.');
   });
 
   it('falls back to not-enough-data text for null durations', () => {
