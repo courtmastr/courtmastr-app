@@ -109,7 +109,7 @@ run "cross_site_public_access" {
   }
 
   assert {
-    condition     = endswith(module.cdn.header_policies.csp.security, "frame-ancestors 'none'") && endswith(module.cdn.header_policies.csp.public_read, "frame-ancestors 'none'") && endswith(module.cdn.header_policies.csp.embeddable, "frame-ancestors *")
+    condition     = module.cdn.header_policies.frame_ancestors.security == "frame-ancestors 'none'" && module.cdn.header_policies.frame_ancestors.public_read == "frame-ancestors 'none'" && module.cdn.header_policies.frame_ancestors.embeddable == "frame-ancestors *"
     error_message = "Everything but the embed pages (the authenticated app included) refuses framing."
   }
 }

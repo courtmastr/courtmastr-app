@@ -18,6 +18,13 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 }
 
 locals {
+  # The frame-ancestors directive of each response headers policy. Kept apart from the rest of the CSP (which holds
+  # host names known only after apply) so the module test can assert on it at plan time.
+  frame_ancestors = {
+    security    = "frame-ancestors 'none'"
+    public_read = "frame-ancestors 'none'"
+    embeddable  = "frame-ancestors *"
+  }
   spa_origin     = "spa"
   public_origin  = "public-read-models"
   uploads_origin = "uploads"
@@ -124,7 +131,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
       override                   = true
     }
     content_security_policy {
-      content_security_policy = "${var.content_security_policy}; frame-ancestors 'none'"
+      content_security_policy = "${var.content_security_policy}; ${local.frame_ancestors.security}"
       override                = true
     }
     content_type_options {
@@ -183,7 +190,7 @@ resource "aws_cloudfront_response_headers_policy" "public_read" {
       override                   = true
     }
     content_security_policy {
-      content_security_policy = "${var.content_security_policy}; frame-ancestors 'none'"
+      content_security_policy = "${var.content_security_policy}; ${local.frame_ancestors.public_read}"
       override                = true
     }
     content_type_options {
@@ -216,7 +223,7 @@ resource "aws_cloudfront_response_headers_policy" "embeddable" {
       override                   = true
     }
     content_security_policy {
-      content_security_policy = "${var.content_security_policy}; frame-ancestors *"
+      content_security_policy = "${var.content_security_policy}; ${local.frame_ancestors.embeddable}"
       override                = true
     }
     content_type_options {
