@@ -281,6 +281,38 @@ export const normalizedName = (first: unknown, last: unknown): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/** Why a legacy player-to-user link is not carried over (SEC-10 / AUD-010: any legacy user could write `userId` on a new player doc). */
+export type UntrustedLinkReason = 'no_auth_account' | 'email_unverified' | 'email_mismatch';
+
+export interface UntrustedPlayerLink {
+  readonly playerId: string;
+  readonly userId: string;
+  readonly reason: UntrustedLinkReason;
+}
+
+const untrustedLinks = (state: TransformState): UntrustedPlayerLink[] => state.section<UntrustedPlayerLink[]>('untrustedPlayerLinks', () => []);
+
+/**
+ * The user a legacy player doc may stay linked to. Legacy rules let any signed-in user create a player doc with any
+ * email and their own uid, so the link is kept only when Firebase Auth proves that user owns the player's email: the
+ * account email is verified and equal, or a Google identity of the account carries it. A player without an email
+ * claims nothing, so its link is kept as it is.
+ */
+export const trustedLink = (
+  userId: string | undefined,
+  playerEmail: string | undefined,
+  accounts: ReadonlyMap<string, AuthAccount>,
+): { readonly userId?: string; readonly reason?: UntrustedLinkReason } => {
+  if (!userId) return {};
+  if (!playerEmail) return { userId };
+  const account = accounts.get(userId);
+  if (!account) return { reason: 'no_auth_account' };
+  const google = (account.providerUserInfo ?? []).some((p) => p.providerId === 'google.com' && p.email !== undefined && normalizeEmail(p.email) === playerEmail);
+  if (google) return { userId };
+  if (!account.email || normalizeEmail(account.email) !== playerEmail) return { reason: 'email_mismatch' };
+  return account.emailVerified === true ? { userId } : { reason: 'email_unverified' };
+};
+
 interface MergeCandidate {
   readonly id: string;
   readonly name: string;
@@ -291,12 +323,12 @@ interface MergeCandidate {
 }
 
 /**
- * Duplicate global players sharing a normalised email: the survivor is the doc linked to a user, then the one the
+ * Duplicate global players sharing a normalised email: the survivor is the doc with a trusted user link, then the one the
  * legacy email index points at, then the one with more registration references, then the earliest createdAt, then
  * the smallest id. A duplicate with the same normalised name that is not linked to a different user merges into it;
  * any other duplicate keeps the blocking email_collision. Returns the claim owner per email.
  */
-const planPlayerMerges = (index: SourceIndex, state: TransformState): Map<string, string> => {
+const planPlayerMerges = (index: SourceIndex, accounts: ReadonlyMap<string, AuthAccount>, state: TransformState): Map<string, string> => {
   const registrationRefs = new Map<string, number>();
   for (const t of index.tournaments.values()) {
     const rowGlobal = new Map(t.players.map((d) => [d.path.split('/')[3], isValidId(d.data?.globalPlayerId) ? d.data?.globalPlayerId : undefined]));
@@ -323,7 +355,7 @@ const planPlayerMerges = (index: SourceIndex, state: TransformState): Map<string
     group.push({
       id,
       name: normalizedName(data.firstName, data.lastName),
-      userId: isValidId(data.userId) ? data.userId : undefined,
+      userId: trustedLink(isValidId(data.userId) ? data.userId : undefined, normalized, accounts).userId,
       createdAt: createdAtOf(doc, state),
       skillLevel: num(data.skillLevel),
       stats: JSON.stringify(record_(data.stats) ?? null),
@@ -370,9 +402,10 @@ const planPlayerMerges = (index: SourceIndex, state: TransformState): Map<string
 /** The survivor id for a merged duplicate, the id itself otherwise. */
 export const survivorOf = (state: TransformState, id: string): string => playerMerges(state).get(id)?.survivorId ?? id;
 
-export const transformGlobalPlayers = (index: SourceIndex, userIds: ReadonlySet<string>, state: TransformState): Set<string> => {
+export const transformGlobalPlayers = (index: SourceIndex, userIds: ReadonlySet<string>, auth: readonly AuthAccount[], state: TransformState): Set<string> => {
   const claims = emailClaims(state);
-  const owners = planPlayerMerges(index, state);
+  const accounts = new Map(auth.map((a) => [a.localId, a]));
+  const owners = planPlayerMerges(index, accounts, state);
   const merges = playerMerges(state);
   const ids = new Set<string>();
   const sorted = [...index.globalPlayers].sort((a, b) => a.path.localeCompare(b.path));
@@ -406,7 +439,14 @@ export const transformGlobalPlayers = (index: SourceIndex, userIds: ReadonlySet<
       }
     }
     // A merged duplicate gives up its user link: the survivor holds it (the gate allows only the same user).
-    const userId = merge ? undefined : isValidId(data.userId) ? data.userId : undefined;
+    const legacyUserId = isValidId(data.userId) ? data.userId : undefined;
+    const link = trustedLink(legacyUserId, normalized, accounts);
+    if (legacyUserId && link.reason) {
+      // Imported unlinked: the real owner claims the player on AWS with a verified email.
+      untrustedLinks(state).push({ playerId: id, userId: legacyUserId, reason: link.reason });
+      state.warn('player_link_untrusted', `player ${id} drops its link to user ${legacyUserId}: ${link.reason}`, doc.path);
+    }
+    const userId = merge ? undefined : link.userId;
     const legacyMergedInto = isValidId(data.mergedIntoPlayerId) ? data.mergedIntoPlayerId : undefined;
     const pointed = legacyMergedInto ? merges.get(legacyMergedInto) : undefined;
     if (pointed) pointed.repointed.mergedIntoPointers += 1;
@@ -417,7 +457,8 @@ export const transformGlobalPlayers = (index: SourceIndex, userIds: ReadonlySet<
       skillLevel: num(data.skillLevel) ?? null,
       userId: userId ?? null,
       isActive: data.isActive !== false,
-      isVerified: data.isVerified === true,
+      // Verified means linked to a proven owner; the legacy flag alone was writable by anyone.
+      isVerified: data.isVerified === true && userId !== undefined,
       identityStatus,
       mergedIntoPlayerId: merge ? merge.survivorId : legacyMergedInto ? survivorOf(state, legacyMergedInto) : null,
       emailClaim: claim,

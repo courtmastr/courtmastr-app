@@ -77,6 +77,11 @@ there is still time to fix the source data.
        bracket scope. The owner confirms that each regenerated bracket replaced them. Empty orphans
        (`orphan_match_score_empty`) need no action.
    - **O6**: send `role-report.json` to the owner, who returns the approved admin list.
+   - **SEC-10**: section `untrustedPlayerLinks` lists player docs whose legacy `userId` was not carried over,
+     because Firebase Auth does not prove that user owns the player's email (`email_mismatch`,
+     `email_unverified`, `no_auth_account`). They import unlinked and unverified; the owner of the address
+     claims the player after signing in on AWS with a verified email. Nothing to do unless the count is
+     unexpectedly large, which means many legacy accounts never verified their email.
    - **O21**: `pin-report.json` lists the roles that import disabled. Organizers must set a new 6-8 digit PIN
      before their next event.
    - **O20**: the org-less tournaments and their generated slugs.
