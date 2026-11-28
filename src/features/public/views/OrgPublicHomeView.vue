@@ -418,7 +418,7 @@ onMounted(async () => {
               <router-link
                 v-for="t in activeTournaments"
                 :key="t.id"
-                :to="`/tournaments/${t.id}/landing`"
+                :to="t.slug ? `/t/${t.slug}` : `/tournaments/${t.id}/landing`"
                 class="org-tournament-card org-tournament-card--live"
               >
                 <div class="org-tournament-card__sport">
@@ -470,7 +470,7 @@ onMounted(async () => {
               <router-link
                 v-for="t in upcomingTournaments"
                 :key="t.id"
-                :to="`/tournaments/${t.id}/landing`"
+                :to="t.slug ? `/t/${t.slug}` : `/tournaments/${t.id}/landing`"
                 class="org-tournament-card org-tournament-card--upcoming"
               >
                 <div class="org-tournament-card__sport">
@@ -521,7 +521,7 @@ onMounted(async () => {
               <router-link
                 v-for="t in completedTournaments"
                 :key="t.id"
-                :to="`/tournaments/${t.id}/landing`"
+                :to="t.slug ? `/t/${t.slug}` : `/tournaments/${t.id}/landing`"
                 class="org-tournament-card org-tournament-card--completed"
               >
                 <div class="org-tournament-card__sport">

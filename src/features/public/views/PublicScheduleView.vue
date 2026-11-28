@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { LocationQueryRaw } from 'vue-router';
 import { useRoute, useRouter } from 'vue-router';
+import QRCode from 'qrcode';
 import { useDurationFormatter } from '@/composables/useDurationFormatter';
 import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
@@ -63,7 +64,7 @@ const { formatDuration, formatDurationAgo } = useDurationFormatter();
 // Read models: the published schedule (schedule.json), the matches on court (live.json) and the court board.
 // The route parameter is a slug or a legacy tournamentId (resolved through the alias object).
 const routeRef = computed(() => String(route.params.tournamentId ?? ''));
-const { store: publicStore } = usePublicTournament(() => routeRef.value, ['schedule', 'live', 'courts']);
+const { store: publicStore } = usePublicTournament(() => routeRef.value, ['schedule', 'live', 'courts', 'snapshot']);
 
 const tournamentId = computed(() => publicStore.slug ?? routeRef.value);
 const canonicalPath = computed(() => `/tournaments/${tournamentId.value}/schedule`);
@@ -549,15 +550,21 @@ const categoryPulseItems = computed<CategoryPulseItem[]>(() => {
   });
 });
 
+/**
+ * Progress over every match of the tournament (#297), not only the published ones: the snapshot lists all of each
+ * division's matches; without it the published schedule is the best known.
+ */
 const tournamentProgress = computed(() => {
-  const totalCount = allMatches.value.length;
+  const snapshotMatches = (publicStore.snapshot?.categories ?? []).flatMap((c) => c.schedule ?? []);
+  const useSnapshot = snapshotMatches.length > 0;
+  const totalCount = useSnapshot ? snapshotMatches.length : allMatches.value.length;
   if (totalCount === 0) {
     return { completedCount: 0, totalCount: 0, percent: 0 };
   }
 
-  const completedCount = allMatches.value.filter(
-    (match) => match.status === 'completed' || match.status === 'walkover'
-  ).length;
+  const completedCount = useSnapshot
+    ? snapshotMatches.filter((match) => match.status === 'completed').length
+    : allMatches.value.filter((match) => match.status === 'completed' || match.status === 'walkover').length;
 
   return {
     completedCount,
@@ -580,11 +587,26 @@ const tickerItems = computed<string[]>(() => {
   const entries = uniqueValues([
     ...categorySummaries,
     ...activitySummaries,
-    `Bracket: /tournaments/${tournamentId.value}/bracket`,
   ]);
 
   return entries.slice(0, 20);
 });
+
+/** Display mode shows a QR code to the public page instead of a printed URL (#297). */
+const publicPageQr = ref('');
+watch(
+  () => [displayMode.value, publicStore.slug] as const,
+  async ([display, slug]) => {
+    if (!display || !slug) return;
+    try {
+      publicPageQr.value = await QRCode.toDataURL(`${window.location.origin}/t/${slug}`, { width: 160, margin: 1 });
+    } catch (err) {
+      logger.error('Error building the public page QR code:', err);
+      publicPageQr.value = '';
+    }
+  },
+  { immediate: true },
+);
 
 const tickerLoopItems = computed<string[]>(() => {
   if (tickerItems.value.length === 0) {
@@ -661,7 +683,7 @@ onUnmounted(() => {
 
       <div class="display-mode__progress">
         <span class="display-mode__progress-label">
-          {{ tournamentProgress.completedCount }}/{{ tournamentProgress.totalCount }} complete
+          {{ tournamentProgress.completedCount }} of {{ tournamentProgress.totalCount }} played
         </span>
         <div class="display-mode__progress-bar">
           <div
@@ -675,6 +697,19 @@ onUnmounted(() => {
       </div>
 
       <div class="display-mode__header-actions">
+        <figure
+          v-if="publicPageQr"
+          class="display-mode__qr"
+          data-testid="display-public-qr"
+        >
+          <img
+            :src="publicPageQr"
+            alt="QR code for the tournament's public page"
+            width="96"
+            height="96"
+          >
+          <figcaption>Scan for live scores</figcaption>
+        </figure>
         <v-chip
           size="small"
           color="primary"
@@ -1732,6 +1767,19 @@ onUnmounted(() => {
   color: rgba(255, 255, 255, 0.56);
 }
 
+.display-mode__qr {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.display-mode__qr img {
+  border-radius: 6px;
+  background: #fff;
+}
 .display-mode__progress {
   flex: 1;
   display: flex;

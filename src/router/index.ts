@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { useNotificationStore } from '@/stores/notifications';
 import { hasTournamentAccess } from '@/guards/tournamentAccess';
+import { redirectToPublicPage } from '@/router/publicRedirect';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 import {
@@ -217,6 +218,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/bracket',
     name: 'public-bracket',
     component: PublicBracket,
+    beforeEnter: redirectToPublicPage('bracket'),
     meta: { requiresAuth: false },
   },
   {
@@ -235,6 +237,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/score',
     name: 'public-scoring',
     component: PublicScoring,
+    beforeEnter: redirectToPublicPage('schedule'),
     meta: { requiresAuth: false },
   },
   {
@@ -253,6 +256,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/schedule',
     name: 'public-schedule',
     component: PublicSchedule,
+    beforeEnter: redirectToPublicPage('schedule'),
     meta: { requiresAuth: false },
   },
   {
@@ -265,6 +269,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/landing',
     name: 'public-landing-template',
     component: TournamentLandingTemplate,
+    beforeEnter: redirectToPublicPage(null),
     meta: { requiresAuth: false },
   },
   {

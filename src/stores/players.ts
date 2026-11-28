@@ -44,13 +44,16 @@ export const usePlayersStore = defineStore('players', () => {
     return player.id;
   };
 
-  /** Signed-in staff search the directory; the public page searches the public projection (q required). */
-  const fetchPlayers = async (q?: string): Promise<void> => {
+  /**
+   * Signed-in staff search the directory; the public page searches the public projection (q required).
+   * `publicOnly` searches the public projection for everyone (the /find page lists players of public tournaments).
+   */
+  const fetchPlayers = async (q?: string, options?: { publicOnly?: boolean }): Promise<void> => {
     loading.value = true;
     error.value = null;
     try {
       const authStore = useAuthStore();
-      if (authStore.isAuthenticated) {
+      if (authStore.isAuthenticated && !options?.publicOnly) {
         // GET /players answers 400 QUERY_REQUIRED without a name prefix or email: nothing to list yet.
         if (!q?.trim()) {
           players.value = [];

@@ -82,6 +82,11 @@ const loadRouter = async (
   vi.doMock('@/stores/volunteerAccess', () => ({
     useVolunteerAccessStore: () => volunteerStore,
   }));
+  // Legacy spectator links resolve their tournament id to the public page slug (#297).
+  vi.doMock('@/services/publicReadModels', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/services/publicReadModels')>()),
+    resolveSlugForTournamentId: vi.fn().mockResolvedValue('spring-open'),
+  }));
 
   const routerModule = await import('@/router');
   return routerModule.default;
@@ -143,8 +148,10 @@ describe('router auth guards', () => {
     const termsRoute = await runGuard('/terms', { isAuthenticated: false });
     expect(termsRoute.type).toBe('allow');
 
+    // The legacy landing page sends spectators to the one public home (#297).
     const landingRoute = await runGuard('/tournaments/t1/landing', { isAuthenticated: false });
-    expect(landingRoute.type).toBe('allow');
+    expect(landingRoute.name).toBe('tournament-public-page');
+    expect(landingRoute.fullPath).toBe('/t/spring-open');
 
     const championsRoute = await runGuard('/tournaments/t1/champions', { isAuthenticated: false });
     expect(championsRoute.type).toBe('allow');
@@ -155,6 +162,25 @@ describe('router auth guards', () => {
     const helpTopicRoute = await runGuard('/help/score-matches', { isAuthenticated: false });
     expect(helpTopicRoute.type).toBe('allow');
     expect(helpTopicRoute.name).toBe('help-topic');
+  }, ROUTER_GUARD_TEST_TIMEOUT_MS);
+
+  it('redirects legacy spectator pages to the matching tab of /t/<slug> and keeps venue-screen views (#284, #297)', async () => {
+    const bracket = await runGuard('/tournaments/t1/bracket?category=cat-1', { isAuthenticated: false });
+    expect(bracket.fullPath).toBe('/t/spring-open?tab=bracket&category=cat-1');
+
+    const schedule = await runGuard('/tournaments/t1/schedule', { isAuthenticated: false });
+    expect(schedule.fullPath).toBe('/t/spring-open');
+
+    const score = await runGuard('/tournaments/t1/score', { isAuthenticated: false });
+    expect(score.fullPath).toBe('/t/spring-open');
+
+    const display = await runGuard('/tournaments/t1/schedule?view=display', { isAuthenticated: false });
+    expect(display.type).toBe('allow');
+    expect(display.name).toBe('public-schedule');
+
+    const embed = await runGuard('/tournaments/t1/bracket?embed=true', { isAuthenticated: false });
+    expect(embed.type).toBe('allow');
+    expect(embed.name).toBe('public-bracket');
   }, ROUTER_GUARD_TEST_TIMEOUT_MS);
 
   it('registers help routes before organization slug routes', async () => {
@@ -216,7 +242,7 @@ describe('router auth guards', () => {
     });
 
     expect(result.type).toBe('redirect');
-    expect(result.name).toBe('public-bracket');
+    expect(result.fullPath).toBe('/t/spring-open?tab=bracket');
   });
 
   it('allows admins into player merge and redirects viewers', async () => {
@@ -253,7 +279,7 @@ describe('router auth guards', () => {
     });
 
     expect(viewer.type).toBe('redirect');
-    expect(viewer.name).toBe('public-bracket');
+    expect(viewer.fullPath).toBe('/t/spring-open?tab=bracket');
   });
 
   it('lets tournament staff into the tournament dashboard and sends non-members away', async () => {
@@ -262,7 +288,7 @@ describe('router auth guards', () => {
 
     const outsider = await runGuard('/tournaments/t1', { isAuthenticated: true, isScorekeeper: false, isAdmin: false, role: 'viewer' });
     expect(outsider.type).toBe('redirect');
-    expect(outsider.name).toBe('public-bracket');
+    expect(outsider.fullPath).toBe('/t/spring-open?tab=bracket');
   });
 
   it('requires a matching volunteer session for kiosk routes', async () => {
