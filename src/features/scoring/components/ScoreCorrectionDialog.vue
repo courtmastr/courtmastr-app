@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import type { GameScore, ScoringConfig } from '@/types';
 import { useNotificationStore } from '@/stores/notifications';
 import { useScoringStore } from '@/stores/scoring';
+import { useTournamentStore } from '@/stores/tournaments';
 import GameScoreEditor from './GameScoreEditor.vue';
 import { getGamesNeeded, validateCompletedGameScore } from '@courtmastr/domain';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
@@ -21,6 +22,7 @@ const emit = defineEmits(['update:modelValue', 'corrected']);
 
 const scoringStore = useScoringStore();
 const notificationStore = useNotificationStore();
+const tournamentStore = useTournamentStore();
 const { getParticipantName } = useParticipantResolver();
 
 const editedScores = ref<GameScore[]>([]);
@@ -53,6 +55,22 @@ const participant1Name = computed(() => {
 const participant2Name = computed(() => {
   if (!props.match?.participant2Id) return 'Player 2';
   return getParticipantName(props.match.participant2Id);
+});
+
+// "Men's Singles · Round 1 · M3": the event and the match, never an id (#296).
+const matchEyebrow = computed(() => {
+  const categoryId = props.categoryId ?? props.match?.categoryId;
+  const eventName = tournamentStore.categories.find((c) => c.id === categoryId)?.name ?? 'Event';
+  const parts = [eventName];
+  if (props.match?.round) parts.push(`Round ${props.match.round}`);
+  if (props.match?.matchNumber) parts.push(`M${props.match.matchNumber}`);
+  return parts.join(' · ');
+});
+
+const firstEnteredLabel = computed(() => {
+  if (!props.match?.completedAt) return 'Not finished yet';
+  const time = new Date(props.match.completedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `First entered ${time}`;
 });
 
 const winnerOptions = computed(() => [
@@ -209,18 +227,19 @@ function onGameComplete(game: GameScore) {
   >
     <v-card class="correction-dialog-card">
       <v-toolbar
-        color="warning"
+        color="surface"
         flat
         class="correction-dialog-toolbar"
       >
         <v-toolbar-title class="text-h6 font-weight-bold d-flex align-center">
           <v-icon
             start
+            color="warning"
             class="mr-2"
           >
             mdi-clipboard-edit-outline
           </v-icon>
-          Score Correction & Audit
+          Correct score
         </v-toolbar-title>
         <v-spacer />
         <v-btn
@@ -252,7 +271,7 @@ function onGameComplete(game: GameScore) {
         <div class="match-context-header mb-6 pa-4 rounded-xl d-flex align-center">
           <div class="match-info">
             <div class="text-overline text-primary font-weight-bold mb-1">
-              {{ categoryId || 'General' }} · Match #{{ match.matchNumber }}
+              {{ matchEyebrow }}
             </div>
             <div class="text-h5 font-weight-black d-flex align-center flex-wrap ga-3">
               <span>{{ participant1Name }}</span>
@@ -268,11 +287,8 @@ function onGameComplete(game: GameScore) {
           </div>
           <v-spacer />
           <div class="text-right d-none d-sm-block">
-            <div class="text-caption text-medium-emphasis">
-              Original Entry
-            </div>
             <div class="text-body-2 font-weight-bold">
-              {{ match.completedAt ? new Date(match.completedAt).toLocaleTimeString() : 'Not completed' }}
+              {{ firstEnteredLabel }}
             </div>
           </div>
         </div>
@@ -508,7 +524,8 @@ function onGameComplete(game: GameScore) {
 }
 
 .correction-dialog-toolbar {
-  background: rgb(var(--v-theme-warning)) !important;
+  background: rgb(var(--v-theme-surface)) !important;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .match-context-header {

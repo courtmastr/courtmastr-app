@@ -12,6 +12,7 @@ import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import { exportTournamentMatchesToCSV } from '../utils/export';
+import { buildDisplayCodeMap, buildGlobalMatchKey } from '../utils/matchDisplayIdentity';
 import { downloadTournamentBackup } from '../utils/tournamentBackupExport';
 import OrganizerChecklist from '../components/OrganizerChecklist.vue';
 import ActiveMatchesSection from '../components/ActiveMatchesSection.vue';
@@ -39,6 +40,15 @@ const categories = computed(() => tournamentStore.categories);
 const courts = computed(() => tournamentStore.courts);
 const matches = computed(() => matchStore.matches);
 const registrations = computed(() => registrationStore.registrations);
+const displayCodeMap = computed(() =>
+  buildDisplayCodeMap(matches.value, (categoryId) => categories.value.find((c) => c.id === categoryId)?.name ?? '')
+);
+// Organizers see the match code ("MS R1 M3"), never the raw match id (#296).
+const getUnscheduledLabel = (matchId: string): string => {
+  const match = matches.value.find((candidate) => candidate.id === matchId);
+  if (!match) return 'Match';
+  return displayCodeMap.value.get(buildGlobalMatchKey(match)) ?? `Round ${match.round} Match ${match.matchNumber}`;
+};
 const loading = computed(() => tournamentStore.loading);
 const isAdmin = computed(() => authStore.isAdmin);
 const isOrganizer = computed(() => authStore.isOrganizer);
@@ -396,7 +406,7 @@ function handleBackupExport() {
           </template>
           <template v-if="tournament.sport">
             <span class="ec-meta-sep">·</span>
-            <span>{{ tournament.sport }}</span>
+            <span>{{ tournament.sport.charAt(0).toUpperCase() + tournament.sport.slice(1) }}</span>
           </template>
         </div>
       </div>
@@ -809,7 +819,7 @@ function handleBackupExport() {
               color="warning"
             />
           </template>
-          <v-list-item-title>Match ID: {{ item.matchId }}</v-list-item-title>
+          <v-list-item-title>{{ getUnscheduledLabel(item.matchId) }}</v-list-item-title>
           <v-list-item-subtitle class="text-warning">
             {{ item.reason || 'Unknown reason' }}
           </v-list-item-subtitle>

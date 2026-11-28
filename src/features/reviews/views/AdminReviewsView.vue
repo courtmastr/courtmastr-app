@@ -83,7 +83,7 @@ onUnmounted(() => {
           <div class="d-flex flex-wrap justify-space-between align-center ga-3 mb-5">
             <div>
               <p class="text-overline admin-reviews__eyebrow mb-1">
-                Webapp Admin
+                Platform admin
               </p>
               <h1 class="text-h4 mb-1 d-flex align-center ga-2">
                 <v-icon
