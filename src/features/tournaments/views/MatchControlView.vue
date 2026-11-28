@@ -221,6 +221,15 @@ const unpublishedCategoryIds = computed(() =>
   [...new Set(unpublishedPendingMatches.value.map((match) => match.categoryId))]
 );
 
+/**
+ * How many matches the publish will time (R-08): every draft match of those categories, later rounds included, not
+ * only the ones waiting for a court. The server publishes the whole category draft.
+ */
+const publishDraftCount = computed(() => {
+  const categoryIds = new Set(unpublishedCategoryIds.value);
+  return matches.value.filter((match) => categoryIds.has(match.categoryId) && getMatchScheduleState(match) === 'draft').length;
+});
+
 /** Every waiting match is blocked only because its time is not published. */
 const queueAllNeedPublish = computed(() =>
   unpublishedPendingMatches.value.length > 0
@@ -2121,7 +2130,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       @cancel="showPublishScheduleConfirm = false"
     >
       <p class="text-body-1">
-        {{ unpublishedPendingMatches.length }} {{ unpublishedPendingMatches.length === 1 ? 'match gets its' : 'matches get their' }} planned time. Players and the public page see them.
+        {{ publishDraftCount }} {{ publishDraftCount === 1 ? 'match gets its' : 'matches get their' }} planned time. Players and the public page see them.
       </p>
       <template #actions>
         <v-spacer />

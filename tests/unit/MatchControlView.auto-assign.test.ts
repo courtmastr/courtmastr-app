@@ -257,6 +257,8 @@ interface MatchControlAutoAssignVm {
   confirmReleaseCourt: () => Promise<void>;
   getStatusText: (match: Pick<Match, 'status' | 'outcome'>) => string;
   getScoreLine: (match: Pick<Match, 'scores' | 'outcome'>) => string;
+  publishDraftCount: number;
+  unpublishedPendingMatches: Match[];
 }
 
 describe('MatchControlView auto-assign reactivity', () => {
@@ -302,6 +304,20 @@ describe('MatchControlView auto-assign reactivity', () => {
     mockDeps.updateTournament.mockReset().mockResolvedValue(undefined);
     mockDeps.unassignMatchCourt.mockReset().mockResolvedValue(undefined);
     mockDeps.unscheduleMatch.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('R-08: the publish confirm counts every draft match the publish times, not only the waiting ones', async () => {
+    runtimeState.matches.splice(
+      0,
+      runtimeState.matches.length,
+      makeMatch(),
+      makeMatch({ id: 'match-2', round: 2, participant1Id: undefined, participant2Id: undefined }),
+    );
+    activeWrapper = mountView();
+    const vm = activeWrapper.vm as unknown as MatchControlAutoAssignVm;
+    await nextTick();
+    expect(vm.unpublishedPendingMatches.map((m) => m.id)).toEqual(['match-1']);
+    expect(vm.publishDraftCount).toBe(2);
   });
 
   it('Item 5: a retirement reads "retired" with "ret." after the score, never "walkover"', () => {
