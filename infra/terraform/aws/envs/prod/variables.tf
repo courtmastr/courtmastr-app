@@ -58,13 +58,13 @@ variable "domain_names" {
 variable "certificate_validated" {
   description = "True once the ACM certificate for domain_names is ISSUED (README step 7)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "extra_app_origins" {
   description = "More https origins for OAuth redirects and uploads CORS."
   type        = list(string)
-  default     = []
+  default     = ["https://d30pali5gvctps.cloudfront.net"]
 }
 
 variable "cognito_domain_prefix" {
