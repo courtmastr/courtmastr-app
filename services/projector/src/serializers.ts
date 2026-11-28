@@ -2,8 +2,8 @@
 // it writes, taken from the spec's Public* schemas (additionalProperties: false); nothing is ever spread from a raw
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
-import { formatScoreLine } from '@courtmastr/domain';
-import { computeStandings, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
+import { formatResultLine } from '@courtmastr/domain';
+import { computeStandings, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
 type PublicMatch = Schema<'PublicMatch'>;
@@ -90,7 +90,8 @@ export const toPublicMatch = (index: ProjectionIndex, ms: MatchStateRecord): Pub
   const courtId = ms.courtId ?? slot.courtId ?? null;
   const court = courtId ? index.courts.get(courtId) : undefined;
   const category = index.categories.get(ms.categoryId);
-  const score = formatScoreLine(ms.scores);
+  // "21-18, 11-9 ret." for a retirement and "W/O" for a walkover (Item 5); the plain score line otherwise.
+  const score = formatResultLine(ms.scores, outcomeOf(ms));
   const pool = ms.groupId !== null ? index.poolLabels.get(`${ms.scope}|${ms.groupId}`) : undefined;
   return {
     id: ms.apiMatchId,

@@ -6,8 +6,11 @@ import {
   completeCurrentGame,
   currentGame,
   finalizeGameScores,
+  formatScoreLine,
   gamesWon,
+  hasPlayStarted,
   isGameCompletable,
+  type EarlyEndOutcome,
   type GameScore,
   type GameScoreInput,
   type ScoringConfig,
@@ -148,6 +151,7 @@ interface Decision {
   readonly winnerId: string;
   readonly scores: GameScore[];
   readonly walkoverReason?: string;
+  readonly earlyEnd?: EarlyEndOutcome;
   readonly gameCompleted: boolean;
 }
 
@@ -209,6 +213,7 @@ const completeInScope = async (
         completedAt: now,
         updatedAt: now,
         ...(decision.walkoverReason ? { walkoverReason: decision.walkoverReason } : {}),
+        ...(decision.earlyEnd ? { earlyEnd: decision.earlyEnd } : {}),
       },
       now,
     ));
@@ -242,7 +247,7 @@ const completeInScope = async (
             metadata: { winnerId: decision.winnerId, scores: decision.scores, advancedMatchIds: sync.advancedMatchIds },
           }),
         );
-        tx.put(activityItem(ctx, tournamentId, decision.status === 'walkover' ? 'match_walkover' : 'match_completed', audit.describe(ms, decision), matchId));
+        tx.put(activityItem(ctx, tournamentId, decision.earlyEnd === 'retired' ? 'match_retired' : decision.status === 'walkover' ? 'match_walkover' : 'match_completed', audit.describe(ms, decision), matchId));
         withIdempotency(ctx, response)(tx);
       },
     });
@@ -305,8 +310,13 @@ export const completeGame = async (ctx: RequestContext, target: MatchTarget, req
 
 // ------------------------------------------------------------------ POST /complete
 
-export const completeMatch = async (ctx: RequestContext, target: MatchTarget, request: Schema<'CompleteMatchRequest'>): Promise<ApiResponse> =>
-  completeInScope(
+export const completeMatch = async (ctx: RequestContext, target: MatchTarget, request: Schema<'CompleteMatchRequest'>): Promise<ApiResponse> => {
+  // A shared-PIN scorer scores rally by rally (PD-7): ending the match from the live score is fine, sending a score
+  // sheet is manual entry, which stays with account scorekeepers and organizers.
+  if (ctx.principal.kind === 'volunteer' && request.scores && request.scores.length > 0) {
+    throw errors.forbidden('PIN_RALLY_ONLY', 'A shared PIN can score rally by rally only. Ask the organizer to enter or fix a result.');
+  }
+  return completeInScope(
     ctx,
     target,
     (ms, config) => {
@@ -330,6 +340,7 @@ export const completeMatch = async (ctx: RequestContext, target: MatchTarget, re
     },
     { action: 'match.completed', describe: describeResult },
   );
+};
 
 // ------------------------------------------------------------------ POST /walkover
 
@@ -337,8 +348,22 @@ export const recordWalkover = async (ctx: RequestContext, target: MatchTarget, r
   completeInScope(
     ctx,
     target,
-    (ms) => ({ status: 'walkover', winnerId: request.winnerId, scores: ms.scores.filter((g) => g.isComplete), walkoverReason: request.reason, gameCompleted: false }),
-    { action: 'match.walkover', describe: (ms, d) => `Walkover in match ${ms.round}.${ms.matchNumber} (${d.walkoverReason}): winner ${d.winnerId}.` },
+    (ms) => {
+      const outcome: EarlyEndOutcome = request.outcome ?? 'walkover';
+      // Every game with play is kept, including the game in play (#281): a retirement shows "21-18, 11-9 ret.".
+      const played = ms.scores.filter((g) => g.isComplete || g.score1 > 0 || g.score2 > 0);
+      if (outcome === 'retired' && !hasPlayStarted(played)) {
+        throw errors.unprocessable('RETIREMENT_BEFORE_PLAY', 'No point has been scored yet, so this is a walkover, not a retirement.');
+      }
+      return { status: 'walkover', winnerId: request.winnerId, scores: played, walkoverReason: request.reason, earlyEnd: outcome, gameCompleted: false };
+    },
+    {
+      action: 'match.walkover',
+      describe: (ms, d) =>
+        d.earlyEnd === 'retired'
+          ? `Retirement in match ${ms.round}.${ms.matchNumber} (${d.walkoverReason}) at ${formatScoreLine(d.scores)}: winner ${d.winnerId}.`
+          : `Walkover in match ${ms.round}.${ms.matchNumber} (${d.walkoverReason}): winner ${d.winnerId}.`,
+    },
   );
 
 // ------------------------------------------------------------------ PUT /scores
