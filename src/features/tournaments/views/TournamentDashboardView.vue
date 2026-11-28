@@ -385,9 +385,9 @@ function handleBackupExport() {
     <!-- Header band -->
     <div class="ec-header">
       <div class="ec-header__left">
-        <div class="ec-tournament-name">
+        <h1 class="ec-tournament-name">
           {{ tournament.name }}
-        </div>
+        </h1>
         <div class="ec-tournament-meta">
           <span v-if="tournament.startDate">{{ formatDate(tournament.startDate) }}</span>
           <template v-if="tournament.location">
@@ -1002,6 +1002,7 @@ function handleBackupExport() {
 }
 
 .ec-tournament-name {
+  margin: 0;
   font-size: 20px;
   font-weight: 800;
   color: #0f172a;
@@ -1097,11 +1098,11 @@ function handleBackupExport() {
   font-variant-numeric: tabular-nums;
 
   .ec-stat--orange & {
-    color: #ea580c;
+    color: #c2410c;
   }
 
   .ec-stat--green & {
-    color: #16a34a;
+    color: #15803d;
   }
 
   .ec-stat--purple & {
@@ -1114,8 +1115,8 @@ function handleBackupExport() {
 }
 
 .ec-stat__label {
-  font-size: 10px;
-  color: #94a3b8;
+  font-size: 11px;
+  color: #475569;
   text-transform: uppercase;
   letter-spacing: 0.6px;
   margin-top: 4px;
@@ -1133,9 +1134,9 @@ function handleBackupExport() {
 }
 
 .ec-status-bar__eyebrow {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  color: #94a3b8;
+  color: #475569;
   text-transform: uppercase;
   letter-spacing: 0.6px;
   margin-bottom: 5px;

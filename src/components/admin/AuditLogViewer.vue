@@ -413,7 +413,7 @@ onUnmounted(() => {
 
 .reason-note {
   background: rgba(var(--v-theme-on-surface), 0.03);
-  border-left: 3px solid rgb(var(--v-theme-warning));
+  border: 1px solid rgba(var(--v-theme-warning), 0.5);
 }
 
 .audit-table :deep(.v-data-table__tr:hover) {

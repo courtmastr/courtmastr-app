@@ -240,31 +240,25 @@ const currentScore = computed(() => {
   display: flex;
   flex-direction: column;
   transition: border-color 0.15s ease, background 0.15s ease;
-  border-left-width: 4px !important;
-  border-left-style: solid !important;
 }
 
 .court-card--live {
-  border-color: #bbf7d0 !important;
-  border-left-color: #16a34a !important;
+  border-color: #15803d !important;
   background: rgb(var(--v-theme-surface)) !important;
 }
 
 .court-card--ready {
-  border-color: #bfdbfe !important;
-  border-left-color: #1d4ed8 !important;
+  border-color: #1d4ed8 !important;
   background: rgb(var(--v-theme-surface)) !important;
 }
 
 .court-card--free {
   border-color: #e2e8f0 !important;
-  border-left-color: #e2e8f0 !important;
   background: #fafafa !important;
 }
 
 .court-card--blocked {
-  border-color: #fed7aa !important;
-  border-left-color: #f97316 !important;
+  border-color: #c2410c !important;
   background: #fff7ed !important;
   opacity: 0.85;
 }

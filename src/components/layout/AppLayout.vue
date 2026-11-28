@@ -855,18 +855,15 @@ async function submitBugReport() {
 }
 
 .notification-item {
-  border-left: 3px solid transparent;
   transition: $transition-base;
   
   &:hover {
     background-color: rgba($primary-base, 0.04);
-    border-left-color: $primary-base;
   }
 }
 
 .notification-unread {
-  background-color: rgba($primary-base, 0.06);
-  border-left-color: $primary-base;
+  background-color: rgba($primary-base, 0.08);
 }
 
 // User Menu

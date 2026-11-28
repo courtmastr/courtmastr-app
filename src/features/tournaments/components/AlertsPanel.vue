@@ -367,15 +367,15 @@ function handleAlertClick(alert: Alert) {
 }
 
 .alerts-panel__item--error {
-  border-left: 3px solid rgb(var(--v-theme-error));
+  border: 1px solid rgba(var(--v-theme-error), 0.5);
 }
 
 .alerts-panel__item--warning {
-  border-left: 3px solid rgb(var(--v-theme-warning));
+  border: 1px solid rgba(var(--v-theme-warning), 0.5);
 }
 
 .alerts-panel__item--info {
-  border-left: 3px solid rgb(var(--v-theme-info));
+  border: 1px solid rgba(var(--v-theme-info), 0.5);
 }
 
 .alerts-panel__empty {

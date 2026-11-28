@@ -154,12 +154,12 @@ const getStatusColor = (status?: RegistrationStatus): string => {
 
 .bulk-checkin-panel__row--checked_in {
   background: rgba(var(--v-theme-success), 0.08);
-  border-left: 4px solid rgb(var(--v-theme-success));
+  border: 1px solid rgba(var(--v-theme-success), 0.5);
 }
 
 .bulk-checkin-panel__row--no_show {
   background: rgba(var(--v-theme-error), 0.06);
-  border-left: 4px solid rgb(var(--v-theme-error));
+  border: 1px solid rgba(var(--v-theme-error), 0.5);
 }
 
 @media (max-width: 599px) {

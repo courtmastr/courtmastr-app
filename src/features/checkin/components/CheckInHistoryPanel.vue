@@ -192,16 +192,15 @@ onMounted(() => {
 
 .checkin-history-panel__row {
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-left-width: 3px;
   background: rgb(var(--v-theme-surface));
 }
 
 .checkin-history-panel__row--full {
-  border-left-color: rgb(var(--v-theme-success));
+  border-color: rgb(var(--v-theme-success));
 }
 
 .checkin-history-panel__row--partial {
-  border-left-color: rgb(var(--v-theme-warning));
+  border-color: rgb(var(--v-theme-warning));
   background: rgba(var(--v-theme-warning), 0.05);
 }
 

@@ -38,13 +38,13 @@ onUnmounted(() => {
 
 function getStatusColor(status: string): string {
   const colors: Record<string, string> = {
-    draft: 'grey',
+    draft: 'tournament-draft',
     registration: 'info',
     active: 'success',
-    completed: 'secondary',
+    completed: 'tournament-completed',
     cancelled: 'error',
   };
-  return colors[status] || 'grey';
+  return colors[status] || 'tournament-draft';
 }
 
 function getStatusIcon(status: string): string {
