@@ -7131,3 +7131,74 @@ watch(needsPlayerNames, async (needed) => {
 ```bash
 grep -rnE "Loading = computed\(\(\) =>[^;]*\.length === 0" src --include=*.vue
 ```
+
+---
+
+### CP-159: A Public Bracket Keeps Its BYE Slots and Names Empty Slots From the Feeder Rule
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#284, design review item 8 point 3): the public Bracket tab drew a connected tree, but `toPublicBracket` built the rounds from `visibleMatches` (no BYEs), so a 6-draw published a "Round 1" of two matches (titled "Semi-finals"), the pairs no longer lined up with the next round, and every empty side read "To be decided" with no "Winner of QF2" |
+| **Severity** | Medium (spectator-facing, wrong round names and missing slot labels) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Projector: the bracket rounds drop the BYEs, so round sizes and slot order are lost.
+for (const ms of visibleMatches(index.source).filter(inScope)) rounds.get(roundLabel(ms))?.push(toMatchSnapshot(...));
+// Client: an empty side only ever says "To be decided"; a second, home-made feeder rule would drift from the scheduler's.
+const name = isPlaceholderName(raw) ? 'To be decided' : raw;
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Projector: knockout rounds keep the BYEs that moved a player on, marked, with each box's number in its round.
+const knockout = index.source.matches.filter((ms) => inScope(scope)(ms) && (ms.bye ? isAdvancingBye(ms) : ms.status !== 'cancelled'));
+// { ...snapshot, matchNumber: ms.matchNumber, bye: true }   (no walkover score line on a BYE)
+// Client: labels from the shared structural rule (packages/domain computeFeeders), read by the box and its aria-label.
+const slotLabels = computed(() => bracketSlotLabels(rounds.value)); // "Bye", "Winner of QF2", "Loser of SF1"
+```
+
+**Rule:** The schedule hides BYEs; the bracket does not. Publish every knockout slot (BYEs marked `bye: true`, every box with `matchNumber`) and derive empty-slot text on the client from `computeFeeders`, never from a second rule. Name a slot only when the feeder is certain (main draw, single-elimination third place); otherwise "To be decided". The box `aria-label` reads the same text.
+
+**Detection:**
+```bash
+grep -n "visibleMatches\|isAdvancingBye" services/projector/src/serializers.ts   # toPublicBracket rounds must not use visibleMatches
+grep -rn "'To be decided'\|sideName(" src/features/public/components --include=*.vue   # bracket boxes go through slotLabels
+```
+
+---
+
+### CP-160: Order a Pool Table With Head-to-Head as a Group Sort, Never a Pairwise Comparator
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#285, design review item 9 point 1): pool tables ranked by match points, wins, game difference, point difference with no head-to-head, so a player who beat a rival level on wins could sit below them; the public "=" label compared columns only, so rows that head-to-head separates would read "=1" |
+| **Severity** | High (published ranking and the pool-to-knockout cut disagree with the stated rule) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// No head-to-head; and a pairwise head-to-head step is not transitive for a 3-way circle (A>B, B>C, C>A).
+rows.sort(comparePoolStandingsEntries);
+const levelKey = (r) => [r.mp, r.wins, r.setWins - r.setLosses, r.pointsDiff].join('|'); // "=" from columns only
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Wins, then the mini-league of the tied entries' matches among themselves, then game and point difference;
+// every split restarts the procedure for the smaller group. Groups that nothing separates are the true ties.
+const groups = rankPoolStandingsGroups(entries, matches);             // packages/domain
+const ordered = groups.flat();                                         // = rankPoolStandingsEntries / buildPoolStandingsEntries
+// server rows: sharedRank on rows of a group of 2+; client "=" reads row.sharedRank; PD-3 tie = same group
+```
+
+**Rule:** Every pool table (API standings, projector snapshot, organizer views, pool cut and tie detection) orders with `rankPoolStandingsGroups` / `rankPoolStandingsEntries` (also what `buildPoolStandingsEntries` returns). `comparePoolStandingsEntries` is statistics-only and must not order a pool table on its own. Pass the table's matches finished or not: head-to-head only ranks a group whose entries all have a match against each other (one pool), so teams of different pools are never ordered by a mini-league they could not play. "Level on every tie-break" means "in the same group": the server marks it (`sharedRank`), the client never recomputes it from columns, and `findUnbreakableQualifierTies` / `findQualifierCutTies` ask the organizer only for such groups.
+
+**Detection:**
+```bash
+git grep -n "sort(comparePoolStandingsEntries\|comparePoolStandingsEntries(" -- packages/domain/src services src   # only a tie-breaker after poolRank is allowed
+git grep -n "levelKey\|setWins - r.setLosses" -- src/features/public   # "=" must come from sharedRank
+```
