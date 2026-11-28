@@ -76,7 +76,7 @@ variable "cognito_domain_prefix" {
 variable "google_client_id" {
   description = "Google OAuth client id for this environment (empty: Google sign-in off)."
   type        = string
-  default     = ""
+  default     = "137312981992-htjtbq4irqku934920rd6bc1si7c5gmm.apps.googleusercontent.com"
 }
 
 variable "google_client_secret" {
