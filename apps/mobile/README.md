@@ -46,9 +46,12 @@ the secrets file. Player: sign in as `player@courtmastr.com` with any 8+ charact
 cd apps/mobile
 VITE_BACKEND=aws VITE_API_BASE_URL=https://<api>/v1 VITE_WS_URL=wss://<ws> \
 VITE_COGNITO_USER_POOL_ID=... VITE_COGNITO_CLIENT_ID=... VITE_PUBLIC_WEB_ORIGIN=https://<web> npm run build
-npx cap add ios && npx cap add android            # once, on a Mac with Xcode / Android Studio
 npx cap sync && npm run cap:ios                   # or cap:android
 ```
+
+`ios/` and `android/` are committed. iOS uses CocoaPods (the ML Kit scanner has no SPM support) with a 15.5
+deployment target; run `pod`/`cap sync` with `LANG=en_US.UTF-8`. Android's Gradle needs JDK 21
+(`JAVA_HOME=/opt/homebrew/opt/openjdk@21`); JDK 25 fails.
 
 Push needs an APNs key and an FCM project wired to SNS mobile push on the API side.
 
