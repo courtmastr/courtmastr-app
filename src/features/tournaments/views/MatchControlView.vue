@@ -1442,7 +1442,9 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
         aria-label="Back to tournament dashboard"
         @click="router.push(`/tournaments/${tournamentId}`)"
       />
-      <span class="mc-toolbar__title">Match Control</span>
+      <h1 class="mc-toolbar__title text-subtitle-1 font-weight-bold ma-0">
+        Match Control
+      </h1>
       <span class="mc-toolbar__sub hidden-sm-and-down">{{ tournament?.name }}</span>
 
       <v-spacer />
