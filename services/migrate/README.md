@@ -16,7 +16,7 @@ Secrets are never passed as raw values on the command line (AGENTS.md "Secrets M
 
 | Command | Writes | What it does |
 | --- | --- | --- |
-| `extract --out DIR` | local files | Walks every Firestore collection and subcollection through the REST API, including subcollections under missing parents (legacy bracket roots). Writes `firestore.jsonl`, `auth.jsonl`, `storage.jsonl` and `manifest.json` (counts per collection pattern). Auth comes from `--auth-export users.json` (`firebase auth:export`) or the Auth emulator. Password hashes are always dropped. |
+| `extract --out DIR` | local files | Walks every Firestore collection and subcollection through the REST API, including subcollections under missing parents (legacy bracket roots). Writes `firestore.jsonl`, `auth.jsonl`, `storage.jsonl` and `manifest.json` (counts per collection pattern). Auth comes from `--auth-export users.json` (`firebase auth:export`) or the Auth emulator. Password hashes are always dropped; only `hasPassword: true` records that one existed. |
 | `transform --snapshot DIR --out DIR` | local files | Builds `items.jsonl` and runs the validators. Writes `report.md` / `report.json` (counts, rejects with reasons, warnings, sections), `role-report.json` (O6, full emails, keep out of git), `pin-report.json` (O21), `storage-manifest.jsonl` and `url-rewrites.jsonl`. **Exit code 2** when a blocking finding exists. `--run-at` defaults to the snapshot's `extractedAt`, so transforming one snapshot twice writes identical items. |
 | `load --items FILE --table NAME [--endpoint URL] [--checkpoint FILE] [--execute]` | DynamoDB | Conditional puts (`attribute_not_exists(PK)`). On a rerun, an identical item counts as `unchanged`. A differing item is a `conflict`: it is reported and never overwritten. The checkpoint resumes an interrupted load. Exit code 3 on conflicts or failures. |
 | `import-files --items FILE --out DIR` | local files | `DYNAMODB_JSON` gzip parts for `ImportTable`, the bulk path into a new, empty table. |
@@ -40,7 +40,13 @@ The defaults point at the local emulators: Firestore `127.0.0.1:8080`, Auth `909
   `source: "claims"`, including for Auth accounts that have no users doc. Other claims are dropped at extract. The only platform authority is the Cognito `admin` group, which comes from the
   owner's approved list.
 - **Orgs and tournaments**: `orgSlugIndex` and `playerEmailIndex` are rebuilt from the entities, never copied.
-  Divergent legacy entries are counted, and collisions are blocking. Organizers become `TournamentMember` and
+  Divergent legacy entries are counted, and collisions are blocking, except duplicate global players that are the
+  same person: same normalised email and name (case, spacing and diacritics folded), not linked to two different
+  users. Those merge into one survivor (linked to a user, then the email-index target, then more registration
+  references, then the earliest `createdAt`, then the smallest id). The loser imports as a `merged` identity of the
+  survivor; its tournament rows, registrations, merge requests and `mergedIntoPlayerId` pointers move to the
+  survivor, and a loser row in a tournament where the survivor has a row folds into that row. The `mergedPlayers`
+  report section lists each merge (masked email, counts, fields that differed). Organizers become `TournamentMember` and
   `OrgMember` items. The creator is the owner. Non-creator organizers are listed for review (SEC-02).
 - **O20**: a tournament without an org, or with one that was not imported, is imported org-less. It gets no `ORG#`
   index keys. A missing slug is generated as `<name>-<6 hex of sha256(id)>`, and a missing timezone defaults to
@@ -66,12 +72,23 @@ The defaults point at the local emulators: Firestore `127.0.0.1:8080`, Auth `909
   - `pinRevision` is bumped, so every legacy volunteer token dies.
   - The ciphertext and `maskedPin` are dropped.
 - **Storage URLs** for tournament logos, org logos, org banners and sponsor logos are rewritten to
-  `<assetBaseUrl>/<s3 key>`. External URLs are left as they are.
+  `<assetBaseUrl>/<s3 key>`, whatever the bucket name (`<project>.appspot.com` or `<project>.firebasestorage.app`).
+  External URLs are left as they are. The legacy `publicSnapshot.storageUrl` is dropped (the projector regenerates
+  public files); `pushedAt`, `pushedBy` and `version` stay, and a legacy push without a version gets `version: 1`
+  so the projector publishes it.
+- **Orphan `match_scores`** (no bracket match in their scope, usually a regenerated bracket) are rejected without
+  blocking: `orphan_match_score_empty` when they hold no result, `orphan_match_score_with_result` when they hold a
+  winner, a completed or walkover status, or a completed game. The latter are listed per scope under "Warning:
+  dropped match results" in `report.md`.
+- **TBD rows** with `categoryId: "__all__"` (the SPA's "All Divisions") map as they are.
 - **PLATFORM/COUNTERS** is seeded with absolute values. After the cutover, the stream consumer keeps it current.
 - Notifications older than 90 days are skipped. Newer ones keep their TTL.
 
 Blocking findings: invalid ids or slugs, slug and email collisions, duplicate keys, a document without an outcome,
-undrained `pending_score_events`, and items over 380 KB. The validator also blocks on any of these in an item:
+undrained `pending_score_events` (except stale ones: never completed, a `processingError`, older than
+`--stale-score-event-days`, default 7, which are rejected as `stale_pending_score_event` without blocking), a
+registration that pairs two merged duplicates, and items over 380 KB. The validator also blocks on any of these in an item:
+- a Firebase Storage URL;
 - PII on a non-contact item;
 - legacy PIN material;
 - a `role` on a `User` item;

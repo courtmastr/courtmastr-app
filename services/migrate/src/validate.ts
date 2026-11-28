@@ -25,6 +25,8 @@ const PII_ATTRIBUTES = ['email', 'emailNormalized', 'phone', 'contactEmail', 'co
 /** Item types allowed to hold PII attributes (DDB 2.4: PII lives on contact items and claims only). */
 const PII_TYPES = new Set(['UserContact', 'GlobalPlayerContact', 'TournamentPlayerContact', 'EmailClaim', 'Org']);
 const LEGACY_SECRET_ATTRIBUTES = ['encryptedPin', 'maskedPin', 'pin'];
+/** Firebase Storage URLs (download, GCS and gs:// forms): Firebase goes away after the rollback window. */
+const FIREBASE_STORAGE_URL = /firebasestorage\.|storage\.googleapis\.com|gs:\/\//;
 
 const itemKey = (item: Item): string => `${String(item.PK)}|${String(item.SK)}`;
 
@@ -74,6 +76,7 @@ export const validate = (result: TransformResult, docs: readonly SourceDoc[]): V
     if (!PII_TYPES.has(String(item.type))) for (const a of PII_ATTRIBUTES) if (a in item) out.hit('pii_on_non_contact_item', true, `${key} (${a})`);
     for (const a of LEGACY_SECRET_ATTRIBUTES) if (a in item) out.hit('legacy_pin_material', true, `${key} (${a})`);
     if (item.type === 'User' && 'role' in item) out.hit('role_on_user', true, key);
+    if (FIREBASE_STORAGE_URL.test(JSON.stringify(item))) out.hit('firebase_storage_url_in_item', true, key);
     if (item.type === 'VolunteerSecret' && item.enabled === true && typeof item.pinHash !== 'string') out.hit('enabled_volunteer_without_hash', true, key);
 
     const t = typeof item.tournamentId === 'string' ? item.tournamentId : undefined;

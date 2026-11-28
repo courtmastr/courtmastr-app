@@ -29,6 +29,8 @@ export interface AuthAccount {
   readonly lastLoginAt?: string;
   /** The role in the Firebase custom claims (`role`, or `admin: true`), for the O6 role report; other claims are dropped. */
   readonly claimRole?: string;
+  /** True when the account has a password hash; the hash and salt themselves are dropped on read (extract trimAccount). */
+  readonly hasPassword?: boolean;
   readonly providerUserInfo?: readonly { readonly providerId: string; readonly email?: string; readonly rawId?: string }[];
 }
 

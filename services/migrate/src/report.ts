@@ -51,10 +51,13 @@ export const buildReport = (result: TransformResult, docs: readonly SourceDoc[],
   const warningsByCode: Record<string, number> = {};
   for (const w of result.warnings) bump(warningsByCode, w.code);
   const manifest = result.storageManifest;
-  const { emailClaims: _claims, roles: _roles, urlRewrites: _rewrites, ...sections } = result.sections;
+  // Internal lookups (Maps, or emails) stay out of the report.
+  const { emailClaims: _claims, roles: _roles, urlRewrites: _rewrites, playerAliases: _aliases, rosterAliases: _rosters, ...sections } = result.sections;
   void _claims;
   void _roles;
   void _rewrites;
+  void _aliases;
+  void _rosters;
   return {
     generatedAt,
     ok: validation.ok,
@@ -111,6 +114,21 @@ export const renderMarkdown = (report: DryRunReport): string => {
           )
     }`,
   );
+  const dropped = (report.sections.droppedMatchResults ?? {}) as Record<string, number>;
+  if (Object.keys(dropped).length > 0) {
+    parts.push(
+      `## Warning: dropped match results\n\nOrphan \`match_scores\` that carry a result (winner, completed or walkover status, or a completed game) whose bracket match no longer exists. They are not imported; the owner confirms each scope.\n\n${table(Object.entries(dropped), ['bracket scope', 'results dropped'])}`,
+    );
+  }
+  const merged = (report.sections.mergedPlayers ?? []) as { survivorId: string; loserId: string; email?: string; differs: string[]; repointed: Record<string, number> }[];
+  if (merged.length > 0) {
+    parts.push(
+      `## Merged players\n\nDuplicate global players with the same email and name, merged into the survivor (the loser imports as a merged identity).\n\n${table(
+        merged.map((m) => [m.survivorId, m.loserId, m.email ?? '', Object.entries(m.repointed).map(([k, v]) => `${k} ${v}`).join(', '), m.differs.join(', ') || 'none']),
+        ['survivor', 'merged', 'email (masked)', 'references repointed', 'differs (survivor kept)'],
+      )}`,
+    );
+  }
   parts.push(`## Rejects\n\n${Object.keys(report.rejectsByReason).length === 0 ? 'None.' : table(Object.entries(report.rejectsByReason), ['reason', 'documents'])}`);
   parts.push(`## Warnings\n\n${Object.keys(report.warningsByCode).length === 0 ? 'None.' : table(Object.entries(report.warningsByCode), ['code', 'count'])}`);
   const r = report.roles;

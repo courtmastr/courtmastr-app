@@ -13,12 +13,13 @@ PII (`role-report.json`, `cognito-*.json`, the snapshot), so never commit them o
 | Input | Used by | Reference form |
 | --- | --- | --- |
 | Read-only Firebase service account token (`roles/datastore.viewer` plus storage object viewer) | extract, storage-copy | `--token env:FIREBASE_RO_TOKEN`, from `gcloud auth print-access-token --impersonate-service-account=…` |
-| `firebase auth:export users.json --format=json` (hashes are dropped on read) | extract | `--auth-export users.json` |
+| App Storage bucket `courtmaster-v2.firebasestorage.app` (the extract bucket) | extract, storage-copy | `--bucket courtmaster-v2.firebasestorage.app` |
+| `firebase auth:export users.json --format=json` (hashes are dropped on read; only a `hasPassword` flag is kept, so password accounts without provider info still migrate lazily) | extract | `--auth-export users.json` |
 | Legacy `VOLUNTEER_PIN_SECRET` | transform | `--pin-secret env:VOLUNTEER_PIN_SECRET` |
 | New volunteer PIN pepper (SSM `/courtmastr/<env>/volunteer-pin-pepper`) | transform | `--pin-pepper env:VOLUNTEER_PIN_PEPPER` |
 | O6 approved platform admin uids, one per line | transform, cognito-export | `--approved-admins approved-admins.txt` |
 | Target table, staging AWS credentials | load, parity | `--table courtmastr-staging` (AWS profile from the environment) |
-| Assets bucket and CloudFront origin | storage-copy, transform | `--bucket …`, `--asset-base-url https://assets…` |
+| S3 assets bucket (copy destination) and CloudFront origin | storage-copy, transform | `--bucket …`, `--asset-base-url https://assets…` |
 | Firestore write service account (rollback only) | reverse-delta | `--token env:FIREBASE_RW_TOKEN` |
 
 ## Local rehearsal (no cloud accounts)
@@ -54,12 +55,27 @@ Goal: a full run against a production snapshot, with no cutover pressure. It fin
 there is still time to fix the source data.
 
 1. Freeze nothing. Export the Firestore snapshot with the read-only service account:
-   `migrate extract --firestore-host https://firestore.googleapis.com --project <prod> --token env:FIREBASE_RO_TOKEN --auth-export users.json --storage-host https://storage.googleapis.com --bucket <prod>.appspot.com --out s3-sync/snap-r1`.
+   `migrate extract --firestore-host https://firestore.googleapis.com --project <prod> --token env:FIREBASE_RO_TOKEN --auth-export users.json --storage-host https://storage.googleapis.com --bucket courtmaster-v2.firebasestorage.app --out s3-sync/snap-r1`.
+   About the buckets:
+   - `courtmaster-v2.firebasestorage.app` is the app bucket. Today it holds only the 2 legacy public-snapshot JSONs
+     (`public-snapshots/*`, referenced by `tournaments/*.publicSnapshot.storageUrl`). AWS regenerates them, so the
+     plan marks them `skip_regenerated` and storage-copy is expected to copy 0 objects. No logo or sponsor asset
+     lives in Firebase Storage.
+   - `courtmaster-v2.appspot.com` holds only Firestore export backups, no app assets. Do not extract it.
 2. Run `migrate transform … --out out-r1` without `--approved-admins`, then read `report.md`:
    - **Blocking**:
      - Fix invalid ids, invalid slugs and slug or email collisions in Firestore, or record an owner decision for
        each.
-     - `pending_score_events` must be empty at the freeze. Note how many there are now.
+     - `pending_score_events` must be drained at the freeze. Note how many there are now. Events that never
+       completed, carry a `processingError` and are older than `--stale-score-event-days` (default 7) are dead:
+       they are rejected as `stale_pending_score_event`, listed in the report and do not block. Every other event
+       (`pending_score_event`) blocks.
+   - **Reported, not blocking**:
+     - `mergedPlayers`: duplicate global players with the same email and name, merged into one survivor. Check the
+       pairs and the fields that differed (the survivor's values are kept).
+     - "Warning: dropped match results": orphan `match_scores` with a result (`orphan_match_score_with_result`) per
+       bracket scope. The owner confirms that each regenerated bracket replaced them. Empty orphans
+       (`orphan_match_score_empty`) need no action.
    - **O6**: send `role-report.json` to the owner, who returns the approved admin list.
    - **O21**: `pin-report.json` lists the roles that import disabled. Organizers must set a new 6-8 digit PIN
      before their next event.
@@ -67,7 +83,8 @@ there is still time to fix the source data.
    - **O14**: the merged and archived legacy roots, plus conflicts that need a decision.
 3. Run `migrate import-files --items out-r1/items.jsonl --out out-r1/import` and import the files into a new, empty
    staging table with `aws dynamodb import-table`. That is the bulk path. Alternatively, run `migrate load … --execute`.
-4. Run `migrate storage-copy --manifest out-r1/storage-manifest.jsonl --bucket <staging-assets> --execute`.
+4. Run `migrate storage-copy --manifest out-r1/storage-manifest.jsonl --bucket <staging-assets> --execute`. Today it
+   copies 0 objects (the public-snapshot JSONs are regenerated); a non-zero `copy` count means new assets appeared.
 5. Point the staging API at the table and run
    `migrate parity --api https://api.staging…/v1 --token env:PARITY_TOKEN --report out-r1/report.json`.
    Every mismatch gets a ticket.
@@ -100,7 +117,8 @@ Goal: catch a source drift that would break the cutover, every night, unattended
 
 ```bash
 migrate extract --firestore-host https://firestore.googleapis.com --project <prod> --token env:FIREBASE_RO_TOKEN \
-  --auth-export users.json --out snap-$(date +%F)
+  --auth-export users.json --storage-host https://storage.googleapis.com --bucket courtmaster-v2.firebasestorage.app \
+  --out snap-$(date +%F)
 migrate transform --snapshot snap-$(date +%F) --out out-$(date +%F) --pin-secret env:VOLUNTEER_PIN_SECRET \
   --pin-pepper env:VOLUNTEER_PIN_PEPPER --approved-admins approved-admins.txt --run-at "$(date -u +%FT%T.000Z)"
 # exit 2: alert (a new blocking finding). Otherwise diff out-*/report.json against yesterday's and alert on new reject reasons.
@@ -113,7 +131,9 @@ delta.
 
 ## Cutover and rollback (O9, O10)
 
-1. Freeze Firestore writes. Check that `pending_score_events` is empty. Take the final snapshot.
+1. Freeze Firestore writes. Check that `pending_score_events` holds no event other than stale ones (never
+   completed, a `processingError`, older than `--stale-score-event-days`): the transform blocks on any other.
+   Take the final snapshot with `--bucket courtmaster-v2.firebasestorage.app`.
 2. Run transform, then load or import into the production table, then storage-copy, then parity. Then run the
    Cognito import and the admin group plan. Flip DNS.
 3. Record the cutover time `T0` (ISO, UTC).
