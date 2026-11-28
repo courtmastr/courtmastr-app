@@ -1,6 +1,7 @@
 import { computed } from 'vue';
+import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
-import type { Registration, Player } from '@/types';
+import type { Match, Registration, Player } from '@/types';
 
 export function useParticipantResolver() {
   const registrationStore = useRegistrationStore();
@@ -8,11 +9,24 @@ export function useParticipantResolver() {
   const registrations = computed(() => registrationStore.registrations);
   const players = computed(() => registrationStore.players);
 
+  // Names the API put on the loaded matches (registrationId -> display name). A volunteer PIN session may not list
+  // registrations or players (SEC-08), so these are its only source of participant names.
+  const matchStore = useMatchStore();
+  const matchNames = computed(() => {
+    const names = new Map<string, string>();
+    const loaded: Match[] = matchStore.currentMatch ? [...matchStore.matches, matchStore.currentMatch] : matchStore.matches;
+    for (const match of loaded) {
+      if (match.participant1Id && match.participant1Name) names.set(match.participant1Id, match.participant1Name);
+      if (match.participant2Id && match.participant2Name) names.set(match.participant2Id, match.participant2Name);
+    }
+    return names;
+  });
+
   function getParticipantName(registrationId: string | undefined): string {
     if (!registrationId) return 'TBD';
 
     const registration = registrations.value.find((r: Registration) => r.id === registrationId);
-    if (!registration) return 'TBD';
+    if (!registration) return matchNames.value.get(registrationId) ?? 'TBD';
 
     if (registration.teamName) {
       return registration.teamName;
@@ -23,7 +37,8 @@ export function useParticipantResolver() {
       return `${player.firstName} ${player.lastName}`;
     }
 
-    return 'Unknown';
+    // Scorekeepers may list registrations but not players (#245): the match response carries the name.
+    return matchNames.value.get(registrationId) ?? 'Unknown';
   }
 
   function getParticipantDisplay(registrationId: string | undefined): {
@@ -37,7 +52,7 @@ export function useParticipantResolver() {
 
     const registration = registrations.value.find((r: Registration) => r.id === registrationId);
     if (!registration) {
-      return { name: 'TBD', isTeam: false, playerId: undefined };
+      return { name: matchNames.value.get(registrationId) ?? 'TBD', isTeam: false, playerId: undefined };
     }
 
     if (registration.teamName) {
@@ -50,7 +65,7 @@ export function useParticipantResolver() {
 
     const player = players.value.find((p: Player) => p.id === registration.playerId);
     return {
-      name: player ? `${player.firstName} ${player.lastName}` : 'Unknown',
+      name: player ? `${player.firstName} ${player.lastName}` : matchNames.value.get(registrationId) ?? 'Unknown',
       isTeam: false,
       playerId: registration.playerId,
     };

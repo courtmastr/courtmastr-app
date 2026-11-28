@@ -13,6 +13,9 @@ async function loginAsAdmin(page: import('@playwright/test').Page): Promise<void
 test.describe('Negative Test Cases', () => {
   test.describe('Authentication', () => {
     test('shows an error for invalid credentials', async ({ page }) => {
+      // The local API stack's dev token issuer signs in any email without a password check (ADR-001 4.7);
+      // wrong-credential errors come from Cognito and are covered by the CognitoAuthProvider unit tests.
+      test.skip(process.env.TEST_ENV !== 'production', 'dev issuer has no password check');
       const loginPage = new LoginPage(page);
       await loginPage.goto();
       await loginPage.login('invalid@email.com', 'wrongpassword');
@@ -70,7 +73,6 @@ test.describe('Negative Test Cases', () => {
       await createPage.selectFormat('single_elimination');
       await createPage.selectCategories(["Men's Singles"]);
       await createPage.continueButton.click();
-      await page.waitForTimeout(500);
 
       const deleteCourtButton = page.locator('button:has(.mdi-delete)').first();
       await expect(deleteCourtButton).toBeVisible();
@@ -102,7 +104,12 @@ test.describe('Negative Test Cases', () => {
 
       await page.goto('/tournaments/non-existent-id/matches/invalid-match/score');
       await page.waitForLoadState('domcontentloaded');
-      await expect(page.getByText(/tournament not found|match not found/i).first()).toBeVisible({ timeout: 5000 });
+      // Access comes from /me memberships (E8): a scorekeeper who is not a member of the tournament is sent away
+      // from the scoring route before it loads; a member would see the not-found state.
+      await expect
+        .poll(async () => !page.url().includes('/matches/invalid-match/score')
+          || (await page.getByText(/tournament not found|match not found/i).first().isVisible()), { timeout: 10000 })
+        .toBe(true);
     });
   });
 });

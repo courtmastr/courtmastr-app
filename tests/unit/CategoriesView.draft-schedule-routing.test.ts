@@ -81,16 +81,19 @@ vi.mock('@/stores/notifications', () => ({
   }),
 }));
 
-vi.mock('@/composables/useMatchScheduler', () => ({
-  useMatchScheduler: () => ({
-    scheduleMatches: vi.fn(),
+vi.mock('@/stores/schedule', () => ({
+  useMatchScheduleStore: () => ({
+    generateSchedule: vi.fn(),
+    publishSchedule: vi.fn(),
+    clearSchedule: vi.fn(),
   }),
 }));
 
-vi.mock('@/composables/useTimeScheduler', () => ({
-  useTimeScheduler: () => ({
-    publish: vi.fn(),
-    unpublish: vi.fn(),
+vi.mock('@/stores/brackets', () => ({
+  useBracketStore: () => ({
+    generateBracket: vi.fn(),
+    regenerateBracket: vi.fn(),
+    regeneratePools: vi.fn(),
   }),
 }));
 
@@ -119,7 +122,6 @@ describe('CategoriesView draft schedule routing', () => {
         stubs: {
           CategoryManagement: true,
           CategoryRegistrationStats: CategoryRegistrationStatsStub,
-          PoolSchedulePanel: true,
           AutoScheduleDialog: true,
           CreateLevelsDialog: true,
           BaseDialog: true,

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import type { GameScore, ScoringConfig } from '@/types';
-import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
+import { useScoringStore } from '@/stores/scoring';
 import GameScoreEditor from './GameScoreEditor.vue';
-import { getGamesNeeded, validateCompletedGameScore } from '../utils/validation';
+import { getGamesNeeded, validateCompletedGameScore } from '@courtmastr/domain';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { logger } from '@/utils/logger';
 
@@ -19,7 +19,7 @@ interface Props {
 const props = defineProps<Props>();
 const emit = defineEmits(['update:modelValue', 'corrected']);
 
-const matchStore = useMatchStore();
+const scoringStore = useScoringStore();
 const notificationStore = useNotificationStore();
 const { getParticipantName } = useParticipantResolver();
 
@@ -161,7 +161,7 @@ async function submitCorrection() {
   isSubmitting.value = true;
 
   try {
-    await matchStore.correctMatchScore(
+    await scoringStore.correctMatchScore(
       props.tournamentId,
       props.match.id,
       {
@@ -181,7 +181,7 @@ async function submitCorrection() {
     showDialog.value = false;
   } catch (err) {
     logger.error('Error correcting score:', err);
-    notificationStore.showToast('error', 'Failed to correct score');
+    notificationStore.showToast('error', err instanceof Error ? `Failed to correct score: ${err.message}` : 'Failed to correct score');
   } finally {
     isSubmitting.value = false;
   }
@@ -504,12 +504,11 @@ function onGameComplete(game: GameScore) {
 .correction-dialog-card {
   border-radius: 24px;
   overflow: hidden;
-  background:
-    linear-gradient(165deg, rgba(var(--v-theme-surface), 0.98) 0%, rgba(var(--v-theme-surface), 0.92) 100%);
+  background: rgb(var(--v-theme-surface));
 }
 
 .correction-dialog-toolbar {
-  background: linear-gradient(90deg, rgb(var(--v-theme-warning)) 0%, rgba(var(--v-theme-warning), 0.85) 100%) !important;
+  background: rgb(var(--v-theme-warning)) !important;
 }
 
 .match-context-header {

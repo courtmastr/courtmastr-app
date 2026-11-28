@@ -1,13 +1,12 @@
 import { test, expect } from './fixtures/auth-fixtures';
-import {
-  getMatchScoreData,
-  seedAutoAssignWorkflowScenario,
-  seedScoringWorkflowScenario,
-} from './utils/workflow-scenarios';
+import { readMatch, seedAutoAssignScenario, seedScoringScenario } from './utils/api-scenarios';
+
+// Scenarios are seeded through the API, which limits score writes per credential (seeding may wait).
+test.describe.configure({ timeout: 180_000 });
 
 test.describe('P0 - Match Control and Scoring', () => {
   test('opens the manual scoring dialog from a deterministic ready match', async ({ page }) => {
-    const scenario = await seedScoringWorkflowScenario('ready');
+    const scenario = await seedScoringScenario('ready');
 
     await page.goto(`/tournaments/${scenario.tournamentId}/matches`);
     await page.waitForLoadState('domcontentloaded');
@@ -20,7 +19,7 @@ test.describe('P0 - Match Control and Scoring', () => {
   });
 
   test('records a walkover from the shared manual scoring dialog', async ({ page }) => {
-    const scenario = await seedScoringWorkflowScenario('ready');
+    const scenario = await seedScoringScenario('ready');
 
     await page.goto(`/tournaments/${scenario.tournamentId}/matches`);
     await page.waitForLoadState('domcontentloaded');
@@ -41,26 +40,16 @@ test.describe('P0 - Match Control and Scoring', () => {
     await expect(page.getByText('Walkover recorded')).toBeVisible({ timeout: 30000 });
 
     await expect.poll(async () => {
-      const matchScore = await getMatchScoreData(
-        scenario.tournamentId,
-        scenario.categoryId,
-        scenario.matchId,
-      );
-
-      return {
-        status: matchScore?.status,
-        winnerId: matchScore?.winnerId,
-        scores: Array.isArray(matchScore?.scores) ? matchScore.scores.length : null,
-      };
+      const match = await readMatch(scenario.tournamentId, scenario.matchId);
+      return { status: match.status, winnerId: match.winnerId };
     }, { timeout: 30000 }).toEqual({
       status: 'walkover',
-      winnerId: 'reg-scoreable-home',
-      scores: 0,
+      winnerId: scenario.participantOneRegistrationId,
     });
   });
 
   test('skips blocked due matches and auto-assigns the next eligible published match', async ({ page }) => {
-    const scenario = await seedAutoAssignWorkflowScenario();
+    const scenario = await seedAutoAssignScenario();
 
     await page.goto(`/tournaments/${scenario.tournamentId}/match-control`);
     await expect(page.getByRole('button', { name: /Command Center/i })).toBeVisible({ timeout: 30000 });
@@ -75,22 +64,13 @@ test.describe('P0 - Match Control and Scoring', () => {
     await expect(page.getByText(/Auto-assigned .* to Court 1\./i).first()).toBeVisible({ timeout: 30000 });
     await expect(page.getByText(/matches blocked from assignment/i)).toBeVisible({ timeout: 30000 });
 
+    // The server puts an assigned match on its court as `ready`; the scorer starts it.
     await expect.poll(async () => {
-      const matchScore = await getMatchScoreData(
-        scenario.tournamentId,
-        scenario.categoryId,
-        scenario.assignedMatchId,
-      );
-
-      return {
-        status: matchScore?.status,
-        courtId: matchScore?.courtId,
-      };
+      const match = await readMatch(scenario.tournamentId, scenario.assignedMatchId);
+      return { status: match.status, courtId: match.courtId };
     }, { timeout: 30000 }).toEqual({
-      status: 'in_progress',
+      status: 'ready',
       courtId: scenario.courtId,
     });
-
-    await expect(page.getByText(/1 in progress/i)).toBeVisible({ timeout: 30000 });
   });
 });

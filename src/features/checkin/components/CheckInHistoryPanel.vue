@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
 import { useCheckInHistory } from '@/features/checkin/composables/useCheckInHistory';
-import { formatCheckInDateKey } from '@/features/checkin/utils/checkInDateKey';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 
 const { rows, loading, error, selectedDate, canGoForward, goBack, goForward, refresh } =
   useCheckInHistory();
@@ -30,9 +30,11 @@ function formatTime(date: Date | null): string {
   }).format(date);
 }
 
-function chipColor(source: 'admin' | 'kiosk' | 'partial'): string {
+function chipColor(source: 'admin' | 'kiosk' | 'volunteer' | 'self' | 'partial'): string {
   if (source === 'admin') return 'primary';
   if (source === 'kiosk') return 'success';
+  if (source === 'volunteer') return 'info';
+  if (source === 'self') return 'success';
   return 'warning';
 }
 

@@ -1,86 +1,53 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import { useRoute } from 'vue-router';
-import { useTournamentStore } from '@/stores/tournaments';
-import { useMatchStore } from '@/stores/matches';
-import { useRegistrationStore } from '@/stores/registrations';
+import { computed, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useAuthStore } from '@/stores/auth';
 import { usePwaInstallPrompt } from '@/composables/usePwaInstallPrompt';
-import { useMatchScopeLabels } from '@/composables/useMatchScopeLabels';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { BRAND_INSTALL_PROMPT_TITLE } from '@/constants/branding';
-import { buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
 import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
 import LiveBadge from '@/components/common/LiveBadge.vue';
+import { toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
 
+// The public scoring station lists the matches on court from the read models (live.json, courts.json). Scoring
+// itself needs a credential (SEC-03): signed-in staff open the scorer, everyone else enters the scorekeeper PIN.
 const route = useRoute();
-const tournamentStore = useTournamentStore();
-const matchStore = useMatchStore();
-const registrationStore = useRegistrationStore();
-const { getParticipantName } = useParticipantResolver();
+const router = useRouter();
+const authStore = useAuthStore();
 
-const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
-const courts = computed(() => tournamentStore.courts);
-const canonicalPath = computed(() => `/tournaments/${tournamentId.value}/score`);
+const routeRef = computed(() => String(route.params.tournamentId ?? ''));
+const { store: publicStore } = usePublicTournament(() => routeRef.value, ['live', 'courts']);
 
-// View state
-const selectedMatch = ref<Match | null>(null);
-const scoringMode = ref(false);
-const isStartingMatch = ref(false);
-const isUpdatingScore = ref(false);
-const hasAutoStartedMatch = ref(false); // Track if we've already auto-started this match
-const notFound = ref(false);
+const tournament = computed(() => publicStore.tournamentModel);
+const tournamentId = computed(() => publicStore.tournamentId ?? routeRef.value);
+const canonicalPath = computed(() => `/tournaments/${publicStore.slug ?? routeRef.value}/score`);
+const notFound = computed(() => publicStore.notFound);
 const { canInstall, installApp, dismiss } = usePwaInstallPrompt();
 const showInstallPrompt = computed(() => canInstall.value);
-const { getMatchScopeLabel } = useMatchScopeLabels(
-  tournamentId,
-  computed(() => matchStore.matches),
-);
 
-// Get matches ready to score or in progress
-const scorableMatches = computed(() => {
-  return matchStore.matches.filter(
-    (m) => m.status === 'ready' || m.status === 'in_progress'
-  ).sort((a, b) => {
-    // In progress first, then ready
-    if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
-    if (b.status === 'in_progress' && a.status !== 'in_progress') return 1;
-    return a.matchNumber - b.matchNumber;
-  });
-});
-const hasLiveMatches = computed(() =>
-  matchStore.matches.some((match) => match.status === 'in_progress')
-);
+const poolLabels = computed(() => new Map(publicStore.knownMatches.map((m) => [m.id, m.poolLabel ?? null])));
 
-// Current game for selected match
-const currentGame = computed(() => {
-  if (!selectedMatch.value?.scores || selectedMatch.value.scores.length === 0) return null;
-  return selectedMatch.value.scores[selectedMatch.value.scores.length - 1];
-});
-
-// Games won
-const gamesWon = computed(() => {
-  if (!selectedMatch.value?.scores) return { p1: 0, p2: 0 };
-
-  let p1 = 0;
-  let p2 = 0;
-
-  for (const game of selectedMatch.value.scores) {
-    if (game.isComplete) {
-      if (game.winnerId === selectedMatch.value.participant1Id) p1++;
-      else if (game.winnerId === selectedMatch.value.participant2Id) p2++;
-    }
+// Matches on a court: in progress first, then the ones called to a court and waiting to start.
+const scorableMatches = computed<Match[]>(() => {
+  const byId = new Map<string, Match>();
+  for (const m of publicStore.liveMatches) byId.set(m.id, toDisplayMatch(m, tournamentId.value));
+  for (const court of publicStore.courts) {
+    const current = court.currentMatch;
+    if (current && !byId.has(current.id)) byId.set(current.id, { ...toDisplayMatch(current, tournamentId.value), courtId: court.id, courtName: court.name });
   }
-
-  return { p1, p2 };
+  return [...byId.values()]
+    .filter((m) => m.status === 'in_progress' || m.status === 'scheduled')
+    .map((m) => (m.status === 'scheduled' ? { ...m, status: 'ready' as const } : m))
+    .sort((a, b) => {
+      if (a.status === 'in_progress' && b.status !== 'in_progress') return -1;
+      if (b.status === 'in_progress' && a.status !== 'in_progress') return 1;
+      return (a.courtName ?? '').localeCompare(b.courtName ?? '', undefined, { numeric: true });
+    });
 });
-
-const isMatchComplete = computed(() => {
-  return selectedMatch.value?.status === 'completed' || selectedMatch.value?.status === 'walkover';
-});
+const hasLiveMatches = computed(() => scorableMatches.value.some((match) => match.status === 'in_progress'));
 
 watch(
   [tournament, canonicalPath],
@@ -103,118 +70,27 @@ const handleInstallApp = async (): Promise<void> => {
   }
 };
 
-onMounted(async () => {
-  try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-  } catch {
-    notFound.value = true;
+function getCategoryName(categoryId: string): string {
+  return publicStore.categories.find((c) => c.id === categoryId)?.name || 'Unknown';
+}
+
+function getMatchScopeLabel(match: Match): string | null {
+  return poolLabels.value.get(match.id) ?? null;
+}
+
+function getCourtName(match: Match): string {
+  return match.courtName || 'Court';
+}
+
+/** Staff who may score open the scorer; everyone else signs in with the scorekeeper PIN first. */
+function selectMatch(match: Match): void {
+  const id = tournamentId.value;
+  if (authStore.isAuthenticated && authStore.canScoreTournament(id)) {
+    void router.push({ path: `/tournaments/${id}/matches/${match.id}/score`, query: match.categoryId ? { category: match.categoryId } : undefined });
     return;
   }
-
-  tournamentStore.subscribeTournament(tournamentId.value);
-  matchStore.subscribeAllMatches(tournamentId.value);
-  registrationStore.subscribeRegistrations(tournamentId.value);
-  registrationStore.subscribePlayers(tournamentId.value);
-});
-
-onUnmounted(() => {
-  tournamentStore.unsubscribeAll();
-  matchStore.unsubscribeAll();
-  registrationStore.unsubscribeAll();
-});
-
-function getCategoryName(categoryId: string): string {
-  const category = tournamentStore.categories.find((c) => c.id === categoryId);
-  return category?.name || 'Unknown';
+  void router.push({ path: `/tournaments/${id}/scoring-access`, query: { redirect: `/tournaments/${id}/scoring-kiosk/matches/${match.id}/score` } });
 }
-
-function getCourtName(courtId: string | undefined): string {
-  if (!courtId) return 'No Court';
-  const court = courts.value.find((c) => c.id === courtId);
-  return court?.name || 'Court';
-}
-
-function selectMatch(match: Match): void {
-  selectedMatch.value = match;
-  hasAutoStartedMatch.value = false; // Reset auto-start flag for new match
-  // Subscribe to this specific match for real-time updates
-  matchStore.subscribeMatch(tournamentId.value, match.id, match.categoryId, match.levelId);
-  scoringMode.value = true;
-}
-
-function backToList(): void {
-  scoringMode.value = false;
-  selectedMatch.value = null;
-  hasAutoStartedMatch.value = false;
-  matchStore.clearCurrentMatch();
-}
-
-async function addPoint(participant: 'participant1' | 'participant2') {
-  if (!selectedMatch.value || isMatchComplete.value || isUpdatingScore.value) return;
-
-  isUpdatingScore.value = true;
-  try {
-    // Auto-start the match if it's in ready status (only once per match)
-    if (selectedMatch.value.status === 'ready' && !hasAutoStartedMatch.value) {
-      hasAutoStartedMatch.value = true; // Set flag BEFORE starting to prevent duplicates
-      isStartingMatch.value = true;
-      await matchStore.startMatch(
-        tournamentId.value,
-        selectedMatch.value.id,
-        selectedMatch.value.categoryId,
-        selectedMatch.value.levelId
-      );
-      isStartingMatch.value = false;
-      // Wait for Firestore to sync the status change
-      await new Promise(resolve => setTimeout(resolve, 300));
-    }
-
-    await matchStore.updateScore(
-      tournamentId.value,
-      selectedMatch.value.id,
-      participant,
-      selectedMatch.value.categoryId,
-      selectedMatch.value.levelId
-    );
-  } catch (error) {
-    logger.error('Failed to update score:', error);
-  } finally {
-    isUpdatingScore.value = false;
-  }
-}
-
-async function removePoint(participant: 'participant1' | 'participant2') {
-  if (!selectedMatch.value || isMatchComplete.value || isUpdatingScore.value) return;
-
-  isUpdatingScore.value = true;
-  try {
-    await matchStore.decrementScore(
-      tournamentId.value,
-      selectedMatch.value.id,
-      participant,
-      selectedMatch.value.categoryId,
-      selectedMatch.value.levelId
-    );
-  } catch (error) {
-    logger.error('Failed to update score:', error);
-  } finally {
-    isUpdatingScore.value = false;
-  }
-}
-
-// Keep selectedMatch in sync with store updates
-const currentMatch = computed(() => matchStore.currentMatch);
-
-// Watch for updates from the store - replaces polling mechanism
-watch(currentMatch, (newMatch) => {
-  if (
-    newMatch &&
-    selectedMatch.value &&
-    buildGlobalMatchKey(selectedMatch.value) === buildGlobalMatchKey(newMatch)
-  ) {
-    selectedMatch.value = newMatch;
-  }
-});
 </script>
 
 <template>
@@ -262,22 +138,15 @@ watch(currentMatch, (newMatch) => {
         <div class="d-flex align-center justify-space-between flex-wrap ga-3">
           <div>
             <div class="text-overline public-scoring-header__eyebrow mb-1">
-              {{ scoringMode ? 'Live Match' : 'Ready Queue' }}
+              Ready Queue
             </div>
             <h2 class="text-h5 font-weight-bold mb-1">
-              {{ scoringMode ? 'Public Scoring Workspace' : 'Select a match to score' }}
+              Select a match to score
             </h2>
             <p class="text-body-2 public-scoring-header__subtitle">
-              {{ scoringMode ? 'Point-by-point scoring with visible branding and large tap zones.' : 'Matches appear here as soon as they are assigned and ready.' }}
+              Matches appear here as soon as they are on a court. Scoring asks for a scorekeeper sign-in or PIN.
             </p>
           </div>
-          <v-btn
-            v-if="scoringMode"
-            icon="mdi-arrow-left"
-            variant="text"
-            aria-label="Back to match queue"
-            @click="backToList"
-          />
         </div>
       </div>
 
@@ -316,366 +185,77 @@ watch(currentMatch, (newMatch) => {
       </v-card>
 
       <!-- Match Selection List -->
-      <template v-if="!scoringMode">
+      <v-card
+        v-if="scorableMatches.length === 0"
+        class="text-center py-8 public-scoring__surface-card"
+      >
+        <v-icon
+          size="64"
+          color="grey-lighten-1"
+        >
+          mdi-badminton
+        </v-icon>
+        <p class="text-body-1 text-grey mt-4">
+          No matches ready to score
+        </p>
+        <p class="text-caption text-grey">
+          Matches will appear here when assigned to a court
+        </p>
+      </v-card>
+
+      <v-list
+        v-else
+        class="pa-0"
+      >
         <v-card
-          v-if="scorableMatches.length === 0"
-          class="text-center py-8 public-scoring__surface-card"
+          v-for="match in scorableMatches"
+          :key="`scorable-${match.id}`"
+          class="mb-3 public-scoring__surface-card"
+          :color="match.status === 'in_progress' ? 'success-lighten-5' : undefined"
+          @click="selectMatch(match)"
         >
-          <v-icon
-            size="64"
-            color="grey-lighten-1"
-          >
-            mdi-badminton
-          </v-icon>
-          <p class="text-body-1 text-grey mt-4">
-            No matches ready to score
-          </p>
-          <p class="text-caption text-grey">
-            Matches will appear here when assigned to a court
-          </p>
-        </v-card>
+          <v-card-item>
+            <template #prepend>
+              <v-avatar
+                :color="match.status === 'in_progress' ? 'success' : 'primary'"
+                size="48"
+              >
+                <v-icon v-if="match.status === 'in_progress'">
+                  mdi-play
+                </v-icon>
+                <v-icon v-else>
+                  mdi-badminton
+                </v-icon>
+              </v-avatar>
+            </template>
 
-        <v-list
-          v-else
-          class="pa-0"
-        >
-          <v-card
-            v-for="match in scorableMatches"
-            :key="`scorable-${match.categoryId}-${match.levelId ?? 'root'}-${match.id}`"
-            class="mb-3 public-scoring__surface-card"
-            :color="match.status === 'in_progress' ? 'success-lighten-5' : undefined"
-            @click="selectMatch(match)"
-          >
-            <v-card-item>
-              <template #prepend>
-                <v-avatar
-                  :color="match.status === 'in_progress' ? 'success' : 'primary'"
-                  size="48"
-                >
-                  <v-icon v-if="match.status === 'in_progress'">
-                    mdi-play
-                  </v-icon>
-                  <span
-                    v-else
-                    class="text-caption"
-                  >#{{ match.matchNumber }}</span>
-                </v-avatar>
+            <v-card-title class="text-body-1">
+              {{ match.participant1Name }}
+              <span class="text-medium-emphasis mx-1">vs</span>
+              {{ match.participant2Name }}
+            </v-card-title>
+
+            <v-card-subtitle>
+              {{ getCategoryName(match.categoryId) }}
+              <template v-if="getMatchScopeLabel(match)">
+                | {{ getMatchScopeLabel(match) }}
               </template>
+              | {{ getCourtName(match) }}
+            </v-card-subtitle>
 
-              <v-card-title class="text-body-1">
-                {{ getParticipantName(match.participant1Id) }}
-                <span class="text-grey mx-1">vs</span>
-                {{ getParticipantName(match.participant2Id) }}
-              </v-card-title>
-
-              <v-card-subtitle>
-                {{ getCategoryName(match.categoryId) }}
-                <template v-if="getMatchScopeLabel(match)">
-                  | {{ getMatchScopeLabel(match) }}
-                </template>
-                | {{ getCourtName(match.courtId) }}
-              </v-card-subtitle>
-
-              <template #append>
-                <div class="text-right">
-                  <v-chip
-                    :color="match.status === 'in_progress' ? 'success' : 'warning'"
-                    size="small"
-                  >
-                    {{ match.status === 'in_progress' ? 'LIVE' : 'Ready' }}
-                  </v-chip>
-                </div>
-              </template>
-            </v-card-item>
-          </v-card>
-        </v-list>
-      </template>
-
-      <!-- Scoring Interface -->
-      <template v-else-if="selectedMatch">
-        <!-- Match Info Header -->
-        <v-card
-          class="mb-3 match-header"
-          elevation="0"
-        >
-          <v-card-text class="pa-3 text-center">
-            <div class="d-flex justify-center align-center gap-3">
-              <v-chip
-                size="small"
-                variant="flat"
-                color="white"
-                class="text-primary font-weight-bold"
-              >
-                {{ getCategoryName(selectedMatch.categoryId) }}
-              </v-chip>
-              <v-chip
-                v-if="getMatchScopeLabel(selectedMatch)"
-                size="small"
-                variant="flat"
-                color="white"
-                class="text-primary font-weight-bold"
-              >
-                {{ getMatchScopeLabel(selectedMatch) }}
-              </v-chip>
-              <v-chip
-                size="small"
-                variant="flat"
-                color="white"
-                class="text-primary font-weight-bold"
-              >
-                <v-icon
-                  start
+            <template #append>
+              <div class="text-right">
+                <v-chip
+                  :color="match.status === 'in_progress' ? 'success' : 'warning'"
                   size="small"
                 >
-                  mdi-court-tennis
-                </v-icon>
-                {{ getCourtName(selectedMatch.courtId) }}
-              </v-chip>
-            </div>
-          </v-card-text>
-        </v-card>
-
-        <!-- Games Scoreboard -->
-        <v-card
-          v-if="selectedMatch.scores && selectedMatch.scores.length > 0"
-          class="mb-4 games-scoreboard public-scoring__surface-card"
-          elevation="2"
-        >
-          <v-card-text class="pa-4">
-            <div class="text-center">
-              <p class="text-caption text-grey-darken-1 mb-2 text-uppercase font-weight-bold">
-                Match Score
-              </p>
-              <div class="games-score">
-                <span
-                  class="game-score-number"
-                  :class="{ 'leading': gamesWon.p1 > gamesWon.p2 }"
-                >{{ gamesWon.p1 }}</span>
-                <span class="game-score-separator">-</span>
-                <span
-                  class="game-score-number"
-                  :class="{ 'leading': gamesWon.p2 > gamesWon.p1 }"
-                >{{ gamesWon.p2 }}</span>
-              </div>
-              <p class="text-caption text-grey mt-1">
-                GAMES
-              </p>
-            </div>
-          </v-card-text>
-        </v-card>
-
-        <!-- Scoring Buttons -->
-        <template v-if="selectedMatch.status === 'ready' || (selectedMatch.status === 'in_progress' && currentGame)">
-          <!-- Current Game Indicator -->
-          <div class="text-center mb-3">
-            <v-chip
-              color="success"
-              variant="flat"
-              size="large"
-              class="px-6"
-            >
-              <v-icon start>
-                mdi-circle
-              </v-icon>
-              <span class="text-h6 font-weight-bold">GAME {{ currentGame?.gameNumber || 1 }}</span>
-            </v-chip>
-          </div>
-
-          <!-- Scoreboard -->
-          <v-card
-            class="scoreboard-container mb-4 public-scoring__surface-card"
-            elevation="4"
-          >
-            <v-row class="ma-0">
-              <!-- Player 1 Score -->
-              <v-col
-                cols="6"
-                class="pa-0"
-              >
-                <div
-                  class="score-panel"
-                  :class="{
-                    'score-panel-leading': (currentGame?.score1 || 0) > (currentGame?.score2 || 0),
-                    'score-panel-updating': isUpdatingScore
-                  }"
-                  :style="{ opacity: (isUpdatingScore || isStartingMatch) ? 0.7 : 1 }"
-                  role="button"
-                  tabindex="0"
-                  :aria-label="`Add point for ${getParticipantName(selectedMatch.participant1Id)}`"
-                  @click="!isUpdatingScore && !isStartingMatch && addPoint('participant1')"
-                  @keydown.enter.prevent="!isUpdatingScore && !isStartingMatch && addPoint('participant1')"
-                  @keydown.space.prevent="!isUpdatingScore && !isStartingMatch && addPoint('participant1')"
-                >
-                  <div class="score-panel-content">
-                    <div class="player-name">
-                      {{ getParticipantName(selectedMatch.participant1Id) }}
-                    </div>
-                    <div class="score-display">
-                      {{ currentGame?.score1 || 0 }}
-                    </div>
-                    <v-btn
-                      icon
-                      size="large"
-                      variant="text"
-                      class="score-decrement"
-                      :aria-label="`Remove point for ${getParticipantName(selectedMatch.participant1Id)}`"
-                      :disabled="(currentGame?.score1 || 0) === 0 || isUpdatingScore"
-                      @click.stop="removePoint('participant1')"
-                    >
-                      <v-icon size="x-large">
-                        mdi-minus-circle-outline
-                      </v-icon>
-                    </v-btn>
-                  </div>
-                </div>
-              </v-col>
-
-              <!-- Player 2 Score -->
-              <v-col
-                cols="6"
-                class="pa-0"
-              >
-                <div
-                  class="score-panel score-panel-right"
-                  :class="{
-                    'score-panel-leading': (currentGame?.score2 || 0) > (currentGame?.score1 || 0),
-                    'score-panel-updating': isUpdatingScore
-                  }"
-                  :style="{ opacity: (isUpdatingScore || isStartingMatch) ? 0.7 : 1 }"
-                  role="button"
-                  tabindex="0"
-                  :aria-label="`Add point for ${getParticipantName(selectedMatch.participant2Id)}`"
-                  @click="!isUpdatingScore && !isStartingMatch && addPoint('participant2')"
-                  @keydown.enter.prevent="!isUpdatingScore && !isStartingMatch && addPoint('participant2')"
-                  @keydown.space.prevent="!isUpdatingScore && !isStartingMatch && addPoint('participant2')"
-                >
-                  <div class="score-panel-content">
-                    <div class="player-name">
-                      {{ getParticipantName(selectedMatch.participant2Id) }}
-                    </div>
-                    <div class="score-display">
-                      {{ currentGame?.score2 || 0 }}
-                    </div>
-                    <v-btn
-                      icon
-                      size="large"
-                      variant="text"
-                      class="score-decrement"
-                      :aria-label="`Remove point for ${getParticipantName(selectedMatch.participant2Id)}`"
-                      :disabled="(currentGame?.score2 || 0) === 0 || isUpdatingScore"
-                      @click.stop="removePoint('participant2')"
-                    >
-                      <v-icon size="x-large">
-                        mdi-minus-circle-outline
-                      </v-icon>
-                    </v-btn>
-                  </div>
-                </div>
-              </v-col>
-            </v-row>
-          </v-card>
-
-          <!-- Instructions -->
-          <div class="text-center mb-3">
-            <v-chip
-              v-if="isUpdatingScore"
-              color="info"
-              variant="flat"
-              size="small"
-            >
-              <v-icon
-                start
-                size="small"
-              >
-                mdi-loading mdi-spin
-              </v-icon>
-              Updating score...
-            </v-chip>
-            <v-chip
-              v-else-if="isStartingMatch"
-              color="warning"
-              variant="flat"
-              size="small"
-            >
-              <v-icon
-                start
-                size="small"
-              >
-                mdi-loading mdi-spin
-              </v-icon>
-              Starting match...
-            </v-chip>
-            <p
-              v-else
-              class="text-body-2 text-grey-darken-1 mb-0"
-            >
-              <v-icon size="small">
-                mdi-gesture-tap
-              </v-icon>
-              Tap the score to add a point
-            </p>
-          </div>
-
-          <!-- Previous Games -->
-          <v-card
-            v-if="selectedMatch.scores.filter((s: any) => s.isComplete).length > 0"
-            class="mt-4 previous-games public-scoring__surface-card"
-            elevation="0"
-          >
-            <v-card-text class="py-3">
-              <p class="text-caption text-grey-darken-1 text-center mb-2 text-uppercase font-weight-bold">
-                Previous Games
-              </p>
-              <div class="d-flex justify-center flex-wrap gap-2">
-                <v-chip
-                  v-for="(game, index) in selectedMatch.scores.filter((s: any) => s.isComplete)"
-                  :key="index"
-                  :color="game.winnerId === selectedMatch.participant1Id ? 'success' : 'primary'"
-                  variant="flat"
-                  size="default"
-                  class="font-weight-bold"
-                >
-                  Game {{ game.gameNumber }}: {{ game.score1 }}-{{ game.score2 }}
+                  {{ match.status === 'in_progress' ? 'LIVE' : 'Ready' }}
                 </v-chip>
               </div>
-            </v-card-text>
-          </v-card>
-        </template>
-
-        <!-- Match Complete -->
-        <v-card
-          v-else-if="isMatchComplete"
-          class="text-center public-scoring__surface-card"
-        >
-          <v-card-text class="py-8">
-            <v-icon
-              size="64"
-              color="success"
-              class="mb-4"
-            >
-              mdi-trophy
-            </v-icon>
-            <h2 class="text-h5 font-weight-bold">
-              Match Complete!
-            </h2>
-            <p class="text-body-1 mt-2">
-              Winner: {{ selectedMatch.winnerId === selectedMatch.participant1Id
-                ? getParticipantName(selectedMatch.participant1Id)
-                : getParticipantName(selectedMatch.participant2Id) }}
-            </p>
-            <p class="text-body-2 text-grey">
-              Final: {{ gamesWon.p1 }} - {{ gamesWon.p2 }}
-            </p>
-            <v-btn
-              color="primary"
-              class="mt-4"
-              @click="backToList"
-            >
-              Score Another Match
-            </v-btn>
-          </v-card-text>
+            </template>
+          </v-card-item>
         </v-card>
-      </template>
+      </v-list>
     </template>
   </TournamentPublicShell>
 </template>
@@ -712,16 +292,15 @@ watch(currentMatch, (newMatch) => {
 
 /* Match Header */
 .match-header {
-  border: 1px solid rgba(var(--v-theme-primary), 0.18);
-  border-radius: 22px;
-  background:
-    linear-gradient(135deg, rgba(var(--v-theme-primary), 0.92) 0%, rgba(var(--v-theme-secondary), 0.84) 100%);
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  border-radius: 8px;
+  background: rgb(var(--v-theme-surface));
 }
 
 /* Games Scoreboard */
 .games-scoreboard {
-  background: linear-gradient(to bottom, #f8f9fa, #ffffff);
-  border: 3px solid #e0e0e0;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
 }
 
 .games-score {
@@ -736,7 +315,7 @@ watch(currentMatch, (newMatch) => {
   font-size: 3.5rem;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: #424242;
+  color: rgb(var(--v-theme-on-surface));
   transition: color 0.3s ease, transform 0.3s ease;
 }
 
@@ -748,12 +327,12 @@ watch(currentMatch, (newMatch) => {
 .game-score-separator {
   font-size: 2.5rem;
   font-weight: 300;
-  color: #9e9e9e;
+  color: rgba(var(--v-theme-on-surface), 0.5);
 }
 
 /* Scoreboard Container */
 .scoreboard-container {
-  background: #ffffff;
+  background: rgb(var(--v-theme-surface));
   border-radius: 12px;
   overflow: hidden;
 }
@@ -769,19 +348,19 @@ watch(currentMatch, (newMatch) => {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   transition: transform 0.3s ease, background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
-  background: linear-gradient(to bottom, #fafafa, #f5f5f5);
-  border-right: 2px solid #e0e0e0;
+  background: rgb(var(--v-theme-surface));
+  border-right: 1px solid rgba(var(--v-theme-on-surface), 0.12);
   position: relative;
 }
 
 .score-panel-right {
   border-right: none;
-  border-left: 2px solid #e0e0e0;
+  border-left: 1px solid rgba(var(--v-theme-on-surface), 0.12);
 }
 
 .score-panel:active {
   transform: scale(0.98);
-  background: linear-gradient(to bottom, #e3f2fd, #bbdefb);
+  background: rgba(var(--v-theme-primary), 0.12);
 }
 
 .score-panel:focus-visible {
@@ -790,7 +369,7 @@ watch(currentMatch, (newMatch) => {
 }
 
 .score-panel-leading {
-  background: linear-gradient(135deg, #e8f5e9, #c8e6c9);
+  background: rgba(var(--v-theme-success), 0.14);
   border-color: rgb(var(--v-theme-success));
   box-shadow: inset 0 0 0 3px rgba(var(--v-theme-success), 0.3);
 }
@@ -821,7 +400,7 @@ watch(currentMatch, (newMatch) => {
 .player-name {
   font-size: 1rem;
   font-weight: 600;
-  color: #424242;
+  color: rgba(var(--v-theme-on-surface), 0.86);
   text-align: center;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -837,19 +416,18 @@ watch(currentMatch, (newMatch) => {
 .score-display {
   font-size: 6rem;
   font-weight: 900;
-  color: #212121;
+  color: rgb(var(--v-theme-on-surface));
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
 }
 
 .score-decrement {
-  color: #757575;
+  color: rgba(var(--v-theme-on-surface), 0.6);
   transition: color 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .score-decrement:hover:not(:disabled) {
-  color: #f44336;
+  color: rgb(var(--v-theme-error));
   transform: scale(1.1);
 }
 
@@ -862,8 +440,8 @@ watch(currentMatch, (newMatch) => {
 }
 
 .previous-games {
-  background: #f8f9fa;
-  border: 1px solid #e0e0e0;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
 }
 
 /* Mobile-specific improvements */

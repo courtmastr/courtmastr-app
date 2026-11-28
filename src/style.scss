@@ -50,16 +50,6 @@ h1, h2, h3, h4 {
   color: $primary-base;
 }
 
-.cm-themed-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: transparent !important;
-  background: linear-gradient(135deg, $primary-base 0%, $info 58%, $secondary-base 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-}
-
 /* Smooth Transitions */
 a,
 button,
@@ -353,40 +343,10 @@ button,
   border-radius: $border-radius-md;
 }
 
-// Enhanced card styles
+// Flat cards (#256): a plain surface, no gradient halo behind the card and no hover lift.
 .v-card {
   position: relative;
   overflow: hidden;
-  transition: transform 0.3s $transition-timing, box-shadow 0.3s $transition-timing, border-color 0.3s $transition-timing, opacity 0.3s $transition-timing;
-  
-  &::before {
-    content: ''; 
-    position: absolute;
-    top: -1px; left: -1px; right: -1px; bottom: -1px;
-    background: linear-gradient(45deg, $primary-base, $secondary-base, $primary-light, $secondary-light);
-    z-index: -1;
-    border-radius: calc($border-radius-md + 1px);
-    opacity: 0.15;
-  }
-  
-  &:hover {
-    transform: translateY(-4px);
-    box-shadow: $shadow-lg;
-
-    &::before {
-      opacity: 0.25;
-    }
-  }
-}
-
-// Suppress gradient border inside dialogs/overlays to prevent bleed-through
-// Also suppress on outlined cards: their background is transparent, so the gradient
-// shows through the full card body and contrasts with white child elements (e.g. text fields)
-.v-overlay__content .v-card,
-.v-card--variant-outlined {
-  &::before {
-    display: none;
-  }
 }
 
 // Enhanced button styles

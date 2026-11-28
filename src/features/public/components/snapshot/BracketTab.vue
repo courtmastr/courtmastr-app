@@ -55,14 +55,14 @@ function matchColor(match: MatchSnapshot): string {
           <div class="bracket-match__body">
             <div
               class="bracket-match__player"
-              :class="{ 'bracket-match__player--winner': match.winnerId === match.player1 }"
+              :class="{ 'bracket-match__player--winner': match.winnerSide === 1 }"
             >
               {{ match.player1 }}
             </div>
             <div class="bracket-match__divider" />
             <div
               class="bracket-match__player"
-              :class="{ 'bracket-match__player--winner': match.winnerId === match.player2 }"
+              :class="{ 'bracket-match__player--winner': match.winnerSide === 2 }"
             >
               {{ match.player2 }}
             </div>
@@ -94,7 +94,7 @@ function matchColor(match: MatchSnapshot): string {
 .bracket-tab__empty {
   text-align: center;
   padding: 40px 16px;
-  color: rgba(255,255,255,0.4);
+  color: rgba(255,255,255,0.7);
   font-size: 13px;
 }
 .bracket-rounds {
@@ -105,7 +105,7 @@ function matchColor(match: MatchSnapshot): string {
 .bracket-round__label {
   font-size: 11px;
   font-weight: 700;
-  color: rgba(255,255,255,0.5);
+  color: rgba(255,255,255,0.7);
   text-transform: uppercase;
   letter-spacing: 1px;
   margin-bottom: 8px;
@@ -117,8 +117,12 @@ function matchColor(match: MatchSnapshot): string {
   overflow: hidden;
   margin-bottom: 6px;
 }
+/* Status dot, not a side stripe (AGENTS.md 14.5). */
 .bracket-match__accent {
-  width: 3px;
+  width: 8px;
+  height: 8px;
+  margin: 14px 0 0 10px;
+  border-radius: 50%;
   flex-shrink: 0;
 }
 .bracket-match__body {
@@ -141,7 +145,7 @@ function matchColor(match: MatchSnapshot): string {
 }
 .bracket-match__time {
   font-size: 10px;
-  color: rgba(255,255,255,0.35);
+  color: rgba(255,255,255,0.7);
   margin-top: 4px;
 }
 .bracket-match__score {

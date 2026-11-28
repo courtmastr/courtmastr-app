@@ -62,15 +62,26 @@ const filtered = computed(() => {
   );
 });
 
-// Group by date
+// Matches without a planned time group by status, not under "Unscheduled" (#250).
+const STATUS_GROUPS: Record<MatchSnapshot['status'], string> = {
+  in_progress: 'Live',
+  upcoming: 'Up next',
+  completed: 'Completed',
+};
+const STATUS_GROUP_ORDER = ['Live', 'Up next', 'Completed'];
+
+// Group by date; then the status groups, in order
 const groupedByDate = computed(() => {
-  const map = new Map<string, MatchSnapshot[]>();
+  const dated = new Map<string, MatchSnapshot[]>();
+  const byStatus = new Map<string, MatchSnapshot[]>();
   for (const m of filtered.value) {
-    const key = extractDate(m.time);
-    if (!map.has(key)) map.set(key, []);
-    map.get(key)!.push(m);
+    const target = m.time ? dated : byStatus;
+    const key = m.time ? extractDate(m.time) : STATUS_GROUPS[m.status] ?? 'Up next';
+    if (!target.has(key)) target.set(key, []);
+    target.get(key)!.push(m);
   }
-  return [...map.entries()];
+  const statusEntries = STATUS_GROUP_ORDER.filter((k) => byStatus.has(k)).map((k): [string, MatchSnapshot[]] => [k, byStatus.get(k)!]);
+  return [...dated.entries(), ...statusEntries];
 });
 </script>
 
@@ -90,6 +101,7 @@ const groupedByDate = computed(() => {
       <input
         v-model="search"
         class="schedule-search__input"
+        aria-label="Search schedule"
         placeholder="Search player, round, pool…"
         type="search"
       >
@@ -228,12 +240,12 @@ const groupedByDate = computed(() => {
           >
             <span
               class="player"
-              :class="{ 'player--winner': match.winnerId === match.player1 }"
+              :class="{ 'player--winner': match.winnerSide === 1 }"
             >{{ match.player1 }}</span>
             <span class="vs">VS</span>
             <span
               class="player"
-              :class="{ 'player--winner': match.winnerId === match.player2 }"
+              :class="{ 'player--winner': match.winnerSide === 2 }"
             >{{ match.player2 }}</span>
           </div>
 
@@ -273,9 +285,9 @@ const groupedByDate = computed(() => {
 }
 .schedule-search:focus-within {
   border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59,130,246,0.2);
+  box-shadow: 0 0 0 2px rgba(59,130,246,0.6);
 }
-.schedule-search__icon { color: rgba(255,255,255,0.35); flex-shrink: 0; }
+.schedule-search__icon { color: rgba(255,255,255,0.7); flex-shrink: 0; }
 .schedule-search__input {
   flex: 1;
   background: transparent;
@@ -286,7 +298,7 @@ const groupedByDate = computed(() => {
   min-width: 0;
   padding: 0;
 }
-.schedule-search__input::placeholder { color: rgba(255,255,255,0.25); }
+.schedule-search__input::placeholder { color: rgba(255,255,255,0.7); }
 .schedule-search__clear {
   background: none;
   border: none;
@@ -294,7 +306,7 @@ const groupedByDate = computed(() => {
   min-width: 44px;
   min-height: 44px;
   cursor: pointer;
-  color: rgba(255,255,255,0.35);
+  color: rgba(255,255,255,0.7);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -310,7 +322,7 @@ const groupedByDate = computed(() => {
 .schedule-empty {
   text-align: center;
   padding: 48px 16px;
-  color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.7);
   font-size: 13px;
   display: flex;
   flex-direction: column;
@@ -330,15 +342,16 @@ const groupedByDate = computed(() => {
   margin-bottom: 8px;
 }
 .schedule-day__date {
-  font-size: 11px;
-  font-weight: 800;
+  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-size: 15px;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 1.2px;
-  color: #3b82f6;
+  letter-spacing: 1px;
+  color: #93c5fd;
 }
 .schedule-day__count {
   font-size: 10px;
-  color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.7);
 }
 
 /* ── Match card ──────────────────────────────────────── */
@@ -361,7 +374,7 @@ const groupedByDate = computed(() => {
   background: linear-gradient(135deg, rgba(255,152,0,0.06) 0%, #1a160d 40%);
 }
 .match-card--done {
-  opacity: 0.8;
+  opacity: 0.9;
 }
 .match-card--tbd {
   background: #16130a;
@@ -383,7 +396,7 @@ const groupedByDate = computed(() => {
 }
 .match-card__time {
   font-size: 11px;
-  color: rgba(255,255,255,0.45);
+  color: rgba(255,255,255,0.7);
   display: flex;
   align-items: center;
   margin-right: 2px;
@@ -400,9 +413,9 @@ const groupedByDate = computed(() => {
   display: flex;
   align-items: center;
 }
-.badge--pool    { background: rgba(56,139,253,0.18); color: #3b82f6; }
-.badge--round   { background: rgba(163,113,247,0.18); color: #a78bfa; }
-.badge--court   { background: rgba(255,255,255,0.07); color: rgba(255,255,255,0.5); }
+.badge--pool    { background: rgba(56,139,253,0.18); color: #93c5fd; }
+.badge--round   { background: rgba(163,113,247,0.18); color: #c4b5fd; }
+.badge--court   { background: rgba(255,255,255,0.07); color: rgba(255,255,255,0.7); }
 .badge--tbd     { background: rgba(245,158,11,0.2); color: #f59e0b; letter-spacing: 0.8px; }
 
 /* Status pills */
@@ -423,7 +436,7 @@ const groupedByDate = computed(() => {
 }
 .status-pill--done {
   background: rgba(76,175,80,0.15);
-  color: #4caf50;
+  color: #81c784;
   border: 1px solid rgba(76,175,80,0.3);
 }
 
@@ -465,7 +478,7 @@ const groupedByDate = computed(() => {
 .vs {
   font-size: 9px;
   font-weight: 800;
-  color: rgba(255,255,255,0.38);
+  color: rgba(255,255,255,0.7);
   letter-spacing: 1px;
   align-self: center;
   padding: 1px 0;
@@ -497,7 +510,7 @@ const groupedByDate = computed(() => {
 }
 .match-card__tbd-sub {
   font-size: 10px;
-  color: rgba(245,158,11,0.55);
+  color: rgba(245,158,11,0.8);
   margin-left: 2px;
 }
 </style>

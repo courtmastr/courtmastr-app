@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { Court, Match } from '@/types';
-import { SCHEDULE_DEFAULTS, SCHEDULE_STATUS } from '@/scheduling/scheduleRules';
+import { SCHEDULE_DEFAULTS, SCHEDULE_STATUS } from '@courtmastr/domain';
 import {
   buildDisplayCodeMap,
   buildGlobalMatchKey,

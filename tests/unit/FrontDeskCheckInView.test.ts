@@ -20,6 +20,7 @@ const mockDeps = vi.hoisted(() => ({
   registrationUnsub: vi.fn(),
   subscribeAllMatches: vi.fn(),
   matchUnsub: vi.fn(),
+  isAuthenticated: true,
 }));
 
 vi.mock('vue-router', () => ({
@@ -33,7 +34,8 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    currentUser: { id: 'admin-1', role: 'admin' },
+    currentUser: mockDeps.isAuthenticated ? { id: 'admin-1', role: 'admin' } : null,
+    isAuthenticated: mockDeps.isAuthenticated,
   }),
 }));
 
@@ -165,6 +167,7 @@ describe('FrontDeskCheckInView', () => {
     mockDeps.registrationUnsub.mockReset();
     mockDeps.subscribeAllMatches.mockReset();
     mockDeps.matchUnsub.mockReset();
+    mockDeps.isAuthenticated = true;
   });
 
   it('shows warning when bulk check-in is triggered without selection', async () => {
@@ -204,13 +207,28 @@ describe('FrontDeskCheckInView', () => {
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Last check-in undone');
   });
 
-  it('renders app logo and tournament date in the branded header', () => {
+  it('opens with one task line and the counts, not a hero card (#254)', () => {
     const wrapper = mountView();
-    const expectedDate = new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(
-      new Date('2026-03-15T00:00:00.000Z')
-    );
 
     expect(wrapper.find('.frontdesk-checkin__app-logo').exists()).toBe(true);
-    expect(wrapper.text()).toContain(expectedDate);
+    expect(wrapper.text()).toContain('Check-in');
+    expect(wrapper.find('[data-testid="checkin-stats"]').exists()).toBe(true);
+  });
+
+  it('shows the roster counts to signed-in staff', () => {
+    const wrapper = mountView();
+
+    expect(wrapper.find('[data-testid="checkin-rate"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('checked in');
+  });
+
+  it('hides the roster counts on a volunteer PIN desk, which cannot list registrations (SEC-08)', () => {
+    mockDeps.isAuthenticated = false;
+    const wrapper = mountView();
+
+    expect(wrapper.find('[data-testid="checkin-stats"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="checkin-rate"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('checked in');
+    expect(wrapper.text()).not.toContain('no-show');
   });
 });

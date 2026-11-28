@@ -1,0 +1,111 @@
+// The mobile endpoints of api/openapi.yaml (listMyMatches, putMyDevice, deleteMyDevice, notification preferences,
+// selfCheckIn, resolveAppLink), called through the typed client and mapped to the flat view models the screens
+// use. The mapping lives here so the screens do not depend on the wire shape.
+import { api, call, type Schema } from './api';
+
+type ApiMyMatch = Schema<'MyMatch'>;
+type ApiPreferences = Schema<'NotificationPreferences'>;
+
+export type MyMatchStatus = Schema<'MatchStatus'>;
+
+/** A match of the signed-in player, flattened for the Today card and the Matches list. */
+export interface MyMatch {
+  readonly matchId: string;
+  readonly tournamentId: string;
+  readonly tournamentName?: string;
+  readonly tournamentSlug?: string | null;
+  readonly categoryId: string;
+  readonly categoryName?: string;
+  readonly registrationId: string;
+  readonly status: MyMatchStatus;
+  readonly round?: number;
+  readonly opponentName?: string | null;
+  readonly courtId?: string | null;
+  readonly courtName?: string | null;
+  readonly plannedStartAt?: string | null;
+  readonly estimatedStartAt?: string | null;
+  readonly queuePosition?: number | null;
+  readonly score?: string | null;
+  readonly won?: boolean | null;
+  /** The caller's registration is checked in today (from /me/registrations). Undefined when unknown. */
+  readonly checkedIn?: boolean;
+}
+
+export interface MyMatchPage {
+  readonly items: MyMatch[];
+  readonly nextCursor?: string | null;
+}
+
+export const toMyMatch = (item: ApiMyMatch, checkedIn?: boolean): MyMatch => {
+  const m = item.match;
+  const finished = m.status === 'completed' || m.status === 'walkover';
+  return {
+    matchId: m.id,
+    tournamentId: item.tournament.id,
+    tournamentName: item.tournament.name,
+    tournamentSlug: item.tournament.slug,
+    categoryId: m.categoryId,
+    categoryName: m.categoryName,
+    registrationId: item.registrationId,
+    status: m.status,
+    round: m.round,
+    opponentName: item.opponentName ?? (item.side === 1 ? m.participant2Name : m.participant1Name) ?? null,
+    courtId: m.courtId ?? null,
+    courtName: m.courtName ?? null,
+    plannedStartAt: m.plannedStartAt ?? m.scheduledTime ?? null,
+    estimatedStartAt: item.estimatedStartAt,
+    queuePosition: item.queuePosition,
+    score: m.score ?? null,
+    won: finished && m.winnerId ? m.winnerId === item.registrationId : null,
+    checkedIn,
+  };
+};
+
+export const listMyMatches = async (status: 'upcoming' | 'live' | 'completed' | 'all' = 'all', cursor?: string): Promise<{ items: ApiMyMatch[]; nextCursor?: string | null }> =>
+  call(api.GET('/me/matches', { params: { query: { status, cursor, limit: 100 } } }));
+
+/** Registrations of the caller that are checked in, by registration id. */
+export const checkedInRegistrations = async (): Promise<Set<string>> => {
+  const page = await call(api.GET('/me/registrations', { params: { query: { limit: 100 } } }));
+  return new Set(page.items.filter((r) => r.isCheckedIn || r.status === 'checked_in').map((r) => r.id));
+};
+
+export type DevicePlatform = Schema<'DevicePlatform'>;
+export type DeviceRegistration = Schema<'DeviceRegistration'>;
+
+export const putMyDevice = async (deviceId: string, registration: DeviceRegistration): Promise<void> => {
+  await call(api.PUT('/me/devices/{deviceId}', { params: { path: { deviceId } }, body: registration }));
+};
+
+export const deleteMyDevice = async (deviceId: string): Promise<void> => {
+  await call(api.DELETE('/me/devices/{deviceId}', { params: { path: { deviceId } } }));
+};
+
+export type AlertType = keyof ApiPreferences['types'];
+
+/** Push master switch plus one switch per alert type. */
+export interface NotificationPreferences {
+  readonly push: boolean;
+  readonly types: Record<AlertType, boolean>;
+}
+
+export const getMyNotificationPreferences = async (): Promise<NotificationPreferences> => {
+  const prefs = await call(api.GET('/me/notification-preferences'));
+  return { push: prefs.push, types: prefs.types };
+};
+
+export const updateMyNotificationPreferences = async (patch: { push?: boolean; types?: Partial<Record<AlertType, boolean>> }): Promise<NotificationPreferences> => {
+  const prefs = await call(api.PATCH('/me/notification-preferences', { body: patch }));
+  return { push: prefs.push, types: prefs.types };
+};
+
+export type SelfCheckInResult = Schema<'SelfCheckInResult'>;
+
+/** Checks in the caller's own linked player(s) on a registration with the venue QR code. */
+export const selfCheckIn = (tournamentId: string, registrationId: string, venueCode: string): Promise<SelfCheckInResult> =>
+  call(api.POST('/tournaments/{tournamentId}/registrations/{registrationId}/self-check-in', { params: { path: { tournamentId, registrationId } }, body: { venueCode } }));
+
+export type AppLinkTarget = Schema<'PublicAppLink'>;
+
+/** Resolves a scanned code (court scorer or venue check-in). 404 LINK_INVALID for any bad or expired code. */
+export const resolveAppLink = (code: string): Promise<AppLinkTarget> => call(api.POST('/public/app-link-resolutions', { body: { code } }));

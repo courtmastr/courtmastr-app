@@ -1,6 +1,9 @@
 import { test, expect, BrowserContext, Page } from '@playwright/test';
 import { waitForPostLoginLanding } from './utils/auth';
-import { seedScoringWorkflowScenario } from './utils/workflow-scenarios';
+import { seedScoringScenario } from './utils/api-scenarios';
+
+// Scenarios are seeded through the API, which limits score writes per credential (seeding may wait).
+test.describe.configure({ timeout: 180_000 });
 
 test.describe.configure({ mode: 'serial' });
 
@@ -17,7 +20,7 @@ test.describe('Scorekeeper Flow', () => {
   test.beforeAll(async ({ browser }) => {
     const adminContext: BrowserContext = await browser.newContext();
     const adminPage = await adminContext.newPage();
-    const scenario = await seedScoringWorkflowScenario('ready');
+    const scenario = await seedScoringScenario('ready');
     tournamentId = scenario.tournamentId;
     participantOneTeamName = scenario.participantOneTeamName;
 

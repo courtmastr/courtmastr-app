@@ -17,6 +17,9 @@ const showPassword = ref(false);
 const loading = ref(false);
 
 const error = computed(() => authStore.error);
+const googleAvailable = computed(() => authStore.googleAvailable);
+/** Local stack only: sign in as a seeded persona through the dev token issuer. */
+const devPersonas = computed(() => authStore.devPersonas);
 
 const isFormValid = computed(() => {
   return email.value.length > 0 && password.value.length >= 6;
@@ -46,6 +49,12 @@ async function handleLogin() {
   } finally {
     loading.value = false;
   }
+}
+
+async function handlePersonaLogin(personaEmail: string) {
+  email.value = personaEmail;
+  password.value = 'local-dev';
+  await handleLogin();
 }
 
 async function handleGoogleLogin() {
@@ -152,13 +161,17 @@ async function handleGoogleLogin() {
                 Sign In
               </v-btn>
 
-              <div class="d-flex align-center my-4">
+              <div
+                v-if="googleAvailable"
+                class="d-flex align-center my-4"
+              >
                 <v-divider />
                 <span class="mx-3 text-caption text-grey">or</span>
                 <v-divider />
               </div>
 
               <v-btn
+                v-if="googleAvailable"
                 variant="outlined"
                 size="large"
                 block
@@ -170,6 +183,31 @@ async function handleGoogleLogin() {
                 Continue with Google
               </v-btn>
             </v-form>
+
+            <div
+              v-if="devPersonas.length > 0"
+              class="mt-6"
+              data-testid="dev-personas"
+            >
+              <p class="text-caption text-medium-emphasis mb-2">
+                Local stack: sign in as a persona (any password)
+              </p>
+              <div class="d-flex flex-wrap ga-2">
+                <v-chip
+                  v-for="persona in devPersonas"
+                  :key="persona.email"
+                  :data-testid="`dev-persona-${persona.label.toLowerCase()}`"
+                  :title="persona.description"
+                  :disabled="loading"
+                  size="small"
+                  variant="tonal"
+                  color="primary"
+                  @click="handlePersonaLogin(persona.email)"
+                >
+                  {{ persona.label }}
+                </v-chip>
+              </div>
+            </div>
           </v-card-text>
 
           <v-divider />

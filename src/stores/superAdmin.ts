@@ -1,30 +1,19 @@
-// Super Admin Store — platform-level org browsing and impersonation
+// Super Admin Store — platform-level org browsing, suspension and the "view as org" context.
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { deleteField } from 'firebase/firestore'
-import {
-  db,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  updateDoc,
-  query,
-  where,
-  serverTimestamp,
-} from '@/services/firebase'
-import { convertTimestamps } from '@/utils/firestore'
-import type { Organization } from '@/types'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useOrganizationsStore } from '@/stores/organizations'
 import { useTournamentStore } from '@/stores/tournaments'
-import { useRouter } from 'vue-router'
+import { api, call, collectPages } from '@/services/api'
+import { mapOrganization } from '@/services/apiMappers'
+import type { Organization } from '@/types'
 
 interface PlatformStats {
   totalOrgs: number
   activeTournaments: number
-  totalPlayers: number
-  newOrgsLast30Days: number
+  totalUsers: number
+  newTournamentsLast30Days: number
 }
 
 export const useSuperAdminStore = defineStore('superAdmin', () => {
@@ -37,47 +26,42 @@ export const useSuperAdminStore = defineStore('superAdmin', () => {
 
   const isImpersonating = computed(() => viewingOrgId.value !== null)
 
+  const replaceOrg = (org: Organization): void => {
+    if (viewingOrg.value?.id === org.id) viewingOrg.value = org
+    const idx = allOrgs.value.findIndex((o) => o.id === org.id)
+    if (idx !== -1) allOrgs.value[idx] = org
+  }
+
   async function fetchAllOrgs(): Promise<void> {
     loading.value = true
     try {
-      const snap = await getDocs(collection(db, 'organizations'))
-      allOrgs.value = snap.docs.map(
-        (d) => convertTimestamps({ id: d.id, ...d.data() }) as Organization
+      const items = await collectPages((cursor) =>
+        call(api.GET('/orgs', { params: { query: { cursor, limit: 100 } } }), { toast: 'Failed to load organizations' }),
       )
+      allOrgs.value = items.map(mapOrganization)
     } finally {
       loading.value = false
     }
   }
 
   async function fetchPlatformStats(): Promise<void> {
-    const thirtyDaysAgo = new Date()
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
-
-    const [orgsSnap, activeTournamentsSnap, playersSnap, newOrgsSnap] = await Promise.all([
-      getDocs(collection(db, 'organizations')),
-      getDocs(query(collection(db, 'tournaments'), where('status', '==', 'active'))),
-      getDocs(collection(db, 'players')),
-      getDocs(
-        query(collection(db, 'organizations'), where('createdAt', '>=', thirtyDaysAgo))
-      ),
-    ])
-
+    const overview = await call(api.GET('/admin/overview'), { toast: 'Failed to load platform stats' })
     platformStats.value = {
-      totalOrgs: orgsSnap.size,
-      activeTournaments: activeTournamentsSnap.size,
-      totalPlayers: playersSnap.size,
-      newOrgsLast30Days: newOrgsSnap.size,
+      totalOrgs: overview.orgs ?? 0,
+      activeTournaments: overview.activeTournaments ?? 0,
+      totalUsers: overview.users ?? 0,
+      newTournamentsLast30Days: overview.tournamentsCreatedLast30d ?? 0,
     }
   }
 
   async function enterOrg(orgId: string): Promise<void> {
     const orgsStore = useOrganizationsStore()
     const tournamentsStore = useTournamentStore()
-    const snap = await getDoc(doc(db, 'organizations', orgId))
-    if (!snap.exists()) return
+    const org = await orgsStore.fetchOrgById(orgId)
+    if (!org) return
     viewingOrgId.value = orgId
-    viewingOrg.value = convertTimestamps({ id: snap.id, ...snap.data() }) as Organization
-    orgsStore.currentOrg = viewingOrg.value
+    viewingOrg.value = org
+    orgsStore.currentOrg = org
     orgsStore.currentOrgMembers = await orgsStore.fetchOrgMembers(orgId)
     tournamentsStore.unsubscribeTournaments()
     router.push('/tournaments')
@@ -98,36 +82,20 @@ export const useSuperAdminStore = defineStore('superAdmin', () => {
     router.push('/super/orgs')
   }
 
-  async function suspendOrg(orgId: string): Promise<void> {
-    const authStore = useAuthStore()
-    await updateDoc(doc(db, 'organizations', orgId), {
-      suspended: true,
-      suspendedAt: serverTimestamp(),
-      suspendedBy: authStore.currentUser!.id,
-    })
-    const update = { suspended: true as const, suspendedBy: authStore.currentUser!.id }
-    if (viewingOrg.value?.id === orgId) {
-      viewingOrg.value = { ...viewingOrg.value, ...update }
-    }
-    const idx = allOrgs.value.findIndex((o) => o.id === orgId)
-    if (idx !== -1) allOrgs.value[idx] = { ...allOrgs.value[idx], ...update }
+  async function suspendOrg(orgId: string, reason = 'Suspended by platform admin'): Promise<void> {
+    const org = await call(
+      api.PUT('/orgs/{orgId}/suspension', { params: { path: { orgId } }, body: { reason } }),
+      { toast: 'Failed to suspend organization' },
+    )
+    replaceOrg(mapOrganization(org))
   }
 
   async function unsuspendOrg(orgId: string): Promise<void> {
-    await updateDoc(doc(db, 'organizations', orgId), {
-      suspended: false,
-      suspendedAt: deleteField(),
-      suspendedBy: deleteField(),
-    })
-    if (viewingOrg.value?.id === orgId) {
-      const { suspendedAt: _a, suspendedBy: _b, ...rest } = viewingOrg.value
-      viewingOrg.value = { ...rest, suspended: false }
-    }
-    const idx = allOrgs.value.findIndex((o) => o.id === orgId)
-    if (idx !== -1) {
-      const { suspendedAt: _a, suspendedBy: _b, ...rest } = allOrgs.value[idx]
-      allOrgs.value[idx] = { ...rest, suspended: false }
-    }
+    const org = await call(
+      api.DELETE('/orgs/{orgId}/suspension', { params: { path: { orgId } } }),
+      { toast: 'Failed to unsuspend organization' },
+    )
+    replaceOrg(mapOrganization(org))
   }
 
   return {

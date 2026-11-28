@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import type { Match } from '@/types';
+import { matchStatusLabel } from '@/constants/statusLabels';
 
 const props = defineProps<{
   matches: Match[];
@@ -103,7 +104,7 @@ function getMatchScore(match: Match): string {
                   variant="tonal"
                   size="small"
                 >
-                  {{ match.status }}
+                  {{ matchStatusLabel(match.status) }}
                 </v-chip>
               </template>
             </v-list-item>

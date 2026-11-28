@@ -1,20 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import PublicBracketView from '@/features/public/views/PublicBracketView.vue';
+import {
+  makePublicTournament,
+  publicFixtures,
+  publicReadModelsModule,
+  resetPublicFixtures,
+} from '@tests/fixtures/publicReadModels';
 
 const runtime = {
-  categories: [
-    { id: 'cat-1', name: "Men's Singles" },
-  ],
   canInstall: false,
 };
 
 const mockDeps = vi.hoisted(() => ({
-  fetchTournament: vi.fn(),
-  subscribeTournament: vi.fn(),
-  fetchCategoryLevels: vi.fn(),
-  subscribeAllMatches: vi.fn(),
-  unsubscribeMatches: vi.fn(),
   installApp: vi.fn(),
   dismissInstallPrompt: vi.fn(),
 }));
@@ -26,27 +25,7 @@ vi.mock('vue-router', () => ({
   }),
 }));
 
-vi.mock('@/stores/tournaments', () => ({
-  useTournamentStore: () => ({
-    currentTournament: {
-      id: 't1',
-      name: 'Spring Open',
-    },
-    categories: runtime.categories,
-    loading: false,
-    fetchTournament: mockDeps.fetchTournament,
-    subscribeTournament: mockDeps.subscribeTournament,
-    fetchCategoryLevels: mockDeps.fetchCategoryLevels,
-  }),
-}));
-
-vi.mock('@/stores/matches', () => ({
-  useMatchStore: () => ({
-    matches: [],
-    subscribeAllMatches: mockDeps.subscribeAllMatches,
-    unsubscribeAll: mockDeps.unsubscribeMatches,
-  }),
-}));
+vi.mock('@/services/publicReadModels', async () => (await import('@tests/fixtures/publicReadModels')).publicReadModelsModule);
 
 vi.mock('@/composables/usePwaInstallPrompt', () => ({
   usePwaInstallPrompt: () => ({
@@ -73,7 +52,9 @@ const mountView = () =>
         'v-btn',
         'v-icon',
         'v-skeleton-loader',
-        'BracketsManagerViewer',
+        'PoolsTab',
+        'BracketTab',
+        'TournamentPublicShell',
       ],
     },
   });
@@ -88,44 +69,47 @@ const unwrapBoolean = (value: unknown): boolean => {
 
 describe('PublicBracketView', () => {
   beforeEach(() => {
-    runtime.categories = [{ id: 'cat-1', name: "Men's Singles" }];
+    setActivePinia(createPinia());
+    resetPublicFixtures();
     runtime.canInstall = false;
-    mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
-    mockDeps.subscribeTournament.mockReset();
-    mockDeps.fetchCategoryLevels.mockReset().mockResolvedValue([]);
-    mockDeps.subscribeAllMatches.mockReset();
-    mockDeps.unsubscribeMatches.mockReset();
+    publicFixtures.aliases = { t1: 'spring-open' };
+    publicFixtures.tournament = makePublicTournament();
     mockDeps.installApp.mockReset().mockResolvedValue(true);
     mockDeps.dismissInstallPrompt.mockReset();
   });
 
-  it('marks tournament as not found when fetch fails', async () => {
-    mockDeps.fetchTournament.mockRejectedValueOnce(new Error('missing'));
+  it('marks tournament as not found when the tournament is not public', async () => {
+    publicFixtures.tournament = null;
+    publicFixtures.aliases = {};
 
     const wrapper = mountView();
     await flushPromises();
 
     const vm = wrapper.vm as unknown as { notFound: boolean | { value: boolean } };
     expect(unwrapBoolean(vm.notFound)).toBe(true);
-    expect(mockDeps.subscribeTournament).not.toHaveBeenCalled();
-    expect(mockDeps.fetchCategoryLevels).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
-  it('loads first category levels after successful tournament fetch', async () => {
-    runtime.categories = [
-      { id: 'cat-1', name: "Men's Singles" },
-      { id: 'cat-2', name: "Women's Singles" },
-    ];
-    mockDeps.fetchCategoryLevels.mockResolvedValueOnce([
-      { id: 'level-1', name: 'Advanced' },
-    ]);
+  it('loads the first category bracket read model after the tournament resolves', async () => {
+    publicFixtures.tournament = makePublicTournament({
+      categories: [
+        { id: 'cat-1', name: "Men's Singles" },
+        { id: 'cat-2', name: "Women's Singles" },
+      ],
+    });
+    publicFixtures.brackets = {
+      'cat-1|': { categoryId: 'cat-1', pools: [], bracket: null },
+    };
 
-    mountView();
+    const wrapper = mountView();
     await flushPromises();
 
-    expect(mockDeps.fetchTournament).toHaveBeenCalledWith('t1');
-    expect(mockDeps.subscribeTournament).toHaveBeenCalledWith('t1');
-    expect(mockDeps.fetchCategoryLevels).toHaveBeenCalledWith('t1', 'cat-1');
+    const vm = wrapper.vm as unknown as { selectedCategory: string | null | { value: string | null } };
+    expect(publicReadModelsModule.fetchPublicTournament).toHaveBeenCalledWith('spring-open', null);
+    expect(publicReadModelsModule.fetchPublicBracket).toHaveBeenCalledWith('spring-open', 'cat-1', null, null);
+    const selected = vm.selectedCategory;
+    expect(typeof selected === 'object' && selected !== null ? selected.value : selected).toBe('cat-1');
+    wrapper.unmount();
   });
 
   it('exposes install prompt state for bracket spectator banner rendering', async () => {
@@ -139,5 +123,6 @@ describe('PublicBracketView', () => {
     };
 
     expect(unwrapBoolean(vm.showInstallPrompt)).toBe(true);
+    wrapper.unmount();
   });
 });

@@ -11,14 +11,17 @@ const routeState = vi.hoisted(() => ({
   query: {} as Record<string, unknown>,
 }));
 
+interface ChannelHandlers {
+  onEvents: (events: Array<Record<string, unknown>>) => void;
+  onResync?: () => void;
+}
+
 const mockDeps = vi.hoisted(() => ({
-  categories: [{ id: 'cat-1', name: 'Mixed Doubles' }],
-  fetchTournament: vi.fn(),
   routerReplace: vi.fn(),
-  getDoc: vi.fn(),
-  getDocs: vi.fn(),
-  onSnapshot: vi.fn(),
-  unsubscribeCourt: vi.fn(),
+  getCourt: vi.fn(),
+  subscribe: vi.fn(),
+  unsubscribe: vi.fn(),
+  handlers: null as ChannelHandlers | null,
 }));
 
 vi.mock('vue-router', () => ({
@@ -28,24 +31,32 @@ vi.mock('vue-router', () => ({
   }),
 }));
 
-vi.mock('@/stores/tournaments', () => ({
-  useTournamentStore: () => ({
-    categories: mockDeps.categories,
-    fetchTournament: mockDeps.fetchTournament,
-  }),
+vi.mock('@/stores/matchApiSupport', () => ({
+  authHeadersFor: () => ({}),
 }));
 
-vi.mock('@/services/firebase', () => ({
-  db: { __mock: true },
+vi.mock('@/services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api')>()),
+  api: { GET: (...args: unknown[]) => mockDeps.getCourt(...args) },
+  call: async (request: Promise<unknown>) => request,
+  isApiError: (value: unknown) => typeof value === 'object' && value !== null && 'status' in value,
 }));
 
-vi.mock('firebase/firestore', () => ({
-  collection: (_db: unknown, path: string) => ({ path }),
-  doc: (_db: unknown, path: string) => ({ path }),
-  getDoc: mockDeps.getDoc,
-  getDocs: mockDeps.getDocs,
-  onSnapshot: mockDeps.onSnapshot,
+vi.mock('@/services/realtime', () => ({
+  tournamentChannel: (id: string) => `tournament/${id}`,
+  getRealtimeClient: () => ({ subscribe: mockDeps.subscribe }),
 }));
+
+const apiCourt = (currentMatchId: string | null): Record<string, unknown> => ({
+  id: 'court-1',
+  tournamentId: 't1',
+  name: 'Court 1',
+  number: 1,
+  status: currentMatchId ? 'in_use' : 'available',
+  currentMatchId,
+  createdAt: '2026-04-18T09:00:00.000Z',
+  updatedAt: '2026-04-18T10:00:00.000Z',
+});
 
 const mountView = () => shallowMount(CourtScorerView, {
   global: {
@@ -58,155 +69,68 @@ const mountView = () => shallowMount(CourtScorerView, {
 
 describe('CourtScorerView', () => {
   beforeEach(() => {
-    routeState.params = {
-      tournamentId: 't1',
-      courtId: 'court-1',
-      matchId: undefined,
-    };
+    routeState.params = { tournamentId: 't1', courtId: 'court-1', matchId: undefined };
     routeState.query = {};
-    mockDeps.categories = [{ id: 'cat-1', name: 'Mixed Doubles' }];
-    mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
     mockDeps.routerReplace.mockReset().mockImplementation(async (location: Record<string, unknown>) => {
       routeState.params = {
         ...routeState.params,
         ...(location.params as Record<string, string | undefined> | undefined),
       };
-      routeState.query = (location.query as Record<string, unknown> | undefined) ?? {};
     });
-    mockDeps.getDoc.mockReset().mockImplementation(async (ref: { path: string }) => {
-      if (ref.path.endsWith('/levels/level-a/match/m1')) {
-        return { exists: () => true };
-      }
-
-      if (ref.path.endsWith('/levels/level-a/match_scores/m1')) {
-        return {
-          exists: () => true,
-          data: () => ({
-            courtId: 'court-1',
-            status: 'in_progress',
-            updatedAt: { toDate: () => new Date('2026-04-18T10:00:00.000Z') },
-          }),
-        };
-      }
-
-      return { exists: () => false };
+    mockDeps.getCourt.mockReset().mockResolvedValue(apiCourt('m1'));
+    mockDeps.unsubscribe.mockReset();
+    mockDeps.handlers = null;
+    mockDeps.subscribe.mockReset().mockImplementation((_channel: string, handlers: ChannelHandlers) => {
+      mockDeps.handlers = handlers;
+      return mockDeps.unsubscribe;
     });
-    mockDeps.getDocs.mockReset().mockResolvedValue({
-      docs: [{ id: 'level-a' }],
-    });
-    mockDeps.onSnapshot.mockReset().mockImplementation((_ref: unknown, callback: (snap: {
-      exists: () => boolean;
-      id: string;
-      data: () => Record<string, unknown>;
-    }) => void) => {
-      callback({
-        exists: () => true,
-        id: 'court-1',
-        data: () => ({
-          name: 'Court 1',
-          currentMatchId: 'm1',
-        }),
-      });
-      return mockDeps.unsubscribeCourt;
-    });
-    mockDeps.unsubscribeCourt.mockReset();
   });
 
-  it('injects category and level query params before mounting the scorer route', async () => {
+  it('puts the court’s current match id in the route (ids are opaque, no category or level query)', async () => {
     mountView();
+    await flushPromises();
+
+    expect(mockDeps.getCourt).toHaveBeenCalledWith('/tournaments/{tournamentId}/courts/{courtId}', expect.objectContaining({
+      params: { path: { tournamentId: 't1', courtId: 'court-1' } },
+    }));
+    expect(mockDeps.routerReplace).toHaveBeenCalledWith({
+      name: 'volunteer-court-scorer',
+      params: { tournamentId: 't1', courtId: 'court-1', matchId: 'm1' },
+    });
+    expect(mockDeps.subscribe).toHaveBeenCalledWith('tournament/t1', expect.any(Object));
+  });
+
+  it('follows court updates from the tournament channel', async () => {
+    mockDeps.getCourt.mockResolvedValue(apiCourt(null));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain('Waiting for match assignment');
+
+    mockDeps.handlers?.onEvents([
+      { type: 'courtUpdated', courtId: 'court-2', court: apiCourt('other') },
+      { type: 'courtUpdated', courtId: 'court-1', court: apiCourt('m2') },
+    ]);
     await flushPromises();
 
     expect(mockDeps.routerReplace).toHaveBeenCalledWith({
       name: 'volunteer-court-scorer',
-      params: {
-        tournamentId: 't1',
-        courtId: 'court-1',
-        matchId: 'm1',
-      },
-      query: {
-        category: 'cat-1',
-        level: 'level-a',
-      },
-    });
-    expect(routeState.query).toEqual({
-      category: 'cat-1',
-      level: 'level-a',
+      params: { tournamentId: 't1', courtId: 'court-1', matchId: 'm2' },
     });
   });
 
-  it('prefers the court-matched active score document when match ids collide across categories', async () => {
-    mockDeps.categories = [
-      { id: 'cat-mixed', name: 'Mixed Doubles' },
-      { id: 'cat-singles', name: 'Men\'s Singles' },
-    ];
-    routeState.params.matchId = undefined;
-    routeState.query = {};
-    mockDeps.getDocs.mockReset().mockResolvedValue({ docs: [] });
-    mockDeps.getDoc.mockReset().mockImplementation(async (ref: { path: string }) => {
-      if (ref.path.endsWith('/categories/cat-mixed/match/m3')) {
-        return { exists: () => true };
-      }
-
-      if (ref.path.endsWith('/categories/cat-mixed/match_scores/m3')) {
-        return {
-          exists: () => true,
-          data: () => ({
-            courtId: 'court-1',
-            status: 'in_progress',
-            updatedAt: { toDate: () => new Date('2026-04-18T09:00:00.000Z') },
-          }),
-        };
-      }
-
-      if (ref.path.endsWith('/categories/cat-singles/match/m3')) {
-        return { exists: () => true };
-      }
-
-      if (ref.path.endsWith('/categories/cat-singles/match_scores/m3')) {
-        return {
-          exists: () => true,
-          data: () => ({
-            courtId: 'court-1',
-            status: 'in_progress',
-            updatedAt: { toDate: () => new Date('2026-04-18T11:00:00.000Z') },
-          }),
-        };
-      }
-
-      return { exists: () => false };
-    });
-    mockDeps.onSnapshot.mockReset().mockImplementation((_ref: unknown, callback: (snap: {
-      exists: () => boolean;
-      id: string;
-      data: () => Record<string, unknown>;
-    }) => void) => {
-      callback({
-        exists: () => true,
-        id: 'court-1',
-        data: () => ({
-          name: 'Court 1',
-          currentMatchId: 'm3',
-        }),
-      });
-      return mockDeps.unsubscribeCourt;
-    });
-
-    mountView();
+  it('shows not found when the court does not exist', async () => {
+    mockDeps.getCourt.mockRejectedValue({ status: 404 });
+    const wrapper = mountView();
     await flushPromises();
 
-    expect(mockDeps.routerReplace).toHaveBeenCalledWith({
-      name: 'volunteer-court-scorer',
-      params: {
-        tournamentId: 't1',
-        courtId: 'court-1',
-        matchId: 'm3',
-      },
-      query: {
-        category: 'cat-singles',
-      },
-    });
-    expect(routeState.query).toEqual({
-      category: 'cat-singles',
-    });
+    expect(wrapper.text()).toContain('Court not found');
+    expect(mockDeps.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('unsubscribes on unmount', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    wrapper.unmount();
+    expect(mockDeps.unsubscribe).toHaveBeenCalled();
   });
 });

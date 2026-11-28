@@ -19,11 +19,11 @@ const { execute, loading } = useAsyncOperation();
 
 function load() {
   return execute(async () => {
-    const activeOrgId = authStore.currentUser?.activeOrgId;
+    const activeOrgId = orgStore.currentOrg?.id ?? authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId;
+    // The platform directory (GET /players) needs a search term, so browse the org in scope when there is one
+    // (platform admins included: they can read any org's players).
     if (activeOrgId) {
-      await orgStore.fetchOrgTournaments(activeOrgId);
-      const tournamentIds = orgStore.orgTournaments.map((t) => t.id);
-      await playersStore.fetchOrgPlayers(tournamentIds);
+      await playersStore.fetchOrgPlayers(activeOrgId);
     } else {
       await playersStore.fetchPlayers();
     }
@@ -167,10 +167,14 @@ onMounted(load);
         v-for="player in filteredPlayers"
         :key="player.id"
         data-testid="player-list-card"
+        role="link"
+        tabindex="0"
+        :aria-label="`Open profile of ${player.firstName} ${player.lastName}`"
         style="background:white;border-left:3px solid #1D4ED8;border-radius:0 8px 8px 0;
                padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
                justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);cursor:pointer;"
         @click="openProfile(player.id)"
+        @keydown.enter="openProfile(player.id)"
       >
         <div class="d-flex align-center ga-3">
           <div
@@ -203,8 +207,11 @@ onMounted(load);
             <div style="font-size:12px;color:#64748b;">
               {{ player.email }}
             </div>
-            <div style="font-size:11px;color:#94A3B8;">
-              Player ID: {{ player.id }}
+            <div
+              v-if="player.skillLevel"
+              style="font-size:11px;color:#64748b;"
+            >
+              Skill level {{ player.skillLevel }}
             </div>
             <div
               v-if="player.identityStatus === 'merged' && player.mergedIntoPlayerId"

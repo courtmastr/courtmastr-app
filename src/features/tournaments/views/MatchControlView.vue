@@ -5,8 +5,9 @@ import { useTournamentStore } from '@/stores/tournaments';
 import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useNotificationStore } from '@/stores/notifications';
-import { useActivityStore } from '@/stores/activities';
 import { useAuthStore } from '@/stores/auth';
+import { useCourtQueueStore } from '@/stores/courtQueue';
+import { useMatchScheduleStore } from '@/stores/schedule';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useMatchSlotState } from '@/composables/useMatchSlotState';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
@@ -24,9 +25,9 @@ import ReadyQueue from '@/features/tournaments/components/ReadyQueue.vue';
 import AlertsPanel from '@/features/tournaments/components/AlertsPanel.vue';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
-import type { Match, LevelDefinition } from '@/types';
+import type { Match, LevelDefinition, TournamentSettings } from '@/types';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
-import type { ScheduleResult } from '@/composables/useMatchScheduler';
+import type { ScheduleResult } from '@/scheduling/types';
 import {
   buildScheduleExportRows,
   downloadScheduleAsExcel,
@@ -40,16 +41,16 @@ import {
   parseScheduleQueryLayout,
   parseScheduleQueryPublicState,
 } from './matchControlScheduleQuery';
-import { saveDragReschedule } from '@/scheduling/useScheduleStore';
 import { logger } from '@/utils/logger';
 
 const route = useRoute();
 const router = useRouter();
 const tournamentStore = useTournamentStore();
+const scheduleStore = useMatchScheduleStore();
+const courtQueueStore = useCourtQueueStore();
 const matchStore = useMatchStore();
 const registrationStore = useRegistrationStore();
 const notificationStore = useNotificationStore();
-const activityStore = useActivityStore();
 const authStore = useAuthStore();
 const { getParticipantName } = useParticipantResolver();
 const { getSlotLabel } = useMatchSlotState();
@@ -599,16 +600,14 @@ onMounted(async () => {
   tournamentStore.subscribeTournament(tournamentId.value);
   registrationStore.subscribeRegistrations(tournamentId.value);
   registrationStore.subscribePlayers(tournamentId.value);
-  activityStore.subscribeActivities(tournamentId.value);
 
-  setTimeout(() => matchStore.checkAndFixConsistency(tournamentId.value), 2000);
+  setTimeout(() => courtQueueStore.checkAndFixConsistency(tournamentId.value), 2000);
 });
 
 onUnmounted(() => {
   tournamentStore.unsubscribeAll();
   if (selectedCategory.value !== 'all') matchStore.unsubscribeCategoryMatches(selectedCategory.value);
   matchStore.unsubscribeAll();
-  activityStore.unsubscribe();
 });
 
 watch(
@@ -915,7 +914,7 @@ async function confirmSchedulePublishNow(): Promise<void> {
 
   schedulePublishLoading.value = true;
   try {
-    await matchStore.saveManualPlannedTime(
+    await scheduleStore.saveManualPlannedTime(
       tournamentId.value,
       schedulePublishMatch.value.id,
       plannedStart,
@@ -924,7 +923,7 @@ async function confirmSchedulePublishNow(): Promise<void> {
       schedulePublishMatch.value.categoryId,
       schedulePublishMatch.value.levelId
     );
-    await matchStore.publishMatchSchedule(
+    await scheduleStore.publishMatchSchedule(
       tournamentId.value,
       schedulePublishMatch.value.id,
       schedulePublishMatch.value.categoryId,
@@ -951,7 +950,7 @@ async function onDragReschedule(payload: {
   newCourtId: string;
 }) {
   try {
-    await saveDragReschedule({
+    await scheduleStore.saveDragReschedule({
       tournamentId: tournamentId.value,
       ...payload,
     });
@@ -978,7 +977,7 @@ async function confirmReleaseCourt() {
   try {
     if (match) {
       const shouldClearInProgressState = match.status === 'in_progress' && releaseScoreHandling.value === 'clear';
-      await matchStore.unscheduleMatch(
+      await courtQueueStore.unscheduleMatch(
         tournamentId.value,
         match.id,
         match.categoryId,
@@ -1067,7 +1066,7 @@ async function confirmResetSchedule(): Promise<void> {
 
   resettingSchedule.value = true;
   try {
-    const result = await tournamentStore.resetScheduleForCategory(
+    const result = await scheduleStore.resetScheduleForCategory(
       tournamentId.value,
       categoryIdsToReset
     );
@@ -1162,18 +1161,13 @@ watch(
           'warning',
           decisionMessage
         );
-        activityStore.logActivity(
-          tournamentId.value,
-          'court_assigned',
-          `${skippedMessage}. Auto-assigned ${getMatchDisplayName(match)} → ${court.name}`
-        );
       }
     } else {
       lastAutoAssignSkipSignature.value = null;
     }
 
     try {
-      await matchStore.assignCourt(
+      await courtQueueStore.assignCourt(
         tournamentId.value,
         match.id,
         court.id,
@@ -1181,12 +1175,6 @@ watch(
         match.levelId
       );
       notificationStore.showToast('success', `Auto-assigned to ${court.name}`);
-      const categoryName = getCategoryName(match.categoryId);
-      activityStore.logActivity(
-        tournamentId.value,
-        'court_assigned',
-        `Auto-assigned: ${getMatchDisplayName(match)} → ${court.name} (${categoryName})`
-      );
     } catch (error) {
       logger.error('[AutoAssign] Failed to assign match:', error);
     }
@@ -1202,7 +1190,7 @@ const matchToUnschedule = ref<QueueMatchRef | null>(null);
 async function confirmConsistencyCheck() {
   showConsistencyDialog.value = false;
   try {
-    await matchStore.checkAndFixConsistency(tournamentId.value);
+    await courtQueueStore.checkAndFixConsistency(tournamentId.value);
     notificationStore.showToast('success', 'Data consistency check completed');
   } catch (error) {
     logger.error('Consistency check failed:', error);
@@ -1228,7 +1216,7 @@ async function confirmUnschedule(): Promise<void> {
   const { matchId, categoryId, levelId } = ref;
 
   try {
-    await matchStore.unscheduleMatch(
+    await courtQueueStore.unscheduleMatch(
       tournamentId.value,
       matchId,
       categoryId,
@@ -1236,25 +1224,22 @@ async function confirmUnschedule(): Promise<void> {
       levelId || match.levelId
     );
     notificationStore.showToast('success', 'Match unscheduled and moved to queue');
-    activityStore.logActivity(
-      tournamentId.value,
-      'match_reassigned',
-      `Unscheduled: ${getMatchParticipantLabel(match, 'participant1')} vs ${getMatchParticipantLabel(match, 'participant2')}`
-    );
   } catch (error) {
     logger.error('Failed to unschedule:', error);
     notificationStore.showToast('error', 'Failed to unschedule match');
   }
 }
 
-function toggleAutoAssign(enabled: boolean): void {
+async function toggleAutoAssign(enabled: boolean): Promise<void> {
   autoAssignEnabled.value = enabled;
-  tournamentStore.updateTournament(tournamentId.value, {
-    settings: {
-      ...(tournament.value?.settings || {}),
-      autoAssignEnabled: enabled,
-    } as any,
-  });
+  const settings = { ...(tournament.value?.settings ?? {}), autoAssignEnabled: enabled } as TournamentSettings;
+  try {
+    await tournamentStore.updateTournament(tournamentId.value, { settings });
+  } catch (error) {
+    // The store already toasts the failure; put the switch back.
+    autoAssignEnabled.value = !enabled;
+    logger.error('Failed to save auto-assign setting:', error);
+  }
 }
 
 const { advanceState: doAdvance, transitionTo, getNextState } = useTournamentStateAdvance(tournamentId);
@@ -2282,27 +2267,8 @@ async function confirmCompleteTournament(): Promise<void> {
 .stat-card {
   height: 100%;
   border: 1px solid rgba($border, 0.5);
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
   overflow: hidden;
-  
-  &:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.1);
-    border-color: rgba($primary-base, 0.3);
-  }
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 80px;
-    height: 80px;
-    background: linear-gradient(135deg, rgba($white, 0.1), rgba($white, 0));
-    border-radius: 0 0 0 100%;
-    z-index: 0;
-  }
 
   .stat-icon-wrapper {
     width: 48px;
@@ -2605,24 +2571,6 @@ async function confirmCompleteTournament(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-// ── Progress strip legacy (keep for schedule tab if used) ─────────────
-.progress-strip {
-  min-height: 28px;
-  gap: 8px;
-}
-
-.progress-track-wrapper {
-  display: flex;
-  align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.progress-track {
-  width: 100%;
-  min-width: 0;
 }
 
 @media (max-width: 960px) {

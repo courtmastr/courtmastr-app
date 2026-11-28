@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { GameScore, ScoringConfig } from '@/types';
-import { validateCompletedGameScore } from '../utils/validation';
+import { validateCompletedGameScore } from '@courtmastr/domain';
 
 interface Props {
   modelValue: GameScore[];

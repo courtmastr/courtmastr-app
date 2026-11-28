@@ -76,6 +76,9 @@ const loadRouter = async (
   vi.doMock('@/stores/auth', () => ({
     useAuthStore: () => authStore,
   }));
+  vi.doMock('@/stores/notifications', () => ({
+    useNotificationStore: () => ({ showToast: vi.fn() }),
+  }));
   vi.doMock('@/stores/volunteerAccess', () => ({
     useVolunteerAccessStore: () => volunteerStore,
   }));
@@ -178,6 +181,24 @@ describe('router auth guards', () => {
     expect(adminResult.type).toBe('allow');
   });
 
+  it('guards /super/users with requiresWebAdmin', async () => {
+    const organizerResult = await runGuard('/super/users', {
+      isAuthenticated: true,
+      role: 'organizer',
+      isAdmin: true,
+    });
+    expect(organizerResult.type).toBe('redirect');
+    expect(organizerResult.name).toBe('dashboard');
+
+    const adminResult = await runGuard('/super/users', {
+      isAuthenticated: true,
+      role: 'admin',
+      isAdmin: true,
+    });
+    expect(adminResult.type).toBe('allow');
+    expect(adminResult.name).toBe('super-users');
+  }, ROUTER_GUARD_TEST_TIMEOUT_MS);
+
   it('redirects unauthenticated users to login for protected routes', async () => {
     const result = await runGuard('/tournaments/t1/checkin', { isAuthenticated: false });
 
@@ -195,7 +216,7 @@ describe('router auth guards', () => {
     });
 
     expect(result.type).toBe('redirect');
-    expect(result.name).toBe('dashboard');
+    expect(result.name).toBe('public-bracket');
   });
 
   it('allows admins into player merge and redirects viewers', async () => {
@@ -232,7 +253,16 @@ describe('router auth guards', () => {
     });
 
     expect(viewer.type).toBe('redirect');
-    expect(viewer.name).toBe('dashboard');
+    expect(viewer.name).toBe('public-bracket');
+  });
+
+  it('lets tournament staff into the tournament dashboard and sends non-members away', async () => {
+    const staff = await runGuard('/tournaments/t1', { isAuthenticated: true, isScorekeeper: true, role: 'scorekeeper' });
+    expect(staff.type).toBe('allow');
+
+    const outsider = await runGuard('/tournaments/t1', { isAuthenticated: true, isScorekeeper: false, isAdmin: false, role: 'viewer' });
+    expect(outsider.type).toBe('redirect');
+    expect(outsider.name).toBe('public-bracket');
   });
 
   it('requires a matching volunteer session for kiosk routes', async () => {
@@ -273,4 +303,37 @@ describe('router auth guards', () => {
     expect(result.authStore.initAuth).toHaveBeenCalledTimes(1);
     expect(result.type).toBe('allow');
   });
+
+  it('sends a reloaded scorer whose stored volunteer session has expired to the PIN page, keeping the target (#147)', async () => {
+    // The real volunteer store this time: it reads the session the previous page load left in sessionStorage.
+    window.sessionStorage.setItem('courtmastr.volunteer.session', JSON.stringify({
+      tournamentId: 't1',
+      role: 'scorekeeper',
+      sessionToken: 'signed-token',
+      pinRevision: 1,
+      expiresAtMs: Date.now() - 60_000,
+    }));
+    vi.resetModules();
+    const authStore = createAuthState({ isAuthenticated: false });
+    vi.doMock('@/stores/auth', () => ({ useAuthStore: () => authStore }));
+    vi.doUnmock('@/stores/volunteerAccess');
+    const { createPinia, setActivePinia } = await import('pinia');
+    setActivePinia(createPinia());
+    const router = (await import('@/router')).default;
+    const target = '/tournaments/t1/scoring-kiosk/matches/m1/score';
+
+    try {
+      await router.push(target).catch(() => undefined);
+      await router.isReady();
+
+      const current = router.currentRoute.value;
+      expect(current.name).toBe('volunteer-scoring-access');
+      expect(current.params.tournamentId).toBe('t1');
+      expect(current.query.redirect).toBe(target);
+      // The expired session is dropped, not reused.
+      expect(window.sessionStorage.getItem('courtmastr.volunteer.session')).toBeNull();
+    } finally {
+      window.sessionStorage.clear();
+    }
+  }, ROUTER_GUARD_TEST_TIMEOUT_MS);
 });

@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 .terraform/
+# Lambda bundles (npm run bundle:lambdas)
+/build/lambda/
+# Terraform local-state override for the AWS bootstrap root (infra/terraform/aws/README.md)
+local_override.tf
+*.tfplan
 *.tfstate
 *.tfstate.*
 *.tfvars
@@ -86,3 +91,8 @@ skills
 screenshots
 !public/help/screenshots/
 !public/help/screenshots/**
+
+# IP-evidence and local tool folders
+copyright-upload/
+courtmastr-ip-evidence*
+.serena/

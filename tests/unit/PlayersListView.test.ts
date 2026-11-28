@@ -71,6 +71,7 @@ vi.mock('@/stores/organizations', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     currentUser: { id: 'admin-1', role: 'admin', activeOrgId: null },
+    orgMemberships: [],
     isAdmin: true,
   }),
 }));
@@ -109,12 +110,42 @@ describe('PlayersListView', () => {
     });
 
     expect(wrapper.find('[data-testid="players-page-merge-link"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Player ID: p1');
+    expect(wrapper.text()).toContain('Skill level 5');
     expect(wrapper.text()).toContain('Merged into: p1');
     expect(wrapper.text()).toContain('Merged');
 
     await wrapper.find('[data-testid="players-page-merge-link"]').trigger('click');
 
     expect(routerPush).toHaveBeenCalledWith({ name: 'player-merge' });
+  });
+
+  it('makes player rows keyboard-operable links', async () => {
+    const passthroughStub = defineComponent({
+      template: '<div v-bind="$attrs"><slot /></div>',
+    });
+    const buttonStub = defineComponent({
+      template: '<button v-bind="$attrs"><slot /></button>',
+    });
+
+    const wrapper = shallowMount(PlayersListView, {
+      global: {
+        stubs: {
+          'v-container': passthroughStub,
+          'v-text-field': passthroughStub,
+          'v-progress-circular': passthroughStub,
+          'v-icon': passthroughStub,
+          'v-chip': passthroughStub,
+          'v-btn': buttonStub,
+        },
+      },
+    });
+
+    const row = wrapper.find('[data-testid="player-list-card"]');
+    expect(row.attributes('role')).toBe('link');
+    expect(row.attributes('tabindex')).toBe('0');
+
+    await row.trigger('keydown.enter');
+
+    expect(routerPush).toHaveBeenCalledWith(expect.objectContaining({ name: 'player-profile' }));
   });
 });

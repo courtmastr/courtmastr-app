@@ -161,7 +161,7 @@ const statusConfig = computed(() => /* mapping logic */);
 npm install
 
 # Dev
-npm run dev          # Vite on :3002
+npm run dev          # Vite on :3000
 npm run emulators    # Firebase emulators
 
 # Test

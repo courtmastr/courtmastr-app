@@ -1,19 +1,12 @@
-// Tournament Activity Store - Public activity feed for tournaments
+// Tournament Activity Store - the staff activity feed (GET /tournaments/{id}/activities).
+// Entries are written by the server with the command that caused them (SEC-12: no client create), so the SPA only
+// reads them: a fetch, then a refetch every 30 s while a view is subscribed (ADR-001 4.5).
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import {
-  db,
-  collection,
-  getDocs,
-  addDoc,
-  query,
-  orderBy,
-  limit,
-  onSnapshot,
-  serverTimestamp,
-} from '@/services/firebase';
-import { convertTimestamps } from '@/utils/firestore';
+import { api, call, toDate, type Schema } from '@/services/api';
 import { logger } from '@/utils/logger';
+
+const REFRESH_MS = 30_000;
 
 export type ActivityType =
   | 'match_completed'
@@ -47,14 +40,22 @@ export interface TournamentActivity {
   createdAt: Date;
 }
 
+const mapActivity = (a: Schema<'TournamentActivity'>): TournamentActivity => ({
+  id: a.id,
+  tournamentId: a.tournamentId,
+  type: a.type as ActivityType,
+  message: a.message,
+  details: a.details,
+  createdAt: toDate(a.createdAt) ?? new Date(),
+});
+
 export const useActivityStore = defineStore('activities', () => {
   // State
   const activities = ref<TournamentActivity[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
 
-  // Real-time listener
-  let activitiesUnsubscribe: (() => void) | null = null;
+  let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
   // Getters
   const recentActivities = computed(() =>
@@ -77,19 +78,14 @@ export const useActivityStore = defineStore('activities', () => {
   async function fetchActivities(tournamentId: string, maxResults = 50): Promise<void> {
     loading.value = true;
     error.value = null;
-
     try {
-      const q = query(
-        collection(db, `tournaments/${tournamentId}/activities`),
-        orderBy('createdAt', 'desc'),
-        limit(maxResults)
+      const page = await call(
+        api.GET('/tournaments/{tournamentId}/activities', {
+          params: { path: { tournamentId }, query: { limit: Math.min(Math.max(maxResults, 1), 100) } },
+        }),
+        { toast: false },
       );
-
-      const snapshot = await getDocs(q);
-      activities.value = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...convertTimestamps(doc.data()),
-      })) as TournamentActivity[];
+      activities.value = page.items.map(mapActivity);
     } catch (err) {
       logger.error('Error fetching activities:', err);
       error.value = 'Failed to load activities';
@@ -98,188 +94,18 @@ export const useActivityStore = defineStore('activities', () => {
     }
   }
 
-  // Subscribe to real-time activity updates
+  // Keep the feed fresh while a view shows it.
   function subscribeActivities(tournamentId: string, maxResults = 50): void {
-    if (activitiesUnsubscribe) activitiesUnsubscribe();
-
-    const q = query(
-      collection(db, `tournaments/${tournamentId}/activities`),
-      orderBy('createdAt', 'desc'),
-      limit(maxResults)
-    );
-
-    activitiesUnsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        activities.value = snapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...convertTimestamps(doc.data()),
-        })) as TournamentActivity[];
-      },
-      (err) => {
-        logger.error('Error in activities subscription:', err);
-        error.value = 'Lost connection to activities';
-      }
-    );
-  }
-
-  // Log a new activity
-  async function logActivity(
-    tournamentId: string,
-    type: ActivityType,
-    message: string,
-    details?: TournamentActivity['details']
-  ): Promise<string> {
-    try {
-      const docRef = await addDoc(
-        collection(db, `tournaments/${tournamentId}/activities`),
-        {
-          tournamentId,
-          type,
-          message,
-          details: details || {},
-          createdAt: serverTimestamp(),
-        }
-      );
-      return docRef.id;
-    } catch (err) {
-      logger.error('Error logging activity:', err);
-      throw err;
-    }
-  }
-
-  // Helper functions for common activity types
-  async function logMatchCompleted(
-    tournamentId: string,
-    matchId: string,
-    participant1Name: string,
-    participant2Name: string,
-    winnerName: string,
-    score: string,
-    courtName: string,
-    categoryName?: string
-  ): Promise<void> {
-    await logActivity(
-      tournamentId,
-      'match_completed',
-      `${winnerName} defeated opponent (${score}) on ${courtName}`,
-      {
-        matchId,
-        participant1Name,
-        participant2Name,
-        winnerName,
-        score,
-        courtName,
-        categoryName,
-      }
-    );
-  }
-
-  async function logMatchStarted(
-    tournamentId: string,
-    matchId: string,
-    participant1Name: string,
-    participant2Name: string,
-    courtName: string,
-    categoryName?: string
-  ): Promise<void> {
-    await logActivity(
-      tournamentId,
-      'match_started',
-      `${participant1Name} vs ${participant2Name} started on ${courtName}`,
-      {
-        matchId,
-        participant1Name,
-        participant2Name,
-        courtName,
-        categoryName,
-      }
-    );
-  }
-
-  async function logMatchReady(
-    tournamentId: string,
-    matchId: string,
-    participant1Name: string,
-    participant2Name: string,
-    courtName: string,
-    categoryName?: string
-  ): Promise<void> {
-    await logActivity(
-      tournamentId,
-      'match_ready',
-      `Next up on ${courtName}: ${participant1Name} vs ${participant2Name}`,
-      {
-        matchId,
-        participant1Name,
-        participant2Name,
-        courtName,
-        categoryName,
-      }
-    );
-  }
-
-  async function logCourtMaintenance(
-    tournamentId: string,
-    courtId: string,
-    courtName: string,
-    reason?: string
-  ): Promise<void> {
-    const message = reason
-      ? `${courtName} under maintenance: ${reason}`
-      : `${courtName} under maintenance`;
-    await logActivity(tournamentId, 'court_maintenance', message, {
-      courtId,
-      courtName,
-    });
-  }
-
-  async function logCourtAvailable(
-    tournamentId: string,
-    courtId: string,
-    courtName: string
-  ): Promise<void> {
-    await logActivity(
-      tournamentId,
-      'court_available',
-      `${courtName} is now available`,
-      { courtId, courtName }
-    );
-  }
-
-  async function logMatchReassigned(
-    tournamentId: string,
-    matchId: string,
-    participant1Name: string,
-    participant2Name: string,
-    oldCourtName: string,
-    newCourtName: string,
-    reason?: string
-  ): Promise<void> {
-    const message = reason
-      ? `${participant1Name} vs ${participant2Name} moved from ${oldCourtName} to ${newCourtName} (${reason})`
-      : `${participant1Name} vs ${participant2Name} moved from ${oldCourtName} to ${newCourtName}`;
-    await logActivity(tournamentId, 'match_reassigned', message, {
-      matchId,
-      participant1Name,
-      participant2Name,
-      oldCourtName,
-      newCourtName,
-    });
-  }
-
-  async function logAnnouncement(
-    tournamentId: string,
-    message: string
-  ): Promise<void> {
-    await logActivity(tournamentId, 'announcement', message);
+    unsubscribe();
+    void fetchActivities(tournamentId, maxResults);
+    refreshTimer = setInterval(() => void fetchActivities(tournamentId, maxResults), REFRESH_MS);
   }
 
   // Cleanup subscription
   function unsubscribe(): void {
-    if (activitiesUnsubscribe) {
-      activitiesUnsubscribe();
-      activitiesUnsubscribe = null;
+    if (refreshTimer) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
     }
   }
 
@@ -300,14 +126,6 @@ export const useActivityStore = defineStore('activities', () => {
     // Actions
     fetchActivities,
     subscribeActivities,
-    logActivity,
-    logMatchCompleted,
-    logMatchStarted,
-    logMatchReady,
-    logCourtMaintenance,
-    logCourtAvailable,
-    logMatchReassigned,
-    logAnnouncement,
     unsubscribe,
     clearActivities,
   };

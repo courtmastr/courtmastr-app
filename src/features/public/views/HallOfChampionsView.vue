@@ -1,42 +1,57 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
-import { useHallOfChampions } from '@/composables/useHallOfChampions';
+import type { HallOfChampionsCard } from '@/composables/useHallOfChampions';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
-import { useMatchStore } from '@/stores/matches';
-import { useRegistrationStore } from '@/stores/registrations';
-import { useTournamentStore } from '@/stores/tournaments';
-import type { LevelDefinition } from '@/types';
-import { logger } from '@/utils/logger';
+import { usePublicTournament } from '@/composables/usePublicTournament';
+import { FORMAT_LABELS } from '@/types';
 
 const route = useRoute();
-const tournamentStore = useTournamentStore();
-const matchStore = useMatchStore();
-const registrationStore = useRegistrationStore();
+
+// The champions read model is written by the projector when a final or a standings lock completes a division.
+const { store: publicStore, initializing } = usePublicTournament(
+  () => String(route.params.tournamentId ?? ''),
+  ['champions'],
+);
 
 const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
-const categories = computed(() => tournamentStore.categories);
-const levelDefinitionsByCategory = ref<Record<string, LevelDefinition[]>>({});
-const notFound = ref(false);
+const tournament = computed(() => publicStore.tournamentModel);
+const notFound = computed(() => !initializing.value && publicStore.notFound);
 
-const { champions, hasChampions, crownedDivisionCount, crownedCategoryCount } = useHallOfChampions({
-  tournament,
-  categories,
-  matches: computed(() => matchStore.matches),
-  registrations: computed(() => registrationStore.registrations),
-  players: computed(() => registrationStore.players),
-  levelDefinitionsByCategory,
+const seasonLabel = computed(() => {
+  const start = tournament.value?.startDate;
+  const year = start instanceof Date && !Number.isNaN(start.getTime()) ? start.getFullYear() : null;
+  return year ? `${year} Title Holders` : 'Tournament Title Holders';
 });
 
-const canonicalPath = computed(() => `/tournaments/${tournamentId.value}/champions`);
+const champions = computed<HallOfChampionsCard[]>(() =>
+  (publicStore.champions?.categories ?? [])
+    .filter((entry) => Boolean(entry.champion))
+    .map((entry) => {
+      const format = publicStore.categories.find((c) => c.id === entry.categoryId)?.format;
+      return {
+        key: `${entry.categoryId}:${entry.levelName ?? 'base'}`,
+        categoryId: entry.categoryId,
+        categoryName: entry.categoryName,
+        formatLabel: format ? FORMAT_LABELS[format] : 'Division',
+        levelLabel: entry.levelName ?? null,
+        championId: entry.champion ?? '',
+        championName: entry.champion ?? '',
+        runnerUpId: entry.runnerUp ?? null,
+        runnerUpName: entry.runnerUp ?? null,
+        runnerUpLabel: 'Finalist',
+        victoryLabel: 'Division champion',
+        seasonLabel: seasonLabel.value,
+        completedAt: null,
+      };
+    }),
+);
+const hasChampions = computed(() => champions.value.length > 0);
+const crownedDivisionCount = computed(() => champions.value.length);
+const crownedCategoryCount = computed(() => new Set(champions.value.map((c) => c.categoryId)).size);
 
-const categoriesRequiringLevels = computed(() => [...new Set(
-  matchStore.matches
-    .filter((match) => Boolean(match.levelId))
-    .map((match) => match.categoryId)
-)]);
+const canonicalPath = computed(() => `/tournaments/${tournamentId.value}/champions`);
 
 watch(
   [tournament, crownedDivisionCount, canonicalPath],
@@ -54,46 +69,6 @@ watch(
   },
   { immediate: true },
 );
-
-watch(categoriesRequiringLevels, async (nextCategoryIds) => {
-  const missingCategoryIds = nextCategoryIds.filter((categoryId) => !levelDefinitionsByCategory.value[categoryId]);
-  if (missingCategoryIds.length === 0) return;
-
-  const fetchedLevels = await Promise.all(missingCategoryIds.map(async (categoryId) => {
-    try {
-      const levels = await tournamentStore.fetchCategoryLevels(tournamentId.value, categoryId);
-      return [categoryId, levels] as const;
-    } catch (error) {
-      logger.error('Failed to fetch category levels:', error);
-      return [categoryId, []] as const;
-    }
-  }));
-
-  levelDefinitionsByCategory.value = {
-    ...levelDefinitionsByCategory.value,
-    ...Object.fromEntries(fetchedLevels),
-  };
-}, { immediate: true });
-
-onMounted(async () => {
-  try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-  } catch {
-    notFound.value = true;
-    return;
-  }
-
-  tournamentStore.subscribeTournament(tournamentId.value);
-  matchStore.subscribeAllMatches(tournamentId.value);
-  registrationStore.subscribeRegistrations(tournamentId.value);
-  registrationStore.subscribePlayers(tournamentId.value);
-});
-
-onUnmounted(() => {
-  tournamentStore.unsubscribeAll();
-  matchStore.unsubscribeAll();
-  registrationStore.unsubscribeAll();
-});
 </script>
 
 <template>

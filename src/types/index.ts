@@ -11,6 +11,30 @@ export type {
   Result,
 } from '@/types/advanced';
 
+// Pure domain types and constants live in @courtmastr/domain (ADR-001 E4).
+import type {
+  GameScore,
+  LevelEliminationFormat,
+  LevelingMode,
+  MatchStatus,
+  QualifierCutMode,
+  RankingPresetId,
+  RankingProgressionMode,
+  ScoringConfig,
+} from '@courtmastr/domain';
+export type {
+  BadmintonMatchConfig,
+  GameScore,
+  LevelEliminationFormat,
+  LevelingMode,
+  MatchStatus,
+  QualifierCutMode,
+  RankingPresetId,
+  RankingProgressionMode,
+  ScoringConfig,
+} from '@courtmastr/domain';
+export { BADMINTON_CONFIG, SCORING_PRESETS } from '@courtmastr/domain';
+
 // User Roles
 export type UserRole = 'admin' | 'organizer' | 'scorekeeper' | 'player' | 'viewer';
 export type VolunteerRole = 'checkin' | 'scorekeeper';
@@ -122,7 +146,7 @@ export interface TbdScheduleEntry {
   createdBy: string;
 }
 
-// Public snapshot types — written to Firebase Storage on admin push
+// Public snapshot types — written by the API projector on admin push (public/t/{slug}/snapshot.json)
 export interface TournamentSnapshot {
   meta: {
     tournamentId: string;
@@ -158,7 +182,9 @@ export interface MatchSnapshot {
   player2: string;
   status: 'upcoming' | 'in_progress' | 'completed';
   score?: string;
-  winnerId?: string;
+  winnerId?: string; // Registration ID of the winner (never a display name)
+  /** The winning side, resolved on the client from winnerId through the public participant list. */
+  winnerSide?: 1 | 2;
   poolLabel?: string;
   round?: string;
   isTbd?: true;
@@ -172,6 +198,8 @@ export interface PoolSnapshot {
 export interface PlayerStanding {
   rank: number;
   name: string;
+  /** The pool the row ranks in, when the category plays pools (#251). */
+  poolLabel?: string;
   mp: number;        // match points
   wins: number;
   losses: number;
@@ -216,16 +244,8 @@ export type CategoryType = 'singles' | 'doubles' | 'mixed_doubles';
 export type CategoryGender = 'men' | 'women' | 'mixed' | 'open';
 export type AgeGroup = 'open' | 'u10' | 'u12' | 'u15' | 'u18' | 'u21' | 'senior' | '35+' | '45+' | '55+';
 export type PoolPhase = 'pool' | 'elimination';
-export type LevelingMode = 'pool_position' | 'global_bands';
-export type LevelEliminationFormat = 'single_elimination' | 'double_elimination' | 'playoff_8';
 export type LevelingStatus = 'not_started' | 'configured' | 'generated';
-export type QualifierCutMode =
-  | 'global_top_n'       // Best N across all pools by global rank
-  | 'pool_first_global'  // Pool rank breaks ties, then global rank
-  | 'top_n_per_pool';    // Top N from each pool (legacy default)
 export type PoolSeedingMethod = 'serpentine' | 'random_in_tiers' | 'fully_random';
-export type RankingPresetId = 'courtmaster_default' | 'bwf_strict' | 'simple_ladder';
-export type RankingProgressionMode = 'carry_forward' | 'phase_reset';
 
 export interface Category {
   id: string;
@@ -360,7 +380,7 @@ export const FORMAT_LABELS: Record<TournamentFormat, string> = {
 export const TOURNAMENT_STATUS_LABELS: Record<TournamentStatus, string> = {
   'draft': 'Draft',
   'registration': 'Registration Open',
-  'active': 'Active',
+  'active': 'Live',
   'completed': 'Completed',
   'cancelled': 'Cancelled',
 };
@@ -404,7 +424,7 @@ export interface Team {
 // Registration Types
 export interface DailyCheckIn {
   checkedInAt?: Date;
-  source: 'admin' | 'kiosk';
+  source: 'admin' | 'kiosk' | 'volunteer' | 'self';
   presence?: Record<string, boolean>; // doubles: playerId → present on this day
 }
 
@@ -423,7 +443,7 @@ export interface Registration {
   status: RegistrationStatus;
   isCheckedIn?: boolean; // Fast-path check-in flag (set alongside status='checked_in')
   participantPresence?: Record<string, boolean>; // Per-player presence map used by self check-in kiosk
-  checkInSource?: 'admin' | 'kiosk'; // Origin of latest check-in transition
+  checkInSource?: 'admin' | 'kiosk' | 'volunteer' | 'self'; // Origin of latest check-in transition
   checkedInAt?: Date; // Timestamp when registration became fully checked in
   dailyCheckIns?: Record<string, DailyCheckIn>; // key: "YYYY-MM-DD" in tournament local timezone (America/Chicago for v1)
   paymentStatus?: PaymentStatus; // Payment tracking
@@ -452,7 +472,6 @@ export interface Court {
 }
 
 // Match Types
-export type MatchStatus = 'scheduled' | 'ready' | 'in_progress' | 'completed' | 'walkover' | 'cancelled';
 
 export interface Match {
   id: string;
@@ -496,6 +515,17 @@ export interface Match {
   courtName?: string;
   score?: string;
   calledAt?: Date;
+  /** Display names resolved server-side (staff Match projection). */
+  participant1Name?: string;
+  participant2Name?: string;
+  /** brackets-manager numeric match id within its scope (informational, for bracket rendering). */
+  bracketMatchId?: string;
+  queuePosition?: number | null;
+  queuedAt?: Date;
+  /** Optimistic-concurrency version (the ETag); sent back as If-Match on commands. */
+  version?: number;
+  /** Sequence number of the last applied scoring event; the next point uses lastSeq + 1. */
+  lastSeq?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -505,72 +535,6 @@ export interface BracketPosition {
   round: number;
   position: number;
 }
-
-// Scoring Types
-export interface GameScore {
-  gameNumber: number;
-  score1: number; // Participant 1 score
-  score2: number; // Participant 2 score
-  winnerId?: string;
-  isComplete: boolean;
-}
-
-// Configurable scoring settings for tournament
-export interface ScoringConfig {
-  gamesPerMatch: number; // Best of 1, 3, or 5
-  pointsToWin: number; // Points needed to win a game (e.g., 21, 15, 11)
-  mustWinBy: number; // Win by margin (e.g., 2)
-  maxPoints: number | null; // Cap on points (null = no cap)
-}
-
-// Default badminton config
-export interface BadmintonMatchConfig {
-  gamesPerMatch: 3; // Best of 3
-  pointsToWin: 21;
-  mustWinBy: 2;
-  maxPoints: 30; // At 29-29, first to 30 wins
-}
-
-export const BADMINTON_CONFIG: BadmintonMatchConfig = {
-  gamesPerMatch: 3,
-  pointsToWin: 21,
-  mustWinBy: 2,
-  maxPoints: 30,
-};
-
-// Scoring presets
-export const SCORING_PRESETS: Record<string, ScoringConfig> = {
-  'badminton_standard': {
-    gamesPerMatch: 3,
-    pointsToWin: 21,
-    mustWinBy: 2,
-    maxPoints: 30,
-  },
-  'badminton_short': {
-    gamesPerMatch: 3,
-    pointsToWin: 15,
-    mustWinBy: 2,
-    maxPoints: 21,
-  },
-  'badminton_single_game': {
-    gamesPerMatch: 1,
-    pointsToWin: 21,
-    mustWinBy: 2,
-    maxPoints: 30,
-  },
-  'pickleball': {
-    gamesPerMatch: 3,
-    pointsToWin: 11,
-    mustWinBy: 2,
-    maxPoints: 15,
-  },
-  'table_tennis': {
-    gamesPerMatch: 5,
-    pointsToWin: 11,
-    mustWinBy: 2,
-    maxPoints: 15,
-  },
-};
 
 // Schedule Types
 export interface ScheduleSlot {
@@ -584,7 +548,7 @@ export interface ScheduleSlot {
 }
 
 // Notification Types
-export type NotificationType = 'match_ready' | 'match_completed' | 'schedule_change' | 'registration_approved' | 'announcement';
+export type NotificationType = 'match_ready' | 'match_next_up' | 'check_in_open' | 'match_completed' | 'schedule_change' | 'registration_approved' | 'announcement';
 
 export interface Notification {
   id: string;
@@ -728,7 +692,7 @@ export type {
   ByePoolSelection,
   ShuffledSerpentineOptions,
   RngState,
-} from './poolAssignment';
+} from '@courtmastr/domain';
 
 // ============================================
 // Global Player Identity

@@ -1,101 +1,58 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Player, VolunteerSession } from '@/types';
+import { apiOk } from '../setup/mockApi';
 
-const mockDeps = vi.hoisted(() => {
-  const collection = vi.fn();
-  const getDocs = vi.fn();
-  const addDoc = vi.fn();
-  const setDoc = vi.fn();
-  const updateDoc = vi.fn();
-  const doc = vi.fn();
-  const serverTimestamp = vi.fn();
-  const callableFactory = vi.fn();
-  const volunteerCheckInCallable = vi.fn();
-  const runTransaction = vi.fn();
-  const findOrCreateByEmail = vi.fn();
-  const linkOrCreatePlayer = vi.fn();
-
-  return {
-    collection,
-    getDocs,
-    addDoc,
-    setDoc,
-    updateDoc,
-    doc,
-    serverTimestamp,
-    callableFactory,
-    volunteerCheckInCallable,
-    runTransaction,
-    findOrCreateByEmail,
-    linkOrCreatePlayer,
-  };
-});
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
 const runtime = vi.hoisted(() => ({
+  authenticated: true,
   volunteerSession: null as VolunteerSession | null,
+}));
+
+vi.mock('@/services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api')>()),
+  api,
 }));
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    currentUser: { id: 'user-1', role: 'admin' },
-  }),
-}));
-
-vi.mock('@/stores/audit', () => ({
-  useAuditStore: () => ({
-    logRegistrationCheckedIn: vi.fn(),
-    logRegistrationCheckedInUndo: vi.fn(),
-    logRegistrationNoShow: vi.fn(),
+    currentUser: runtime.authenticated ? { id: 'user-1', role: 'admin' } : null,
+    isAuthenticated: runtime.authenticated,
   }),
 }));
 
 vi.mock('@/stores/volunteerAccess', () => ({
   useVolunteerAccessStore: () => ({
-    currentSession: runtime.volunteerSession,
-    hasValidSession: (tournamentId: string, role: 'checkin' | 'scorekeeper') =>
-      runtime.volunteerSession?.tournamentId === tournamentId &&
-      runtime.volunteerSession?.role === role,
+    tokenFor: (tournamentId: string, role?: string) =>
+      runtime.volunteerSession?.tournamentId === tournamentId && (!role || runtime.volunteerSession.role === role)
+        ? runtime.volunteerSession.sessionToken
+        : null,
   }),
 }));
 
-vi.mock('@/services/firebase', () => ({
-  db: { __name: 'mock-db' },
-  functions: { __mock: true },
-  httpsCallable: mockDeps.callableFactory,
-  collection: mockDeps.collection,
-  doc: mockDeps.doc,
-  getDocs: mockDeps.getDocs,
-  addDoc: mockDeps.addDoc,
-  setDoc: mockDeps.setDoc,
-  updateDoc: mockDeps.updateDoc,
-  deleteDoc: vi.fn(),
-  query: vi.fn(),
-  where: vi.fn(),
-  orderBy: vi.fn(),
-  onSnapshot: vi.fn(),
-  serverTimestamp: mockDeps.serverTimestamp,
-  writeBatch: vi.fn(),
-  runTransaction: mockDeps.runTransaction,
-}));
+const apiRegistration = (overrides: Record<string, unknown> = {}) => ({
+  id: 'reg-1',
+  tournamentId: 't1',
+  categoryId: 'cat-1',
+  participantType: 'player',
+  playerId: 'p1',
+  status: 'approved',
+  registeredBy: 'user-1',
+  registeredAt: '2026-11-01T10:00:00.000Z',
+  ...overrides,
+});
 
-vi.mock('@/stores/players', () => ({
-  usePlayersStore: () => ({
-    findOrCreateByEmail: mockDeps.findOrCreateByEmail,
-  }),
-}));
-
-const loadRegistrationStore = async (playerIdentityV2: boolean) => {
-  vi.resetModules();
-  vi.doMock('@/config/featureFlags', () => ({
-    PLAYER_IDENTITY_V2: playerIdentityV2,
-  }));
-  vi.doMock('@/services/playerIdentityService', () => ({
-    linkOrCreatePlayer: mockDeps.linkOrCreatePlayer,
-  }));
-  const { useRegistrationStore } = await import('@/stores/registrations');
-  return useRegistrationStore();
-};
+const apiPlayer = (overrides: Record<string, unknown> = {}) => ({
+  id: 'tp-1',
+  firstName: 'Aanya',
+  lastName: 'Khan',
+  email: 'aanya@example.com',
+  globalPlayerId: 'gp-1',
+  createdAt: '2026-11-01T10:00:00.000Z',
+  updatedAt: '2026-11-01T10:00:00.000Z',
+  ...overrides,
+});
 
 const getBasePlayer = (): Omit<Player, 'id' | 'createdAt' | 'updatedAt'> => ({
   firstName: 'Aanya',
@@ -105,160 +62,188 @@ const getBasePlayer = (): Omit<Player, 'id' | 'createdAt' | 'updatedAt'> => ({
   skillLevel: 6,
 });
 
+const loadStore = async () => {
+  const { useRegistrationStore } = await import('@/stores/registrations');
+  return useRegistrationStore();
+};
+
 describe('registration store', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockDeps.collection.mockReset().mockReturnValue('players-collection-ref');
-    mockDeps.getDocs.mockReset().mockResolvedValue({ docs: [] });
-    mockDeps.addDoc.mockReset().mockResolvedValue({ id: 'player-1' });
-    mockDeps.setDoc.mockReset().mockResolvedValue(undefined);
-    mockDeps.updateDoc.mockReset().mockResolvedValue(undefined);
-    mockDeps.doc.mockReset().mockReturnValue('registration-doc-ref');
-    mockDeps.serverTimestamp.mockReset().mockReturnValue('SERVER_TS');
-    mockDeps.runTransaction.mockReset().mockResolvedValue('global-player-1');
-    mockDeps.findOrCreateByEmail.mockReset().mockResolvedValue('global-player-1');
-    mockDeps.linkOrCreatePlayer.mockReset().mockResolvedValue('global-player-v2');
-    mockDeps.callableFactory.mockReset().mockImplementation((_functions: unknown, name: string) => {
-      if (name === 'applyVolunteerCheckInAction') {
-        return mockDeps.volunteerCheckInCallable;
-      }
-
-      return vi.fn();
-    });
-    mockDeps.volunteerCheckInCallable.mockReset().mockResolvedValue({ data: { success: true } });
+    Object.values(api).forEach((fn) => fn.mockReset());
+    runtime.authenticated = true;
     runtime.volunteerSession = null;
   });
 
-  it('delegates to findOrCreateByEmail and writes tournament mirror via setDoc', async () => {
-    const store = await loadRegistrationStore(false);
+  it('adds a tournament player and lets the server link the platform identity', async () => {
+    api.POST.mockResolvedValueOnce(apiOk(apiPlayer(), 201));
+    const store = await loadStore();
 
-    const id = await store.addPlayer('t1', getBasePlayer());
+    const id = await store.addPlayer('t1', getBasePlayer(), 'gp-chosen');
 
-    expect(id).toBe('global-player-1');
-    expect(mockDeps.findOrCreateByEmail).toHaveBeenCalledWith(
-      'aanya@example.com',
-      expect.objectContaining({
-        firstName: 'Aanya',
-        lastName: 'Khan',
-      })
-    );
-    expect(mockDeps.setDoc).toHaveBeenCalledWith(
-      'registration-doc-ref',
-      expect.objectContaining({
-        id: 'global-player-1',
-        globalPlayerId: 'global-player-1',
-        emailNormalized: 'aanya@example.com',
-        createdAt: 'SERVER_TS',
-        updatedAt: 'SERVER_TS',
-      })
-    );
-    expect(mockDeps.addDoc).not.toHaveBeenCalled();
+    expect(id).toBe('tp-1');
+    const [path, options] = api.POST.mock.calls[0] as [string, { body: Record<string, unknown> }];
+    expect(path).toBe('/tournaments/{tournamentId}/players');
+    expect(options.body).toEqual({
+      firstName: 'Aanya',
+      lastName: 'Khan',
+      email: 'aanya@example.com',
+      phone: '555-1000',
+      skillLevel: 6,
+      globalPlayerId: 'gp-chosen',
+    });
+    expect(store.players.map((p) => p.id)).toEqual(['tp-1']);
   });
 
-  it('throws when email is missing', async () => {
-    const store = await loadRegistrationStore(false);
+  it('allows a player without an email', async () => {
+    api.POST.mockResolvedValueOnce(apiOk(apiPlayer({ email: null }), 201));
+    const store = await loadStore();
 
-    await expect(
-      store.addPlayer('t1', { ...getBasePlayer(), email: '' })
-    ).rejects.toThrow(/email is required/i);
+    await store.addPlayer('t1', { ...getBasePlayer(), email: '' });
 
-    expect(mockDeps.findOrCreateByEmail).not.toHaveBeenCalled();
-    expect(mockDeps.setDoc).not.toHaveBeenCalled();
+    const [, options] = api.POST.mock.calls[0] as [string, { body: Record<string, unknown> }];
+    expect(options.body.email).toBeUndefined();
   });
 
-  it('uses linkOrCreatePlayer when v2 is enabled and allows empty email', async () => {
-    const store = await loadRegistrationStore(true);
+  it('approves through the approve command instead of writing a status', async () => {
+    api.POST.mockResolvedValueOnce(apiOk(apiRegistration({ status: 'approved', approvedBy: 'user-1' })));
+    const store = await loadStore();
 
-    const id = await store.addPlayer(
-      't1',
-      {
-        ...getBasePlayer(),
-        email: '',
-        userId: 'user-1',
-      },
-      null,
-    );
+    await store.approveRegistration('t1', 'reg-1');
 
-    expect(id).toBe('global-player-v2');
-    expect(mockDeps.linkOrCreatePlayer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        firstName: 'Aanya',
-        lastName: 'Khan',
-        email: null,
-        phone: '555-1000',
-        userId: 'user-1',
-      }),
-      null,
+    expect(api.POST).toHaveBeenCalledWith(
+      '/tournaments/{tournamentId}/registrations/{registrationId}/approve',
+      expect.objectContaining({ params: expect.objectContaining({ path: { tournamentId: 't1', registrationId: 'reg-1' } }) }),
     );
-    expect(mockDeps.findOrCreateByEmail).not.toHaveBeenCalled();
-    expect(mockDeps.setDoc).toHaveBeenCalledWith(
-      'registration-doc-ref',
-      expect.objectContaining({
-        id: 'global-player-v2',
-        globalPlayerId: 'global-player-v2',
-        emailNormalized: null,
-      }),
-    );
+    expect(store.registrations[0]).toMatchObject({ id: 'reg-1', status: 'approved', approvedBy: 'user-1' });
   });
 
-  it('stamps approved metadata when status transitions to approved', async () => {
-    const store = await loadRegistrationStore(false);
+  it('checks in one doubles participant with the staff token', async () => {
+    api.PUT.mockResolvedValueOnce(apiOk(apiRegistration({ status: 'approved', participantPresence: { p1: true } })));
+    const store = await loadStore();
 
-    await store.updateRegistrationStatus('t1', 'reg-1', 'approved', 'admin-1');
+    await store.checkInRegistration('t1', 'reg-1', 'p1');
 
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'registration-doc-ref',
-      expect.objectContaining({
-        status: 'approved',
-        updatedAt: 'SERVER_TS',
-        approvedAt: 'SERVER_TS',
-        approvedBy: 'admin-1',
-      })
-    );
+    const [path, options] = api.PUT.mock.calls[0] as [string, { body: unknown; headers?: unknown }];
+    expect(path).toBe('/tournaments/{tournamentId}/registrations/{registrationId}/check-in');
+    expect(options.body).toEqual({ participantIds: ['p1'] });
+    expect(options.headers).toBeUndefined();
   });
 
-  it('routes check-in mutations through the volunteer callable when a kiosk session is active', async () => {
+  it('sends check-in mutations with the volunteer session token when no staff user is signed in', async () => {
+    runtime.authenticated = false;
     runtime.volunteerSession = {
       tournamentId: 't1',
       role: 'checkin',
-      sessionToken: 'checkin-token',
-      pinRevision: 2,
+      sessionToken: 'volunteer-token',
+      pinRevision: 1,
       expiresAtMs: Date.now() + 60_000,
     };
+    api.PUT.mockResolvedValueOnce(apiOk(apiRegistration({ status: 'checked_in', isCheckedIn: true })));
+    api.DELETE.mockResolvedValueOnce(apiOk(apiRegistration({ status: 'approved' })));
+    const store = await loadStore();
 
-    const store = await loadRegistrationStore(false);
+    await store.checkInRegistration('t1', 'reg-1');
+    await store.undoCheckInRegistration('t1', 'reg-1');
 
-    await store.checkInRegistration('t1', 'reg-9');
-
-    expect(mockDeps.volunteerCheckInCallable).toHaveBeenCalledWith({
-      tournamentId: 't1',
-      registrationId: 'reg-9',
-      action: 'check_in',
-      sessionToken: 'checkin-token',
-    });
-    expect(mockDeps.updateDoc).not.toHaveBeenCalled();
+    expect((api.PUT.mock.calls[0][1] as { headers: unknown }).headers).toEqual({ Authorization: 'Bearer volunteer-token' });
+    expect((api.DELETE.mock.calls[0][1] as { headers: unknown }).headers).toEqual({ Authorization: 'Bearer volunteer-token' });
   });
 
-  it('routes volunteer bib assignment through the callable instead of direct writes', async () => {
+  it('does not list registrations in volunteer mode (the kiosk search covers lookups)', async () => {
+    runtime.authenticated = false;
     runtime.volunteerSession = {
       tournamentId: 't1',
       role: 'checkin',
-      sessionToken: 'checkin-token',
-      pinRevision: 2,
+      sessionToken: 'volunteer-token',
+      pinRevision: 1,
       expiresAtMs: Date.now() + 60_000,
     };
+    const store = await loadStore();
 
-    const store = await loadRegistrationStore(false);
+    await store.fetchRegistrations('t1');
 
-    await store.assignBibNumber('t1', 'reg-9', 41);
+    expect(api.GET).not.toHaveBeenCalled();
+    expect(store.registrations).toEqual([]);
+  });
 
-    expect(mockDeps.volunteerCheckInCallable).toHaveBeenCalledWith({
+  it('searches the kiosk projection in volunteer mode and keeps the row shape across a check-in', async () => {
+    runtime.authenticated = false;
+    runtime.volunteerSession = {
       tournamentId: 't1',
-      registrationId: 'reg-9',
-      action: 'assign_bib',
-      bibNumber: 41,
-      sessionToken: 'checkin-token',
+      role: 'checkin',
+      sessionToken: 'volunteer-token',
+      pinRevision: 1,
+      expiresAtMs: Date.now() + 60_000,
+    };
+    api.GET.mockResolvedValueOnce(apiOk({
+      items: [{
+        registrationId: 'reg-1',
+        categoryName: "Men's Singles",
+        displayName: 'Robert A.',
+        participants: [{ participantKey: 'player', displayName: 'Robert A.', present: false }],
+        checkedIn: false,
+      }],
+    }));
+    api.PUT.mockResolvedValueOnce(apiOk(apiRegistration({ status: 'checked_in', isCheckedIn: true, playerId: 'tp-9' })));
+    const store = await loadStore();
+
+    await store.searchCheckInCandidates('t1', 'Rob', [{ id: 'cat-1', name: "Men's Singles" }]);
+
+    expect(api.GET.mock.calls[0][0]).toBe('/tournaments/{tournamentId}/kiosk/check-in-candidates');
+    expect((api.GET.mock.calls[0][1] as { headers: unknown }).headers).toEqual({ Authorization: 'Bearer volunteer-token' });
+    expect(store.registrations[0]).toMatchObject({
+      id: 'reg-1',
+      categoryId: 'cat-1',
+      playerId: 'reg-1',
+      teamName: 'Robert A.',
+      status: 'approved',
     });
-    expect(mockDeps.updateDoc).not.toHaveBeenCalled();
+
+    await store.checkInRegistration('t1', 'reg-1');
+
+    expect(store.registrations[0]).toMatchObject({ id: 'reg-1', playerId: 'reg-1', teamName: 'Robert A.', status: 'checked_in' });
+  });
+
+  it('assigns a bib number with PATCH', async () => {
+    api.PATCH.mockResolvedValueOnce(apiOk(apiRegistration({ bibNumber: 42 })));
+    const store = await loadStore();
+
+    await store.assignBibNumber('t1', 'reg-1', 42);
+
+    expect(api.PATCH).toHaveBeenCalledWith('/tournaments/{tournamentId}/registrations/{registrationId}', {
+      params: { path: { tournamentId: 't1', registrationId: 'reg-1' } },
+      body: { bibNumber: 42 },
+      headers: undefined,
+    });
+    expect(store.registrations[0].bibNumber).toBe(42);
+  });
+
+  it('groups seed updates per category', async () => {
+    api.GET.mockResolvedValueOnce(apiOk({
+      items: [
+        apiRegistration({ id: 'r1', categoryId: 'a' }),
+        apiRegistration({ id: 'r2', categoryId: 'b' }),
+        apiRegistration({ id: 'r3', categoryId: 'a' }),
+      ],
+      nextCursor: null,
+    }));
+    api.PUT.mockResolvedValue(apiOk({ items: [] }));
+    const store = await loadStore();
+    await store.fetchRegistrations('t1');
+
+    await store.batchUpdateSeeds('t1', [
+      { registrationId: 'r1', seed: 1 },
+      { registrationId: 'r2', seed: 1 },
+      { registrationId: 'r3', seed: null },
+    ]);
+
+    expect(api.PUT).toHaveBeenCalledTimes(2);
+    const bodies = api.PUT.mock.calls.map((c) => [(c[1] as { params: { path: { categoryId: string } } }).params.path.categoryId, (c[1] as { body: unknown }).body]);
+    expect(bodies).toEqual([
+      ['a', { seeds: [{ registrationId: 'r1', seed: 1 }, { registrationId: 'r3', seed: null }] }],
+      ['b', { seeds: [{ registrationId: 'r2', seed: 1 }] }],
+    ]);
+    expect(store.registrations.find((r) => r.id === 'r1')?.seed).toBe(1);
   });
 });

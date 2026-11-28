@@ -31,6 +31,11 @@ const mockDeps = vi.hoisted(() => ({
   isDialogOpen: vi.fn(() => false),
 }));
 
+// E8: commands moved out of the old store into per-resource stores; they share the mock above.
+vi.mock('@/stores/scoring', async () => ({ useScoringStore: (await import('@/stores/matches')).useMatchStore }));
+vi.mock('@/stores/courtQueue', async () => ({ useCourtQueueStore: (await import('@/stores/matches')).useMatchStore }));
+vi.mock('@/stores/schedule', async () => ({ useMatchScheduleStore: (await import('@/stores/matches')).useMatchStore }));
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { tournamentId: 't1' },
@@ -82,7 +87,6 @@ vi.mock('@/stores/matches', () => ({
     assignMatchToCourt: vi.fn(),
     unscheduleMatch: vi.fn(),
     completeMatch: vi.fn(),
-    resetMatch: vi.fn(),
   }),
 }));
 
@@ -233,7 +237,6 @@ const mountView = () =>
         'ScheduleMatchDialog',
         'ManualScoreDialog',
         'AutoScheduleDialog',
-        'MatchQueueList',
         'CourtGrid',
         'ReadyQueue',
         'AlertsPanel',
@@ -330,7 +333,6 @@ const mountCompactScheduleView = () =>
         ScheduleMatchDialog: true,
         ManualScoreDialog: true,
         AutoScheduleDialog: true,
-        MatchQueueList: true,
         CourtGrid: true,
         ReadyQueue: true,
         AlertsPanel: true,

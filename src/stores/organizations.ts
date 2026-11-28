@@ -1,26 +1,31 @@
-// Organizations Store — org CRUD, slug uniqueness, org context switching
+// Organizations Store — org profile, branding, sponsors, members and org context (ADR-001 E5 org routes).
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { api, call, collectPages, newIdempotencyKey, type Schema } from '@/services/api';
 import {
-  db,
-  collection,
-  collectionGroup,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-  updateDoc,
-  runTransaction,
-  query,
-  where,
-  orderBy,
-  serverTimestamp,
-} from '@/services/firebase';
-import { convertTimestamps } from '@/utils/firestore';
-import type { Organization, OrganizationMember, OrgSponsor, Tournament } from '@/types';
+  mapOrganization,
+  mapOrgMember,
+  mapPublicOrganization,
+  mapPublicTournamentSummary,
+  mapTournament,
+} from '@/services/apiMappers';
+import { uploadFile } from '@/services/uploads';
+import type { Organization, OrganizationMember, OrgMemberRole, OrgSponsor, Tournament } from '@/types';
 import { useAuthStore } from '@/stores/auth';
-import { uploadOrgSponsorLogo, deleteOrgBrandingAsset } from '@/services/orgBrandingStorage';
 import { logger } from '@/utils/logger';
+
+type OrganizationUpdate = Schema<'OrganizationUpdate'>;
+
+/** Profile fields PATCH /orgs/{id} accepts. Branding images and sponsors have their own routes. */
+const PROFILE_FIELDS = ['name', 'contactEmail', 'timezone', 'about', 'website', 'city', 'foundedYear', 'socialLinks'] as const;
+
+const toOrganizationUpdate = (updates: Partial<Organization>): OrganizationUpdate => {
+  const body: Record<string, unknown> = {};
+  for (const field of PROFILE_FIELDS) {
+    if (updates[field] !== undefined) body[field] = updates[field];
+  }
+  return body as OrganizationUpdate;
+};
 
 export const useOrganizationsStore = defineStore('organizations', () => {
   const myOrgs = ref<Organization[]>([]);
@@ -30,31 +35,29 @@ export const useOrganizationsStore = defineStore('organizations', () => {
   const loading = ref(false);
   const error = ref<string | null>(null);
 
+  const remember = (org: Organization): Organization => {
+    if (currentOrg.value?.id === org.id || !currentOrg.value) currentOrg.value = org;
+    const index = myOrgs.value.findIndex((o) => o.id === org.id);
+    if (index !== -1) myOrgs.value.splice(index, 1, org);
+    return org;
+  };
+
+  /** The orgs the user belongs to, from the memberships in GET /me. */
   const fetchMyOrgs = async (): Promise<void> => {
     const authStore = useAuthStore();
     if (!authStore.currentUser) return;
     loading.value = true;
     try {
-      // Fetch all org docs where current user is a member
-      // (uses collectionGroup query on members subcollection — collectionGroup imported statically from firebase.ts)
-      const membersQ = query(
-        collectionGroup(db, 'members'),
-        where('uid', '==', authStore.currentUser.id)
+      const memberships = authStore.orgMemberships;
+      const orgs = await Promise.all(
+        memberships.map((m) =>
+          call(api.GET('/orgs/{orgId}', { params: { path: { orgId: m.orgId } } }), { toast: false }).catch((err: unknown) => {
+            logger.warn(`Could not load org ${m.orgId}`, err);
+            return null;
+          }),
+        ),
       );
-      const membersSnap = await getDocs(membersQ);
-
-      const orgIds = membersSnap.docs.map((d) => d.ref.parent.parent!.id);
-      if (orgIds.length === 0) {
-        myOrgs.value = [];
-        return;
-      }
-
-      const orgDocs = await Promise.all(
-        orgIds.map((id) => getDoc(doc(db, 'organizations', id)))
-      );
-      myOrgs.value = orgDocs
-        .filter((d) => d.exists())
-        .map((d) => convertTimestamps({ id: d.id, ...d.data() }) as Organization);
+      myOrgs.value = orgs.filter((o): o is Schema<'Organization'> => o !== null).map(mapOrganization);
     } catch (err) {
       logger.error('Error fetching orgs:', err);
       error.value = 'Failed to fetch organizations';
@@ -64,188 +67,128 @@ export const useOrganizationsStore = defineStore('organizations', () => {
   };
 
   const fetchOrgById = async (orgId: string): Promise<Organization | null> => {
+    const org = mapOrganization(await call(api.GET('/orgs/{orgId}', { params: { path: { orgId } } }), { toast: 'Failed to load organization' }));
+    currentOrg.value = org;
+    return org;
+  };
+
+  /** Public org page: the public projection by slug (no members, contact email or id). Null when not found. */
+  const fetchOrgBySlug = async (slug: string): Promise<Organization | null> => {
     try {
-      const snap = await getDoc(doc(db, 'organizations', orgId));
-      if (!snap.exists()) return null;
-      const org = convertTimestamps({ id: snap.id, ...snap.data() }) as Organization;
+      const org = mapPublicOrganization(
+        await call(api.GET('/public/orgs/{orgSlug}', { params: { path: { orgSlug: slug } } }), { toast: false, quietStatuses: [404] }),
+      );
       currentOrg.value = org;
       return org;
     } catch (err) {
-      logger.error('Error fetching org:', err);
+      if ((err as { status?: number }).status === 404) return null;
       throw err;
     }
   };
 
-  const fetchOrgBySlug = async (slug: string): Promise<Organization | null> => {
-    try {
-      const indexSnap = await getDoc(doc(db, 'orgSlugIndex', slug));
-      if (!indexSnap.exists()) return null;
-      const { orgId } = indexSnap.data() as { orgId: string };
-      return fetchOrgById(orgId);
-    } catch (err) {
-      logger.error('Error fetching org by slug:', err);
-      throw err;
-    }
-  };
-
-  const createOrg = async (data: Omit<Organization, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> => {
-    const authStore = useAuthStore();
-    if (!authStore.currentUser) throw new Error('Must be authenticated to create an organization');
-    const currentUserId = authStore.currentUser.id; // cache before async transaction
-    const slugRef = doc(db, 'orgSlugIndex', data.slug);
-    return runTransaction(db, async (transaction) => {
-      const slugSnap = await transaction.get(slugRef);
-      if (slugSnap.exists()) {
-        throw new Error(`Slug "${data.slug}" is already taken`);
-      }
-
-      const newOrgRef = doc(collection(db, 'organizations'));
-      const now = serverTimestamp();
-
-      transaction.set(newOrgRef, {
-        ...data,
-        id: newOrgRef.id,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      transaction.set(slugRef, {
-        orgId: newOrgRef.id,
-        createdAt: now,
-      });
-
-      // Add creator as admin member — required for fetchMyOrgs to find this org
-      const memberRef = doc(db, `organizations/${newOrgRef.id}/members`, currentUserId);
-      transaction.set(memberRef, {
-        uid: currentUserId,
-        role: 'admin',
-        joinedAt: now,
-      });
-
-      return newOrgRef.id;
-    });
+  /** Platform admins create orgs; the creator (or `initialAdminUserId`) becomes the first org admin. */
+  const createOrg = async (data: Pick<Organization, 'name' | 'slug'> & { contactEmail?: string; timezone?: string }): Promise<string> => {
+    const org = await call(
+      api.POST('/orgs', {
+        params: { header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: { name: data.name, slug: data.slug, contactEmail: data.contactEmail || undefined, timezone: data.timezone || undefined },
+      }),
+      { toast: 'Failed to create organization' },
+    );
+    return org.id;
   };
 
   const updateOrg = async (orgId: string, updates: Partial<Organization>): Promise<void> => {
-    // Note: slug changes are not supported via this method (would require updating orgSlugIndex atomically)
-    try {
-      await updateDoc(doc(db, 'organizations', orgId), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
-      if (currentOrg.value?.id === orgId) {
-        currentOrg.value = { ...currentOrg.value, ...updates } as Organization;
-      }
-    } catch (err) {
-      logger.error('Error updating org:', err);
-      throw err;
-    }
+    const body = toOrganizationUpdate(updates);
+    if (Object.keys(body).length === 0) return;
+    const org = await call(api.PATCH('/orgs/{orgId}', { params: { path: { orgId } }, body }), { toast: 'Failed to update organization' });
+    remember(mapOrganization(org));
   };
 
+  const setBrandingImage = async (orgId: string, kind: 'logo' | 'banner', file: File | null): Promise<Organization> => {
+    const uploadId = file ? (await uploadFile(file, { purpose: kind === 'logo' ? 'org_logo' : 'org_banner', orgId })).uploadId : null;
+    const body: Schema<'BrandingUpdate'> = kind === 'logo' ? { logoUploadId: uploadId } : { bannerUploadId: uploadId };
+    const org = await call(api.PUT('/orgs/{orgId}/branding', { params: { path: { orgId } }, body }), { toast: `Failed to update ${kind}` });
+    return remember(mapOrganization(org));
+  };
+
+  const setOrgLogo = (orgId: string, file: File | null): Promise<Organization> => setBrandingImage(orgId, 'logo', file);
+  const setOrgBanner = (orgId: string, file: File | null): Promise<Organization> => setBrandingImage(orgId, 'banner', file);
+
+  /** The user's working org (PATCH /me activeOrgId). */
   const setActiveOrg = async (orgId: string | null): Promise<void> => {
     const authStore = useAuthStore();
     if (!authStore.currentUser) return;
-    try {
-      await updateDoc(doc(db, 'users', authStore.currentUser.id), {
-        activeOrgId: orgId,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      logger.error('Error setting active org:', err);
-      throw err;
-    }
+    await authStore.updateMyProfile({ activeOrgId: orgId });
   };
 
   const fetchOrgTournaments = async (orgId: string): Promise<void> => {
-    try {
-      const q = query(
-        collection(db, 'tournaments'),
-        where('orgId', '==', orgId),
-        orderBy('startDate', 'desc')
-      );
-      const snap = await getDocs(q);
-      orgTournaments.value = snap.docs.map((d) =>
-        convertTimestamps({ id: d.id, ...d.data() }) as Tournament
-      );
-    } catch (err) {
-      logger.error('Error fetching org tournaments:', err);
+    const items = await collectPages((cursor) =>
+      call(api.GET('/orgs/{orgId}/tournaments', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), {
+        toast: 'Failed to load org tournaments',
+      }),
+    );
+    orgTournaments.value = items.map(mapTournament).sort((a, b) => b.startDate.getTime() - a.startDate.getTime());
+  };
+
+  /** Public org page tournaments, from the public read model. */
+  const fetchPublicOrgTournaments = async (orgSlug: string): Promise<void> => {
+    const page = await call(api.GET('/public/orgs/{orgSlug}/tournaments', { params: { path: { orgSlug } } }), {
+      toast: false,
+      quietStatuses: [404],
+    }).catch((err: unknown) => {
+      if ((err as { status?: number }).status === 404) return { items: [], nextCursor: null };
       throw err;
-    }
+    });
+    orgTournaments.value = page.items.map(mapPublicTournamentSummary).sort((a, b) => b.startDate.getTime() - a.startDate.getTime());
   };
 
   const fetchOrgMembers = async (orgId: string): Promise<OrganizationMember[]> => {
-    try {
-      const snap = await getDocs(collection(db, `organizations/${orgId}/members`));
-      return snap.docs.map((d) =>
-        convertTimestamps({ ...d.data() }) as OrganizationMember
-      );
-    } catch (err) {
-      logger.error('Error fetching org members:', err);
-      throw err;
-    }
+    const items = await collectPages((cursor) =>
+      call(api.GET('/orgs/{orgId}/members', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), {
+        toast: 'Failed to load org members',
+      }),
+    );
+    return items.map(mapOrgMember);
   };
 
-  const addOrgSponsor = async (
-    orgId: string,
-    sponsorData: { name: string; website?: string },
-    logoFile: File
-  ): Promise<void> => {
-    const org = currentOrg.value;
-    if (!org) throw new Error('No current org');
-
-    const sponsorId = `sponsor_${Date.now()}`;
-    const { downloadUrl, storagePath } = await uploadOrgSponsorLogo(orgId, sponsorId, logoFile);
-
-    const existing = org.sponsors ?? [];
-    const newSponsor: OrgSponsor = {
-      id: sponsorId,
-      name: sponsorData.name,
-      website: sponsorData.website,
-      logoUrl: downloadUrl,
-      logoPath: storagePath,
-      displayOrder: existing.length,
-    };
-
-    await updateOrg(orgId, { sponsors: [...existing, newSponsor] });
+  const addOrgSponsor = async (orgId: string, sponsorData: { name: string; website?: string }, logoFile: File): Promise<void> => {
+    const { uploadId } = await uploadFile(logoFile, { purpose: 'org_sponsor_logo', orgId });
+    await call(
+      api.POST('/orgs/{orgId}/sponsors', {
+        params: { path: { orgId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: { name: sponsorData.name, website: sponsorData.website || undefined, logoUploadId: uploadId },
+      }),
+      { toast: 'Failed to add sponsor' },
+    );
+    await fetchOrgById(orgId);
   };
 
   const removeOrgSponsor = async (orgId: string, sponsorId: string): Promise<void> => {
-    const org = currentOrg.value;
-    if (!org) throw new Error('No current org');
-
-    const existing = org.sponsors ?? [];
-    const target = existing.find((s) => s.id === sponsorId);
-
-    const updated = existing
-      .filter((s) => s.id !== sponsorId)
-      .map((s, i) => ({ ...s, displayOrder: i }));
-
-    await updateOrg(orgId, { sponsors: updated });
-
-    if (target?.logoPath) {
-      await deleteOrgBrandingAsset(target.logoPath).catch(() => {
-        // Non-fatal: storage cleanup can fail silently
-      });
+    await call(api.DELETE('/orgs/{orgId}/sponsors/{sponsorId}', { params: { path: { orgId, sponsorId } } }), { toast: 'Failed to remove sponsor' });
+    if (currentOrg.value?.id === orgId) {
+      currentOrg.value = { ...currentOrg.value, sponsors: (currentOrg.value.sponsors ?? []).filter((s) => s.id !== sponsorId) };
     }
   };
 
   const reorderOrgSponsors = async (orgId: string, sponsors: OrgSponsor[]): Promise<void> => {
-    const reordered = sponsors.map((s, i) => ({ ...s, displayOrder: i }));
-    await updateOrg(orgId, { sponsors: reordered });
+    const ordered = await call(
+      api.PUT('/orgs/{orgId}/sponsors/order', { params: { path: { orgId } }, body: { sponsorIds: sponsors.map((s) => s.id) } }),
+      { toast: 'Failed to reorder sponsors' },
+    );
+    if (currentOrg.value?.id === orgId) {
+      currentOrg.value = { ...currentOrg.value, sponsors: ordered.map((s) => ({ ...s, logoPath: s.logoPath ?? '' })) };
+    }
   };
 
-  const addOrgMember = async (orgId: string, memberUid: string, role: string): Promise<void> => {
-    try {
-      const memberRef = doc(db, `organizations/${orgId}/members`, memberUid);
-      await setDoc(memberRef, {
-        uid: memberUid,
-        role,
-        joinedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      logger.error('Error adding org member:', err);
-      throw err;
-    }
+  /** Adds an existing user by id or email. */
+  const addOrgMember = async (orgId: string, member: string, role: OrgMemberRole | string): Promise<void> => {
+    const memberRole: OrgMemberRole = role === 'admin' ? 'admin' : 'organizer';
+    const body: Schema<'OrgMemberAdd'> = member.includes('@') ? { email: member, role: memberRole } : { userId: member, role: memberRole };
+    await call(
+      api.POST('/orgs/{orgId}/members', { params: { path: { orgId }, header: { 'Idempotency-Key': newIdempotencyKey() } }, body }),
+      { toast: 'Failed to add member' },
+    );
   };
 
   return {
@@ -260,8 +203,11 @@ export const useOrganizationsStore = defineStore('organizations', () => {
     fetchOrgBySlug,
     createOrg,
     updateOrg,
+    setOrgLogo,
+    setOrgBanner,
     setActiveOrg,
     fetchOrgTournaments,
+    fetchPublicOrgTournaments,
     fetchOrgMembers,
     addOrgMember,
     addOrgSponsor,

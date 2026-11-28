@@ -1,128 +1,74 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { apiOk, page } from '../setup/mockApi';
 
-const mockDeps = vi.hoisted(() => {
-  const collection = vi.fn((_db: unknown, path: string) => path);
-  const query = vi.fn((source: unknown, ...constraints: unknown[]) => ({ source, constraints }));
-  const orderBy = vi.fn((...args: unknown[]) => ({ type: 'orderBy', args }));
-  const limit = vi.fn((value: number) => ({ type: 'limit', value }));
-  const onSnapshot = vi.fn();
-  const getDocs = vi.fn();
-  const addDoc = vi.fn();
-  const serverTimestamp = vi.fn(() => 'SERVER_TS');
-  const snapshotHandlers: {
-    next?: (snapshot: any) => void;
-    error?: (error: unknown) => void;
-  } = {};
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-  onSnapshot.mockImplementation((_queryRef: unknown, next: (snapshot: any) => void, error?: (error: unknown) => void) => {
-    snapshotHandlers.next = next;
-    snapshotHandlers.error = error;
-    return vi.fn();
-  });
+vi.mock('@/services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/services/api')>()), api }));
 
-  return {
-    collection,
-    query,
-    orderBy,
-    limit,
-    onSnapshot,
-    getDocs,
-    addDoc,
-    serverTimestamp,
-    snapshotHandlers,
-  };
+import { useActivityStore } from '@/stores/activities';
+
+const activity = (id: string, type: string, message: string, createdAt: string) => ({
+  id,
+  tournamentId: 't1',
+  type,
+  message,
+  createdAt,
 });
-
-vi.mock('@/utils/firestore', () => ({
-  convertTimestamps: <T>(value: T): T => value,
-}));
-
-vi.mock('@/services/firebase', () => ({
-  db: { __mock: true },
-  collection: mockDeps.collection,
-  getDocs: mockDeps.getDocs,
-  addDoc: mockDeps.addDoc,
-  query: mockDeps.query,
-  orderBy: mockDeps.orderBy,
-  limit: mockDeps.limit,
-  onSnapshot: mockDeps.onSnapshot,
-  serverTimestamp: mockDeps.serverTimestamp,
-}));
 
 describe('activities store', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockDeps.addDoc.mockReset().mockResolvedValue({ id: 'activity-1' });
-    mockDeps.getDocs.mockReset();
-    mockDeps.snapshotHandlers.next = undefined;
-    mockDeps.snapshotHandlers.error = undefined;
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  it('categorizes subscribed activities into match and court buckets', async () => {
-    const { useActivityStore } = await import('@/stores/activities');
+  afterEach(() => {
+    useActivityStore().unsubscribe();
+    vi.useRealTimers();
+  });
+
+  it('categorizes fetched activities into match and court buckets', async () => {
+    api.GET.mockResolvedValue(apiOk(page([
+      activity('a1', 'match_started', 'Match started', '2026-02-27T10:00:00.000Z'),
+      activity('a2', 'court_assigned', 'Court assigned', '2026-02-27T10:01:00.000Z'),
+      activity('a3', 'announcement', 'Doors open', '2026-02-27T10:02:00.000Z'),
+    ])));
     const store = useActivityStore();
 
-    store.subscribeActivities('t1', 40);
+    await store.fetchActivities('t1', 40);
 
-    const docs = [
-      {
-        id: 'a1',
-        data: () => ({
-          tournamentId: 't1',
-          type: 'match_started',
-          message: 'Match started',
-          createdAt: new Date('2026-02-27T10:00:00.000Z'),
-        }),
-      },
-      {
-        id: 'a2',
-        data: () => ({
-          tournamentId: 't1',
-          type: 'court_assigned',
-          message: 'Court assigned',
-          createdAt: new Date('2026-02-27T10:01:00.000Z'),
-        }),
-      },
-      {
-        id: 'a3',
-        data: () => ({
-          tournamentId: 't1',
-          type: 'announcement',
-          message: 'Doors open',
-          createdAt: new Date('2026-02-27T10:02:00.000Z'),
-        }),
-      },
-    ];
-
-    mockDeps.snapshotHandlers.next?.({ docs });
-
+    expect(api.GET).toHaveBeenCalledWith('/tournaments/{tournamentId}/activities', {
+      params: { path: { tournamentId: 't1' }, query: { limit: 40 } },
+    });
     expect(store.activities).toHaveLength(3);
+    expect(store.activities[0].createdAt).toBeInstanceOf(Date);
     expect(store.matchActivities).toHaveLength(1);
     expect(store.courtActivities).toHaveLength(1);
     expect(store.recentActivities).toHaveLength(3);
   });
 
-  it('logs reassignment messages with reason context', async () => {
-    const { useActivityStore } = await import('@/stores/activities');
+  it('refetches every 30 s while subscribed and stops on unsubscribe', async () => {
+    vi.useFakeTimers();
+    api.GET.mockResolvedValue(apiOk(page([])));
     const store = useActivityStore();
 
-    await store.logMatchReassigned(
-      't1',
-      'm1',
-      'Alice',
-      'Bob',
-      'Court 1',
-      'Court 2',
-      'lighting issue'
-    );
+    store.subscribeActivities('t1');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(api.GET).toHaveBeenCalledTimes(2);
 
-    expect(mockDeps.addDoc).toHaveBeenCalledWith(
-      'tournaments/t1/activities',
-      expect.objectContaining({
-        type: 'match_reassigned',
-        message: 'Alice vs Bob moved from Court 1 to Court 2 (lighting issue)',
-      })
-    );
+    store.unsubscribe();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an error message instead of throwing when the feed cannot load', async () => {
+    api.GET.mockRejectedValue(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = useActivityStore();
+
+    await store.fetchActivities('t1');
+
+    expect(store.error).toBe('Failed to load activities');
+    expect(store.loading).toBe(false);
   });
 });

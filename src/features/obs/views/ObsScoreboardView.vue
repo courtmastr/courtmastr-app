@@ -1,22 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { useMatchStore } from '@/stores/matches';
-import { useTournamentStore } from '@/stores/tournaments';
-import { useRegistrationStore } from '@/stores/registrations';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import BrandLogo from '@/components/common/BrandLogo.vue';
+import { gamesWon, toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { Match, GameScore } from '@/types';
-import { logger } from '@/utils/logger';
 
 const route = useRoute();
-const matchStore = useMatchStore();
-const tournamentStore = useTournamentStore();
-const registrationStore = useRegistrationStore();
-const { getParticipantName } = useParticipantResolver();
 
-const tournamentId = computed(() => route.params.tournamentId as string);
 const categoryFilter = computed(() => route.query.category as string | undefined);
 const theme = computed(() => {
   const t = route.query.theme as string;
@@ -34,33 +26,41 @@ usePublicPageMetadata({
   noIndex: true,
 });
 
-const loading = ref(true);
-const tournament = computed(() => tournamentStore.currentTournament);
+// Live matches and the court board (5 s read models) replace the staff match subscription.
+const { store: publicStore, initializing } = usePublicTournament(
+  () => String(route.params.tournamentId ?? ''),
+  ['live', 'courts'],
+);
 
-const inProgressMatches = computed(() => {
-  let matches = matchStore.matches.filter((m) => m.status === 'in_progress');
-  if (categoryFilter.value) {
-    matches = matches.filter((m) => m.categoryId === categoryFilter.value);
-  }
-  return matches;
+const loading = computed(() => initializing.value);
+const tournament = computed(() => publicStore.tournamentModel);
+
+const inCategory = (m: Match): boolean => !categoryFilter.value || m.categoryId === categoryFilter.value;
+
+const inProgressMatches = computed<Match[]>(() => {
+  const tid = publicStore.tournamentId ?? '';
+  return publicStore.liveMatches
+    .map((m) => toDisplayMatch(m, tid))
+    .filter((m) => m.status === 'in_progress' && inCategory(m));
 });
 
-const readyMatches = computed(() => {
-  let matches = matchStore.matches.filter((m) => m.status === 'ready');
-  if (categoryFilter.value) {
-    matches = matches.filter((m) => m.categoryId === categoryFilter.value);
-  }
-  return matches.slice(0, 3);
+// Up next: the next match queued on each court.
+const readyMatches = computed<Match[]>(() => {
+  const tid = publicStore.tournamentId ?? '';
+  return publicStore.courts
+    .flatMap((c) => (c.nextMatch ? [toDisplayMatch(c.nextMatch, tid)] : []))
+    .filter(inCategory)
+    .slice(0, 3);
 });
 
 const allMatches = computed(() => [...inProgressMatches.value, ...readyMatches.value]);
 
 function getParticipant1Name(match: Match): string {
-  return getParticipantName(match.participant1Id);
+  return match.participant1Name ?? 'TBD';
 }
 
 function getParticipant2Name(match: Match): string {
-  return getParticipantName(match.participant2Id);
+  return match.participant2Name ?? 'TBD';
 }
 
 function getCurrentGame(match: Match): GameScore {
@@ -75,31 +75,10 @@ function getCurrentGame(match: Match): GameScore {
   return scores[scores.length - 1];
 }
 
-function getGamesWon(match: Match, participantId: string | undefined): number {
-  if (!match.scores?.length || !participantId) return 0;
-  return match.scores.filter((s) => s.isComplete && s.winnerId === participantId).length;
+function getGamesWon(match: Match, side: 1 | 2): number {
+  const won = gamesWon(match);
+  return side === 1 ? won.p1 : won.p2;
 }
-
-onMounted(async () => {
-  try {
-    loading.value = true;
-    await tournamentStore.fetchTournament(tournamentId.value);
-    tournamentStore.subscribeTournament(tournamentId.value);
-    matchStore.subscribeAllMatches(tournamentId.value);
-    registrationStore.subscribeRegistrations(tournamentId.value);
-    registrationStore.subscribePlayers(tournamentId.value);
-  } catch (err) {
-    logger.error('Error loading OBS scoreboard:', err);
-  } finally {
-    loading.value = false;
-  }
-});
-
-onUnmounted(() => {
-  tournamentStore.unsubscribeAll();
-  matchStore.unsubscribeAll();
-  registrationStore.unsubscribeAll();
-});
 </script>
 
 <template>
@@ -179,7 +158,7 @@ onUnmounted(() => {
         <div class="card-team">
           <span class="card-team-name">{{ getParticipant1Name(match) }}</span>
           <div class="card-score">
-            <span class="card-games">{{ getGamesWon(match, match.participant1Id) }}</span>
+            <span class="card-games">{{ getGamesWon(match, 1) }}</span>
             <span class="card-points">{{ getCurrentGame(match).score1 }}</span>
           </div>
         </div>
@@ -190,7 +169,7 @@ onUnmounted(() => {
         >
           <span class="card-team-name">{{ getParticipant2Name(match) }}</span>
           <div class="card-score">
-            <span class="card-games">{{ getGamesWon(match, match.participant2Id) }}</span>
+            <span class="card-games">{{ getGamesWon(match, 2) }}</span>
             <span class="card-points">{{ getCurrentGame(match).score2 }}</span>
           </div>
         </div>

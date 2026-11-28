@@ -19,6 +19,17 @@ const filtered = computed(() => {
   return props.standings.filter((e) => e.name.toLowerCase().includes(q));
 });
 
+/** One table per pool, each under its own heading (#251). Categories without pools have one unlabelled table. */
+const groups = computed(() => {
+  const map = new Map<string, PlayerStanding[]>();
+  for (const entry of filtered.value) {
+    const key = entry.poolLabel ?? '';
+    map.set(key, [...(map.get(key) ?? []), entry]);
+  }
+  return [...map.entries()].map(([label, rows]) => ({ label, rows }));
+});
+const showPoolHeadings = computed(() => groups.value.some((g) => g.label !== ''));
+
 function animateRows() {
   nextTick(() => {
     if (!tabRef.value) return;
@@ -75,6 +86,7 @@ onUnmounted(() => { ctx?.revert(); });
         <input
           v-model="search"
           class="standings-search__input"
+          aria-label="Search standings"
           placeholder="Search player..."
           type="search"
         >
@@ -97,50 +109,114 @@ onUnmounted(() => { ctx?.revert(); });
         <p>No players match "{{ search }}"</p>
       </div>
 
-      <div class="standings-table">
-        <!-- Header -->
-        <div class="s-row s-row--head">
-          <span class="s-col s-col--rank">#</span>
-          <span class="s-col s-col--name">Participant</span>
-          <span class="s-col s-col--num">MP</span>
-          <span class="s-col s-col--wl">W–L</span>
-          <span class="s-col s-col--setwl s-col--desktop">Set W–L</span>
-          <span class="s-col s-col--pts s-col--desktop">Pts</span>
-          <span class="s-col s-col--diff">+/−</span>
-        </div>
-
-        <!-- Rows -->
-        <div
-          v-for="entry in filtered"
-          :key="entry.rank"
-          class="s-row"
-          :class="{ 's-row--top': entry.rank === 1, 's-row--alt': entry.rank % 2 === 0 }"
+      <template
+        v-for="group in groups"
+        :key="group.label"
+      >
+        <h3
+          v-if="showPoolHeadings"
+          class="standings-pool-heading"
+          data-testid="standings-pool-heading"
         >
-          <span
-            class="s-col s-col--rank"
-            :class="{ 's-col--gold': entry.rank === 1, 's-col--silver': entry.rank === 2, 's-col--bronze': entry.rank === 3 }"
+          {{ group.label || 'Other' }}
+        </h3>
+        <div
+          class="standings-table"
+          role="table"
+          :aria-label="group.label ? `Standings, ${group.label}` : 'Standings'"
+        >
+          <!-- Header -->
+          <div
+            class="s-row s-row--head"
+            role="row"
           >
-            {{ entry.rank }}
-          </span>
-          <span class="s-col s-col--name s-col--name-val">{{ entry.name }}</span>
-          <span class="s-col s-col--num s-col--val">{{ entry.mp }}</span>
-          <span class="s-col s-col--wl s-col--val">
-            <span class="s-wl-w">{{ entry.wins }}</span>
-            <span class="s-wl-sep">–</span>
-            <span class="s-wl-l">{{ entry.losses }}</span>
-          </span>
-          <span class="s-col s-col--setwl s-col--val s-col--desktop">
-            <span class="s-wl-w">{{ entry.setWins }}</span>
-            <span class="s-wl-sep">/</span>
-            <span class="s-wl-l">{{ entry.setLosses }}</span>
-          </span>
-          <span class="s-col s-col--pts s-col--val s-col--desktop">{{ entry.ptsFor }}/{{ entry.ptsAgainst }}</span>
-          <span
-            class="s-col s-col--diff s-col--val"
-            :class="entry.pointsDiff >= 0 ? 's-pos' : 's-neg'"
-          >{{ entry.pointsDiff >= 0 ? `+${entry.pointsDiff}` : entry.pointsDiff }}</span>
+            <span
+              role="columnheader"
+              aria-label="Rank"
+              class="s-col s-col--rank"
+            >#</span>
+            <span
+              role="columnheader"
+              class="s-col s-col--name"
+            >Participant</span>
+            <span
+              role="columnheader"
+              aria-label="Matches played"
+              class="s-col s-col--num"
+            >MP</span>
+            <span
+              role="columnheader"
+              aria-label="Wins and losses"
+              class="s-col s-col--wl"
+            >W–L</span>
+            <span
+              role="columnheader"
+              aria-label="Set wins and losses"
+              class="s-col s-col--setwl s-col--desktop"
+            >Set W–L</span>
+            <span
+              role="columnheader"
+              aria-label="Points for and against"
+              class="s-col s-col--pts s-col--desktop"
+            >Pts</span>
+            <span
+              role="columnheader"
+              aria-label="Point difference"
+              class="s-col s-col--diff"
+            >+/−</span>
+          </div>
+
+          <!-- Rows -->
+          <div
+            v-for="entry in group.rows"
+            :key="`${group.label}-${entry.rank}-${entry.name}`"
+            class="s-row"
+            role="row"
+            :class="{ 's-row--top': entry.rank === 1, 's-row--alt': entry.rank % 2 === 0 }"
+          >
+            <span
+              role="cell"
+              class="s-col s-col--rank"
+              :class="{ 's-col--gold': entry.rank === 1, 's-col--silver': entry.rank === 2, 's-col--bronze': entry.rank === 3 }"
+            >
+              {{ entry.rank }}
+            </span>
+            <span
+              role="cell"
+              class="s-col s-col--name s-col--name-val"
+            >{{ entry.name }}</span>
+            <span
+              role="cell"
+              class="s-col s-col--num s-col--val"
+            >{{ entry.mp }}</span>
+            <span
+              role="cell"
+              class="s-col s-col--wl s-col--val"
+            >
+              <span class="s-wl-w">{{ entry.wins }}</span>
+              <span class="s-wl-sep">–</span>
+              <span class="s-wl-l">{{ entry.losses }}</span>
+            </span>
+            <span
+              role="cell"
+              class="s-col s-col--setwl s-col--val s-col--desktop"
+            >
+              <span class="s-wl-w">{{ entry.setWins }}</span>
+              <span class="s-wl-sep">/</span>
+              <span class="s-wl-l">{{ entry.setLosses }}</span>
+            </span>
+            <span
+              role="cell"
+              class="s-col s-col--pts s-col--val s-col--desktop"
+            >{{ entry.ptsFor }}/{{ entry.ptsAgainst }}</span>
+            <span
+              role="cell"
+              class="s-col s-col--diff s-col--val"
+              :class="entry.pointsDiff >= 0 ? 's-pos' : 's-neg'"
+            >{{ entry.pointsDiff >= 0 ? `+${entry.pointsDiff}` : entry.pointsDiff }}</span>
+          </div>
         </div>
-      </div>
+      </template>
     </template>
   </div>
 </template>
@@ -154,7 +230,7 @@ onUnmounted(() => { ctx?.revert(); });
 .standings-tab__empty {
   text-align: center;
   padding: 40px 16px;
-  color: rgba(255,255,255,0.4);
+  color: rgba(255,255,255,0.7);
   font-size: 13px;
 }
 
@@ -172,7 +248,7 @@ onUnmounted(() => { ctx?.revert(); });
 }
 .standings-search:focus-within {
   border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59,130,246,0.2);
+  box-shadow: 0 0 0 2px rgba(59,130,246,0.6);
 }
 .standings-search__icon { flex-shrink: 0; }
 .standings-search__input {
@@ -185,7 +261,7 @@ onUnmounted(() => { ctx?.revert(); });
   min-width: 0;
   padding: 0;
 }
-.standings-search__input::placeholder { color: rgba(255,255,255,0.3); }
+.standings-search__input::placeholder { color: rgba(255,255,255,0.7); }
 .standings-search__clear {
   background: none;
   border: none;
@@ -193,7 +269,7 @@ onUnmounted(() => { ctx?.revert(); });
   min-width: 44px;
   min-height: 44px;
   cursor: pointer;
-  color: rgba(255,255,255,0.4);
+  color: rgba(255,255,255,0.7);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -203,6 +279,15 @@ onUnmounted(() => { ctx?.revert(); });
 .standings-search__clear:focus-visible {
   outline: 2px solid #3b82f6;
   outline-offset: 1px;
+}
+
+.standings-pool-heading {
+  margin: 16px 0 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.82);
 }
 
 .standings-table {
@@ -235,36 +320,21 @@ onUnmounted(() => { ctx?.revert(); });
   background: rgba(240,192,64,0.07);
 }
 
-/* Desktop: show extra columns */
-@media (min-width: 540px) {
-  .s-row {
-    grid-template-columns: 24px 1fr 28px 52px 52px 56px 40px;
-  }
-  .s-col--desktop {
-    display: flex;
-  }
-}
-
 /* Header labels */
 .s-row--head .s-col {
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.7);
   text-align: right;
 }
 .s-row--head .s-col--rank,
 .s-row--head .s-col--name { text-align: left; }
 
-/* Hide extra columns on mobile */
-.s-col--desktop {
-  display: none;
-}
-
 /* Columns */
-.s-col { font-size: 12px; color: rgba(255,255,255,0.55); text-align: right; }
-.s-col--rank { text-align: left; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.4); }
+.s-col { font-size: 12px; color: rgba(255,255,255,0.7); text-align: right; }
+.s-col--rank { text-align: left; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.7); }
 .s-col--gold  { color: #f0c040; }
 .s-col--silver { color: #b0bec5; }
 .s-col--bronze { color: #cd7f32; }
@@ -288,11 +358,18 @@ onUnmounted(() => { ctx?.revert(); });
 }
 .s-wl-w { color: #4caf50; font-weight: 600; }
 .s-wl-l { color: #ef5350; font-weight: 600; }
-.s-wl-sep { color: rgba(255,255,255,0.25); font-size: 10px; }
+.s-wl-sep { color: rgba(255,255,255,0.7); font-size: 10px; }
 
 /* Pts diff */
 .s-pos { color: #4caf50; font-weight: 600; }
 .s-neg { color: #ef5350; font-weight: 600; }
+
+/* Extra columns: hidden on mobile, shown from 540px. Must stay last (same specificity as .s-col--setwl). */
+.s-col--desktop { display: none; }
+@media (min-width: 540px) {
+  .s-row { grid-template-columns: 24px 1fr 28px 52px 52px 56px 40px; }
+  .s-col--desktop { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+}
 
 /* reduced-motion handled by gsap.matchMedia() in script */
 </style>

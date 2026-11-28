@@ -1,15 +1,6 @@
 import type { GlobalPlayer } from '@/types';
-import {
-  db,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  addDoc,
-  query,
-  where,
-  serverTimestamp,
-} from '@/services/firebase';
+import { api, call, newIdempotencyKey } from '@/services/api';
+import { mapGlobalPlayer, mapPlayerSummary } from '@/services/apiMappers';
 
 // ============================================
 // Pure ranking logic (unit-testable, no Firestore)
@@ -121,38 +112,28 @@ export function rankCandidates(
 }
 
 // ============================================
-// Firestore operations
+// API operations (the server owns identity matching; these feed the organizer's candidate picker)
 // ============================================
 
 export async function findPlayerCandidates(input: PlayerInput): Promise<CandidateMatch[]> {
-  const playersRef = collection(db, 'players');
   const playerMap = new Map<string, GlobalPlayer>();
 
-  // Query by emailNormalized if provided
   if (input.email) {
-    const emailQuery = query(
-      playersRef,
-      where('emailNormalized', '==', input.email.toLowerCase()),
-    );
-    const emailSnap = await getDocs(emailQuery);
-    for (const docSnap of emailSnap.docs) {
-      const data = docSnap.data();
-      playerMap.set(docSnap.id, { id: docSnap.id, ...data } as GlobalPlayer);
+    const byEmail = await call(api.GET('/players', { params: { query: { email: input.email.trim(), limit: 20 } } }), { toast: false });
+    for (const summary of byEmail.items) {
+      // The summary carries no contact details; the server matched this email.
+      playerMap.set(summary.id, { ...mapPlayerSummary(summary), emailNormalized: input.email.trim().toLowerCase() });
     }
   }
 
-  // Query by lastName to find name candidates
-  const nameQuery = query(playersRef, where('lastName', '==', input.lastName));
-  const nameSnap = await getDocs(nameQuery);
-  for (const docSnap of nameSnap.docs) {
-    if (!playerMap.has(docSnap.id)) {
-      const data = docSnap.data();
-      playerMap.set(docSnap.id, { id: docSnap.id, ...data } as GlobalPlayer);
+  if (input.lastName.trim().length >= 2) {
+    const byName = await call(api.GET('/players', { params: { query: { q: input.lastName.trim(), limit: 50 } } }), { toast: false });
+    for (const summary of byName.items) {
+      if (!playerMap.has(summary.id)) playerMap.set(summary.id, mapPlayerSummary(summary));
     }
   }
 
-  const candidates = Array.from(playerMap.values());
-  return rankCandidates(candidates, input);
+  return rankCandidates(Array.from(playerMap.values()), input);
 }
 
 export async function linkOrCreatePlayer(
@@ -160,47 +141,29 @@ export async function linkOrCreatePlayer(
   chosenPlayerId: string | null,
 ): Promise<string> {
   if (chosenPlayerId !== null) {
-    // Verify the player exists, is active, and not merged
-    const playerRef = doc(db, 'players', chosenPlayerId);
-    const playerSnap = await getDoc(playerRef);
-
-    if (!playerSnap.exists()) {
-      throw new Error(`Player ${chosenPlayerId} does not exist`);
-    }
-
-    const playerData = playerSnap.data() as GlobalPlayer;
-
-    if (!playerData.isActive) {
+    const player = mapGlobalPlayer(
+      await call(api.GET('/players/{playerId}', { params: { path: { playerId: chosenPlayerId } } }), { toast: false }),
+    );
+    if (!player.isActive) {
       throw new Error(`Player ${chosenPlayerId} is not active`);
     }
-
-    if (playerData.identityStatus === 'merged') {
+    if (player.identityStatus === 'merged') {
       throw new Error(`Player ${chosenPlayerId} has been merged into another player`);
     }
-
     return chosenPlayerId;
   }
 
-  // Create a new player doc
-  const playersRef = collection(db, 'players');
-  const newPlayerData = {
-    firstName: input.firstName,
-    lastName: input.lastName,
-    email: input.email ?? null,
-    emailNormalized: input.email ? input.email.toLowerCase() : null,
-    phone: input.phone ?? null,
-    userId: input.userId ?? null,
-    isActive: true,
-    isVerified: false,
-    identityStatus: 'active' as const,
-    mergedIntoPlayerId: null,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    stats: {
-      overall: { wins: 0, losses: 0, gamesPlayed: 0, tournamentsPlayed: 0 },
-    },
-  };
-
-  const newDocRef = await addDoc(playersRef, newPlayerData);
-  return newDocRef.id;
+  const created = await call(
+    api.POST('/players', {
+      params: { header: { 'Idempotency-Key': newIdempotencyKey() } },
+      body: {
+        firstName: input.firstName,
+        lastName: input.lastName,
+        email: input.email ?? undefined,
+        phone: input.phone ?? undefined,
+      },
+    }),
+    { toast: false },
+  );
+  return created.id;
 }

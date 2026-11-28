@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
+import { fetchPublicTournament, resolveSlugForTournamentId } from '@/services/publicReadModels';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -18,30 +18,30 @@ const submitting = ref(false);
 const error = ref<string | null>(null);
 
 const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => {
-  const currentTournament = tournamentStore.currentTournament;
-  return currentTournament?.id === tournamentId.value ? currentTournament : null;
+/** The name from the public read model: a volunteer is usually signed out (#253). */
+const publicName = ref<string | null>(null);
+const tournamentName = computed(() => {
+  const current = tournamentStore.currentTournament;
+  const staffName = current?.id === tournamentId.value ? current.name?.trim() : '';
+  return staffName || publicName.value || 'Tournament';
 });
-const tournamentName = computed(() => tournament.value?.name?.trim() || `Tournament ${tournamentId.value}`);
 const volunteerRole = computed(() => route.meta.volunteerRole as VolunteerRole | undefined);
 
 const roleTitle = computed(() => (
-  volunteerRole.value === 'scorekeeper'
-    ? 'Scorekeeper PIN Access'
-    : 'Front Desk PIN Access'
+  volunteerRole.value === 'scorekeeper' ? 'Scorekeeper PIN' : 'Check-in PIN'
 ));
 
-const roleDescription = computed(() => (
-  volunteerRole.value === 'scorekeeper'
-    ? 'Enter the scoring PIN to unlock the live scorekeeper workspace on phone or tablet.'
-    : 'Enter the front-desk PIN to launch the branded check-in workspace across kiosk devices.'
-));
-
-const roleEyebrow = computed(() => (
-  volunteerRole.value === 'scorekeeper'
-    ? 'Scorekeeper Access'
-    : 'Front Desk Access'
-));
+onMounted(async () => {
+  try {
+    const slug = await resolveSlugForTournamentId(tournamentId.value);
+    if (!slug) return;
+    const result = await fetchPublicTournament(slug);
+    if (result.kind === 'fresh') publicName.value = result.data.name;
+  } catch (err) {
+    // The name is a label only: the PIN form works without it.
+    logger.warn('Could not load the tournament name for volunteer access', err);
+  }
+});
 
 usePublicPageMetadata({
   title: volunteerRole.value === 'scorekeeper' ? 'Scorekeeper Access' : 'Front Desk Access',
@@ -58,6 +58,12 @@ const kioskRouteName = computed(() => (
 
 const submitPin = async (): Promise<void> => {
   if (!pin.value.trim() || !volunteerRole.value) {
+    return;
+  }
+
+  // Volunteer PINs are 6 to 8 digits (ADR section 9); say so instead of surfacing a schema error from the API.
+  if (!/^\d{6,8}$/.test(pin.value.trim())) {
+    error.value = 'PIN must be 6 to 8 digits';
     return;
   }
 
@@ -95,134 +101,75 @@ const submitPin = async (): Promise<void> => {
 </script>
 
 <template>
-  <TournamentPublicShell
-    :tournament="tournament"
-    :eyebrow="roleEyebrow"
-    :page-title="roleTitle"
-    :page-subtitle="roleDescription"
-    :fallback-icon="volunteerRole === 'scorekeeper' ? 'mdi-scoreboard' : 'mdi-account-check'"
-    :max-width="980"
-    :show-sponsors="false"
-  >
-    <template #actions>
-      <v-chip
-        color="primary"
-        variant="tonal"
-        class="volunteer-access__action-chip"
-      >
-        {{ volunteerRole === 'scorekeeper' ? 'Phone-first scoring' : 'Front desk operations' }}
-      </v-chip>
-      <v-chip
-        color="success"
-        variant="outlined"
-        class="volunteer-access__action-chip"
-      >
-        PIN Protected
-      </v-chip>
-    </template>
-
-    <v-row justify="center">
-      <v-col
-        cols="12"
-        md="8"
-        lg="7"
-      >
-        <v-card
-          class="volunteer-access__panel"
-          elevation="0"
+  <v-container class="volunteer-access py-6">
+    <v-card
+      class="volunteer-access__panel mx-auto"
+      elevation="0"
+      max-width="440"
+    >
+      <v-card-text class="pa-5">
+        <div class="text-overline volunteer-access__eyebrow">
+          {{ roleTitle }}
+        </div>
+        <h1
+          class="text-h5 font-weight-bold mb-4"
+          data-testid="volunteer-access-title"
         >
-          <v-card-text class="pa-5 pa-sm-6">
-            <div class="volunteer-access__panel-copy mb-5">
-              <div class="text-overline volunteer-access__panel-eyebrow mb-1">
-                {{ tournamentName }}
-              </div>
-              <h2 class="text-h5 font-weight-bold volunteer-access__panel-title">
-                Secure volunteer entry
-              </h2>
-              <p class="text-body-2 volunteer-access__panel-subtitle">
-                Use the assigned PIN to enter the branded {{ volunteerRole === 'scorekeeper' ? 'scorekeeper' : 'front desk' }} workspace.
-              </p>
-            </div>
+          {{ tournamentName }}
+        </h1>
 
-            <v-alert
-              v-if="error"
-              type="error"
-              variant="tonal"
-              class="mb-4"
-            >
-              {{ error }}
-            </v-alert>
+        <v-alert
+          v-if="error"
+          type="error"
+          variant="tonal"
+          class="mb-4"
+        >
+          {{ error }}
+        </v-alert>
 
-            <v-text-field
-              v-model="pin"
-              label="PIN"
-              type="password"
-              autocomplete="one-time-code"
-              variant="outlined"
-              density="comfortable"
-              class="volunteer-access__pin-input"
-              :disabled="submitting"
-              @keyup.enter="submitPin"
-            />
+        <v-text-field
+          v-model="pin"
+          label="PIN"
+          type="password"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          autocomplete="one-time-code"
+          variant="outlined"
+          autofocus
+          :disabled="submitting"
+          @keyup.enter="submitPin"
+        />
 
-            <div class="volunteer-access__panel-actions mt-4">
-              <v-btn
-                block
-                color="primary"
-                size="large"
-                class="volunteer-access__submit"
-                :loading="submitting"
-                :disabled="!pin.trim() || submitting"
-                @click="submitPin"
-              >
-                Enter Volunteer Mode
-              </v-btn>
-            </div>
-          </v-card-text>
-        </v-card>
-      </v-col>
-    </v-row>
-  </TournamentPublicShell>
+        <v-btn
+          block
+          color="primary"
+          size="large"
+          class="volunteer-access__submit mt-2"
+          :loading="submitting"
+          :disabled="!pin.trim() || submitting"
+          @click="submitPin"
+        >
+          Enter Volunteer Mode
+        </v-btn>
+      </v-card-text>
+    </v-card>
+  </v-container>
 </template>
 
 <style scoped>
-.volunteer-access__action-chip {
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
 .volunteer-access__panel {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 26px;
-  background:
-    linear-gradient(145deg, rgba(var(--v-theme-surface), 0.97) 0%, rgba(var(--v-theme-surface), 0.91) 100%);
-  box-shadow:
-    0 24px 40px rgba(15, 23, 42, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border-radius: 12px;
+  background: rgb(var(--v-theme-surface));
 }
 
-.volunteer-access__panel-eyebrow {
-  letter-spacing: 0.14em;
-  color: rgba(var(--v-theme-primary), 0.9);
-}
-
-.volunteer-access__panel-title {
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
-  line-height: 0.95;
-}
-
-.volunteer-access__panel-subtitle {
-  color: rgba(var(--v-theme-on-surface), 0.68);
-}
-
-.volunteer-access__pin-input {
-  max-width: 420px;
+.volunteer-access__eyebrow {
+  letter-spacing: 0.12em;
+  color: rgba(var(--v-theme-on-surface), 0.7);
 }
 
 .volunteer-access__submit {
-  min-height: 56px;
-  border-radius: 16px;
+  min-height: 52px;
   font-weight: 700;
-  letter-spacing: 0.04em;
 }
 </style>

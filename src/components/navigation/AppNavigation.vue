@@ -113,6 +113,14 @@
           :ripple="false"
         />
         <v-list-item
+          to="/super/users"
+          prepend-icon="mdi-account-cog-outline"
+          title="Platform Users"
+          class="nav-item nav-item--super-users"
+          rounded="lg"
+          :ripple="false"
+        />
+        <v-list-item
           to="/admin/reviews"
           :prepend-icon="NAVIGATION_ICONS.reviewModeration"
           title="Review Moderation"
@@ -269,15 +277,6 @@
             :prepend-icon="NAVIGATION_ICONS.brackets"
             title="Brackets"
             class="nav-item nav-item--brackets"
-            rounded="lg"
-            :ripple="false"
-          />
-          <v-list-item
-            v-if="smartBracketPath"
-            :to="smartBracketPath"
-            :prepend-icon="NAVIGATION_ICONS.smartBracket"
-            :title="smartBracketNavTitle"
-            class="nav-item nav-item--smart-bracket"
             rounded="lg"
             :ripple="false"
           />
@@ -467,7 +466,6 @@ const isSuperAdminMode = computed(() => isWebAdmin.value && !superAdminStore.isI
 const showOrgNav = computed(() =>
   !route.path.startsWith('/super') && (!isWebAdmin.value || superAdminStore.isImpersonating)
 );
-const categories = computed(() => tournamentStore.categories);
 const currentTournamentId = computed(() => {
   const routeParams = route.params;
   return routeParams.tournamentId as string || tournamentStore.currentTournament?.id || '';
@@ -476,29 +474,6 @@ const currentTournamentId = computed(() => {
 const isTournamentLive = computed(() =>
   tournamentStore.currentTournament?.state === 'LIVE'
 );
-
-const smartBracketPath = computed(() => {
-  const tournamentId = currentTournamentId.value;
-  if (!tournamentId) return '';
-
-  const routeCategoryId = route.params.categoryId as string | undefined;
-  const categoryId = routeCategoryId || categories.value[0]?.id;
-  if (!categoryId) return '';
-
-  return `/tournaments/${tournamentId}/categories/${categoryId}/smart-bracket`;
-});
-
-const smartBracketNavTitle = computed(() => {
-  const routeCategoryId = route.params.categoryId as string | undefined;
-  const categoryId = routeCategoryId || categories.value[0]?.id;
-  if (!categoryId) return 'Bracket';
-
-  const category = categories.value.find((c) => c.id === categoryId);
-  if (!category) return 'Bracket';
-
-  const isPoolPhase = category.format === 'pool_to_elimination' && category.poolPhase !== 'elimination';
-  return isPoolPhase ? 'Pool Play' : 'Bracket';
-});
 
 async function handleLogout(): Promise<void> {
   await authStore.signOut();

@@ -6,6 +6,8 @@ import {
 
 test.describe('P0 - Tournament Lifecycle Pool to Elimination', () => {
   test('shows the completed men\'s doubles pool-to-elimination lifecycle for a seeded 28-team tournament', async ({ page }) => {
+    // The seed plays 28 teams through pools and three level brackets over the API.
+    test.setTimeout(180_000);
     const scenario = await seedCompletedLifecycleScenario();
 
     await page.goto(`/tournaments/${scenario.tournamentId}/categories`);

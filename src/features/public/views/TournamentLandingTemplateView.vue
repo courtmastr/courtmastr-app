@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { useTournamentStore } from '@/stores/tournaments';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { useTournamentLandingTheme } from '@/composables/useTournamentLandingTheme';
 import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
 
 const route = useRoute();
-const tournamentStore = useTournamentStore();
+// Only the tournament header read model is needed; usePublicTournament always polls it.
+const { store: publicStore, initializing } = usePublicTournament(
+  () => String(route.params.tournamentId ?? ''),
+  [],
+);
 
 const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
-const notFound = ref(false);
+const tournament = computed(() => publicStore.tournamentModel);
+const notFound = computed(() => !initializing.value && publicStore.notFound);
 
 const requestedTheme = computed(() => {
   const queryValue = route.query.template;
@@ -85,21 +89,6 @@ watch(
   },
   { immediate: true }
 );
-
-onMounted(async () => {
-  try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-  } catch {
-    notFound.value = true;
-    return;
-  }
-
-  tournamentStore.subscribeTournament(tournamentId.value);
-});
-
-onUnmounted(() => {
-  tournamentStore.unsubscribeAll();
-});
 </script>
 
 <template>

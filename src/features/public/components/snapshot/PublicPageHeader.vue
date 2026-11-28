@@ -1,13 +1,27 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { gsap } from 'gsap';
 import type { TournamentSnapshot } from '@/types';
 
 interface Props {
   meta: TournamentSnapshot['meta'];
+  /** The tournament status from the public tournament read model (#250). Without it no state badge is shown. */
+  status?: string | null;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { status: null });
+
+/** The header badge follows the tournament state: Upcoming, Live, Completed (#250). */
+const stateBadge = computed((): { label: string; tone: 'live' | 'done' | 'upcoming' } | null => {
+  switch (props.status) {
+    case 'active': return { label: 'Live', tone: 'live' };
+    case 'completed': return { label: 'Completed', tone: 'done' };
+    case 'cancelled': return { label: 'Cancelled', tone: 'done' };
+    case 'draft':
+    case 'registration': return { label: 'Upcoming', tone: 'upcoming' };
+    default: return null;
+  }
+});
 const headerRef = ref<HTMLElement | null>(null);
 let ctx: ReturnType<typeof gsap.context> | null = null;
 
@@ -129,15 +143,19 @@ function timeAgo(isoDate: string): string {
         </div>
         <div class="pub-header__badges mt-2">
           <span
-            class="pub-badge pub-badge--live"
+            v-if="stateBadge"
+            class="pub-badge"
+            :class="`pub-badge--${stateBadge.tone}`"
             role="status"
-            aria-label="Tournament is live"
+            :aria-label="`Tournament is ${stateBadge.label.toLowerCase()}`"
+            data-testid="public-state-badge"
           >
             <span
+              v-if="stateBadge.tone === 'live'"
               class="pub-badge__dot"
               aria-hidden="true"
             />
-            Live
+            {{ stateBadge.label }}
           </span>
           <span class="pub-badge pub-badge--updated">
             Updated {{ timeAgo(meta.pushedAt) }}
@@ -213,11 +231,12 @@ function timeAgo(isoDate: string): string {
   margin-bottom: 4px;
   display: flex;
   align-items: center;
-  text-shadow: 0 0 8px rgba(245,158,11,0.4);
 }
 .pub-header__title {
-  font-size: clamp(20px, 5.5vw, 32px);
+  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-size: clamp(26px, 7vw, 40px);
   font-weight: 700;
+  letter-spacing: 0.2px;
   color: #fff;
   margin: 0 0 4px;
   line-height: 1.2;
@@ -252,6 +271,16 @@ function timeAgo(isoDate: string): string {
   color: #4ade80;
   border: 1px solid rgba(74,222,128,0.32);
 }
+.pub-badge--done {
+  background: rgba(255,255,255,0.12);
+  color: rgba(255,255,255,0.88);
+  border: 1px solid rgba(255,255,255,0.24);
+}
+.pub-badge--upcoming {
+  background: rgba(96,165,250,0.18);
+  color: #bfdbfe;
+  border: 1px solid rgba(147,197,253,0.32);
+}
 .pub-badge__dot {
   width: 6px;
   height: 6px;
@@ -262,7 +291,7 @@ function timeAgo(isoDate: string): string {
 }
 .pub-badge--updated {
   background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.6);
+  color: rgba(255,255,255,0.7);
 }
 @keyframes livePulse {
   0%, 100% { opacity: 1; transform: scale(1); }

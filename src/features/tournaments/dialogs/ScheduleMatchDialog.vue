@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
+import { useCourtQueueStore } from '@/stores/courtQueue';
+import { useMatchScheduleStore } from '@/stores/schedule';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import type { Match, Court } from '@/types';
@@ -19,7 +20,9 @@ const emit = defineEmits<{
   'saved': [];
 }>();
 
-const matchStore = useMatchStore();
+const scheduleStore = useMatchScheduleStore();
+
+const courtQueueStore = useCourtQueueStore();
 const notificationStore = useNotificationStore();
 const { getMatchDisplayName } = useMatchDisplay();
 
@@ -49,7 +52,7 @@ async function saveSchedule() {
     if (scheduledTime.value) {
       const plannedStart = new Date(scheduledTime.value);
       const duration = props.matchDurationMinutes ?? 30;
-      await matchStore.saveManualPlannedTime(
+      await scheduleStore.saveManualPlannedTime(
         props.tournamentId,
         props.match.id,
         plannedStart,
@@ -62,7 +65,7 @@ async function saveSchedule() {
 
     // If court changed, update assignment separately
     if (selectedCourtId.value && selectedCourtId.value !== props.match.courtId) {
-      await matchStore.assignCourt(
+      await courtQueueStore.assignCourt(
         props.tournamentId,
         props.match.id,
         selectedCourtId.value,

@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
-import { shallowMount } from '@vue/test-utils';
+import { flushPromises, shallowMount } from '@vue/test-utils';
 import ScoringInterfaceView from '@/features/scoring/views/ScoringInterfaceView.vue';
 import type { Match, VolunteerSession } from '@/types';
+
+// The phone layout reads the breakpoint (#244, #254); these tests mount without the Vuetify plugin.
+vi.mock('vuetify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vuetify')>()),
+  useDisplay: () => ({ xs: { value: false } }),
+}));
 
 const routeState = vi.hoisted(() => ({
   meta: {} as Record<string, unknown>,
@@ -10,11 +16,15 @@ const routeState = vi.hoisted(() => ({
 }));
 
 const matchRef = ref<Match | null>(null);
+// C-04: the scoring store's "credential refused" signal and whether this is a PIN device.
+const sessionExpiredRef = ref(false);
+const deviceState = { isVolunteerDevice: false };
 
 const mockDeps = vi.hoisted(() => ({
   routerPush: vi.fn(),
   routerBack: vi.fn(),
   fetchTournament: vi.fn(),
+  loadVolunteerTournament: vi.fn(),
   subscribeTournament: vi.fn(),
   unsubscribeTournament: vi.fn(),
   fetchMatch: vi.fn(),
@@ -82,6 +92,9 @@ const inProgressMatch: Match = {
   updatedAt: new Date(),
 };
 
+// E8: commands moved out of the old store into per-resource stores; they share the mock above.
+vi.mock('@/stores/scoring', async () => ({ useScoringStore: (await import('@/stores/matches')).useMatchStore }));
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { tournamentId: 't1', matchId: 'm1' },
@@ -108,6 +121,12 @@ vi.mock('@/stores/matches', () => ({
     completeCurrentGame: mockDeps.completeCurrentGame,
     recordWalkover: vi.fn(),
     submitManualScores: vi.fn(),
+    isTapInFlight: () => false,
+    pendingCount: () => 0,
+    resumeOutbox: vi.fn(),
+    get sessionExpiredSignal() {
+      return sessionExpiredRef.value;
+    },
   }),
 }));
 
@@ -123,6 +142,7 @@ vi.mock('@/stores/tournaments', () => ({
       return categoriesRef.value;
     },
     fetchTournament: mockDeps.fetchTournament,
+    loadVolunteerTournament: mockDeps.loadVolunteerTournament,
     subscribeTournament: mockDeps.subscribeTournament,
     unsubscribeAll: mockDeps.unsubscribeTournament,
   }),
@@ -159,6 +179,9 @@ vi.mock('@/stores/volunteerAccess', () => ({
   useVolunteerAccessStore: () => ({
     currentSession: volunteerSession,
     hasValidSession: mockDeps.hasValidSession,
+    get isVolunteerDevice() {
+      return deviceState.isVolunteerDevice;
+    },
   }),
 }));
 
@@ -234,6 +257,7 @@ describe('ScoringInterfaceView volunteer mode', () => {
     mockDeps.routerPush.mockReset();
     mockDeps.routerBack.mockReset();
     mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
+    mockDeps.loadVolunteerTournament.mockReset().mockResolvedValue(undefined);
     mockDeps.subscribeTournament.mockReset();
     mockDeps.unsubscribeTournament.mockReset();
     mockDeps.fetchMatch.mockReset().mockResolvedValue(undefined);
@@ -248,6 +272,39 @@ describe('ScoringInterfaceView volunteer mode', () => {
     mockDeps.logMatchStarted.mockReset().mockResolvedValue(undefined);
     mockDeps.showToast.mockReset();
     mockDeps.hasValidSession.mockReset().mockReturnValue(false);
+    sessionExpiredRef.value = false;
+    deviceState.isVolunteerDevice = false;
+  });
+
+  it('asks for the PIN again only on a PIN device when the outbox credential is refused (C-04)', async () => {
+    const staff = mountView();
+    await flushPromises();
+    sessionExpiredRef.value = true;
+    await nextTick();
+    // A staff device: the auth store ends the session and routes to sign-in instead.
+    expect((staff.vm as unknown as { showRepinDialog: boolean }).showRepinDialog).toBe(false);
+    staff.unmount();
+
+    sessionExpiredRef.value = false;
+    deviceState.isVolunteerDevice = true;
+    mockDeps.hasValidSession.mockReturnValue(true);
+    const volunteer = mountView();
+    await flushPromises();
+    sessionExpiredRef.value = true;
+    await nextTick();
+    expect((volunteer.vm as unknown as { showRepinDialog: boolean }).showRepinDialog).toBe(true);
+  });
+
+  it('loads the tournament through the volunteer session, not the staff API, when nobody is signed in', async () => {
+    routeState.meta = { volunteerRole: 'scorekeeper' };
+    routeState.query = {};
+    mountView();
+    await flushPromises();
+
+    expect(mockDeps.loadVolunteerTournament).toHaveBeenCalledWith('t1', volunteerSession);
+    expect(mockDeps.fetchTournament).not.toHaveBeenCalled();
+    expect(mockDeps.subscribeTournament).not.toHaveBeenCalled();
+    expect(mockDeps.fetchMatch).toHaveBeenCalled();
   });
 
   it('returns volunteer scorekeepers to the kiosk match list', () => {

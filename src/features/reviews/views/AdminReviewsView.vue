@@ -53,11 +53,7 @@ const toggleFeatured = async (review: ReviewRecord): Promise<void> => {
 
   updatingReviewId.value = review.id;
   try {
-    await reviewStore.setFeatured(
-      review.id,
-      !review.isFeatured,
-      authStore.currentUser?.id
-    );
+    await reviewStore.setFeatured(review.id, !review.isFeatured);
   } finally {
     updatingReviewId.value = null;
   }

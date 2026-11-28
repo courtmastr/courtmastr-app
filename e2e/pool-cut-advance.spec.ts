@@ -30,6 +30,9 @@ import {
   type PoolCutScenario,
 } from './utils/pool-cut-scenarios';
 
+// Scenarios are seeded through the API, which limits score writes per credential (seeding may wait).
+test.describe.configure({ timeout: 180_000 });
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /** Navigate to the categories page and wait for content to load. */
@@ -109,13 +112,13 @@ test.describe('Pool Cut — Dialog', () => {
 
   test('dialog shows 8 "Advances" chips by default (N=8 = nearestBracketSize(12))', async ({ page }) => {
     const dialog = await openDialog(page, scenario.tournamentId);
-    const advancingChips = dialog.locator('.v-chip').filter({ hasText: /^Advances$/ });
+    const advancingChips = dialog.locator('.v-chip').filter({ hasText: /^\s*Advances\s*$/ });
     await expect(advancingChips).toHaveCount(scenario.defaultAdvancingCount, { timeout: 10000 });
   });
 
   test('dialog shows 4 "Eliminated" chips by default (12 - 8 = 4)', async ({ page }) => {
     const dialog = await openDialog(page, scenario.tournamentId);
-    const eliminatedChips = dialog.locator('.v-chip').filter({ hasText: /^Eliminated$/ });
+    const eliminatedChips = dialog.locator('.v-chip').filter({ hasText: /^\s*Eliminated\s*$/ });
     await expect(eliminatedChips).toHaveCount(scenario.totalPlayers - scenario.defaultAdvancingCount, { timeout: 10000 });
   });
 
@@ -145,23 +148,23 @@ test.describe('Pool Cut — Dialog', () => {
 
   test('clicking quick-pick chip "4" advances 4 players', async ({ page }) => {
     const dialog = await openDialog(page, scenario.tournamentId);
-    await dialog.locator('.v-chip').filter({ hasText: /^4$/ }).first().click();
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Advances$/ })).toHaveCount(4, { timeout: 5000 });
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Eliminated$/ })).toHaveCount(8, { timeout: 5000 });
+    await dialog.locator('.v-chip').filter({ hasText: /^\s*4\s*$/ }).first().click();
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Advances\s*$/ })).toHaveCount(4, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Eliminated\s*$/ })).toHaveCount(8, { timeout: 5000 });
   });
 
   test('clicking quick-pick chip "2" advances 2 players', async ({ page }) => {
     const dialog = await openDialog(page, scenario.tournamentId);
-    await dialog.locator('.v-chip').filter({ hasText: /^2$/ }).first().click();
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Advances$/ })).toHaveCount(2, { timeout: 5000 });
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Eliminated$/ })).toHaveCount(10, { timeout: 5000 });
+    await dialog.locator('.v-chip').filter({ hasText: /^\s*2\s*$/ }).first().click();
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Advances\s*$/ })).toHaveCount(2, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Eliminated\s*$/ })).toHaveCount(10, { timeout: 5000 });
   });
 
   test('clicking quick-pick chip "All" advances all 12 players and hides cutline', async ({ page }) => {
     const dialog = await openDialog(page, scenario.tournamentId);
     await dialog.locator('.v-chip').filter({ hasText: 'All' }).click();
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Advances$/ })).toHaveCount(12, { timeout: 5000 });
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Eliminated$/ })).toHaveCount(0, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Advances\s*$/ })).toHaveCount(12, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Eliminated\s*$/ })).toHaveCount(0, { timeout: 5000 });
     // No cutline when everyone advances
     await expect(dialog.getByText(/CUTLINE/)).not.toBeVisible();
   });
@@ -172,8 +175,8 @@ test.describe('Pool Cut — Dialog', () => {
     const dialog = await openDialog(page, scenario.tournamentId);
     // Default is 8. Click minus once → should advance 7.
     await dialog.locator('button:has(.mdi-minus)').click();
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Advances$/ })).toHaveCount(7, { timeout: 5000 });
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Eliminated$/ })).toHaveCount(5, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Advances\s*$/ })).toHaveCount(7, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Eliminated\s*$/ })).toHaveCount(5, { timeout: 5000 });
   });
 
   test('plus button increases advancing count by 1', async ({ page }) => {
@@ -181,7 +184,7 @@ test.describe('Pool Cut — Dialog', () => {
     // Default is 8. Click minus then plus → back to 8.
     await dialog.locator('button:has(.mdi-minus)').click();
     await dialog.locator('button:has(.mdi-plus)').click();
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Advances$/ })).toHaveCount(8, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Advances\s*$/ })).toHaveCount(8, { timeout: 5000 });
   });
 
   // -- Ranking mode ----------------------------------------------------------
@@ -191,7 +194,7 @@ test.describe('Pool Cut — Dialog', () => {
     // In pool_first_global mode: all pool rank-1s beat all rank-2s regardless of global score.
     await dialog.getByLabel('Pool Rank → then Global').click();
     // Table should still show 8 advancing (mode doesn't change N, only sort order)
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Advances$/ })).toHaveCount(8, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Advances\s*$/ })).toHaveCount(8, { timeout: 5000 });
     // First row should be a pool rank 1 player (Alice, Eva, or Ivan)
     const firstPlayerCell = dialog.locator('tbody tr').first().locator('td').nth(1);
     await expect(firstPlayerCell).toContainText(/Alice|Eva|Ivan/);
@@ -207,10 +210,10 @@ test.describe('Pool Cut — Dialog', () => {
     const dialog = await openDialog(page, scenario.tournamentId);
     await dialog.getByLabel('Top N per Pool').click();
     // Click quick-pick chip "2" to set qualifiersPerPool=2
-    await dialog.locator('.v-chip').filter({ hasText: /^2$/ }).first().click();
+    await dialog.locator('.v-chip').filter({ hasText: /^\s*2\s*$/ }).first().click();
     // 2 per pool × 3 pools = 6 advancing
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Advances$/ })).toHaveCount(6, { timeout: 5000 });
-    await expect(dialog.locator('.v-chip').filter({ hasText: /^Eliminated$/ })).toHaveCount(6, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Advances\s*$/ })).toHaveCount(6, { timeout: 5000 });
+    await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Eliminated\s*$/ })).toHaveCount(6, { timeout: 5000 });
   });
 
   test('Generate Bracket button is enabled when pool is complete and N ≥ 2', async ({ page }) => {
@@ -248,16 +251,9 @@ test.describe('Pool Cut — Generate Bracket', () => {
     await expect.poll(
       () => readQualifiedRegistrationIds(genScenario.tournamentId, genScenario.categoryId),
       { timeout: 15000 }
-    ).toEqual([
-      'reg-01',
-      'reg-05',
-      'reg-09',
-      'reg-02',
-      'reg-06',
-      'reg-10',
-      'reg-11',
-      'reg-03',
-    ]);
+    ).toEqual(
+      ['Alice', 'Eva', 'Ivan', 'Ben', 'Frank', 'Julia', 'Kevin', 'Carlos'].map((name) => genScenario.registrationByName[name]),
+    );
   });
 
   test('banner disappears after bracket is generated (eliminationStageId now set)', async ({ page }) => {

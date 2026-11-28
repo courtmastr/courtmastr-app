@@ -1,0 +1,3 @@
+# Partial backend config of the bootstrap root in the prod account. Replace the placeholder with the state_bucket
+# output after the first (local-state) apply, then: terraform init -migrate-state -backend-config=prod.s3.tfbackend
+bucket = "courtmastr-tfstate-280337078301"

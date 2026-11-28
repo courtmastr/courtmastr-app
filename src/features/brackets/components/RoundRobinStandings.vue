@@ -5,7 +5,7 @@ import { useRegistrationStore } from '@/stores/registrations';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import type { Match } from '@/types';
-import { buildPoolStandingsEntries, toPoolStandingsParticipants } from '@/utils/poolStandings';
+import { buildPoolStandingsEntries, toPoolStandingsParticipants } from '@courtmastr/domain';
 
 const props = defineProps<{
   tournamentId: string;

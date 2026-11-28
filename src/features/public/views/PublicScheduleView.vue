@@ -2,13 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { LocationQueryRaw } from 'vue-router';
 import { useRoute, useRouter } from 'vue-router';
-import { useActivityStore } from '@/stores/activities';
-import { useMatchStore } from '@/stores/matches';
-import { useRegistrationStore } from '@/stores/registrations';
-import { useTournamentStore } from '@/stores/tournaments';
 import { useDurationFormatter } from '@/composables/useDurationFormatter';
-import { useMatchScopeLabels } from '@/composables/useMatchScopeLabels';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { usePwaInstallPrompt } from '@/composables/usePwaInstallPrompt';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
@@ -17,6 +12,8 @@ import { buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayId
 import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
 import LiveBadge from '@/components/common/LiveBadge.vue';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
+import { publicScopeKey, toDisplayMatch } from '@/features/public/utils/publicMatch';
+import type { PublicMatch } from '@/services/publicReadModels';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -61,37 +58,49 @@ interface CategoryPulseItem {
 
 const route = useRoute();
 const router = useRouter();
-const activityStore = useActivityStore();
-const tournamentStore = useTournamentStore();
-const matchStore = useMatchStore();
-const registrationStore = useRegistrationStore();
-const { getParticipantName } = useParticipantResolver();
 const { formatDuration, formatDurationAgo } = useDurationFormatter();
 
-const tournamentId = computed(() => route.params.tournamentId as string);
+// Read models: the published schedule (schedule.json), the matches on court (live.json) and the court board.
+// The route parameter is a slug or a legacy tournamentId (resolved through the alias object).
+const routeRef = computed(() => String(route.params.tournamentId ?? ''));
+const { store: publicStore } = usePublicTournament(() => routeRef.value, ['schedule', 'live', 'courts']);
+
+const tournamentId = computed(() => publicStore.slug ?? routeRef.value);
 const canonicalPath = computed(() => `/tournaments/${tournamentId.value}/schedule`);
 const nowTimestamp = ref(Date.now());
-const lastUpdatedAt = ref<Date | null>(null);
-const notFound = ref(false);
+const lastUpdatedAt = computed(() => publicStore.lastUpdatedAt);
+const notFound = computed(() => publicStore.notFound);
 let clockInterval: ReturnType<typeof setInterval> | null = null;
 
-const tournament = computed(() => tournamentStore.currentTournament);
+const tournament = computed(() => publicStore.tournamentModel);
 const { tournamentLogoUrl } = useTournamentBranding(tournament);
-const categories = computed(() => tournamentStore.categories);
-const activities = computed(() => activityStore.recentActivities);
-const hasLiveMatches = computed(() =>
-  matchStore.matches.some((match) => match.status === 'in_progress')
+const categories = computed(() => publicStore.categories);
+
+/** Every public match the page knows: the published schedule, with the live board's fresher copies on top. */
+const publicMatchesById = computed(() => {
+  const byId = new Map<string, PublicMatch>();
+  for (const m of publicStore.scheduledMatches) byId.set(m.id, m);
+  for (const m of publicStore.liveMatches) byId.set(m.id, { ...byId.get(m.id), ...m });
+  return byId;
+});
+const allMatches = computed<Match[]>(() =>
+  [...publicMatchesById.value.values()].map((m) => toDisplayMatch(m, publicStore.tournamentId ?? ''))
 );
-const registrationsById = computed(() =>
-  new Map(registrationStore.registrations.map((registration) => [registration.id, registration]))
-);
-const playersById = computed(() =>
-  new Map(registrationStore.players.map((player) => [player.id, player]))
-);
-const { availableScopes: availableMatchScopes, buildMatchScopeKey, getMatchScopeLabel } = useMatchScopeLabels(
-  tournamentId,
-  computed(() => matchStore.matches),
-);
+const hasLiveMatches = computed(() => allMatches.value.some((match) => match.status === 'in_progress'));
+
+const buildMatchScopeKey = (match: Match): string | null => {
+  const pm = publicMatchesById.value.get(match.id);
+  return pm ? publicScopeKey(pm) : null;
+};
+const getMatchScopeLabel = (match: Match): string | null => publicMatchesById.value.get(match.id)?.poolLabel ?? null;
+const availableMatchScopes = computed(() => {
+  const scopes = new Map<string, { value: string; title: string }>();
+  for (const pm of publicMatchesById.value.values()) {
+    const key = publicScopeKey(pm);
+    if (key && pm.poolLabel) scopes.set(key, { value: key, title: pm.poolLabel });
+  }
+  return [...scopes.values()].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+});
 
 function getQueryValue(value: unknown): string | null {
   if (typeof value === 'string') return value;
@@ -145,7 +154,9 @@ function getCategoryLabel(categoryId: string): string {
 
 function getCourtName(courtId: string | null | undefined): string {
   if (!courtId) return 'TBD';
-  return tournamentStore.courts.find((c) => c.id === courtId)?.name ?? 'TBD';
+  return publicStore.courts.find((c) => c.id === courtId)?.name
+    ?? allMatches.value.find((m) => m.courtId === courtId && m.courtName)?.courtName
+    ?? 'TBD';
 }
 
 function formatTime(date?: Date): string {
@@ -154,17 +165,12 @@ function formatTime(date?: Date): string {
 }
 
 function getRoundLabel(match: Match): string {
+  const label = publicMatchesById.value.get(match.id)?.round;
+  if (label) return label;
   if (match.round > 0) {
     return `Round ${match.round}`;
   }
   return 'Match';
-}
-
-function getPlayerName(playerId: string | undefined): string {
-  if (!playerId) return 'Unknown player';
-  const player = playersById.value.get(playerId);
-  if (!player) return 'Unknown player';
-  return `${player.firstName} ${player.lastName}`;
 }
 
 function uniqueValues(values: string[]): string[] {
@@ -175,53 +181,25 @@ function isMatchPublished(match: Match): boolean {
   return match.scheduleStatus === 'published' || Boolean(match.publishedAt);
 }
 
-function buildParticipantLookup(registrationId: string | undefined): ParticipantLookup {
-  if (!registrationId) {
-    return {
-      displayName: 'TBD',
-      isTeam: false,
-      playerIds: [],
-      playerNames: [],
-      searchText: 'tbd',
-    };
-  }
-
-  const registration = registrationsById.value.get(registrationId);
-  if (!registration) {
-    const name = getParticipantName(registrationId) || 'TBD';
-    return {
-      registrationId,
-      displayName: name,
-      isTeam: false,
-      playerIds: [],
-      playerNames: [],
-      searchText: name.toLowerCase(),
-    };
-  }
-
-  const playerIds = uniqueValues([registration.playerId || '', registration.partnerPlayerId || '']);
-  const playerNames = playerIds.map(getPlayerName);
-  const teamName = registration.teamName?.trim();
-  const displayName =
-    teamName || (playerNames.length > 0 ? playerNames.join(' / ') : getParticipantName(registrationId) || 'TBD');
-  const isTeam = Boolean(teamName || registration.partnerPlayerId);
-  const searchTerms = uniqueValues([displayName, teamName || '', ...playerNames]);
-
+/** A side of a public match: the read model gives the display name ("A / B" for doubles teams). */
+function buildParticipantLookup(name: string | undefined): ParticipantLookup {
+  const displayName = name?.trim() || 'TBD';
+  const playerNames = displayName.includes(' / ') ? displayName.split(' / ').map((n) => n.trim()) : [displayName];
+  const isTeam = playerNames.length > 1;
   return {
-    registrationId,
     displayName,
     isTeam,
     teamName: isTeam ? displayName : undefined,
-    playerIds,
-    playerNames,
-    searchText: searchTerms.join(' ').toLowerCase(),
+    playerIds: [],
+    playerNames: displayName === 'TBD' ? [] : playerNames,
+    searchText: uniqueValues([displayName, ...playerNames]).join(' ').toLowerCase(),
   };
 }
 
 function createScheduleItem(match: Match): PublicScheduleItem {
   const categoryLabel = getCategoryLabel(match.categoryId);
-  const participant1 = buildParticipantLookup(match.participant1Id);
-  const participant2 = buildParticipantLookup(match.participant2Id);
+  const participant1 = buildParticipantLookup(match.participant1Name);
+  const participant2 = buildParticipantLookup(match.participant2Name);
   const matchup = `${participant1.displayName} vs ${participant2.displayName}`;
   const scopeKey = buildMatchScopeKey(match);
   const scopeLabel = getMatchScopeLabel(match);
@@ -294,13 +272,11 @@ const sortBy = ref<'time' | 'court' | 'name' | 'scope'>('time');
 const courtFilter = ref<string>('all');
 const scopeFilter = ref<string>('all');
 
-const availableCourts = computed(() => tournamentStore.courts);
+const availableCourts = computed(() => publicStore.courts);
 
-// Show ALL matches with a planned time — not just published ones.
-// Organizers can still "publish" to lock in a schedule, but players
-// shouldn't see an empty page just because the flag isn't flipped yet.
+// Matches with a published planned time (the read model only carries published slots).
 const scheduledMatches = computed(() =>
-  [...matchStore.matches]
+  [...allMatches.value]
     .filter((match) => Boolean(match.plannedStartAt))
     .sort((a, b) => (a.plannedStartAt?.getTime() || 0) - (b.plannedStartAt?.getTime() || 0))
 );
@@ -473,8 +449,8 @@ function getGamesScore(match: Match): string {
 
   for (const game of match.scores || []) {
     if (!game.isComplete) continue;
-    if (game.winnerId === match.participant1Id) participant1Games += 1;
-    if (game.winnerId === match.participant2Id) participant2Games += 1;
+    if (game.score1 > game.score2) participant1Games += 1;
+    if (game.score2 > game.score1) participant2Games += 1;
   }
 
   return `${participant1Games} - ${participant2Games}`;
@@ -485,7 +461,8 @@ function byPlannedTime(a: PublicScheduleItem, b: PublicScheduleItem): number {
 }
 
 const nowPlayingItems = computed<PublicScheduleItem[]>(() =>
-  matchStore.inProgressMatches
+  allMatches.value
+    .filter((match) => match.status === 'in_progress')
     .filter((match) => selectedCategoryId.value === 'all' || match.categoryId === selectedCategoryId.value)
     .map(createScheduleItem)
     .sort((a, b) => {
@@ -512,7 +489,7 @@ const upNextItems = computed<PublicScheduleItem[]>(() =>
 );
 
 const fallbackQueueItems = computed<PublicScheduleItem[]>(() =>
-  [...matchStore.matches]
+  [...allMatches.value]
     .filter((match) => isMatchPublished(match))
     .filter((match) => selectedCategoryId.value === 'all' || match.categoryId === selectedCategoryId.value)
     .filter((match) => match.status === 'ready' || match.status === 'scheduled')
@@ -534,7 +511,7 @@ const categoryPulseItems = computed<CategoryPulseItem[]>(() => {
   const items: CategoryPulseItem[] = [];
 
   for (const category of categories.value) {
-    const categoryMatches = matchStore.matches.filter((match) => match.categoryId === category.id && isMatchPublished(match));
+    const categoryMatches = allMatches.value.filter((match) => match.categoryId === category.id && isMatchPublished(match));
     if (categoryMatches.length === 0) continue;
 
     const liveCount = categoryMatches.filter((match) => match.status === 'in_progress').length;
@@ -573,12 +550,12 @@ const categoryPulseItems = computed<CategoryPulseItem[]>(() => {
 });
 
 const tournamentProgress = computed(() => {
-  const totalCount = matchStore.matches.length;
+  const totalCount = allMatches.value.length;
   if (totalCount === 0) {
     return { completedCount: 0, totalCount: 0, percent: 0 };
   }
 
-  const completedCount = matchStore.matches.filter(
+  const completedCount = allMatches.value.filter(
     (match) => match.status === 'completed' || match.status === 'walkover'
   ).length;
 
@@ -594,7 +571,11 @@ const tickerItems = computed<string[]>(() => {
     `${item.categoryLabel}: ${item.liveCount} live · ${item.queuedCount} up next · ${item.completedCount}/${item.totalCount} complete`
   );
 
-  const activitySummaries = activities.value.slice(0, 10).map((activity) => activity.message.trim());
+  // Recent results stand in for the staff activity feed, which is not public.
+  const activitySummaries = allMatches.value
+    .filter((match) => match.status === 'completed' && match.score)
+    .slice(-10)
+    .map((match) => `${match.participant1Name ?? 'TBD'} vs ${match.participant2Name ?? 'TBD'}: ${match.score}`);
 
   const entries = uniqueValues([
     ...categorySummaries,
@@ -633,35 +614,13 @@ const handleInstallApp = async (): Promise<void> => {
   }
 };
 
-watch(
-  () => matchStore.matches,
-  () => {
-    lastUpdatedAt.value = new Date();
-  },
-  { deep: true, immediate: true }
-);
-
-onMounted(async () => {
+onMounted(() => {
   window.addEventListener('keydown', handleDisplayKeydown);
 
   clockInterval = setInterval(() => {
     nowTimestamp.value = Date.now();
   }, 30_000);
 
-  try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-    await Promise.all([
-      registrationStore.fetchRegistrations(tournamentId.value),
-      registrationStore.fetchPlayers(tournamentId.value),
-    ]);
-
-    tournamentStore.subscribeTournament(tournamentId.value);
-    matchStore.subscribeAllMatches(tournamentId.value);
-    activityStore.subscribeActivities(tournamentId.value, 40);
-  } catch (error) {
-    logger.error('Failed to load public schedule:', error);
-    notFound.value = true;
-  }
 });
 
 onUnmounted(() => {
@@ -671,10 +630,6 @@ onUnmounted(() => {
     clearInterval(clockInterval);
     clockInterval = null;
   }
-
-  activityStore.unsubscribe();
-  matchStore.unsubscribeAll();
-  tournamentStore.unsubscribeAll();
 });
 </script>
 

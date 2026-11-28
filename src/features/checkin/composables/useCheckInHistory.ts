@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import type { ComputedRef, Ref } from 'vue';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useTournamentStore } from '@/stores/tournaments';
-import { formatCheckInDateKey } from '@/features/checkin/utils/checkInDateKey';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 
 export interface CheckInHistoryRow {
   registrationId: string;
@@ -11,7 +11,7 @@ export interface CheckInHistoryRow {
   partnerName?: string;     // set for doubles — who this player is waiting for (partial) or paired with
   categoryName: string;
   checkedInAt: Date | null; // null = partial (partner not yet arrived)
-  source: 'admin' | 'kiosk' | 'partial';
+  source: 'admin' | 'kiosk' | 'volunteer' | 'self' | 'partial';
   isPartial: boolean;       // true when doubles partner hasn't checked in yet
 }
 

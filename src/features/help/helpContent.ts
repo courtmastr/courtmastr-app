@@ -567,7 +567,6 @@ export const helpTopics: HelpTopic[] = [
           'src/features/tournaments/views/MatchControlView.vue',
           'src/features/tournaments/components/ReadyQueue.vue',
           'src/features/tournaments/components/AlertsPanel.vue',
-          'src/composables/useAutoAssignment.ts',
           'docs/coding-patterns/CODING_PATTERNS.md',
         ],
       },
@@ -716,7 +715,7 @@ export const helpTopics: HelpTopic[] = [
         body: 'Leaderboard behavior combines selected phase scope with effective ranking presets from category and tournament settings.',
         sourceReferences: [
           'src/composables/useLeaderboard.ts',
-          'src/features/leaderboard/effectiveRankingConfig.ts',
+          'packages/domain/src/standings/effectiveRankingConfig.ts',
           'src/features/tournaments/views/LeaderboardView.vue',
           'docs/feature-rules/leaderboard-and-tiebreakers.md',
         ],
@@ -1084,7 +1083,7 @@ export const helpTopics: HelpTopic[] = [
     beforeYouStart: [
       'Use a modern browser.',
       'Sign in before tournament-day staff workflows.',
-      'Keep a stable connection for live scoring and Firebase-backed updates.',
+      'Keep a stable connection for live scoring and live updates.',
     ],
     steps: [
       {

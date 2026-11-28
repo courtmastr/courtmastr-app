@@ -1,30 +1,33 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useMatchStore, VolunteerSessionExpiredError } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
-import { useActivityStore } from '@/stores/activities';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
+import { useScoringStore } from '@/stores/scoring';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
-import { getGamesNeeded, resolveMatchScoringConfig, validateCompletedGameScore } from '../utils/validation';
+import { getGamesNeeded, resolveMatchScoringConfig, validateCompletedGameScore } from '@courtmastr/domain';
 import ScoreCorrectionDialog from '../components/ScoreCorrectionDialog.vue';
-import { logger } from '@/utils/logger';
+import { matchStatusLabel } from '@/constants/statusLabels';
 
 const route = useRoute();
 const router = useRouter();
 const matchStore = useMatchStore();
+const scoringStore = useScoringStore();
 const registrationStore = useRegistrationStore();
 const tournamentStore = useTournamentStore();
 const notificationStore = useNotificationStore();
-const activityStore = useActivityStore();
 const authStore = useAuthStore();
 const volunteerAccessStore = useVolunteerAccessStore();
 const { getParticipantName } = useParticipantResolver();
+// Under 600 px the score buttons own the screen (#244): one header line, no summary cards.
+const { xs: isPhone } = useDisplay();
 
 const tournamentId = computed(() => route.params.tournamentId as string);
 const matchId = computed(() => route.params.matchId as string);
@@ -70,10 +73,10 @@ async function submitRepin(): Promise<void> {
       role: 'scorekeeper',
       pin: repinValue.value.trim(),
     });
-    matchStore.sessionExpiredSignal = false;
+    scoringStore.resumeOutbox();
     showRepinDialog.value = false;
     repinValue.value = '';
-    notificationStore.showToast('success', 'Session renewed — re-tap any points scored during the interruption');
+    notificationStore.showToast('success', 'Session renewed. Points saved on this device are syncing now.');
   } catch (err) {
     repinError.value = err instanceof Error ? err.message : 'Invalid PIN';
   } finally {
@@ -96,25 +99,17 @@ function checkSessionOrPrompt(): boolean {
 
 function handleScoringError(error: unknown, fallbackMessage: string): void {
   if (error instanceof VolunteerSessionExpiredError) {
-    // Defensive rollback: session expired in the narrow window between the guard
-    // check and the Firestore write. Re-fetch to undo the optimistic score mutation.
-    if (match.value) {
-      matchStore.fetchMatch(
-        tournamentId.value,
-        matchId.value,
-        match.value.categoryId,
-        match.value.levelId,
-      ).catch(() => {});
-    }
+    // Queued points stay in the outbox and replay after the PIN is re-entered.
     showRepinDialog.value = true;
     return;
   }
   notificationStore.showToast('error', error instanceof Error ? error.message : fallbackMessage);
 }
 
-// Watch for server-side PIN rotation rejection surfaced via sessionExpiredSignal
-watch(() => matchStore.sessionExpiredSignal, (fired) => {
-  if (fired) showRepinDialog.value = true;
+// Watch for server-side PIN rotation rejection surfaced via sessionExpiredSignal. Only PIN devices re-enter a PIN;
+// a refused staff token ends the session in the auth store, which routes to sign-in (C-04).
+watch(() => scoringStore.sessionExpiredSignal, (fired) => {
+  if (fired && volunteerAccessStore.isVolunteerDevice) showRepinDialog.value = true;
 });
 
 // Check if user can correct scores
@@ -125,14 +120,15 @@ const manualEntryLabel = computed(() => isVolunteerScorekeeperMode.value ? 'Manu
 const manualEntryVariant = computed(() => isVolunteerScorekeeperMode.value ? 'text' : 'outlined');
 
 // Get participant names using composable
+// The match response carries the names for every role (#241, #245); the roster lookup is the fallback.
 const participant1Name = computed(() => {
   if (!match.value?.participant1Id) return 'TBD';
-  return getParticipantName(match.value.participant1Id);
+  return match.value.participant1Name || getParticipantName(match.value.participant1Id);
 });
 
 const participant2Name = computed(() => {
   if (!match.value?.participant2Id) return 'TBD';
-  return getParticipantName(match.value.participant2Id);
+  return match.value.participant2Name || getParticipantName(match.value.participant2Id);
 });
 const currentCategory = computed(() => {
   const currentCategoryId = match.value?.categoryId ?? (route.query.category as string | undefined);
@@ -163,6 +159,13 @@ const currentGameReadyToComplete = computed(() => {
 });
 
 const scoreEntryLocked = computed(() => currentGameReadyToComplete.value);
+
+// Offline outbox (ADR-001 4.6): taps saved on this device that the server has not confirmed yet.
+const pendingPoints = computed(() => scoringStore.pendingCount(matchId.value));
+const tapBusy = (side: 'participant1' | 'participant2', delta: 1 | -1): boolean => scoringStore.isTapInFlight(matchId.value, side, delta);
+const completeBlockedReason = computed(() =>
+  pendingPoints.value > 0 ? `${pendingPoints.value} point${pendingPoints.value === 1 ? '' : 's'} still syncing; complete the game once they are saved.` : null,
+);
 
 // Game scores summary
 const gamesWon = computed(() => {
@@ -204,8 +207,14 @@ onMounted(async () => {
   const levelId = route.query.level as string | undefined;
 
   try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-    tournamentStore.subscribeTournament(tournamentId.value);
+    // A PIN volunteer has no staff token: the tournament comes from the volunteer session (same as VolunteerLayout).
+    const session = volunteerAccessStore.currentSession;
+    if (!authStore.isAuthenticated && session && session.tournamentId === tournamentId.value) {
+      await tournamentStore.loadVolunteerTournament(tournamentId.value, session);
+    } else {
+      await tournamentStore.fetchTournament(tournamentId.value);
+      tournamentStore.subscribeTournament(tournamentId.value);
+    }
     await matchStore.fetchMatch(tournamentId.value, matchId.value, categoryId, levelId);
     matchStore.subscribeMatch(tournamentId.value, matchId.value, categoryId, levelId);
     registrationStore.subscribeRegistrations(tournamentId.value);
@@ -235,37 +244,6 @@ onUnmounted(() => {
   matchStore.clearCurrentMatch();
 });
 
-// Watch for match completion to log activity
-watch(
-  () => match.value?.status,
-  async (newStatus, oldStatus) => {
-    if (newStatus === 'completed' && oldStatus === 'in_progress' && match.value) {
-      // Match just completed - log activity
-      const winnerName = match.value.winnerId === match.value.participant1Id
-        ? participant1Name.value
-        : participant2Name.value;
-
-      // Build score string
-      const scoreString = match.value.scores
-        ?.filter((g) => g.isComplete)
-        .map((g) => `${g.score1}-${g.score2}`)
-        .join(', ') || '';
-
-      // Non-blocking - don't fail if logging fails
-      activityStore.logMatchCompleted(
-        tournamentId.value,
-        matchId.value,
-        participant1Name.value,
-        participant2Name.value,
-        winnerName,
-        scoreString,
-        courtName.value,
-        categoryName.value
-      ).catch((err) => logger.warn('Activity logging failed:', err));
-    }
-  }
-);
-
 // Get court name
 const courtName = computed(() => {
   if (!match.value?.courtId) return 'Unknown Court';
@@ -284,23 +262,13 @@ async function startMatch() {
   if (!checkSessionOrPrompt()) return;
   loading.value = true;
   try {
-    await matchStore.startMatch(
+    await scoringStore.startMatch(
       tournamentId.value,
       matchId.value,
       match.value?.categoryId,
       match.value?.levelId
     );
     notificationStore.showToast('success', 'Match started!');
-
-    // Log activity (non-blocking - don't fail if logging fails)
-    activityStore.logMatchStarted(
-      tournamentId.value,
-      matchId.value,
-      participant1Name.value,
-      participant2Name.value,
-      courtName.value,
-      categoryName.value
-    ).catch((err) => logger.warn('Activity logging failed:', err));
   } catch (error) {
     handleScoringError(error, 'Failed to start match');
   } finally {
@@ -309,11 +277,11 @@ async function startMatch() {
 }
 
 async function addPoint(participant: 'participant1' | 'participant2') {
-  if (isMatchComplete.value || !match.value || scoreEntryLocked.value) return;
+  if (isMatchComplete.value || !match.value || scoreEntryLocked.value || tapBusy(participant, 1)) return;
   if (!checkSessionOrPrompt()) return;
 
   try {
-    await matchStore.updateScore(
+    await scoringStore.updateScore(
       tournamentId.value,
       matchId.value,
       participant,
@@ -326,11 +294,11 @@ async function addPoint(participant: 'participant1' | 'participant2') {
 }
 
 async function removePoint(participant: 'participant1' | 'participant2') {
-  if (isMatchComplete.value || !match.value) return;
+  if (isMatchComplete.value || !match.value || tapBusy(participant, -1)) return;
   if (!checkSessionOrPrompt()) return;
 
   try {
-    await matchStore.decrementScore(
+    await scoringStore.decrementScore(
       tournamentId.value,
       matchId.value,
       participant,
@@ -348,7 +316,7 @@ async function completeCurrentGame() {
 
   loading.value = true;
   try {
-    await matchStore.completeCurrentGame(
+    await scoringStore.completeCurrentGame(
       tournamentId.value,
       matchId.value,
       match.value.categoryId,
@@ -372,7 +340,7 @@ async function confirmWalkover() {
   showWalkoverConfirm.value = false;
   loading.value = true;
   try {
-    await matchStore.recordWalkover(
+    await scoringStore.recordWalkover(
       tournamentId.value,
       matchId.value,
       walkoverWinnerId.value,
@@ -446,7 +414,7 @@ async function submitManualScores() {
     }
 
     // Submit scores through the store
-    await matchStore.submitManualScores(
+    await scoringStore.submitManualScores(
       tournamentId.value,
       matchId.value,
       validGames.map((g, idx) => ({
@@ -556,8 +524,70 @@ const goBack = (): void => {
         md="10"
         lg="8"
       >
+        <!-- Phone header: one line for court, event, games and sync state (#244) -->
+        <div
+          v-if="isPhone"
+          class="scoring-shell__phone-bar mb-2"
+          data-testid="scoring-phone-bar"
+        >
+          <v-btn
+            icon="mdi-arrow-left"
+            variant="text"
+            size="small"
+            aria-label="Back to match list"
+            @click="goBack()"
+          />
+          <div class="scoring-shell__phone-line">
+            <span class="font-weight-bold">{{ courtName }}</span>
+            <span v-if="categoryName"> · {{ categoryName }}</span>
+            <span v-if="match.scores.length > 0"> · Games {{ gamesWon.p1 }}-{{ gamesWon.p2 }}</span>
+          </div>
+          <v-icon
+            v-if="pendingPoints > 0"
+            color="warning"
+            size="20"
+            :aria-label="`${pendingPoints} pending sync`"
+          >
+            mdi-cloud-upload-outline
+          </v-icon>
+          <v-menu v-if="match.status === 'in_progress' || match.status === 'ready'">
+            <template #activator="{ props }">
+              <v-btn
+                v-bind="props"
+                icon="mdi-dots-vertical"
+                variant="text"
+                size="small"
+                aria-label="More scoring actions"
+              />
+            </template>
+            <v-list density="compact">
+              <v-list-item
+                prepend-icon="mdi-clipboard-edit"
+                @click="openManualScoreDialog"
+              >
+                {{ manualEntryLabel }}
+              </v-list-item>
+              <template v-if="match.status === 'in_progress' && currentGame">
+                <v-list-item
+                  prepend-icon="mdi-flag"
+                  @click="requestWalkover(match.participant1Id!)"
+                >
+                  {{ participant1Name }} wins (walkover)
+                </v-list-item>
+                <v-list-item
+                  prepend-icon="mdi-flag"
+                  @click="requestWalkover(match.participant2Id!)"
+                >
+                  {{ participant2Name }} wins (walkover)
+                </v-list-item>
+              </template>
+            </v-list>
+          </v-menu>
+        </div>
+
         <!-- Header -->
         <v-card
+          v-else
           class="scoring-shell__header mb-4"
           elevation="0"
         >
@@ -621,7 +651,7 @@ const goBack = (): void => {
                   size="small"
                   class="scoring-shell__status-chip"
                 >
-                  {{ match.status }}
+                  {{ matchStatusLabel(match.status) }}
                 </v-chip>
               </div>
             </div>
@@ -630,7 +660,7 @@ const goBack = (): void => {
 
         <!-- Game Score Summary -->
         <v-card
-          v-if="match.scores.length > 0"
+          v-if="match.scores.length > 0 && !isPhone"
           class="mb-4 scoring-shell__games-summary"
           elevation="0"
         >
@@ -646,7 +676,7 @@ const goBack = (): void => {
 
         <!-- Previous Games -->
         <v-card
-          v-if="match.scores.filter((s: any) => s.isComplete).length > 0"
+          v-if="match.scores.filter((s: any) => s.isComplete).length > 0 && !isPhone"
           class="mb-4 scoring-shell__history"
           elevation="0"
         >
@@ -703,10 +733,23 @@ const goBack = (): void => {
         >
           <v-card-text>
             <!-- Current Game Score -->
-            <div class="text-center mb-4">
+            <div
+              class="text-center"
+              :class="isPhone ? 'mb-1' : 'mb-4'"
+            >
               <p class="text-overline text-grey">
                 Game {{ currentGame.gameNumber }}
               </p>
+              <v-chip
+                v-if="pendingPoints > 0"
+                color="warning"
+                size="small"
+                variant="tonal"
+                prepend-icon="mdi-cloud-upload-outline"
+                data-testid="pending-sync-badge"
+              >
+                {{ pendingPoints }} point{{ pendingPoints === 1 ? '' : 's' }} pending sync
+              </v-chip>
             </div>
 
             <v-row>
@@ -739,7 +782,7 @@ const goBack = (): void => {
                     size="large"
                     block
                     class="mt-4 score-card__undo"
-                    :disabled="currentGame.score1 === 0"
+                    :disabled="currentGame.score1 === 0 || tapBusy('participant1', -1)"
                     @click.stop="removePoint('participant1')"
                   >
                     <v-icon start>
@@ -752,6 +795,7 @@ const goBack = (): void => {
 
               <!-- VS -->
               <v-col
+                v-if="!isPhone"
                 cols="12"
                 sm="2"
                 class="d-flex align-center justify-center score-divider"
@@ -788,7 +832,7 @@ const goBack = (): void => {
                     size="large"
                     block
                     class="mt-4 score-card__undo"
-                    :disabled="currentGame.score2 === 0"
+                    :disabled="currentGame.score2 === 0 || tapBusy('participant2', -1)"
                     @click.stop="removePoint('participant2')"
                   >
                     <v-icon start>
@@ -808,13 +852,13 @@ const goBack = (): void => {
               Game point reached. Complete the game or undo the last point.
             </p>
             <p
-              v-else
+              v-else-if="!isPhone"
               class="text-center text-body-2 text-grey mt-4"
             >
               Tap on a player's score to add a point
             </p>
             <p
-              v-if="isVolunteerScorekeeperMode"
+              v-if="isVolunteerScorekeeperMode && !isPhone"
               class="text-center text-caption text-grey mt-2"
             >
               Use Manual Fallback only if point-by-point scoring is unavailable.
@@ -827,16 +871,26 @@ const goBack = (): void => {
               block
               class="mt-4"
               :loading="loading"
+              :disabled="Boolean(completeBlockedReason)"
               @click="completeCurrentGame"
             >
               Complete Game
             </v-btn>
+            <p
+              v-if="currentGameReadyToComplete && completeBlockedReason"
+              class="text-center text-caption text-warning mt-2"
+            >
+              {{ completeBlockedReason }}
+            </p>
           </v-card-text>
 
-          <v-divider />
+          <v-divider v-if="!isPhone" />
 
-          <!-- Actions -->
-          <v-card-actions class="justify-center">
+          <!-- Actions (on a phone they sit in the header menu) -->
+          <v-card-actions
+            v-if="!isPhone"
+            class="justify-center"
+          >
             <v-menu>
               <template #activator="{ props }">
                 <v-btn
@@ -1197,20 +1251,7 @@ const goBack = (): void => {
 .scoring-shell {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(168deg, rgba(var(--v-theme-primary), 0.07) 0%, rgba(var(--v-theme-surface), 0.95) 43%, rgba(var(--v-theme-secondary), 0.06) 100%);
-}
-
-.scoring-shell::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 10% 7%, rgba(var(--v-theme-primary), 0.2), transparent 36%),
-    radial-gradient(circle at 88% 14%, rgba(var(--v-theme-info), 0.15), transparent 36%),
-    radial-gradient(circle at 52% 96%, rgba(var(--v-theme-secondary), 0.11), transparent 42%);
-  z-index: 0;
+  background: rgb(var(--v-theme-background));
 }
 
 .scoring-shell__row {
@@ -1277,8 +1318,23 @@ const goBack = (): void => {
   justify-content: flex-end;
 }
 
+.scoring-shell__phone-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+}
+
+.scoring-shell__phone-line {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.95rem;
+}
+
 .scoring-shell__status-chip {
-  text-transform: capitalize;
   letter-spacing: 0.03em;
 }
 
@@ -1340,7 +1396,9 @@ const goBack = (): void => {
 }
 
 .score-card__undo {
+  flex: 0 0 auto;
   min-height: 48px;
+  max-height: 56px;
   border-radius: 12px;
 }
 
@@ -1356,6 +1414,14 @@ const goBack = (): void => {
   .scoring-shell__row {
     min-height: auto;
     align-items: flex-start !important;
+    margin: 0;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .scoring-shell__row > .v-col {
+    padding: 0;
+    min-width: 0;
   }
 
   .scoring-shell__header,
@@ -1390,13 +1456,26 @@ const goBack = (): void => {
     margin-top: 6px;
   }
 
+  /* Two stacked score buttons share the space under the app bar and the one-line header (#244). */
   .score-card {
-    min-height: 156px;
-    padding: 16px 12px;
+    min-height: max(120px, calc((100dvh - 64px - 48px - 56px - 64px) / 2));
+    padding: 8px 12px;
   }
 
   .score-card__score {
-    font-size: 3.6rem !important;
+    font-size: 4.5rem !important;
+  }
+
+  .scoring-shell__live :deep(.v-card-text) {
+    padding: 8px;
+  }
+
+  .scoring-shell__live .v-col {
+    padding-block: 4px;
+  }
+
+  .score-card__undo {
+    margin-top: 8px !important;
   }
 
   .manual-entry-button {

@@ -43,12 +43,18 @@ const isAuthenticatedAppRoute = computed(() =>
   isAuthenticated.value && route.meta.requiresAuth === true
 );
 const isSmallScreen = computed(() => display.smAndDown.value);
+/** Under 600 px the signed-out header must fit one row (#255): compact buttons, no bug button for visitors. */
+const isPhone = computed(() => display.xs.value);
 const currentUser = computed(() => authStore.currentUser);
 const unreadCount = computed(() => notificationStore.unreadCount);
 
 // Determine when to show different navigation elements
+const ROUTES_WITH_OWN_HEADER = new Set(['scoring-interface', 'match-list', 'tournament-checkin']);
 const showBreadcrumbs = computed(() => {
-  return isAuthenticatedAppRoute.value && !['/', '/tournaments'].includes(route.path);
+  // The scoring screen has its own one-line header with a back button (#244): every pixel goes to the score buttons.
+  // Check-in and the match list have their own header with a back button too.
+  return isAuthenticatedAppRoute.value && !['/', '/tournaments'].includes(route.path)
+    && !ROUTES_WITH_OWN_HEADER.has(String(route.name ?? ''));
 });
 
 const showContextualNav = computed(() => {
@@ -173,8 +179,8 @@ function getRoleBadgeColor(role: string): string {
   }
 }
 
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { api, call, isApiError, newIdempotencyKey } from '@/services/api';
+import { uploadFile } from '@/services/uploads';
 import { logger } from '@/utils/logger';
 
 const showBugDialog = ref(false);
@@ -230,18 +236,11 @@ function triggerFileInput() {
   fileInput.value?.click();
 }
 
+/** Screenshots go through the upload flow (purpose bug_screenshot) and attach to the report by id. */
 async function uploadScreenshot(): Promise<string | null> {
   if (!screenshotFile.value) return null;
-
-  const storage = getStorage();
-  const timestamp = Date.now();
-  const filename = `bug-reports/${authStore.currentUser?.id || 'anonymous'}/${timestamp}_${screenshotFile.value.name}`;
-  const fileRef = storageRef(storage, filename);
-
-  await uploadBytes(fileRef, screenshotFile.value);
-  const downloadUrl = await getDownloadURL(fileRef);
-
-  return downloadUrl;
+  const { uploadId } = await uploadFile(screenshotFile.value, { purpose: 'bug_screenshot' });
+  return uploadId;
 }
 
 async function submitBugReport() {
@@ -250,16 +249,19 @@ async function submitBugReport() {
   bugSubmitting.value = true;
 
   try {
-    const screenshotUrl = await uploadScreenshot();
-    const functions = getFunctions();
-    const submitBug = httpsCallable(functions, 'submitBugReport');
-
-    await submitBug({
-      description: bugDescription.value.trim(),
-      pageUrl: window.location.href,
-      browserInfo: navigator.userAgent,
-      screenshotUrl,
-    });
+    const screenshotUploadId = await uploadScreenshot();
+    await call(
+      api.POST('/bug-reports', {
+        params: { header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: {
+          description: bugDescription.value.trim(),
+          pageUrl: window.location.href,
+          browserInfo: navigator.userAgent.slice(0, 500),
+          screenshotUploadId: screenshotUploadId ?? undefined,
+        },
+      }),
+      { toast: false },
+    );
 
     notificationStore.showToast('success', 'Bug report submitted! Thank you for your feedback.');
     showBugDialog.value = false;
@@ -269,7 +271,7 @@ async function submitBugReport() {
     logger.error('Error submitting bug report:', error);
     notificationStore.showToast(
       'error',
-      error instanceof Error ? error.message : 'Failed to submit bug report. Please try again.'
+      isApiError(error) ? error.userMessage : error instanceof Error ? error.message : 'Failed to submit bug report. Please try again.'
     );
   } finally {
     bugSubmitting.value = false;
@@ -374,6 +376,7 @@ async function submitBugReport() {
 
       <!-- Bug Report Button -->
       <v-tooltip
+        v-if="isAuthenticated || !isPhone"
         text="Report a Bug"
         location="bottom"
       >
@@ -488,12 +491,13 @@ async function submitBugReport() {
           </v-btn>
           <div
             v-else-if="!route.meta.publicViewPage"
-            class="auth-buttons d-flex flex-column flex-sm-row"
+            class="auth-buttons"
           >
             <v-btn
               variant="text"
               to="/login"
               class="text-none"
+              :size="isPhone ? 'small' : 'default'"
             >
               {{ t('common.login') }}
             </v-btn>
@@ -502,6 +506,7 @@ async function submitBugReport() {
               to="/register"
               class="text-none"
               elevation="0"
+              :size="isPhone ? 'small' : 'default'"
             >
               {{ t('common.register') }}
             </v-btn>
@@ -734,18 +739,14 @@ async function submitBugReport() {
 .app-bar {
   border-bottom: 1px solid $border-light;
   box-shadow: $shadow-sm;
-  background: linear-gradient(180deg, rgba($white, 0.98) 0%, rgba($white, 0.94) 100%) !important;
-  backdrop-filter: saturate(120%) blur(4px);
+  background: rgb(var(--v-theme-surface)) !important;
 }
 
 .app-main {
   display: flex;
   flex-direction: column;
   min-height: calc(100vh - 64px);
-  background:
-    radial-gradient(circle at 2% 0%, rgba($primary-base, 0.05), transparent 22%),
-    radial-gradient(circle at 98% 0%, rgba($secondary-base, 0.05), transparent 20%),
-    $background;
+  background: $background;
 }
 
 .app-main__content {
@@ -805,6 +806,33 @@ async function submitBugReport() {
   text-transform: none;
   letter-spacing: 0.02em;
   font-weight: 600;
+}
+
+@media (max-width: 599px) {
+  .app-bar :deep(.v-toolbar-title) {
+    flex: 0 0 auto;
+    margin-inline-start: 8px;
+  }
+
+  .app-logo {
+    height: 30px;
+    max-width: 120px;
+  }
+
+  .app-language-toggle {
+    min-width: 0;
+    margin-right: 4px !important;
+  }
+
+  .app-language-toggle :deep(.v-btn) {
+    min-width: 36px;
+    padding-inline: 6px;
+  }
+
+  .auth-buttons {
+    gap: 2px;
+    padding-right: 4px;
+  }
 }
 
 .public-marketing-nav {

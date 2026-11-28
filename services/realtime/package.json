@@ -1,0 +1,24 @@
+{
+  "name": "@courtmastr/services-realtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CourtMastr realtime (ADR-001 E7, DYNAMODB_DESIGN section 7): API Gateway WebSocket routes ($connect, $disconnect, subscribe, unsubscribe, ping) and the DynamoDB Streams broadcaster that fans coalesced matchUpdated, courtUpdated and standingsUpdated events out to topic subscribers through PostToConnection.",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1178.0",
+    "@aws-sdk/client-sns": "^3.1178.0",
+    "@courtmastr/api-schema": "*",
+    "@courtmastr/api-types": "*",
+    "@courtmastr/services-api": "*",
+    "@courtmastr/services-projector": "*"
+  },
+  "devDependencies": {
+    "@courtmastr/ddb-local-fake": "*"
+  }
+}

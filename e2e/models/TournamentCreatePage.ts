@@ -27,8 +27,11 @@ export class TournamentCreatePage {
     const isVisible = await this.continueButton.isVisible().catch(() => false);
     const isEnabled = await this.continueButton.isEnabled().catch(() => false);
     if (isVisible && isEnabled) {
+      // Wait for the stepper to move on instead of sleeping (TO-08).
+      const items = this.page.locator('.v-stepper-item');
+      const current = await items.evaluateAll((nodes) => nodes.findIndex((n) => n.classList.contains('v-stepper-item--selected')));
       await this.continueButton.click();
-      await this.page.waitForTimeout(300);
+      await expect(items.nth(current + 1)).toHaveClass(/v-stepper-item--selected/);
     }
   }
 
@@ -80,9 +83,10 @@ export class TournamentCreatePage {
     }
     await expect(addButton).toBeVisible();
 
+    const removeButtons = this.page.getByRole('button', { name: /^Remove court \d+$/ });
     for (let i = 1; i < courtCount; i++) {
       await addButton.click();
-      await this.page.waitForTimeout(200);
+      await expect(removeButtons).toHaveCount(i + 1);
     }
   }
 
@@ -94,10 +98,8 @@ export class TournamentCreatePage {
     await expect(this.createButton).toBeVisible();
 
     await this.createButton.click();
-    await this.page.waitForURL(
-      (url) => /^\/tournaments\/[^/]+$/.test(url.pathname),
-      { timeout: 10000 }
-    );
+    // The wizard leaves /tournaments/create once the tournament exists (an org organizer lands on the dashboard).
+    await this.page.waitForURL((url) => url.pathname !== '/tournaments/create', { timeout: 10000 });
   }
 
   async createFullTournament(

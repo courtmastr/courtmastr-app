@@ -1,29 +1,11 @@
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
 import TournamentPublicPageView from '@/features/public/views/TournamentPublicPageView.vue';
+import { makePublicTournament, publicFixtures, resetPublicFixtures } from '@tests/fixtures/publicReadModels';
+import type { PublicTournamentSnapshot } from '@/services/publicReadModels';
 
 const runtime = vi.hoisted(() => ({
-  ...(() => {
-    /* eslint-disable-next-line @typescript-eslint/no-require-imports */
-    const vue = require('vue') as typeof import('vue');
-    return {
-      snapshot: vue.ref<null | {
-        meta: { tournamentId: string; name: string };
-        categories: Array<{
-          id: string;
-          name: string;
-          schedule: unknown[];
-          pools: unknown[];
-          standings: unknown[];
-          bracket?: { rounds: unknown[] };
-        }>;
-      }>(null),
-      loading: vue.ref(false),
-      error: vue.ref<string | null>(null),
-      notFound: vue.ref(false),
-    };
-  })(),
-  loadBySlug: vi.fn(),
   routerPush: vi.fn(),
 }));
 
@@ -54,37 +36,33 @@ vi.mock('gsap', () => ({
   },
 }));
 
-vi.mock('@/composables/usePublicSnapshot', () => ({
-  usePublicSnapshot: () => ({
-    snapshot: runtime.snapshot,
-    loading: runtime.loading,
-    error: runtime.error,
-    notFound: runtime.notFound,
-    loadBySlug: runtime.loadBySlug,
-  }),
-}));
+vi.mock('@/services/publicReadModels', async () => (await import('@tests/fixtures/publicReadModels')).publicReadModelsModule);
 
 describe('TournamentPublicPageView', () => {
   beforeEach(() => {
-    runtime.snapshot.value = {
+    setActivePinia(createPinia());
+    resetPublicFixtures();
+    publicFixtures.tournament = makePublicTournament({ id: 't-1', slug: 'tnf', name: 'TNF Badminton - 2026' });
+    publicFixtures.snapshot = {
       meta: {
         tournamentId: 't-1',
+        slug: 'tnf',
         name: 'TNF Badminton - 2026',
+        startDate: '2026-03-01',
+        endDate: '2026-03-02',
+        pushedAt: '2026-03-01T08:00:00.000Z',
       },
       categories: [
         {
           id: 'cat-1',
           name: "Men's Doubles",
+          format: 'pool_to_elimination',
           schedule: [],
           pools: [],
           standings: [],
         },
       ],
-    };
-    runtime.loading.value = false;
-    runtime.error.value = null;
-    runtime.notFound.value = false;
-    runtime.loadBySlug.mockReset().mockResolvedValue(undefined);
+    } satisfies PublicTournamentSnapshot;
     runtime.routerPush.mockReset();
   });
 
@@ -117,9 +95,41 @@ describe('TournamentPublicPageView', () => {
 
     expect(runtime.routerPush).toHaveBeenCalledWith({
       name: 'public-bracket',
-      params: { tournamentId: 't-1' },
+      params: { tournamentId: 'tnf' },
       query: { category: 'cat-1' },
     });
     expect(vm.activeTab).toBe(0);
+    wrapper.unmount();
+  });
+
+  it('marks only the active section tab with aria-current', async () => {
+    const wrapper = shallowMount(TournamentPublicPageView, {
+      global: {
+        stubs: {
+          PublicPageHeader: true,
+          CategorySelector: true,
+          ScheduleTab: true,
+          PoolsTab: true,
+          StandingsTab: true,
+          BracketTab: true,
+          AddToHomeScreen: true,
+          Transition: false,
+          'v-icon': true,
+          'v-progress-circular': true,
+        },
+      },
+    });
+
+    await flushPromises();
+
+    const current = (): string[] =>
+      wrapper.findAll('.pub-tab').filter((t) => t.attributes('aria-current') === 'page').map((t) => t.text());
+
+    expect(current()).toEqual(['Schedule']);
+
+    // No pools in this snapshot, so the Pools tab is hidden (#251) and Standings is the second tab.
+    await wrapper.findAll('.pub-tab')[1].trigger('click');
+    expect(current()).toEqual(['Standings']);
+    wrapper.unmount();
   });
 });

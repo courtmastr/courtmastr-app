@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
-import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
+import { useCourtQueueStore } from '@/stores/courtQueue';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import type { Match, Court } from '@/types';
@@ -20,7 +20,7 @@ const emit = defineEmits<{
   'assigned': [];
 }>();
 
-const matchStore = useMatchStore();
+const courtQueueStore = useCourtQueueStore();
 const notificationStore = useNotificationStore();
 const { getMatchDisplayName } = useMatchDisplay();
 
@@ -43,7 +43,7 @@ async function assignCourt() {
 
   loading.value = true;
   try {
-    await matchStore.assignCourt(
+    await courtQueueStore.assignCourt(
       props.tournamentId,
       props.match.id,
       selectedCourtId.value,

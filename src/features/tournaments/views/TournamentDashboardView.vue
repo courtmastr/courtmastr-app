@@ -6,6 +6,8 @@ import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
+import { useScoringStore } from '@/stores/scoring';
+import { useMatchScheduleStore } from '@/stores/schedule';
 import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
@@ -23,6 +25,8 @@ import { logger } from '@/utils/logger';
 const route = useRoute();
 const router = useRouter();
 const tournamentStore = useTournamentStore();
+const scheduleStore = useMatchScheduleStore();
+const scoringStore = useScoringStore();
 const matchStore = useMatchStore();
 const registrationStore = useRegistrationStore();
 const authStore = useAuthStore();
@@ -56,7 +60,8 @@ const statsLoaded = ref(false);
 // Statistics
 const stats = computed(() => {
   const totalMatches = matches.value.length;
-  const completedMatches = matches.value.filter((m) => m.status === 'completed').length;
+  // Walkovers (level-bracket byes included) are finished matches, as on the reports page.
+  const completedMatches = matches.value.filter((m) => m.status === 'completed' || m.status === 'walkover').length;
   const inProgressMatches = matches.value.filter((m) => m.status === 'in_progress').length;
   const totalRegistrations = registrations.value.length;
   const approvedRegistrations = registrations.value.filter((r) =>
@@ -95,15 +100,22 @@ const queueMatchesTop3 = computed(() => queueMatches.value.slice(0, 3));
 
 const statusLabel = computed(() => {
   switch (tournament.value?.status) {
-    case 'active': return 'In Progress';
+    case 'active': return 'Live';
     case 'registration': return 'Registration Open';
     case 'completed': return 'Tournament Completed';
     default: return 'Draft Mode — Configure categories and courts';
   }
 });
 
+/** Volunteers get the one task they can do here (#248); organizers get the next step of the tournament. */
+const volunteerRole = computed(() =>
+  authStore.canManageTournament(tournamentId.value, tournament.value?.orgId) ? null : authStore.tournamentRole(tournamentId.value)
+);
+
 const ctaRoute = computed(() => {
   const tid = tournamentId.value;
+  if (volunteerRole.value === 'scorekeeper') return `/tournaments/${tid}/matches`;
+  if (volunteerRole.value === 'checkin') return `/tournaments/${tid}/checkin`;
   switch (tournament.value?.status) {
     case 'active': return `/tournaments/${tid}/match-control`;
     case 'registration': return `/tournaments/${tid}/registrations`;
@@ -113,6 +125,8 @@ const ctaRoute = computed(() => {
 });
 
 const ctaLabel = computed(() => {
+  if (volunteerRole.value === 'scorekeeper') return 'Score matches';
+  if (volunteerRole.value === 'checkin') return 'Check in players';
   switch (tournament.value?.status) {
     case 'active': return 'Enter Match Control';
     case 'registration': return 'Review Registrations';
@@ -138,7 +152,7 @@ async function confirmCompleteMatch(winnerId: string) {
   if (!matchToComplete.value) return;
   showCompleteMatchDialog.value = false;
   try {
-    await matchStore.completeMatch(
+    await scoringStore.completeMatch(
       tournamentId.value,
       matchToComplete.value.id,
       [],
@@ -186,20 +200,11 @@ function handleQueueSelect(ref: { matchId: string; categoryId: string; levelId?:
 onMounted(async () => {
   await tournamentStore.fetchTournament(tournamentId.value);
 
-  // Organizers may only access tournaments they are assigned to.
-  // Admins always have full access — only enforce for pure 'organizer' role (never 'admin').
-  if (authStore.currentUser?.role === 'organizer') {
-    const t = tournamentStore.currentTournament;
-    const uid = authStore.currentUser.id;
-    const activeOrgId = authStore.currentUser.activeOrgId;
-    const ids = t?.organizerIds ?? [];
-    
-    // Organizers can access tournaments they created, are explicitly assigned to,
-    // or that belong to their currently active organization.
-    if (t && !ids.includes(uid) && t.createdBy !== uid && t.orgId !== activeOrgId) {
-      router.replace('/tournaments');
-      return;
-    }
+  // The API enforces access; this keeps organizers without a role on this tournament out of the dashboard.
+  const t = tournamentStore.currentTournament;
+  if (t && authStore.currentUser?.role === 'organizer' && !authStore.canManageTournament(tournamentId.value, t.orgId)) {
+    router.replace('/tournaments');
+    return;
   }
 
   try {
@@ -270,12 +275,17 @@ async function generateSchedule() {
       return;
     }
 
-    const result = await tournamentStore.generateSchedule(tournamentId.value, {
-      categoryId: selectedCategory.value,
+    const generated = await scheduleStore.generateSchedule(tournamentId.value, {
+      categoryIds: [selectedCategory.value],
     });
+    const result = {
+      scheduled: generated.scheduledCount,
+      unscheduled: generated.unscheduled.length,
+      unscheduledDetails: generated.unscheduled,
+    };
     scheduleResult.value = result;
 
-    if (result.unscheduled > 0 && result.unscheduledDetails) {
+    if (result.unscheduled > 0) {
       notificationStore.showToast(
         'warning',
         `${result.scheduled} matches scheduled, ${result.unscheduled} could not be scheduled`
@@ -594,7 +604,7 @@ function handleBackupExport() {
             {{ stats.approvedRegistrations }}
           </div>
           <div class="ec-stat__label">
-            Players
+            Entries
           </div>
         </div>
         <div class="ec-stat ec-stat--orange">

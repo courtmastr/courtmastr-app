@@ -177,7 +177,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   background: none;
   border: none;
-  color: rgba(255, 255, 255, 0.3);
+  color: rgba(255,255,255,0.7);
   cursor: pointer;
   min-width: 44px;
   min-height: 44px;

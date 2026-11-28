@@ -1,0 +1,19 @@
+{
+  "name": "@courtmastr/cognito-triggers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CourtMastr Cognito user pool triggers (ADR-001 E3): Pre Sign-up (Google auto-link), Post Confirmation (profile item) and Migrate User (lazy Firebase password migration).",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@courtmastr/services-api": "*"
+  },
+  "devDependencies": {
+    "@courtmastr/ddb-local-fake": "*"
+  }
+}

@@ -5,12 +5,14 @@ import {
   seedCompletedLifecycleScenario,
 } from './utils/lifecycle-scenarios';
 
-const logoAssetPath = path.resolve(process.cwd(), 'e2e/fixtures/assets/org-logo.svg');
-const bannerAssetPath = path.resolve(process.cwd(), 'e2e/fixtures/assets/org-banner.svg');
-const sponsorAssetPath = path.resolve(process.cwd(), 'e2e/fixtures/assets/sponsor-logo.svg');
+const logoAssetPath = path.resolve(process.cwd(), 'e2e/fixtures/assets/org-logo.png');
+const bannerAssetPath = path.resolve(process.cwd(), 'e2e/fixtures/assets/org-banner.png');
+const sponsorAssetPath = path.resolve(process.cwd(), 'e2e/fixtures/assets/sponsor-logo.png');
 
 test.describe('P0 - Org Branding Public Home', () => {
   test('updates organization branding in admin and shows it on the public org page', async ({ page }) => {
+    // The seed plays 28 teams through pools and three level brackets over the API.
+    test.setTimeout(180_000);
     const scenario = await seedCompletedLifecycleScenario();
     const updatedOrgName = 'CourtMastr Lifecycle Club Elite';
     const updatedAbout = 'CourtMastr lifecycle coverage org for branding, pool-to-elimination completion, and public result verification.';

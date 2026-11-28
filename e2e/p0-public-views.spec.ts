@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { getTournamentId } from './utils/test-data';
-import { getMatchScoreData, seedLevelPublishWorkflowScenario } from './utils/workflow-scenarios';
-import { loginAsAdminUi } from './utils/auth';
+import { readScheduleStatus, seedLevelPublishScenario } from './utils/api-scenarios';
 
 test.describe('P0 - Public Views', () => {
   let tournamentId: string;
@@ -26,9 +25,10 @@ test.describe('P0 - Public Views', () => {
   });
 
   test('publishes a level schedule from Categories and clears the draft state on the public schedule', async ({ page }) => {
-    const scenario = await seedLevelPublishWorkflowScenario();
+    test.setTimeout(180_000);
+    const scenario = await seedLevelPublishScenario();
 
-    await loginAsAdminUi(page, 15000);
+    // The feature-public-leaderboard project already carries the admin session (storageState).
     await page.goto(`/tournaments/${scenario.tournamentId}/categories`);
     await expect(page.getByText(scenario.categoryName)).toBeVisible({ timeout: 30000 });
     await expect(page.getByRole('button', { name: 'Publish Level Schedule' })).toBeVisible({ timeout: 30000 });
@@ -36,16 +36,7 @@ test.describe('P0 - Public Views', () => {
 
     await expect(page.getByText(/Published schedule/i)).toBeVisible({ timeout: 30000 });
 
-    await expect.poll(async () => {
-      const matchScore = await getMatchScoreData(
-        scenario.tournamentId,
-        scenario.categoryId,
-        scenario.levelMatchId,
-        scenario.levelId,
-      );
-
-      return matchScore?.scheduleStatus;
-    }, { timeout: 30000 }).toBe('published');
+    await expect.poll(() => readScheduleStatus(scenario.tournamentId, scenario.levelMatchId), { timeout: 30000 }).toBe('published');
 
     await page.goto(`/tournaments/${scenario.tournamentId}/schedule?category=${scenario.categoryId}`);
     await expect(page.getByText('Live Tournament Schedule')).toBeVisible({ timeout: 30000 });

@@ -69,8 +69,8 @@ function buildPoolStandings(matches: MatchSnapshot[]): PoolStanding[] {
     }
     const p1 = map.get(m.player1)!;
     const p2 = map.get(m.player2)!;
-    if (m.winnerId === m.player1 || p1Sets > p2Sets) { p1.w++; p2.l++; }
-    else if (m.winnerId === m.player2 || p2Sets > p1Sets) { p2.w++; p1.l++; }
+    if (m.winnerSide === 1 || p1Sets > p2Sets) { p1.w++; p2.l++; }
+    else if (m.winnerSide === 2 || p2Sets > p1Sets) { p2.w++; p1.l++; }
     p1.pd += p1Total - p2Total;
     p2.pd += p2Total - p1Total;
   }
@@ -127,29 +127,65 @@ const poolsWithMeta = computed(() =>
       <div
         v-if="pool.standings.length"
         class="pool-standings"
+        role="table"
+        :aria-label="`${pool.label} standings`"
       >
-        <div class="pool-standings__head">
-          <span class="col-r">#</span>
-          <span class="col-n">Team</span>
-          <span class="col-s">W</span>
-          <span class="col-s">L</span>
-          <span class="col-s">PD</span>
+        <div
+          class="pool-standings__head"
+          role="row"
+        >
+          <span
+            class="col-r"
+            role="columnheader"
+            aria-label="Rank"
+          >#</span>
+          <span
+            class="col-n"
+            role="columnheader"
+          >Team</span>
+          <span
+            class="col-s"
+            role="columnheader"
+            aria-label="Wins"
+          >W</span>
+          <span
+            class="col-s"
+            role="columnheader"
+            aria-label="Losses"
+          >L</span>
+          <span
+            class="col-s"
+            role="columnheader"
+            aria-label="Point difference"
+          >PD</span>
         </div>
         <div
           v-for="(s, i) in pool.standings"
           :key="s.name"
           class="pool-standings__row"
+          role="row"
           :class="{ 'pool-standings__row--leader': i === 0 }"
           :style="{ '--row-delay': `${pi * 60 + i * 40}ms` }"
         >
           <span
+            role="cell"
             class="col-r col-r--val"
             :class="{ 'col-r--leader': i === 0 }"
           >{{ i + 1 }}</span>
-          <span class="col-n col-n--val">{{ s.name }}</span>
-          <span class="col-s col-s--w">{{ s.w }}</span>
-          <span class="col-s col-s--l">{{ s.l }}</span>
           <span
+            role="cell"
+            class="col-n col-n--val"
+          >{{ s.name }}</span>
+          <span
+            role="cell"
+            class="col-s col-s--w"
+          >{{ s.w }}</span>
+          <span
+            role="cell"
+            class="col-s col-s--l"
+          >{{ s.l }}</span>
+          <span
+            role="cell"
             class="col-s"
             :class="s.pd >= 0 ? 'col-s--pos' : 'col-s--neg'"
           >
@@ -198,7 +234,7 @@ const poolsWithMeta = computed(() =>
 .pools-tab__empty {
   text-align: center;
   padding: 40px 16px;
-  color: rgba(255,255,255,0.4);
+  color: rgba(255,255,255,0.7);
   font-size: 13px;
 }
 
@@ -251,7 +287,7 @@ const poolsWithMeta = computed(() =>
 }
 .pool-card__meta {
   font-size: 10px;
-  color: rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.7);
 }
 
 /* ── Standings ─────────────────────────── */
@@ -267,7 +303,7 @@ const poolsWithMeta = computed(() =>
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.7px;
-  color: rgba(255,255,255,0.25);
+  color: rgba(255,255,255,0.7);
 }
 .pool-standings__row {
   display: grid;
@@ -287,10 +323,10 @@ const poolsWithMeta = computed(() =>
 }
 
 /* Columns */
-.col-r { font-size: 11px; color: rgba(255,255,255,0.3); text-align: center; }
+.col-r { font-size: 11px; color: rgba(255,255,255,0.7); text-align: center; }
 .col-r--val { font-weight: 700; }
-.col-r--leader { color: var(--accent); }
-.col-n { font-size: 10px; color: rgba(255,255,255,0.3); }
+.col-r--leader { color: var(--text); }
+.col-n { font-size: 10px; color: rgba(255,255,255,0.7); }
 .col-n--val {
   font-size: 12px;
   font-weight: 500;
@@ -303,9 +339,9 @@ const poolsWithMeta = computed(() =>
   color: #e6edf3;
   font-weight: 700;
 }
-.col-s { font-size: 10px; color: rgba(255,255,255,0.25); text-align: right; }
+.col-s { font-size: 10px; color: rgba(255,255,255,0.7); text-align: right; }
 .col-s--w  { font-size: 12px; color: #4ade80; font-weight: 700; text-align: right; }
-.col-s--l  { font-size: 12px; color: #f87171; font-weight: 700; text-align: right; }
+.col-s--l  { font-size: 12px; color: #fca5a5; font-weight: 700; text-align: right; }
 .col-s--pos { font-size: 12px; color: #4ade80; font-weight: 600; text-align: right; }
 .col-s--neg { font-size: 12px; color: #f87171; font-weight: 600; text-align: right; }
 
@@ -319,7 +355,7 @@ const poolsWithMeta = computed(() =>
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.7px;
-  color: rgba(255,255,255,0.22);
+  color: rgba(255,255,255,0.7);
   padding: 0 14px 4px;
   display: flex;
   align-items: center;
@@ -333,13 +369,13 @@ const poolsWithMeta = computed(() =>
 }
 .pool-upcoming__time {
   font-size: 10px;
-  color: rgba(255,255,255,0.35);
+  color: rgba(255,255,255,0.7);
   white-space: nowrap;
   flex-shrink: 0;
 }
 .pool-upcoming__vs {
   font-size: 12px;
-  color: rgba(255,255,255,0.6);
+  color: rgba(255,255,255,0.7);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -348,7 +384,7 @@ const poolsWithMeta = computed(() =>
 }
 .pool-upcoming__vs em {
   font-style: normal;
-  color: rgba(255,255,255,0.25);
+  color: rgba(255,255,255,0.7);
   font-size: 10px;
 }
 

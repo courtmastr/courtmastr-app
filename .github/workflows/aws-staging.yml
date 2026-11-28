@@ -1,0 +1,352 @@
+name: AWS staging
+
+# ADR-001 E1: plan the staging stack on pull requests; apply it and publish the SPA after CI-CD passes on master. Both jobs stay skipped
+# until the owner sets the repository variable AWS_PLAN_ROLE_ARN_STAGING (README step 4), so a repository without
+# the AWS account keeps working. Credentials come from GitHub OIDC; there are no AWS keys in GitHub.
+
+on:
+  pull_request:
+    branches:
+      - master
+    # labeled: the `deploy-staging` label deploys the PR head to staging (before a merge to master).
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - 'infra/terraform/aws/**'
+      - 'services/**'
+      - 'packages/**'
+      - 'scripts/aws/**'
+      - 'package-lock.json'
+      - '.github/workflows/aws-staging.yml'
+  # Apply only after CI-CD passed on a master push.
+  workflow_run:
+    workflows: [CI-CD]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: us-east-1
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: '0'
+  TF_ROOT: infra/terraform/aws/envs/staging
+
+jobs:
+  plan:
+    name: Terraform plan (staging)
+    if: github.event_name == 'pull_request' && vars.AWS_PLAN_ROLE_ARN_STAGING != '' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: aws-staging-plan-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Bundle the Lambda functions
+        run: npm run bundle:lambdas
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      # The plan role trusts repo:<repo>:pull_request; it is read-only plus the state bucket.
+      - name: AWS credentials (plan role)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: courtmastr-plan-${{ github.run_id }}
+
+      - name: terraform init
+        run: terraform -chdir="$TF_ROOT" init -backend-config=backend.s3.tfbackend -lockfile=readonly
+
+      - name: terraform plan
+        shell: bash
+        env:
+          PLAN_ROLE_ARN: ${{ vars.AWS_PLAN_ROLE_ARN_STAGING }}
+        run: |
+          set -euo pipefail
+          # The account id is the fifth field of the role ARN, so the plan needs no extra variable.
+          export TF_VAR_aws_account_id="$(cut -d: -f5 <<< "$PLAN_ROLE_ARN")"
+          # Keep the deployed SPA release, so the plan does not show a rollback to "initial".
+          # `output -raw` prints a warning to stdout (exit 0) when the state has no outputs, so read the JSON.
+          release="$(terraform -chdir="$TF_ROOT" output -json | jq -r '.spa_release.value // "initial"')"
+          echo "Planning with spa_release=${release}"
+          status=0
+          terraform -chdir="$TF_ROOT" plan -lock=false -no-color -var "spa_release=${release}" > plan.txt 2>&1 || status=$?
+          cat plan.txt
+          {
+            echo '### Terraform plan (staging)'
+            echo '```'
+            grep -E '^(Plan:|No changes\.|Error:)' plan.txt || echo 'See the job log.'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  deploy:
+    name: Apply and publish (staging)
+    # After CI-CD passes on a master push, or on a same-repo PR carrying the `deploy-staging` label (only people with
+    # write access can label). Prod never deploys from here.
+    if: >-
+      vars.AWS_PLAN_ROLE_ARN_STAGING != '' && (
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master') ||
+        (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         (github.event.action != 'labeled' || github.event.label.name == 'deploy-staging')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # One staging apply at a time; never cancel an apply half way.
+    concurrency:
+      group: aws-staging-apply
+      cancel-in-progress: false
+    # The deploy role trusts only repo:<repo>:environment:staging.
+    environment: staging
+    steps:
+      - name: Checkout the commit to deploy
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Bundle the Lambda functions
+        run: npm run bundle:lambdas
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      - name: Check the staging Environment variables
+        shell: bash
+        env:
+          ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo '::error::Set AWS_ACCOUNT_ID in the staging Environment (README step 4).'; exit 1; }
+          [[ "$DEPLOY_ROLE_ARN" == "arn:aws:iam::${ACCOUNT_ID}:role/"* ]] || { echo '::error::AWS_DEPLOY_ROLE_ARN must be a role in AWS_ACCOUNT_ID.'; exit 1; }
+
+      - name: AWS credentials (deploy role)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: courtmastr-deploy-${{ github.run_id }}
+
+      - name: terraform init
+        run: terraform -chdir="$TF_ROOT" init -backend-config=backend.s3.tfbackend -lockfile=readonly
+
+      # Converge the stack first, keeping the release it serves now ("initial" on a new stack), so the SPA is built
+      # against the final Cognito client, WebSocket URL and buckets.
+      - name: Apply the stack (current SPA release)
+        shell: bash
+        env:
+          TF_VAR_aws_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+          TF_VAR_google_client_secret: ${{ secrets.TF_VAR_google_client_secret }}
+        run: |
+          set -euo pipefail
+          # `output -raw` exits 0 with a warning when the state is empty, so read the JSON.
+          current="$(terraform -chdir="$TF_ROOT" output -json | jq -r '.spa_release.value // "initial"')"
+          terraform -chdir="$TF_ROOT" apply -auto-approve -no-color -var "spa_release=${current}"
+
+      - name: Build the SPA with the staging values
+        shell: bash
+        run: |
+          set -euo pipefail
+          terraform -chdir="$TF_ROOT" output -json spa_build_env | jq -r 'to_entries[] | "\(.key)=\(.value)"' > .env.staging.local
+          # Type checks run in CI-CD; vue-tsc -b would also need the legacy functions/ dependencies.
+          npx vite build --mode staging
+          # Partner API reference (#233): dist/developers/{index.html,openapi.yaml,openapi.json}.
+          npm run api:docs
+          # TO-15: debug pages stay out of the bucket.
+          rm -f dist/bracket-test.html dist/generate-icons.html
+          # C-02: every service-worker precache URL must be in the upload, or the SW never installs.
+          node scripts/aws/check-precache.mjs dist
+
+      - name: Upload the SPA release
+        id: spa
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="$(git rev-parse --short=12 HEAD)"
+          bucket="$(terraform -chdir="$TF_ROOT" output -raw spa_bucket)"
+          aws s3 sync dist "s3://${bucket}/releases/${release}/" --delete \
+            --cache-control 'public, max-age=31536000, immutable' \
+            --exclude index.html --exclude sw.js --exclude manifest.webmanifest
+          for f in index.html sw.js manifest.webmanifest; do
+            [[ -f "dist/$f" ]] && aws s3 cp "dist/$f" "s3://${bucket}/releases/${release}/$f" --cache-control no-cache
+          done
+          echo "release=${release}" >> "$GITHUB_OUTPUT"
+
+      - name: terraform apply
+        shell: bash
+        env:
+          TF_VAR_aws_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+          TF_VAR_google_client_secret: ${{ secrets.TF_VAR_google_client_secret }}
+          RELEASE: ${{ steps.spa.outputs.release }}
+        run: |
+          set -euo pipefail
+          terraform -chdir="$TF_ROOT" apply -auto-approve -no-color -var "spa_release=${RELEASE}"
+          {
+            echo '### Staging deployed'
+            echo "- SPA release: \`${RELEASE}\`"
+            echo "- App URL: $(terraform -chdir="$TF_ROOT" output -raw app_url 2>/dev/null || echo 'see terraform output')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Demo data for people trying staging: three badminton clubs, each with a completed, a live and an upcoming tournament
+  # (scripts/seed/demo-api.ts, through the public API), then the multi-club Playwright checks (e2e/demo) against it.
+  # Runs on a same-repo PR with the `seed-staging-demo` label. Signs in as the Cognito users of
+  # scripts/seed/demo-accounts.json (created when missing); passwords are SecureStrings under /courtmastr/staging/demo/.
+  # Nothing secret is printed.
+  seed-demo:
+    name: Seed demo data (staging)
+    needs: [deploy]
+    if: >-
+      always() && vars.AWS_PLAN_ROLE_ARN_STAGING != '' && github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'seed-staging-demo') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'seed-staging-demo')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: staging
+    concurrency:
+      group: aws-staging-apply
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      - name: AWS credentials (deploy role)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: courtmastr-seed-${{ github.run_id }}
+
+      - name: terraform init
+        run: terraform -chdir="$TF_ROOT" init -backend-config=backend.s3.tfbackend -lockfile=readonly
+
+      # Every account in scripts/seed/demo-accounts.json. A password already in SSM is kept, so testers' logins survive
+      # re-runs; a missing one is generated. Passwords and tokens stay in $RUNNER_TEMP (mode 600) and are masked.
+      - name: Demo users and passwords
+        id: users
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$(terraform -chdir="$TF_ROOT" output -json)"
+          pool="$(jq -r '.user_pool_id.value' <<< "$out")"
+          client="$(jq -r '.spa_build_env.value.VITE_COGNITO_CLIENT_ID' <<< "$out")"
+          echo "app_url=$(jq -r '.app_url.value' <<< "$out")" >> "$GITHUB_OUTPUT"
+          echo "client_id=${client}" >> "$GITHUB_OUTPUT"
+          passwords='{}'
+          tokens='{}'
+          while IFS=$'\t' read -r key email groups; do
+            param="/courtmastr/staging/demo/${key}-password"
+            if ! password="$(aws ssm get-parameter --with-decryption --name "$param" --query Parameter.Value --output text 2>/dev/null)"; then
+              password="Demo-$(openssl rand -hex 12)"
+              aws ssm put-parameter --type SecureString --name "$param" --value "$password" >/dev/null
+            fi
+            echo "::add-mask::${password}"
+            if ! aws cognito-idp admin-get-user --user-pool-id "$pool" --username "$email" >/dev/null 2>&1; then
+              aws cognito-idp admin-create-user --user-pool-id "$pool" --username "$email" --message-action SUPPRESS \
+                --user-attributes Name=email,Value="$email" Name=email_verified,Value=true >/dev/null
+            fi
+            aws cognito-idp admin-set-user-password --user-pool-id "$pool" --username "$email" --password "$password" --permanent
+            for group in $groups; do
+              aws cognito-idp admin-add-user-to-group --user-pool-id "$pool" --username "$email" --group-name "$group"
+            done
+            token="$(aws cognito-idp initiate-auth --auth-flow USER_PASSWORD_AUTH --client-id "$client" \
+              --auth-parameters USERNAME="$email",PASSWORD="$password" --query AuthenticationResult.AccessToken --output text)"
+            echo "::add-mask::${token}"
+            passwords="$(jq -c --arg k "$key" --arg v "$password" '. + {($k): $v}' <<< "$passwords")"
+            tokens="$(jq -c --arg k "$key" --arg v "$token" '. + {($k): $v}' <<< "$tokens")"
+          done < <(jq -r '.accounts[] | [.key, .email, (.groups | join(" "))] | @tsv' scripts/seed/demo-accounts.json)
+          printf '%s' "$passwords" > "$RUNNER_TEMP/demo-passwords.json"
+          printf '%s' "$tokens" > "$RUNNER_TEMP/demo-tokens.json"
+
+      # Three clubs (scripts/seed/demo-api.ts), sequential and paced: staging Lambda concurrency is capped at 10.
+      - name: Seed through the staging API
+        env:
+          API_URL: ${{ steps.users.outputs.app_url }}
+          SEED_PACE_MS: '60'
+          DEMO_SECRETS_OUT: ${{ runner.temp }}/demo-pins.json
+          DEMO_SUMMARY_OUT: ${{ runner.temp }}/demo-summary.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEMO_TOKENS_JSON="$(cat "$RUNNER_TEMP/demo-tokens.json")" npx tsx scripts/seed/demo-api.ts
+          # Volunteer PINs for the live tournaments: /courtmastr/staging/demo/<club>-<role>-pin.
+          if [[ -s "$DEMO_SECRETS_OUT" ]]; then
+            while IFS=$'\t' read -r name pin; do
+              echo "::add-mask::${pin}"
+              aws ssm put-parameter --overwrite --type SecureString --name "/courtmastr/staging/demo/${name}" --value "$pin" >/dev/null
+            done < <(jq -r 'to_entries[] | [.key, .value] | @tsv' "$DEMO_SECRETS_OUT")
+          fi
+          { echo "### Demo clubs"; echo '```'; jq -r '.clubs[] | .slug as $c | .tournaments[] | "\($c)  \(.stage)  /t/\(.slug)  \(.name)"' "$DEMO_SUMMARY_OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      # docs/testing/DEMO_TESTER_GUIDE.md: isolation, roles, concurrent scoring, public pages, against staging.
+      - name: Demo checks against staging (Playwright)
+        env:
+          DEMO_BASE_URL: ${{ steps.users.outputs.app_url }}
+          DEMO_COGNITO_CLIENT_ID: ${{ steps.users.outputs.client_id }}
+        shell: bash
+        run: DEMO_PASSWORDS_JSON="$(cat "$RUNNER_TEMP/demo-passwords.json")" npx playwright test --project=demo-multiclub --trace off
+
+      - name: Upload demo check report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-report/
+          retention-days: 7
+
+      - name: Remove local secrets
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/demo-*.json

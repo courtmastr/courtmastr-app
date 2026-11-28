@@ -1,19 +1,16 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
-import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
-import { useActivityStore } from '@/stores/activities';
+import { useScoringStore } from '@/stores/scoring';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import WalkoverDialog from '@/features/tournaments/components/WalkoverDialog.vue';
 import {
-  getGamesNeeded,
   resolveMatchScoringConfig,
   validateCompletedGameScore,
-} from '@/features/scoring/utils/validation';
+} from '@courtmastr/domain';
 import type { Match, Tournament, Category, ScoringConfig } from '@/types';
-import { logger } from '@/utils/logger';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -28,9 +25,8 @@ const emit = defineEmits<{
   'saved': [];
 }>();
 
-const matchStore = useMatchStore();
+const scoringStore = useScoringStore();
 const notificationStore = useNotificationStore();
-const activityStore = useActivityStore();
 const { getMatchDisplayName } = useMatchDisplay();
 const { getParticipantName } = useParticipantResolver();
 
@@ -119,35 +115,13 @@ async function submitScores() {
         };
       });
 
-    await matchStore.submitManualScores(
+    await scoringStore.submitManualScores(
       props.tournamentId,
       match.id,
       games,
       match.categoryId,
       match.levelId
     );
-
-    // Log activity if match completed
-    const p1Wins = games.filter(g => g.winnerId === match.participant1Id).length;
-    const p2Wins = games.filter(g => g.winnerId === match.participant2Id).length;
-    const gamesNeeded = getGamesNeeded(config);
-    
-    if (p1Wins >= gamesNeeded || p2Wins >= gamesNeeded) {
-      const winnerName = p1Wins >= gamesNeeded
-        ? getParticipantName(match.participant1Id)
-        : getParticipantName(match.participant2Id);
-        
-      activityStore.logMatchCompleted(
-        props.tournamentId,
-        match.id,
-        getParticipantName(match.participant1Id),
-        getParticipantName(match.participant2Id),
-        winnerName,
-        games.map(g => `${g.score1}-${g.score2}`).join(', '),
-        'Manual Entry', // Court name not available in this context easily
-        props.categories.find(c => c.id === match.categoryId)?.name || 'Unknown'
-      ).catch(logger.warn);
-    }
 
     notificationStore.showToast('success', 'Scores saved');
     emit('saved');
@@ -164,7 +138,7 @@ async function submitWalkover(winnerId: string): Promise<void> {
 
   loading.value = true;
   try {
-    await matchStore.recordWalkover(
+    await scoringStore.recordWalkover(
       props.tournamentId,
       props.match.id,
       winnerId,

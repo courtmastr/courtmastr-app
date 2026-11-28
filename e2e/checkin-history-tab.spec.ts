@@ -1,19 +1,17 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/auth-fixtures';
 import { getTournamentId } from './utils/test-data';
 
 test.describe('Check-In History Tab', () => {
-  test.beforeEach(async ({ page }) => {
-    // Firebase Auth uses IndexedDB — must do a fresh UI login every test
-    await page.goto('/login');
-    await page.getByLabel('Email').fill('admin@courtmastr.com');
-    await page.locator('input[type="password"]').fill('admin123');
-    await page.getByRole('button', { name: 'Sign In' }).click();
-    await page.waitForURL('/tournaments', { timeout: 15000 });
+  let tournamentId: string;
 
-    const tournamentId = getTournamentId();
+  test.beforeAll(async () => {
+    tournamentId = await getTournamentId();
+  });
+
+  test.beforeEach(async ({ page }) => {
+    // The auth fixture signs in as the organizer on the local API stack.
     await page.goto(`/tournaments/${tournamentId}/checkin`);
-    // Wait for the hero card to appear
-    await page.waitForSelector('h1', { timeout: 10000 });
+    await page.waitForSelector('[data-testid="checkin-stats"]', { timeout: 15000 });
   });
 
   test('History tab is visible alongside Check In tab', async ({ page }) => {
@@ -110,7 +108,6 @@ test.describe('Check-In History Tab', () => {
       await prevBtn.click();
     }
     await page.getByRole('button', { name: /refresh/i }).click();
-    await page.waitForTimeout(800);
 
     await expect(page.getByText('No check-ins recorded for this day')).toBeVisible();
   });

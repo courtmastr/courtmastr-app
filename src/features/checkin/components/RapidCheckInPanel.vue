@@ -37,10 +37,16 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   scanSubmit: [raw: string];
+  /** The typed search text, for desks that search the server instead of holding every registration. */
+  queryChange: [query: string];
   quickCheckIn: [registrationId: string];
   undoItem: [registrationId: string];
   undoLatestShortcut: [];
 }>();
+
+/** A coarse pointer without hover: a phone or tablet. */
+const isTouch = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 const scanValue = ref('');
 const {
@@ -59,6 +65,10 @@ const searchSuggestions = computed<CheckInSearchRow[]>(() => {
     getSearchText: (row) => row.name,
     limit: 8,
   });
+});
+
+watch(scanValue, (value) => {
+  emit('queryChange', value.trim());
 });
 
 watch(searchSuggestions, (rows) => {
@@ -264,7 +274,23 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
           </template>
         </v-list-item>
       </v-list>
-      <div class="text-caption text-medium-emphasis mb-3">
+      <!-- Touch devices have no keyboard shortcut: they get an Undo button (#254). -->
+      <v-btn
+        v-if="isTouch"
+        data-testid="undo-latest-btn"
+        variant="text"
+        size="small"
+        prepend-icon="mdi-undo"
+        class="mb-2"
+        :disabled="props.recentItems.length === 0"
+        @click="emit('undoLatestShortcut')"
+      >
+        Undo last check-in
+      </v-btn>
+      <div
+        v-else
+        class="text-caption text-medium-emphasis mb-3"
+      >
         Tip: Press <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>Z</kbd> to undo latest check-in.
       </div>
       <v-btn
@@ -383,8 +409,7 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
   flex: 0 0 440px;
   border-radius: 18px;
   border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
-  background: linear-gradient(165deg, rgba(var(--v-theme-surface), 0.97) 0%, rgba(var(--v-theme-surface), 0.92) 100%);
-  box-shadow: 0 16px 28px rgba(15, 23, 42, 0.07);
+  background: rgb(var(--v-theme-surface));
 }
 
 .rapid-checkin-panel__lists {

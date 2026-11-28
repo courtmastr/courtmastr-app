@@ -1,24 +1,23 @@
-// Notifications Store - Pinia store for in-app notifications
+// Notifications Store - in-app notifications (GET /me/notifications) and the local toast queue (CP-005).
+// Notifications are fetched, not streamed (ADR-001 4.5): a refetch on window focus and every minute while subscribed.
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import {
-  db,
-  collection,
-  doc,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  onSnapshot,
-  serverTimestamp,
-} from '@/services/firebase';
-import { convertTimestamps } from '@/utils/firestore';
-import type { Notification, NotificationType } from '@/types';
+import { api, call, toDate, type Schema } from '@/services/api';
+import type { Notification } from '@/types';
 import { logger } from '@/utils/logger';
+
+const REFRESH_MS = 60_000;
+
+const mapNotification = (n: Schema<'Notification'>): Notification => ({
+  id: n.id,
+  userId: n.userId,
+  type: n.type,
+  title: n.title,
+  message: n.message,
+  data: n.data,
+  read: n.read,
+  createdAt: toDate(n.createdAt) ?? new Date(),
+});
 
 export const useNotificationStore = defineStore('notifications', () => {
   // State
@@ -34,8 +33,8 @@ export const useNotificationStore = defineStore('notifications', () => {
     timeout?: number;
   }>>([]);
 
-  // Real-time listener
-  let notificationsUnsubscribe: (() => void) | null = null;
+  let refreshTimer: ReturnType<typeof setInterval> | null = null;
+  let focusListener: (() => void) | null = null;
 
   // Getters
   const unreadNotifications = computed(() =>
@@ -48,24 +47,18 @@ export const useNotificationStore = defineStore('notifications', () => {
     notifications.value.slice(0, 10)
   );
 
-  // Fetch notifications for current user
-  async function fetchNotifications(userId: string): Promise<void> {
+  // Fetch notifications for the signed-in user (the API scopes them to the caller).
+  async function fetchNotifications(_userId?: string, announceNew = false): Promise<void> {
     loading.value = true;
     error.value = null;
-
     try {
-      const q = query(
-        collection(db, 'notifications'),
-        where('userId', '==', userId),
-        orderBy('createdAt', 'desc'),
-        limit(50)
-      );
-
-      const snapshot = await getDocs(q);
-      notifications.value = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...convertTimestamps(doc.data()),
-      })) as Notification[];
+      const page = await call(api.GET('/me/notifications', { params: { query: { limit: 50 } } }), { toast: false });
+      const next = page.items.map(mapNotification);
+      if (announceNew) {
+        const known = new Set(notifications.value.map((n) => n.id));
+        next.filter((n) => !n.read && !known.has(n.id)).forEach((n) => showToast('info', n.message));
+      }
+      notifications.value = next;
     } catch (err) {
       logger.error('Error fetching notifications:', err);
       error.value = 'Failed to load notifications';
@@ -74,83 +67,23 @@ export const useNotificationStore = defineStore('notifications', () => {
     }
   }
 
-  // Subscribe to real-time notification updates
+  // Keep notifications fresh: an initial fetch, then a refetch on focus and every minute.
   function subscribeNotifications(userId: string): void {
-    if (notificationsUnsubscribe) notificationsUnsubscribe();
-
-    const q = query(
-      collection(db, 'notifications'),
-      where('userId', '==', userId),
-      orderBy('createdAt', 'desc'),
-      limit(50)
-    );
-
-    notificationsUnsubscribe = onSnapshot(q, (snapshot) => {
-      const newNotifications: Notification[] = [];
-
-      snapshot.docChanges().forEach((change) => {
-        if (change.type === 'added') {
-          const notification = {
-            id: change.doc.id,
-            ...convertTimestamps(change.doc.data()),
-          } as Notification;
-
-          newNotifications.push(notification);
-
-          // Show toast for new notifications
-          if (!notification.read) {
-            showToast('info', notification.message);
-          }
-        }
-      });
-
-      notifications.value = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...convertTimestamps(doc.data()),
-      })) as Notification[];
-    }, (err) => {
-      logger.error('Error in notifications subscription:', err);
-      error.value = 'Lost connection to notifications';
-    });
-  }
-
-  // Create notification
-  async function createNotification(
-    userId: string,
-    type: NotificationType,
-    title: string,
-    message: string,
-    data?: Record<string, unknown>
-  ): Promise<string> {
-    try {
-      const docRef = await addDoc(collection(db, 'notifications'), {
-        userId,
-        type,
-        title,
-        message,
-        data: data || {},
-        read: false,
-        createdAt: serverTimestamp(),
-      });
-      return docRef.id;
-    } catch (err) {
-      logger.error('Error creating notification:', err);
-      throw err;
+    unsubscribe();
+    void fetchNotifications(userId);
+    refreshTimer = setInterval(() => void fetchNotifications(userId, true), REFRESH_MS);
+    if (typeof window !== 'undefined') {
+      focusListener = () => void fetchNotifications(userId, true);
+      window.addEventListener('focus', focusListener);
     }
   }
 
   // Mark notification as read
   async function markAsRead(notificationId: string): Promise<void> {
     try {
-      await updateDoc(doc(db, 'notifications', notificationId), {
-        read: true,
-      });
-
-      // Update local state
+      await call(api.POST('/me/notifications/{notificationId}/read', { params: { path: { notificationId } } }), { toast: 'Failed to mark notification read' });
       const notification = notifications.value.find((n) => n.id === notificationId);
-      if (notification) {
-        notification.read = true;
-      }
+      if (notification) notification.read = true;
     } catch (err) {
       logger.error('Error marking notification as read:', err);
       throw err;
@@ -158,21 +91,11 @@ export const useNotificationStore = defineStore('notifications', () => {
   }
 
   // Mark all notifications as read
-  async function markAllAsRead(userId: string): Promise<void> {
+  async function markAllAsRead(_userId?: string): Promise<void> {
     try {
-      const unread = notifications.value.filter((n) => !n.read && n.userId === userId);
-
-      await Promise.all(
-        unread.map((n) =>
-          updateDoc(doc(db, 'notifications', n.id), { read: true })
-        )
-      );
-
-      // Update local state
+      await call(api.POST('/me/notifications/read-all'), { toast: 'Failed to mark notifications read' });
       notifications.value.forEach((n) => {
-        if (n.userId === userId) {
-          n.read = true;
-        }
+        n.read = true;
       });
     } catch (err) {
       logger.error('Error marking all notifications as read:', err);
@@ -183,7 +106,7 @@ export const useNotificationStore = defineStore('notifications', () => {
   // Delete notification
   async function deleteNotification(notificationId: string): Promise<void> {
     try {
-      await deleteDoc(doc(db, 'notifications', notificationId));
+      await call(api.DELETE('/me/notifications/{notificationId}', { params: { path: { notificationId } } }), { toast: 'Failed to delete notification' });
       notifications.value = notifications.value.filter((n) => n.id !== notificationId);
     } catch (err) {
       logger.error('Error deleting notification:', err);
@@ -191,16 +114,10 @@ export const useNotificationStore = defineStore('notifications', () => {
     }
   }
 
-  // Delete all notifications for user
-  async function clearAllNotifications(userId: string): Promise<void> {
+  // Delete all of the caller's notifications
+  async function clearAllNotifications(_userId?: string): Promise<void> {
     try {
-      const userNotifications = notifications.value.filter((n) => n.userId === userId);
-
-      await Promise.all(
-        userNotifications.map((n) => deleteDoc(doc(db, 'notifications', n.id)))
-      );
-
-      notifications.value = notifications.value.filter((n) => n.userId !== userId);
+      await Promise.all(notifications.value.map((n) => deleteNotification(n.id)));
     } catch (err) {
       logger.error('Error clearing notifications:', err);
       throw err;
@@ -231,10 +148,12 @@ export const useNotificationStore = defineStore('notifications', () => {
 
   // Cleanup subscription
   function unsubscribe(): void {
-    if (notificationsUnsubscribe) {
-      notificationsUnsubscribe();
-      notificationsUnsubscribe = null;
+    if (refreshTimer) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
     }
+    if (focusListener && typeof window !== 'undefined') window.removeEventListener('focus', focusListener);
+    focusListener = null;
   }
 
   return {
@@ -250,7 +169,6 @@ export const useNotificationStore = defineStore('notifications', () => {
     // Actions
     fetchNotifications,
     subscribeNotifications,
-    createNotification,
     markAsRead,
     markAllAsRead,
     deleteNotification,

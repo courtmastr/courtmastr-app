@@ -21,7 +21,6 @@ const mockDeps = vi.hoisted(() => ({
   scheduleMatches: vi.fn(),
   showToast: vi.fn(),
   publishSchedule: vi.fn(),
-  clearTimedScheduleScopes: vi.fn(),
 }));
 
 vi.mock('@/stores/auth', () => ({
@@ -48,15 +47,19 @@ vi.mock('@/stores/notifications', () => ({
   }),
 }));
 
-vi.mock('@/composables/useMatchScheduler', () => ({
-  useMatchScheduler: () => ({
-    scheduleMatches: mockDeps.scheduleMatches,
+// The server scheduler (POST /schedule) is called once per scope; the call records {categoryId, levelId}.
+vi.mock('@/stores/schedule', () => ({
+  useMatchScheduleStore: () => ({
+    generateSchedule: async (tournamentId: string, input: { categoryIds: string[]; levelIds?: string[]; startTime: Date }) => {
+      await mockDeps.scheduleMatches(tournamentId, {
+        categoryId: input.categoryIds[0],
+        levelId: input.levelIds?.[0],
+        startTime: input.startTime,
+      });
+      return { scheduleVersion: 1, scheduledCount: 1, unscheduled: [] };
+    },
+    publishSchedule: mockDeps.publishSchedule,
   }),
-}));
-
-vi.mock('@/composables/useTimeScheduler', () => ({
-  publishSchedule: mockDeps.publishSchedule,
-  clearTimedScheduleScopes: mockDeps.clearTimedScheduleScopes,
 }));
 
 const BaseDialogStub = defineComponent({
@@ -196,7 +199,6 @@ describe('AutoScheduleDialog level scope routing', () => {
     });
     mockDeps.showToast.mockReset();
     mockDeps.publishSchedule.mockReset();
-    mockDeps.clearTimedScheduleScopes.mockReset().mockResolvedValue({ clearedCount: 0 });
   });
 
   it('schedules all level scopes and avoids base scope when levels exist', async () => {
@@ -215,12 +217,6 @@ describe('AutoScheduleDialog level scope routing', () => {
 
     const scheduledLevelIds = mockDeps.scheduleMatches.mock.calls.map((call) => call[1]?.levelId);
 
-    expect(mockDeps.clearTimedScheduleScopes).toHaveBeenCalledTimes(1);
-    expect(mockDeps.clearTimedScheduleScopes).toHaveBeenCalledWith('t-1', [
-      { categoryId: 'cat-1', levelId: 'level-1' },
-      { categoryId: 'cat-1', levelId: 'level-2' },
-      { categoryId: 'cat-1', levelId: 'level-3' },
-    ]);
     expect(scheduledLevelIds).toEqual(['level-1', 'level-2', 'level-3']);
     expect(scheduledLevelIds).not.toContain(undefined);
   });
@@ -251,13 +247,12 @@ describe('AutoScheduleDialog level scope routing', () => {
     await runButton!.trigger('click');
     await flush();
 
-    expect(mockDeps.clearTimedScheduleScopes).not.toHaveBeenCalled();
     expect(mockDeps.scheduleMatches).toHaveBeenCalledTimes(1);
     expect(mockDeps.scheduleMatches.mock.calls[0][1]?.categoryId).toBe('cat-singles');
     expect(mockDeps.scheduleMatches.mock.calls[0][1]?.levelId).toBeUndefined();
   });
 
-  it('handles mixed selection by clearing only leveled targets and preserving base targets', async () => {
+  it('handles mixed selection by scheduling each level scope and the base scope', async () => {
     runtime.matches = [
       makeMatch({ id: 'level-1-ready', categoryId: 'cat-levels', levelId: 'level-1', status: 'ready' }),
       makeMatch({ id: 'level-2-ready', categoryId: 'cat-levels', levelId: 'level-2', status: 'ready' }),
@@ -326,11 +321,6 @@ describe('AutoScheduleDialog level scope routing', () => {
     await runButton!.trigger('click');
     await flush();
 
-    expect(mockDeps.clearTimedScheduleScopes).toHaveBeenCalledTimes(1);
-    expect(mockDeps.clearTimedScheduleScopes).toHaveBeenCalledWith('t-1', [
-      { categoryId: 'cat-levels', levelId: 'level-1' },
-      { categoryId: 'cat-levels', levelId: 'level-2' },
-    ]);
 
     expect(mockDeps.scheduleMatches).toHaveBeenCalledTimes(3);
     expect(mockDeps.scheduleMatches.mock.calls[0][1]).toEqual(
@@ -342,74 +332,5 @@ describe('AutoScheduleDialog level scope routing', () => {
     expect(mockDeps.scheduleMatches.mock.calls[2][1]).toEqual(
       expect.objectContaining({ categoryId: 'cat-base', levelId: undefined })
     );
-  });
-
-  it('shifts schedule start when other categories already consume court capacity', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-02-27T09:00:00.000Z'));
-    try {
-      runtime.matches = [
-        makeMatch({ id: 'target-ready-1', categoryId: 'cat-1', levelId: undefined, status: 'ready' }),
-        makeMatch({ id: 'target-ready-2', categoryId: 'cat-1', levelId: undefined, status: 'ready' }),
-        makeMatch({
-          id: 'other-category-slot',
-          categoryId: 'cat-2',
-          levelId: undefined,
-          status: 'scheduled',
-          plannedStartAt: new Date('2026-02-27T09:00:00.000Z'),
-          plannedEndAt: new Date('2026-02-27T09:20:00.000Z'),
-          scheduleStatus: 'published',
-        }),
-      ];
-
-      mockDeps.scheduleMatches.mockReset().mockImplementation(async (_tournamentId: string, options: Record<string, unknown>) => {
-        const start = options.startTime as Date;
-        const end = new Date(start.getTime() + 20 * 60_000);
-        return {
-          scheduled: [
-            { matchId: 'target-ready-1', courtId: '', courtNumber: 0, scheduledTime: start, estimatedEndTime: end, sequence: 1 },
-            { matchId: 'target-ready-2', courtId: '', courtNumber: 0, scheduledTime: start, estimatedEndTime: end, sequence: 2 },
-          ],
-          unscheduled: [],
-          stats: {
-            totalMatches: 2,
-            scheduledCount: 2,
-            unscheduledCount: 0,
-            courtUtilization: 0,
-            estimatedDuration: 20,
-          },
-        };
-      });
-
-      const wrapper = mountDialog(
-        makeCategory({
-          id: 'cat-1',
-          name: "Men's Doubles",
-          format: 'single_elimination',
-          levelingStatus: null,
-          poolStageId: null,
-        })
-      );
-
-      await wrapper.setProps({ modelValue: true });
-      await flush();
-
-      const runButton = wrapper.findAll('button').find((button) =>
-        button.text().includes('Generate Schedule Draft')
-      );
-      expect(runButton).toBeDefined();
-      await runButton!.trigger('click');
-      await flush();
-
-      const dryRunCalls = mockDeps.scheduleMatches.mock.calls.filter((call) => call[1]?.dryRun === true);
-      const commitCalls = mockDeps.scheduleMatches.mock.calls.filter((call) => call[1]?.dryRun !== true);
-
-      expect(dryRunCalls.length).toBeGreaterThan(0);
-      expect(commitCalls.length).toBeGreaterThan(0);
-      expect((commitCalls[0][1].startTime as Date).getTime()).toBeGreaterThan((dryRunCalls[0][1].startTime as Date).getTime());
-      expect(mockDeps.showToast).toHaveBeenCalledWith('warning', expect.stringContaining('Start adjusted'));
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

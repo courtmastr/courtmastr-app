@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { BRAND_NAME } from '@/constants/branding';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
-import type { UserRole } from '@/types';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -16,7 +15,9 @@ const confirmPassword = ref('');
 const showPassword = ref(false);
 const loading = ref(false);
 const acceptTerms = ref(false);
-const selectedRole = ref<UserRole>('player');
+const awaitingConfirmation = ref(false);
+const confirmationCode = ref('');
+const googleAvailable = computed(() => authStore.googleAvailable);
 
 const error = computed(() => authStore.error);
 
@@ -28,7 +29,7 @@ const isFormValid = computed(() => {
   return (
     displayName.value.length >= 2 &&
     email.value.length > 0 &&
-    password.value.length >= 6 &&
+    password.value.length >= 8 &&
     passwordsMatch.value &&
     acceptTerms.value
   );
@@ -37,7 +38,7 @@ const isFormValid = computed(() => {
 const passwordStrength = computed(() => {
   const pwd = password.value;
   if (pwd.length === 0) return { score: 0, text: '', color: 'grey' };
-  if (pwd.length < 6) return { score: 20, text: 'Too short', color: 'error' };
+  if (pwd.length < 8) return { score: 20, text: 'Too short', color: 'error' };
 
   let score = 0;
   if (pwd.length >= 8) score += 25;
@@ -64,7 +65,27 @@ async function handleRegister() {
   authStore.clearError();
 
   try {
-    await authStore.register(email.value, password.value, displayName.value, selectedRole.value as UserRole);
+    const result = await authStore.register(email.value, password.value, displayName.value);
+    if (result === 'confirmation_required') {
+      awaitingConfirmation.value = true;
+      return;
+    }
+    router.push('/tournaments');
+  } catch (err) {
+    // Error is handled by the store
+  } finally {
+    loading.value = false;
+  }
+}
+
+/** Cognito sends a code to the email; after confirming, the user signs in with the new password. */
+async function handleConfirm() {
+  if (!confirmationCode.value.trim()) return;
+  loading.value = true;
+  authStore.clearError();
+  try {
+    await authStore.confirmSignUp(email.value, confirmationCode.value.trim());
+    await authStore.signIn(email.value, password.value);
     router.push('/tournaments');
   } catch (err) {
     // Error is handled by the store
@@ -134,7 +155,37 @@ async function handleGoogleRegister() {
               {{ error }}
             </v-alert>
 
-            <v-form @submit.prevent="handleRegister">
+            <v-form
+              v-if="awaitingConfirmation"
+              @submit.prevent="handleConfirm"
+            >
+              <p class="text-body-2 mb-4">
+                We sent a confirmation code to {{ email }}. Enter it to finish creating your account.
+              </p>
+              <v-text-field
+                v-model="confirmationCode"
+                label="Confirmation code"
+                prepend-inner-icon="mdi-shield-key"
+                autocomplete="one-time-code"
+                inputmode="numeric"
+                :disabled="loading"
+              />
+              <v-btn
+                type="submit"
+                color="primary"
+                size="large"
+                block
+                :loading="loading"
+                :disabled="!confirmationCode.trim() || loading"
+              >
+                Confirm Account
+              </v-btn>
+            </v-form>
+
+            <v-form
+              v-else
+              @submit.prevent="handleRegister"
+            >
               <v-text-field
                 v-model="displayName"
                 label="Display Name"
@@ -235,13 +286,17 @@ async function handleGoogleRegister() {
                 Create Account
               </v-btn>
 
-              <div class="d-flex align-center my-4">
+              <div
+                v-if="googleAvailable"
+                class="d-flex align-center my-4"
+              >
                 <v-divider />
                 <span class="mx-3 text-caption text-grey">or</span>
                 <v-divider />
               </div>
 
               <v-btn
+                v-if="googleAvailable"
                 variant="outlined"
                 size="large"
                 block

@@ -1,7 +1,9 @@
 // Vue Router Configuration
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
+import { useNotificationStore } from '@/stores/notifications';
+import { hasTournamentAccess } from '@/guards/tournamentAccess';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 import {
@@ -38,6 +40,7 @@ const OrgProfile = () => import('@/features/org/views/OrgProfileView.vue');
 // Super admin views
 const SuperDashboard = () => import('@/features/super/views/SuperDashboardView.vue');
 const SuperOrgList = () => import('@/features/super/views/SuperOrgListView.vue');
+const UserManagementView = () => import('@/features/admin/views/UserManagementView.vue');
 
 // Dashboard
 const OrgDashboard = () => import('@/features/dashboard/views/OrgDashboardView.vue');
@@ -238,7 +241,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/register',
     name: 'self-registration',
     component: SelfRegistration,
-    meta: { requiresAuth: false },
+    meta: { requiresAuth: true },
   },
   {
     path: '/tournaments/:tournamentId/self-checkin',
@@ -298,7 +301,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId',
     name: 'tournament-dashboard',
     component: TournamentDashboard,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
   {
     path: '/tournaments/:tournamentId/settings',
@@ -340,7 +343,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/checkin',
     name: 'tournament-checkin',
     component: () => import('@/features/checkin/views/FrontDeskCheckInView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true },
+    meta: { requiresAuth: true, requiresCheckin: true },
   },
   {
     path: '/tournaments/:tournamentId/live-view',
@@ -366,7 +369,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/brackets',
     name: 'tournament-brackets',
     component: () => import('@/features/tournaments/views/BracketsView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
   {
     path: '/tournaments/:tournamentId/categories/:categoryId/smart-bracket',
@@ -376,7 +379,7 @@ const routes: RouteRecordRaw[] = [
       tournamentId: route.params.tournamentId as string,
       categoryId: route.params.categoryId as string,
     }),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
 
   {
@@ -425,19 +428,25 @@ const routes: RouteRecordRaw[] = [
     component: SuperOrgList,
     meta: { requiresAuth: true, requiresWebAdmin: true },
   },
+  {
+    path: '/super/users',
+    name: 'super-users',
+    component: UserManagementView,
+    meta: { requiresAuth: true, requiresWebAdmin: true },
+  },
 
   // Leaderboard routes
   {
     path: '/tournaments/:tournamentId/leaderboard',
     name: 'tournament-leaderboard',
     component: Leaderboard,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
   {
     path: '/tournaments/:tournamentId/categories/:categoryId/leaderboard',
     name: 'category-leaderboard',
     component: Leaderboard,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
   },
   {
     path: '/tournaments/:tournamentId/reports',
@@ -447,11 +456,13 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/profile',
-    redirect: '/tournaments',
+    // No separate profile page yet: the dashboard shows what the signed-in role can do (#248).
+    redirect: '/dashboard',
   },
   {
     path: '/preferences',
-    redirect: '/tournaments',
+    // No separate profile page yet: the dashboard shows what the signed-in role can do (#248).
+    redirect: '/dashboard',
   },
 
   // OBS Overlay routes (no auth, transparent background)
@@ -571,6 +582,25 @@ const router = createRouter({
 });
 
 // Navigation guards
+/**
+ * A route the user may not open (#248): say why, and send them where their role works instead of a silent
+ * redirect. Scorekeepers go to the match list, check-in volunteers to check-in, everyone else on a tournament
+ * route to its public bracket.
+ */
+const denyRoute = (tournamentId: string): RouteLocationRaw => {
+  const role = tournamentId ? useAuthStore().tournamentRole(tournamentId) : null;
+  useNotificationStore().showToast(
+    'info',
+    role
+      ? 'That page is for tournament organizers. Here is what your role can do.'
+      : tournamentId ? 'That page is for tournament staff.' : 'You do not have access to that page.',
+  );
+  if (role === 'scorekeeper') return { name: 'match-list', params: { tournamentId } };
+  if (role === 'checkin') return { name: 'tournament-checkin', params: { tournamentId } };
+  if (tournamentId) return { name: 'public-bracket', params: { tournamentId } };
+  return { name: 'dashboard' };
+};
+
 router.beforeEach(async (to, _from, next) => {
   const authStore = useAuthStore();
   const volunteerAccessStore = useVolunteerAccessStore();
@@ -625,6 +655,8 @@ router.beforeEach(async (to, _from, next) => {
   const requiresAdmin = to.meta.requiresAdmin === true;
   const requiresWebAdmin = to.meta.requiresWebAdmin === true;
   const requiresScorekeeper = to.meta.requiresScorekeeper === true;
+  const requiresCheckin = to.meta.requiresCheckin === true;
+  const requiresTournamentStaff = to.meta.requiresTournamentStaff === true;
 
   // Redirect authenticated users away from guest-only pages
   if (guestOnly && authStore.isAuthenticated) {
@@ -638,21 +670,51 @@ router.beforeEach(async (to, _from, next) => {
     return;
   }
 
-  // Check admin role
-  if (requiresAdmin && !authStore.isAdmin) {
-    next({ name: 'dashboard' });
+  // Staff routes: rights come from GET /me memberships. A tournament route checks that tournament (organizer,
+  // scorekeeper or check-in membership, org admin of its org, or platform admin); other staff routes need
+  // management rights somewhere.
+  if (requiresAdmin) {
+    const permitted = tournamentId
+      ? await hasTournamentAccess(tournamentId, 'manage')
+      : authStore.isOrganizer;
+    if (!permitted) {
+      next(denyRoute(tournamentId));
+      return;
+    }
+  }
+
+  if (requiresWebAdmin && !authStore.isSuperAdmin) {
+    next(denyRoute(tournamentId));
     return;
   }
 
-  if (requiresWebAdmin && authStore.currentUser?.role !== 'admin') {
-    next({ name: 'dashboard' });
-    return;
+  if (requiresScorekeeper) {
+    const permitted = tournamentId
+      ? await hasTournamentAccess(tournamentId, 'score')
+      : authStore.isScorekeeper;
+    if (!permitted) {
+      next(denyRoute(tournamentId));
+      return;
+    }
   }
 
-  // Check scorekeeper role
-  if (requiresScorekeeper && !authStore.isScorekeeper) {
-    next({ name: 'dashboard' });
-    return;
+  // The tournament dashboard is a staff page: any staff membership on that tournament (or org admin / platform admin).
+  if (requiresTournamentStaff && tournamentId) {
+    const permitted = (await hasTournamentAccess(tournamentId, 'score')) || (await hasTournamentAccess(tournamentId, 'checkin'));
+    if (!permitted) {
+      next(denyRoute(tournamentId));
+      return;
+    }
+  }
+
+  if (requiresCheckin) {
+    const permitted = tournamentId
+      ? await hasTournamentAccess(tournamentId, 'checkin')
+      : authStore.isScorekeeper;
+    if (!permitted) {
+      next(denyRoute(tournamentId));
+      return;
+    }
   }
 
   next();

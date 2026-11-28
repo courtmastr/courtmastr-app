@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useAuthStore } from '@/stores/auth';
 import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useTournamentStore } from '@/stores/tournaments';
-import { useMatchScheduler } from '@/composables/useMatchScheduler';
-import {
-  useTimeScheduler,
-} from '@/composables/useTimeScheduler';
+import { useBracketStore } from '@/stores/brackets';
+import { useMatchScheduleStore } from '@/stores/schedule';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import AutoScheduleDialog from '../dialogs/AutoScheduleDialog.vue';
 import CategoryManagement from '../components/CategoryManagement.vue';
@@ -33,13 +30,12 @@ interface MatchScope {
 
 const route = useRoute();
 const router = useRouter();
-const authStore = useAuthStore();
+const bracketStore = useBracketStore();
 const matchStore = useMatchStore();
 const tournamentStore = useTournamentStore();
 const registrationStore = useRegistrationStore();
 const notificationStore = useNotificationStore();
-const timeScheduler = useTimeScheduler();
-const scheduler = useMatchScheduler();
+const scheduleStore = useMatchScheduleStore();
 
 const tournamentId = computed(() => route.params.tournamentId as string);
 const tournament = computed(() => tournamentStore.currentTournament);
@@ -121,10 +117,6 @@ function getDefaultScheduleStart(): Date {
   return new Date();
 }
 
-function getPublishedByUser(): string {
-  return authStore.currentUser?.id || 'system';
-}
-
 // Bracket generation / regeneration
 const showRegenerateBracketDialog = ref(false);
 const regenerateCategoryId = ref<string | null>(null);
@@ -134,7 +126,7 @@ const selectedLevelId = ref<string | null>(null);
 
 async function generateBracket(categoryId: string): Promise<void> {
   try {
-    await tournamentStore.generateBracket(tournamentId.value, categoryId);
+    await bracketStore.generateBracket(tournamentId.value, categoryId);
     notificationStore.showToast('success', 'Bracket generated successfully!');
     await refreshCategoryLevels(categoryId);
     router.push({ name: 'smart-bracket-view', params: { tournamentId: tournamentId.value, categoryId } });
@@ -187,7 +179,7 @@ async function regenerateBracket(): Promise<void> {
   if (!regenerateCategoryId.value) return;
   regenerateInProgress.value = true;
   try {
-    await tournamentStore.regenerateBracket(tournamentId.value, regenerateCategoryId.value);
+    await bracketStore.regenerateBracket(tournamentId.value, regenerateCategoryId.value);
     notificationStore.showToast('success', 'Bracket regenerated successfully! Progression links updated.');
     showRegenerateBracketDialog.value = false;
     await refreshCategoryLevels(regenerateCategoryId.value);
@@ -215,7 +207,7 @@ async function regeneratePools(): Promise<void> {
   regeneratePoolsInProgress.value = true;
   const categoryId = regeneratePoolsCategoryId.value;
   try {
-    await tournamentStore.regeneratePools(tournamentId.value, categoryId);
+    await bracketStore.regeneratePools(tournamentId.value, categoryId);
     notificationStore.showToast('success', 'Pools regenerated successfully!');
     showRegeneratePoolsDialog.value = false;
     router.push({ name: 'smart-bracket-view', params: { tournamentId: tournamentId.value, categoryId } });
@@ -296,10 +288,6 @@ watch(showAdvanceToEliminationDialog, (isOpen) => {
 // Time scheduling / publish actions
 const showScheduleDialog = ref(false);
 const scheduleDialogInitialCategoryIds = ref<string[]>([]);
-const activeCourtCount = computed(() =>
-  Math.max(1, tournamentStore.courts.filter((court) => court.status !== 'maintenance').length)
-);
-
 function openScheduleDialog(category: Category): void {
   scheduleDialogInitialCategoryIds.value = [category.id];
   showScheduleDialog.value = true;
@@ -313,48 +301,26 @@ async function publishCategorySchedule(category: Category, force = false): Promi
   }
 
   try {
-    let publishedCount = 0;
+    // Scopes without planned times are scheduled first (on the server), then the category's draft is published.
+    const unplanned = scopes.filter(
+      (scope) => !scope.matches.some((match) => Boolean(match.plannedStartAt)) && scope.matches.some((match) => !isFinishedMatch(match)),
+    );
     let autoScheduled = 0;
-    let nextStart = getDefaultScheduleStart();
-
-    for (const scope of scopes) {
-      const scopeHasPlannedTimes = scope.matches.some((match) => Boolean(match.plannedStartAt));
-
-      if (!scopeHasPlannedTimes) {
-        const schedulableMatches = scope.matches.filter((match) => !isFinishedMatch(match));
-        if (schedulableMatches.length === 0) continue;
-        const scheduled = await scheduler.scheduleMatches(
-          tournamentId.value,
-          {
-            categoryId: category.id,
-            levelId: scope.levelId,
-            startTime: nextStart,
-            matchDurationMinutes: tournament.value?.settings?.matchDurationMinutes ?? 20,
-            bufferMinutes: 5,
-            concurrency: Math.max(1, activeCourtCount.value),
-            respectDependencies: false,
-          }
-        );
-        autoScheduled += scheduled.stats.scheduledCount;
-        const scopeEnd = scheduled.scheduled.reduce<Date | null>((latest, entry) => {
-          if (!latest || entry.estimatedEndTime > latest) return entry.estimatedEndTime;
-          return latest;
-        }, null);
-        if (scopeEnd) {
-          nextStart = new Date(scopeEnd.getTime() + 5 * 60_000);
-        }
-      }
-
-      const published = await timeScheduler.publish(
-        tournamentId.value,
-        [category.id],
-        getPublishedByUser(),
-        scope.levelId,
-        { force }
-      );
-      publishedCount += published.publishedCount;
+    let scheduleVersion: number | undefined;
+    if (unplanned.length > 0) {
+      const levelIds = unplanned.map((scope) => scope.levelId).filter((id): id is string => Boolean(id));
+      const generated = await scheduleStore.generateSchedule(tournamentId.value, {
+        categoryIds: [category.id],
+        ...(levelIds.length > 0 ? { levelIds } : {}),
+        startTime: getDefaultScheduleStart(),
+        matchDurationMinutes: tournament.value?.settings?.matchDurationMinutes ?? 20,
+        bufferMinutes: 5,
+      });
+      autoScheduled = generated.scheduledCount;
+      scheduleVersion = generated.scheduleVersion;
     }
 
+    const { publishedCount } = await scheduleStore.publishSchedule(tournamentId.value, [category.id], scheduleVersion);
     if (publishedCount === 0) {
       notificationStore.showToast('warning', 'No planned match times available to publish');
       return;
@@ -372,10 +338,14 @@ async function publishCategorySchedule(category: Category, force = false): Promi
     notificationStore.showToast('success', `${actionLabel} schedule (${publishedCount} matches)`);
   } catch (error) {
     logger.error('Failed to publish schedule:', error);
-    notificationStore.showToast('error', 'Failed to publish schedule');
+    notificationStore.showToast('error', error instanceof Error && error.message ? error.message : 'Failed to publish schedule');
   }
 }
 
+/**
+ * The API has no unpublish command: a published schedule is replaced by publishing a new draft, or cleared.
+ * Clearing here removes the planned times of the category's matches that have not started.
+ */
 async function unpublishCategorySchedule(category: Category): Promise<void> {
   const scopes = getCategoryMatchScopes(category.id);
   if (scopes.length === 0) {
@@ -384,22 +354,8 @@ async function unpublishCategorySchedule(category: Category): Promise<void> {
   }
 
   try {
-    let unpublishedCount = 0;
-    for (const scope of scopes) {
-      const unpublished = await timeScheduler.unpublish(
-        tournamentId.value,
-        [category.id],
-        scope.levelId
-      );
-      unpublishedCount += unpublished.unpublishedCount;
-    }
-
-    if (unpublishedCount === 0) {
-      notificationStore.showToast('warning', 'No published schedule entries found');
-      return;
-    }
-
-    notificationStore.showToast('success', `Unpublished schedule (${unpublishedCount} matches)`);
+    await scheduleStore.clearSchedule(tournamentId.value, category.id, true);
+    notificationStore.showToast('success', 'Cleared the published schedule for matches that have not started');
   } catch (error) {
     logger.error('Failed to unpublish schedule:', error);
     notificationStore.showToast('error', 'Failed to unpublish schedule');

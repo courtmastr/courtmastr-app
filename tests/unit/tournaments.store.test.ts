@@ -1,26 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Tournament } from '@/types';
+import { apiOk } from '../setup/mockApi';
 
-const mockDeps = vi.hoisted(() => {
-  const addDoc = vi.fn();
-  const collection = vi.fn();
-  const doc = vi.fn();
-  const serverTimestamp = vi.fn();
-  const timestampFromDate = vi.fn((date: Date) => ({ __timestamp: date.toISOString() }));
-  const updateDoc = vi.fn();
-  const logTournamentCreated = vi.fn();
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
+const runtime = vi.hoisted(() => ({ currentOrgId: 'org-1' as string | null }));
 
-  return {
-    addDoc,
-    collection,
-    doc,
-    serverTimestamp,
-    timestampFromDate,
-    updateDoc,
-    logTournamentCreated,
-  };
-});
+vi.mock('@/services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api')>()),
+  api,
+}));
 
 vi.mock('@/composables/useMatchScheduler', () => ({
   useMatchScheduler: () => ({}),
@@ -32,50 +21,17 @@ vi.mock('@/composables/useBracketGenerator', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    currentUser: { id: 'user-1', role: 'admin' },
+    currentUser: { id: 'user-1', role: 'admin', activeOrgId: null },
+    orgMemberships: [],
+    isSuperAdmin: false,
+    canManageTournament: () => true,
   }),
 }));
 
-vi.mock('@/stores/audit', () => ({
-  useAuditStore: () => ({
-    logTournamentCreated: mockDeps.logTournamentCreated,
-    logTournamentDeleted: vi.fn(),
-    logTournamentStatusChanged: vi.fn(),
-    logCategoryCreated: vi.fn(),
-    logCategoryDeleted: vi.fn(),
-    logCategoryUpdated: vi.fn(),
-    logCourtCreated: vi.fn(),
-    logCourtUpdated: vi.fn(),
-    logCourtDeleted: vi.fn(),
-    logMatchUpdated: vi.fn(),
+vi.mock('@/stores/organizations', () => ({
+  useOrganizationsStore: () => ({
+    currentOrg: runtime.currentOrgId ? { id: runtime.currentOrgId } : null,
   }),
-}));
-
-vi.mock('@/services/firebase', () => ({
-  db: { __name: 'mock-db' },
-  functions: {},
-  collection: mockDeps.collection,
-  doc: mockDeps.doc,
-  getDoc: vi.fn(),
-  getDocs: vi.fn(),
-  addDoc: mockDeps.addDoc,
-  setDoc: vi.fn(),
-  updateDoc: mockDeps.updateDoc,
-  deleteDoc: vi.fn(),
-  writeBatch: vi.fn(),
-  query: vi.fn(),
-  where: vi.fn(),
-  orderBy: vi.fn(),
-  limit: vi.fn(),
-  onSnapshot: vi.fn(),
-  serverTimestamp: mockDeps.serverTimestamp,
-  increment: vi.fn(),
-  arrayUnion: vi.fn(),
-  arrayRemove: vi.fn(),
-  Timestamp: {
-    fromDate: mockDeps.timestampFromDate,
-  },
-  httpsCallable: vi.fn(),
 }));
 
 const getBasePayload = (): Omit<Tournament, 'id' | 'createdAt' | 'updatedAt'> => ({
@@ -100,122 +56,125 @@ const getBasePayload = (): Omit<Tournament, 'id' | 'createdAt' | 'updatedAt'> =>
   createdBy: 'user-1',
 });
 
+const apiTournament = (overrides: Record<string, unknown> = {}) => ({
+  id: 't-1',
+  orgId: 'org-1',
+  name: 'Spring Open',
+  sport: 'badminton',
+  format: 'single_elimination',
+  status: 'draft',
+  state: 'DRAFT',
+  startDate: '2026-03-15T09:00:00.000Z',
+  endDate: '2026-03-16T17:00:00.000Z',
+  settings: getBasePayload().settings,
+  createdBy: 'user-1',
+  createdAt: '2026-03-01T00:00:00.000Z',
+  updatedAt: '2026-03-02T00:00:00.000Z',
+  ...overrides,
+});
+
 describe('tournaments store - createTournament', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockDeps.collection.mockReset().mockReturnValue('tournaments-collection-ref');
-    mockDeps.doc.mockReset().mockReturnValue('tournament-doc-ref');
-    mockDeps.addDoc.mockReset().mockResolvedValue({ id: 't-1' });
-    mockDeps.serverTimestamp.mockReset().mockReturnValue('SERVER_TS');
-    mockDeps.timestampFromDate.mockClear();
-    mockDeps.updateDoc.mockReset().mockResolvedValue(undefined);
-    mockDeps.logTournamentCreated.mockReset().mockResolvedValue(undefined);
+    Object.values(api).forEach((fn) => fn.mockReset());
+    runtime.currentOrgId = 'org-1';
   });
 
-  it('defaults organizerIds to current user when creating tournament', async () => {
+  it('creates the tournament in the current org with an idempotency key and ISO dates', async () => {
+    api.POST.mockResolvedValueOnce(apiOk(apiTournament(), 201));
     const { useTournamentStore } = await import('@/stores/tournaments');
     const store = useTournamentStore();
 
-    await store.createTournament(getBasePayload());
+    const id = await store.createTournament({ ...getBasePayload(), organizerIds: ['someone-else'] });
 
-    expect(mockDeps.addDoc).toHaveBeenCalledWith(
-      'tournaments-collection-ref',
-      expect.objectContaining({
-        organizerIds: ['user-1'],
-        settings: expect.objectContaining({
-          rankingPresetDefault: 'courtmaster_default',
-          progressionModeDefault: 'carry_forward',
-        }),
-      })
-    );
-    expect(mockDeps.logTournamentCreated).toHaveBeenCalledWith(
-      't-1',
-      'Spring Open',
-      expect.objectContaining({
-        sport: 'badminton',
-      })
-    );
+    expect(id).toBe('t-1');
+    const [path, options] = api.POST.mock.calls[0] as [string, { body: Record<string, unknown>; params: { header: Record<string, string> } }];
+    expect(path).toBe('/tournaments');
+    expect(options.params.header['Idempotency-Key']).toBeTruthy();
+    expect(options.body).toMatchObject({
+      name: 'Spring Open',
+      orgId: 'org-1',
+      startDate: '2026-03-15T09:00:00.000Z',
+      settings: expect.objectContaining({ rankingPresetDefault: 'courtmaster_default' }),
+    });
+    // The creator becomes owner on the server; the client never sends organizerIds or createdBy.
+    expect(options.body).not.toHaveProperty('organizerIds');
+    expect(options.body).not.toHaveProperty('createdBy');
+    expect(store.tournaments.map((t) => t.id)).toEqual(['t-1']);
   });
 
-  it('preserves explicit organizerIds when provided', async () => {
+  it('refuses to create a tournament without an organization', async () => {
+    runtime.currentOrgId = null;
     const { useTournamentStore } = await import('@/stores/tournaments');
     const store = useTournamentStore();
-    const payload = {
-      ...getBasePayload(),
-      organizerIds: ['org-2'],
-    };
 
-    await store.createTournament(payload);
-
-    expect(mockDeps.addDoc).toHaveBeenCalledWith(
-      'tournaments-collection-ref',
-      expect.objectContaining({
-        organizerIds: ['org-2'],
-      })
-    );
+    await expect(store.createTournament(getBasePayload())).rejects.toThrow(/organization/i);
+    expect(api.POST).not.toHaveBeenCalled();
   });
 });
 
 describe('tournaments store - updateTournament', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockDeps.doc.mockReset().mockReturnValue('tournament-doc-ref');
-    mockDeps.serverTimestamp.mockReset().mockReturnValue('SERVER_TS');
-    mockDeps.timestampFromDate.mockClear();
-    mockDeps.updateDoc.mockReset().mockResolvedValue(undefined);
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  it('updates local tournament state after a successful save', async () => {
+  it('routes profile, settings and state changes to their resources', async () => {
     const { useTournamentStore } = await import('@/stores/tournaments');
     const store = useTournamentStore();
-    const existingTournament: Tournament = {
+    const existing: Tournament = {
       id: 't-1',
       ...getBasePayload(),
-      location: 'Original Location',
-      description: 'Original description',
+      state: 'DRAFT',
+      organizerIds: ['user-1'],
       createdAt: new Date('2026-03-01T00:00:00.000Z'),
       updatedAt: new Date('2026-03-02T00:00:00.000Z'),
     };
+    store.currentTournament = existing;
+    store.tournaments = [existing];
 
-    store.currentTournament = existingTournament;
-    store.tournaments = [existingTournament];
-
-    const nextStartDate = new Date('2026-04-01T09:00:00.000Z');
-    const nextEndDate = new Date('2026-04-02T17:00:00.000Z');
+    api.PATCH
+      .mockResolvedValueOnce(apiOk(apiTournament({ name: 'Updated', location: 'Hall B' })))
+      .mockResolvedValueOnce(apiOk({ ...getBasePayload().settings, matchDurationMinutes: 40 }));
+    api.POST.mockResolvedValueOnce(apiOk(apiTournament({
+      name: 'Updated',
+      location: 'Hall B',
+      state: 'REG_OPEN',
+      status: 'registration',
+      settings: { ...getBasePayload().settings, matchDurationMinutes: 40 },
+    })));
 
     await store.updateTournament('t-1', {
-      name: 'Updated Tournament Name',
-      description: 'Updated description',
-      location: 'Updated Location',
-      startDate: nextStartDate,
-      endDate: nextEndDate,
+      name: 'Updated',
+      location: 'Hall B',
+      settings: { ...getBasePayload().settings, matchDurationMinutes: 40 },
+      state: 'REG_OPEN',
+      status: 'registration',
     });
 
-    expect(mockDeps.updateDoc).toHaveBeenCalledWith(
-      'tournament-doc-ref',
-      expect.objectContaining({
-        name: 'Updated Tournament Name',
-        description: 'Updated description',
-        location: 'Updated Location',
-        startDate: { __timestamp: nextStartDate.toISOString() },
-        endDate: { __timestamp: nextEndDate.toISOString() },
-        updatedAt: 'SERVER_TS',
-      })
-    );
-    expect(store.currentTournament).toEqual(
-      expect.objectContaining({
-        name: 'Updated Tournament Name',
-        description: 'Updated description',
-        location: 'Updated Location',
-        startDate: nextStartDate,
-        endDate: nextEndDate,
-      })
-    );
-    expect(store.tournaments[0]).toEqual(
-      expect.objectContaining({
-        name: 'Updated Tournament Name',
-        location: 'Updated Location',
-      })
-    );
+    expect(api.PATCH.mock.calls[0][0]).toBe('/tournaments/{tournamentId}');
+    expect((api.PATCH.mock.calls[0][1] as { body: unknown }).body).toEqual({ name: 'Updated', location: 'Hall B' });
+    expect(api.PATCH.mock.calls[1][0]).toBe('/tournaments/{tournamentId}/settings');
+    expect(api.POST.mock.calls[0][0]).toBe('/tournaments/{tournamentId}/state-transitions');
+    expect((api.POST.mock.calls[0][1] as { body: unknown }).body).toEqual({ to: 'REG_OPEN', status: 'registration', unlock: false });
+
+    expect(store.currentTournament).toMatchObject({
+      name: 'Updated',
+      location: 'Hall B',
+      state: 'REG_OPEN',
+      organizerIds: ['user-1'],
+    });
+    expect(store.currentTournament?.settings.matchDurationMinutes).toBe(40);
+  });
+
+  it('marks a backward state change as an unlock', async () => {
+    const { useTournamentStore } = await import('@/stores/tournaments');
+    const store = useTournamentStore();
+    store.currentTournament = { id: 't-1', ...getBasePayload(), state: 'BRACKET_LOCKED', createdAt: new Date(), updatedAt: new Date() };
+    api.POST.mockResolvedValueOnce(apiOk(apiTournament({ state: 'BRACKET_GENERATED' })));
+
+    await store.updateTournament('t-1', { state: 'BRACKET_GENERATED' });
+
+    expect((api.POST.mock.calls[0][1] as { body: { unlock: boolean } }).body.unlock).toBe(true);
   });
 });

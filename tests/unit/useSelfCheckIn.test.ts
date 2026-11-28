@@ -1,107 +1,110 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { apiOk } from '../setup/mockApi';
 
-const {
-  searchCallableMock,
-  submitCallableMock,
-  httpsCallableMock,
-} = vi.hoisted(() => {
-  const searchMock = vi.fn();
-  const submitMock = vi.fn();
-  const callableMock = vi.fn((_functions, name: string) => {
-    if (name === 'searchSelfCheckInCandidates') return searchMock;
-    if (name === 'submitSelfCheckIn') return submitMock;
-    throw new Error(`Unexpected callable: ${name}`);
-  });
+const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
 
-  return {
-    searchCallableMock: searchMock,
-    submitCallableMock: submitMock,
-    httpsCallableMock: callableMock,
-  };
-});
-
-vi.mock('@/services/firebase', () => ({
-  functions: {},
-  httpsCallable: httpsCallableMock,
+vi.mock('@/services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/api')>()),
+  api,
 }));
 
 import { useSelfCheckIn } from '@/features/checkin/composables/useSelfCheckIn';
+import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 
 describe('useSelfCheckIn', () => {
   beforeEach(() => {
-    searchCallableMock.mockReset();
-    submitCallableMock.mockReset();
-    httpsCallableMock.mockClear();
+    setActivePinia(createPinia());
+    sessionStorage.clear();
+    Object.values(api).forEach((fn) => fn.mockReset());
   });
 
-  it('loads candidates from search callable', async () => {
-    searchCallableMock.mockResolvedValueOnce({
-      data: {
-        candidates: [
-          {
-            registrationId: 'reg-1',
-            categoryId: 'cat-1',
-            categoryName: 'Mixed Doubles',
-            displayName: 'Aanya / Tejas',
-            partnerName: 'Tejas',
-            playerId: 'p1',
-            partnerPlayerId: 'p2',
-            status: 'approved',
-          },
-        ],
-      },
-    });
+  it('maps kiosk candidates to participant keys (no player ids reach the kiosk)', async () => {
+    api.GET.mockResolvedValueOnce(apiOk({
+      items: [
+        {
+          registrationId: 'reg-1',
+          categoryName: 'Mixed Doubles',
+          displayName: 'Aanya S. / Tejas K.',
+          participants: [
+            { participantKey: 'player', displayName: 'Aanya S.', present: false },
+            { participantKey: 'partner', displayName: 'Tejas K.', present: false },
+          ],
+          checkedIn: false,
+        },
+      ],
+      nextCursor: null,
+    }));
 
     const vm = useSelfCheckIn('t-1');
     await vm.search('aa');
 
-    expect(searchCallableMock).toHaveBeenCalledWith({ tournamentId: 't-1', query: 'aa' });
-    expect(vm.candidates.value).toHaveLength(1);
-    expect(vm.candidates.value[0].registrationId).toBe('reg-1');
+    expect(api.GET).toHaveBeenCalledWith('/tournaments/{tournamentId}/kiosk/check-in-candidates', expect.objectContaining({
+      params: { path: { tournamentId: 't-1' }, query: { q: 'aa' } },
+    }));
+    expect(vm.candidates.value).toEqual([
+      expect.objectContaining({
+        registrationId: 'reg-1',
+        partnerName: 'Tejas K.',
+        playerId: 'player',
+        partnerPlayerId: 'partner',
+        status: 'approved',
+      }),
+    ]);
   });
 
   it('clears candidates when query has fewer than 2 chars', async () => {
     const vm = useSelfCheckIn('t-1');
     vm.candidates.value = [{
       registrationId: 'reg-1',
-      categoryId: 'cat-1',
+      categoryId: '',
       categoryName: 'Mixed Doubles',
       displayName: 'Aanya / Tejas',
       partnerName: 'Tejas',
-      playerId: 'p1',
-      partnerPlayerId: 'p2',
+      playerId: 'player',
+      partnerPlayerId: 'partner',
       status: 'approved',
     }];
 
     await vm.search('a');
 
     expect(vm.candidates.value).toEqual([]);
-    expect(searchCallableMock).not.toHaveBeenCalled();
+    expect(api.GET).not.toHaveBeenCalled();
   });
 
-  it('submits check-in payload and stores result', async () => {
-    submitCallableMock.mockResolvedValueOnce({
-      data: {
-        registrationId: 'reg-1',
-        status: 'checked_in',
-        waitingForPartner: false,
-        requiredParticipantIds: ['p1', 'p2'],
-        presentParticipantIds: ['p1', 'p2'],
-      },
+  it('submits participant keys with the kiosk session token and maps the result', async () => {
+    useVolunteerAccessStore().setSession({
+      tournamentId: 't-1',
+      role: 'checkin',
+      sessionToken: 'kiosk-token',
+      pinRevision: 1,
+      expiresAtMs: Date.now() + 60_000,
+      mode: 'kiosk',
     });
+    api.POST.mockResolvedValueOnce(apiOk({
+      registrationId: 'reg-1',
+      checkedIn: false,
+      dateKey: '2026-11-26',
+      participants: [
+        { participantKey: 'player', present: true },
+        { participantKey: 'partner', present: false },
+      ],
+    }));
 
     const vm = useSelfCheckIn('t-1');
-    const result = await vm.submit({
-      registrationId: 'reg-1',
-      participantIds: ['p1', 'p2'],
-    });
+    const result = await vm.submit({ registrationId: 'reg-1', participantIds: ['player'] });
 
-    expect(submitCallableMock).toHaveBeenCalledWith({
-      tournamentId: 't-1',
+    const [path, options] = api.POST.mock.calls[0] as [string, { body: unknown; headers: Record<string, string> }];
+    expect(path).toBe('/tournaments/{tournamentId}/kiosk/self-check-ins');
+    expect(options.body).toEqual({ registrationId: 'reg-1', participants: ['player'] });
+    expect(options.headers).toEqual({ Authorization: 'Bearer kiosk-token' });
+    expect(result).toEqual({
       registrationId: 'reg-1',
-      participantIds: ['p1', 'p2'],
+      status: 'approved',
+      waitingForPartner: true,
+      requiredParticipantIds: ['player', 'partner'],
+      presentParticipantIds: ['player'],
     });
-    expect(result.status).toBe('checked_in');
     expect(vm.lastResult.value?.registrationId).toBe('reg-1');
   });
 });

@@ -1,0 +1,6 @@
+{
+  "_source": "Item types that invoke each stream consumer: PROJECTED_TYPES (services/projector/src/projector.ts), BROADCAST_TYPES (services/realtime/src/broadcaster.ts) and PUSH_TYPES (services/realtime/src/push.ts). tests/unit/infra-aws-schema.test.ts fails when they differ.",
+  "projector": ["Announcement", "Category", "Court", "Level", "MatchState", "Org", "Registration", "TbdEntry", "Tournament", "TournamentPlayer"],
+  "broadcaster": ["Court", "MatchState"],
+  "push": ["Category", "Device", "MatchState", "Notification"]
+}

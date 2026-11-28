@@ -219,7 +219,7 @@ npx playwright show-report
 ## Known Limitations
 
 1. **Firebase Emulators Required**: Tests need emulators running for auth and database
-2. **Timing**: Some tests use `waitForTimeout()` which may need adjustment based on actual performance
+2. **Timing**: Specs use web-first assertions and event waits only; fixed sleeps are banned (TO-08, `tests/unit/e2e-no-sleeps.test.ts`)
 3. **Selectors**: Based on Vuetify component classes - may need updates if UI changes
 4. **Data Cleanup**: Tests don't clean up created tournaments (could be added)
 

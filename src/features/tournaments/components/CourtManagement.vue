@@ -2,12 +2,9 @@
 import { ref, computed } from 'vue';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
-import { useActivityStore } from '@/stores/activities';
-import { useMatchStore } from '@/stores/matches';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useDialogManager } from '@/composables/useDialogManager';
 import type { Court, CourtStatus } from '@/types';
-import { logger } from '@/utils/logger';
+import { courtStatusLabel } from '@/constants/statusLabels';
 
 const props = defineProps<{
   tournamentId: string;
@@ -15,9 +12,6 @@ const props = defineProps<{
 
 const tournamentStore = useTournamentStore();
 const notificationStore = useNotificationStore();
-const activityStore = useActivityStore();
-const matchStore = useMatchStore();
-const { getParticipantName } = useParticipantResolver();
 
 const courts = computed(() => tournamentStore.courts);
 
@@ -117,28 +111,7 @@ async function toggleCourtStatus(court: Court) {
       // Setting to maintenance - use special function that reassigns matches
       const result = await tournamentStore.setCourtMaintenance(props.tournamentId, court.id);
 
-      // Log maintenance activity (non-blocking - don't fail if logging fails)
-      activityStore.logCourtMaintenance(props.tournamentId, court.id, court.name)
-        .catch((err) => logger.warn('Activity logging failed:', err));
-
-      // Log any reassigned matches (non-blocking)
-      for (const reassigned of result.reassignedMatches) {
-        const match = matchStore.matches.find((m) => m.id === reassigned.matchId);
-        if (match) {
-          const p1Name = getParticipantName(match.participant1Id);
-          const p2Name = getParticipantName(match.participant2Id);
-          activityStore.logMatchReassigned(
-            props.tournamentId,
-            match.id,
-            p1Name,
-            p2Name,
-            court.name,
-            reassigned.newCourtName,
-            'Court under maintenance'
-          ).catch((err) => logger.warn('Activity logging failed:', err));
-        }
-      }
-
+      // The server records the maintenance and any reassignment in the activity feed.
       if (result.reassignedMatches.length > 0) {
         notificationStore.showToast(
           'success',
@@ -150,9 +123,6 @@ async function toggleCourtStatus(court: Court) {
     } else {
       // Restoring from maintenance to available
       await tournamentStore.restoreCourtFromMaintenance(props.tournamentId, court.id);
-      // Log activity (non-blocking)
-      activityStore.logCourtAvailable(props.tournamentId, court.id, court.name)
-        .catch((err) => logger.warn('Activity logging failed:', err));
       notificationStore.showToast('success', `${court.name} is now available`);
     }
   } catch (error) {
@@ -249,7 +219,7 @@ function getStatusColor(status: CourtStatus): string {
                 :color="getStatusColor(court.status)"
                 size="x-small"
               >
-                {{ court.status }}
+                {{ courtStatusLabel(court.status) }}
               </v-chip>
             </v-card-subtitle>
           </v-card-item>

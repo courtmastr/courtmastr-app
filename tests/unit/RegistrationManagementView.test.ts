@@ -322,13 +322,13 @@ describe('RegistrationManagementView', () => {
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Registration added');
   });
 
-  it('routes approve action through registration store with actor id', async () => {
+  it('routes approve action through registration store (the server records the actor)', async () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as RegistrationManagementVm;
 
     await vm.approveRegistration('reg-7');
 
-    expect(mockDeps.approveRegistration).toHaveBeenCalledWith('t1', 'reg-7', 'admin-1');
+    expect(mockDeps.approveRegistration).toHaveBeenCalledWith('t1', 'reg-7');
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Registration approved');
   });
 });

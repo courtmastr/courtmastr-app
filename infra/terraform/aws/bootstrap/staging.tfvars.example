@@ -1,0 +1,4 @@
+# Copy to staging.tfvars (git-ignored): terraform apply -var-file=staging.tfvars
+aws_account_id = "REPLACE_WITH_THE_STAGING_ACCOUNT_ID"
+environment    = "staging"
+# github_repository = "courtmastr/courtmastr-app"

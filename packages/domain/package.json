@@ -1,0 +1,14 @@
+{
+  "name": "@courtmastr/domain",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure CourtMastr business rules (scoring, standings, pools, scheduling, check-in day keys). No Firebase, Vue, Pinia or AWS imports and no I/O; runs in the browser and in Lambda.",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ]
+}

@@ -4,6 +4,18 @@
     { "path": "./tsconfig.app.json" },
     { "path": "./tsconfig.node.json" },
     { "path": "./tsconfig.vitest.json" },
-    { "path": "./functions" }
+    { "path": "./functions" },
+    { "path": "./packages/api-types" },
+    { "path": "./packages/api-schema" },
+    { "path": "./packages/api-client" },
+    { "path": "./packages/domain" },
+    { "path": "./packages/domain/tsconfig.test.json" },
+    { "path": "./packages/ddb-local-fake" },
+    { "path": "./services/api" },
+    { "path": "./services/cognito-triggers" },
+    { "path": "./services/projector" },
+    { "path": "./services/migrate" },
+    { "path": "./services/realtime" },
+    { "path": "./apps/mobile" }
   ]
 }

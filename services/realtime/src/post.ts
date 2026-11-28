@@ -1,0 +1,69 @@
+// PostToConnection behind an interface: API Gateway's Management API in AWS, the dev runner's WebSocket server
+// locally, a recorder in tests. A connection that no longer exists throws GoneConnection (HTTP 410 GoneException).
+import { ApiGatewayManagementApiClient, DeleteConnectionCommand, PostToConnectionCommand } from '@aws-sdk/client-apigatewaymanagementapi';
+
+export class GoneConnection extends Error {
+  constructor(readonly connectionId: string) {
+    super(`Connection ${connectionId} is gone`);
+    this.name = 'GoneConnection';
+  }
+}
+
+export interface PostToConnection {
+  post(connectionId: string, data: string): Promise<void>;
+  /** Closes the connection server-side (token expiry, 4401). */
+  close(connectionId: string, code: number, reason: string): Promise<void>;
+}
+
+/** The Management API surface the poster needs (the real client, or a stub). */
+export interface ManagementApiSender {
+  send(command: PostToConnectionCommand | DeleteConnectionCommand): Promise<unknown>;
+}
+
+const isGone = (err: unknown): boolean => {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } } | null;
+  return e?.name === 'GoneException' || e?.$metadata?.httpStatusCode === 410;
+};
+
+export class ApiGatewayPoster implements PostToConnection {
+  private readonly client: ManagementApiSender;
+
+  /** @param endpoint `https://{api-id}.execute-api.{region}.amazonaws.com/{stage}` */
+  constructor(endpoint: string, client?: ManagementApiSender) {
+    this.client = client ?? (new ApiGatewayManagementApiClient({ endpoint }) as unknown as ManagementApiSender);
+  }
+
+  async post(connectionId: string, data: string): Promise<void> {
+    try {
+      await this.client.send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: new TextEncoder().encode(data) }));
+    } catch (err) {
+      if (isGone(err)) throw new GoneConnection(connectionId);
+      throw err;
+    }
+  }
+
+  /** API Gateway has no close code on DeleteConnection; clients see 1006 and reconnect with a fresh token. */
+  async close(connectionId: string): Promise<void> {
+    try {
+      await this.client.send(new DeleteConnectionCommand({ ConnectionId: connectionId }));
+    } catch (err) {
+      if (!isGone(err)) throw err;
+    }
+  }
+}
+
+/** Test double: records every message; listed ids are gone. */
+export class RecordingPoster implements PostToConnection {
+  readonly sent: { connectionId: string; message: Record<string, unknown> }[] = [];
+  readonly closed: { connectionId: string; code: number }[] = [];
+  readonly gone = new Set<string>();
+
+  async post(connectionId: string, data: string): Promise<void> {
+    if (this.gone.has(connectionId)) throw new GoneConnection(connectionId);
+    this.sent.push({ connectionId, message: JSON.parse(data) as Record<string, unknown> });
+  }
+
+  async close(connectionId: string, code: number): Promise<void> {
+    this.closed.push({ connectionId, code });
+  }
+}

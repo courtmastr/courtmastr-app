@@ -7,9 +7,9 @@ import {
   suggestBracketFormat,
   quickPickSizes,
   nearestBracketSize,
-} from '@/composables/usePoolElimination';
-import { useTournamentStore } from '@/stores/tournaments';
+} from '@courtmastr/domain';
 import { useNotificationStore } from '@/stores/notifications';
+import { useBracketStore } from '@/stores/brackets';
 import type { QualifierCutMode } from '@/types';
 
 // ---------------------------------------------------------------------------
@@ -31,7 +31,7 @@ const emit = defineEmits<{
 // Store / composable instances
 // ---------------------------------------------------------------------------
 const poolLeveling = usePoolLeveling();
-const tournamentStore = useTournamentStore();
+const bracketStore = useBracketStore();
 const notificationStore = useNotificationStore();
 
 // ---------------------------------------------------------------------------
@@ -110,7 +110,7 @@ async function generate() {
   if (!canGenerate.value || !preview.value) return;
   isGenerating.value = true;
   try {
-    await tournamentStore.generatePoolEliminationBracket(
+    await bracketStore.generatePoolEliminationBracket(
       props.tournamentId,
       props.categoryId,
       {
@@ -207,6 +207,7 @@ async function generate() {
         <div class="d-flex align-center gap-2 mb-2">
           <v-btn
             icon="mdi-minus"
+            aria-label="Decrease count"
             size="small"
             variant="tonal"
             @click="adjustCount(-1)"
@@ -219,6 +220,7 @@ async function generate() {
           </div>
           <v-btn
             icon="mdi-plus"
+            aria-label="Increase count"
             size="small"
             variant="tonal"
             @click="adjustCount(1)"

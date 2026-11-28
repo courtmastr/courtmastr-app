@@ -33,7 +33,7 @@ import {
   type Functions,
 } from 'firebase/functions';
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { ClientFirestoreStorage } from '../../src/services/brackets-storage';
+import { ClientFirestoreStorage } from './brackets-storage';
 import {
   createCategories,
   createCourts,

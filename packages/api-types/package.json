@@ -1,0 +1,14 @@
+{
+  "name": "@courtmastr/api-types",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript types generated from api/openapi.yaml by openapi-typescript. Do not edit src/*.gen.ts by hand; run npm run api:gen.",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ]
+}

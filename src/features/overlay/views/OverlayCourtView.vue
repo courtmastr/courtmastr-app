@@ -1,26 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
-import { useMatchStore } from '@/stores/matches';
-import { useTournamentStore } from '@/stores/tournaments';
-import { useRegistrationStore } from '@/stores/registrations';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
+import { gamesWon as gamesWonOf, toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { GameScore, Match } from '@/types';
 import '../overlay.css';
 
 type TileState = 'live' | 'ready' | 'idle';
 
 const route = useRoute();
-const matchStore = useMatchStore();
-const tournamentStore = useTournamentStore();
-const registrationStore = useRegistrationStore();
-const { getParticipantName } = useParticipantResolver();
+// The court board read model (5 s) carries the court's current and next match.
+const { store: publicStore } = usePublicTournament(
+  () => String(route.params.tournamentId ?? ''),
+  ['courts'],
+);
 
-const tournamentId = computed(() => route.params.tournamentId as string);
 const courtId = computed(() => route.params.courtId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
+const tournament = computed(() => publicStore.tournamentModel);
 const tournamentName = computed(() => tournament.value?.name?.trim() || 'Tournament');
 const tournamentInitials = computed(() => (
   tournamentName.value
@@ -40,22 +38,23 @@ usePublicPageMetadata({
 });
 
 const court = computed(() =>
-  tournamentStore.courts.find((item) => item.id === courtId.value) ?? null
+  publicStore.courts.find((item) => item.id === courtId.value) ?? null
 );
 
 const courtName = computed(() => court.value?.name ?? 'Court');
 
-const liveMatch = computed<Match | null>(() =>
-  matchStore.matches.find(
-    (match) => match.courtId === courtId.value && match.status === 'in_progress'
-  ) ?? null
-);
+const liveMatch = computed<Match | null>(() => {
+  const current = court.value?.currentMatch;
+  return current && current.status === 'in_progress'
+    ? toDisplayMatch(current, publicStore.tournamentId ?? '')
+    : null;
+});
 
-const readyMatch = computed<Match | null>(() =>
-  matchStore.matches.find(
-    (match) => match.courtId === courtId.value && match.status === 'ready'
-  ) ?? null
-);
+const readyMatch = computed<Match | null>(() => {
+  const current = court.value?.currentMatch;
+  const next = current && current.status !== 'in_progress' ? current : court.value?.nextMatch;
+  return next ? toDisplayMatch(next, publicStore.tournamentId ?? '') : null;
+});
 
 const tileState = computed<TileState>(() => {
   if (liveMatch.value) return 'live';
@@ -68,16 +67,14 @@ const displayMatch = computed<Match | null>(() => liveMatch.value ?? readyMatch.
 const categoryName = computed(() => {
   const match = displayMatch.value;
   if (!match) return '';
-  return tournamentStore.categories.find((category) => category.id === match.categoryId)?.name ?? 'Match';
+  return match.categoryName
+    ?? publicStore.categories.find((category) => category.id === match.categoryId)?.name
+    ?? 'Match';
 });
 
-const participant1Name = computed(() =>
-  getParticipantName(displayMatch.value?.participant1Id)
-);
+const participant1Name = computed(() => displayMatch.value?.participant1Name ?? 'TBD');
 
-const participant2Name = computed(() =>
-  getParticipantName(displayMatch.value?.participant2Id)
-);
+const participant2Name = computed(() => displayMatch.value?.participant2Name ?? 'TBD');
 
 // Convert "Matthew Parker / Thomas S." → "MP / TS"
 const toInitials = (name: string): string => {
@@ -112,35 +109,16 @@ const gamesWon = computed(() => {
     return { participant1Games: 0, participant2Games: 0 };
   }
 
-  let participant1Games = 0;
-  let participant2Games = 0;
-
-  for (const game of match.scores) {
-    if (!game.isComplete) continue;
-    if (game.winnerId === match.participant1Id) {
-      participant1Games++;
-    } else if (game.winnerId === match.participant2Id) {
-      participant2Games++;
-    }
-  }
-
-  return { participant1Games, participant2Games };
+  const won = gamesWonOf(match);
+  return { participant1Games: won.p1, participant2Games: won.p2 };
 });
 
-onMounted(async () => {
+onMounted(() => {
   document.documentElement.classList.add('overlay-page');
-  await tournamentStore.fetchTournament(tournamentId.value);
-  tournamentStore.subscribeTournament(tournamentId.value);
-  matchStore.subscribeAllMatches(tournamentId.value);
-  registrationStore.subscribeRegistrations(tournamentId.value);
-  registrationStore.subscribePlayers(tournamentId.value);
 });
 
 onUnmounted(() => {
   document.documentElement.classList.remove('overlay-page');
-  tournamentStore.unsubscribeAll();
-  matchStore.unsubscribeAll();
-  registrationStore.unsubscribeAll();
 });
 </script>
 

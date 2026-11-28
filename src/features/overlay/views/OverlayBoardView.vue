@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { useMatchStore } from '@/stores/matches';
-import { useTournamentStore } from '@/stores/tournaments';
-import { useRegistrationStore } from '@/stores/registrations';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
-import { useAnnouncements } from '@/composables/useAnnouncements';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
+import { gamesWonBy, toDisplayCourt, toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { Court, GameScore, Match } from '@/types';
 import '../overlay.css';
 
@@ -23,20 +20,21 @@ const COURTS_PER_PAGE = 4;
 const CAROUSEL_INTERVAL_MS = 9000;
 
 const route = useRoute();
-const matchStore = useMatchStore();
-const tournamentStore = useTournamentStore();
-const registrationStore = useRegistrationStore();
-const { getParticipantName } = useParticipantResolver();
-const { activeAnnouncements, subscribeAnnouncements } = useAnnouncements();
+// The court board, live list, schedule and announcements read models replace the staff subscriptions.
+const { store: publicStore } = usePublicTournament(
+  () => String(route.params.tournamentId ?? ''),
+  ['courts', 'live', 'schedule', 'announcements'],
+);
+const activeAnnouncements = computed(() => publicStore.activeAnnouncements);
 
-const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
+const tournament = computed(() => publicStore.tournamentModel);
 const tournamentName = computed(() =>
-  tournamentStore.currentTournament?.name?.trim() || 'TOURNAMENT BOARD'
+  tournament.value?.name?.trim() || 'TOURNAMENT BOARD'
 );
 const { normalizedSponsors, tournamentLogoUrl } = useTournamentBranding(tournament);
 
-const courts = computed(() => tournamentStore.courts);
+const displayId = computed(() => publicStore.tournamentId ?? '');
+const courts = computed<Court[]>(() => publicStore.courts.map((c) => toDisplayCourt(c, displayId.value)));
 const carouselPage = ref(0);
 let carouselInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -62,15 +60,18 @@ const visibleCourts = computed(() => {
   return courts.value.slice(start, start + COURTS_PER_PAGE);
 });
 
-const getLiveMatchOnCourt = (courtId: string): Match | null =>
-  matchStore.matches.find(
-    (match) => match.courtId === courtId && match.status === 'in_progress'
-  ) ?? null;
+const boardCourtOf = (courtId: string) => publicStore.courts.find((c) => c.id === courtId);
 
-const getReadyMatchOnCourt = (courtId: string): Match | null =>
-  matchStore.matches.find(
-    (match) => match.courtId === courtId && match.status === 'ready'
-  ) ?? null;
+const getLiveMatchOnCourt = (courtId: string): Match | null => {
+  const current = boardCourtOf(courtId)?.currentMatch;
+  return current && current.status === 'in_progress' ? toDisplayMatch(current, displayId.value) : null;
+};
+
+const getReadyMatchOnCourt = (courtId: string): Match | null => {
+  const board = boardCourtOf(courtId);
+  const next = board?.currentMatch && board.currentMatch.status !== 'in_progress' ? board.currentMatch : board?.nextMatch;
+  return next ? toDisplayMatch(next, displayId.value) : null;
+};
 
 const courtCards = computed<CourtBoardCard[]>(() =>
   visibleCourts.value.map((court) => {
@@ -88,7 +89,9 @@ const courtCards = computed<CourtBoardCard[]>(() =>
 
 const getCategoryName = (match: Match | null): string => {
   if (!match) return '';
-  return tournamentStore.categories.find((category) => category.id === match.categoryId)?.name ?? 'Match';
+  return match.categoryName
+    ?? publicStore.categories.find((category) => category.id === match.categoryId)?.name
+    ?? 'Match';
 };
 
 const getCourtLabel = (courtId: string | undefined): string => {
@@ -108,17 +111,12 @@ const getCurrentGame = (match: Match): GameScore => {
   return match.scores[match.scores.length - 1];
 };
 
-const getGamesWon = (match: Match, participantId: string | undefined): number => {
-  if (!participantId) return 0;
-  return match.scores.reduce((count, game) => {
-    if (!game.isComplete) return count;
-    return game.winnerId === participantId ? count + 1 : count;
-  }, 0);
-};
+const getGamesWon = (match: Match, side: 1 | 2): number => gamesWonBy(match, side);
 
 const upNextMatches = computed<Match[]>(() =>
-  matchStore.matches
-    .filter((match) => match.status === 'ready' || match.status === 'scheduled')
+  publicStore.knownMatches
+    .map((m) => toDisplayMatch(m, displayId.value))
+    .filter((match) => match.status === 'scheduled')
     .sort((a, b) => {
       const aTime = a.plannedStartAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
       const bTime = b.plannedStartAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
@@ -176,22 +174,13 @@ watch(
   { deep: true, immediate: true }
 );
 
-onMounted(async () => {
+onMounted(() => {
   document.documentElement.classList.add('overlay-page');
-  await tournamentStore.fetchTournament(tournamentId.value);
-  tournamentStore.subscribeTournament(tournamentId.value);
-  matchStore.subscribeAllMatches(tournamentId.value);
-  registrationStore.subscribeRegistrations(tournamentId.value);
-  registrationStore.subscribePlayers(tournamentId.value);
-  subscribeAnnouncements(tournamentId.value);
 });
 
 onUnmounted(() => {
   document.documentElement.classList.remove('overlay-page');
   stopCarousel();
-  tournamentStore.unsubscribeAll();
-  matchStore.unsubscribeAll();
-  registrationStore.unsubscribeAll();
 });
 </script>
 
@@ -237,16 +226,16 @@ onUnmounted(() => {
             <div class="court-card-body">
               <template v-if="card.liveMatch">
                 <div class="match-row">
-                  <span class="player-name">{{ getParticipantName(card.liveMatch.participant1Id) }}</span>
+                  <span class="player-name">{{ (card.liveMatch.participant1Name ?? 'TBD') }}</span>
                   <div class="score-group">
-                    <span class="games-score">{{ getGamesWon(card.liveMatch, card.liveMatch.participant1Id) }}</span>
+                    <span class="games-score">{{ getGamesWon(card.liveMatch, 1) }}</span>
                     <span class="current-score">{{ getCurrentGame(card.liveMatch).score1 }}</span>
                   </div>
                 </div>
                 <div class="match-row">
-                  <span class="player-name">{{ getParticipantName(card.liveMatch.participant2Id) }}</span>
+                  <span class="player-name">{{ (card.liveMatch.participant2Name ?? 'TBD') }}</span>
                   <div class="score-group">
-                    <span class="games-score">{{ getGamesWon(card.liveMatch, card.liveMatch.participant2Id) }}</span>
+                    <span class="games-score">{{ getGamesWon(card.liveMatch, 2) }}</span>
                     <span class="current-score">{{ getCurrentGame(card.liveMatch).score2 }}</span>
                   </div>
                 </div>
@@ -254,14 +243,14 @@ onUnmounted(() => {
 
               <template v-else-if="card.readyMatch">
                 <div class="match-row">
-                  <span class="player-name">{{ getParticipantName(card.readyMatch.participant1Id) }}</span>
+                  <span class="player-name">{{ (card.readyMatch.participant1Name ?? 'TBD') }}</span>
                   <div class="score-group">
                     <span class="games-score">0</span>
                     <span class="current-score">0</span>
                   </div>
                 </div>
                 <div class="match-row">
-                  <span class="player-name">{{ getParticipantName(card.readyMatch.participant2Id) }}</span>
+                  <span class="player-name">{{ (card.readyMatch.participant2Name ?? 'TBD') }}</span>
                   <div class="score-group">
                     <span class="games-score">0</span>
                     <span class="current-score">0</span>
@@ -311,9 +300,9 @@ onUnmounted(() => {
                 {{ getCourtLabel(match.courtId) }}: {{ getCategoryName(match) }}
               </div>
               <div class="up-next-players">
-                {{ getParticipantName(match.participant1Id) }}
+                {{ (match.participant1Name ?? 'TBD') }}
                 <span class="up-next-vs">vs</span>
-                {{ getParticipantName(match.participant2Id) }}
+                {{ (match.participant2Name ?? 'TBD') }}
               </div>
             </div>
             <div

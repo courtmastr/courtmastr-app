@@ -29,9 +29,10 @@ test.describe('P0 - Tournament Settings', () => {
      const locInput = page.getByTestId('tournament-location').locator('input');
      await locInput.fill(newLocation);
 
-     await page.getByRole('button', { name: /save changes/i }).click();
+     // Settings save per section (Save Basic Information, Save Scheduling, ...); there is no single Save Changes.
+     await page.getByRole('button', { name: /save basic information/i }).click();
 
-     await expect(page.getByText(/saved|success/i).first()).toBeVisible();
+     await expect(page.getByText('Basic information saved').first()).toBeVisible();
      await expect(nameInput).toHaveValue(newName);
      await expect(descInput).toHaveValue(newDescription);
      await expect(locInput).toHaveValue(newLocation);

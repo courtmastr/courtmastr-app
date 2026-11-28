@@ -1,0 +1,4 @@
+# Copy to prod.tfvars (git-ignored): terraform apply -var-file=prod.tfvars
+aws_account_id = "REPLACE_WITH_THE_PROD_ACCOUNT_ID"
+environment    = "prod"
+# github_repository = "courtmastr/courtmastr-app"

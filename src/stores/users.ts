@@ -1,17 +1,8 @@
+// Users Store — platform user directory for platform admins (GET/PATCH /users, PUT /users/{id}/platform-role).
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import {
-  db,
-  collection,
-  doc,
-  getDocs,
-  onSnapshot,
-  orderBy,
-  query,
-  setDoc,
-  serverTimestamp,
-  Timestamp,
-} from '@/services/firebase';
+import { api, call, collectPages, newIdempotencyKey } from '@/services/api';
+import { mapApiUser } from '@/stores/auth';
 import type { User, UserRole } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -20,27 +11,22 @@ export const useUserStore = defineStore('users', () => {
   const loading = ref(false);
   const error = ref<string | null>(null);
 
-  let usersUnsubscribe: (() => void) | null = null;
-
-  function convertUserData(id: string, data: Record<string, unknown>): User {
-    return {
-      id,
-      email: (data.email as string) || '',
-      displayName: (data.displayName as string) || 'User',
-      role: (data.role as UserRole) || 'viewer',
-      createdAt: data.createdAt instanceof Timestamp ? data.createdAt.toDate() : new Date(),
-      updatedAt: data.updatedAt instanceof Timestamp ? data.updatedAt.toDate() : new Date(),
-    };
-  }
+  const replaceUser = (next: User): void => {
+    const index = users.value.findIndex((u) => u.id === next.id);
+    if (index === -1) users.value = [next, ...users.value];
+    else users.value.splice(index, 1, next);
+  };
 
   async function fetchUsers(): Promise<void> {
     loading.value = true;
     error.value = null;
-
     try {
-      const usersQuery = query(collection(db, 'users'), orderBy('createdAt', 'desc'));
-      const snapshot = await getDocs(usersQuery);
-      users.value = snapshot.docs.map((userDoc) => convertUserData(userDoc.id, userDoc.data()));
+      const items = await collectPages((cursor) =>
+        call(api.GET('/users', { params: { query: { cursor, limit: 100 } } }), { toast: 'Failed to load users' }),
+      );
+      users.value = items
+        .map((u) => mapApiUser(u))
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     } catch (err) {
       logger.error('Error fetching users:', err);
       error.value = 'Failed to fetch users';
@@ -49,74 +35,42 @@ export const useUserStore = defineStore('users', () => {
     }
   }
 
+  /** Lists are REST with refetch on navigation (ADR-001 4.5); kept for the views that "subscribe". */
   function subscribeUsers(): void {
-    if (usersUnsubscribe) usersUnsubscribe();
-
-    const usersQuery = query(collection(db, 'users'), orderBy('createdAt', 'desc'));
-    usersUnsubscribe = onSnapshot(
-      usersQuery,
-      (snapshot) => {
-        users.value = snapshot.docs.map((userDoc) => convertUserData(userDoc.id, userDoc.data()));
-      },
-      (err) => {
-        logger.error('Error subscribing to users:', err);
-        error.value = 'Lost connection to users';
-      }
-    );
+    void fetchUsers();
   }
 
+  /** Platform role (Cognito group). Platform admins only; the server audits it. */
   async function updateUserRole(userId: string, newRole: UserRole): Promise<void> {
-    await setDoc(
-      doc(db, 'users', userId),
-      {
-        role: newRole,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
+    const user = await call(
+      api.PUT('/users/{userId}/platform-role', {
+        params: { path: { userId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: { role: newRole },
+      }),
+      { toast: 'Failed to update user role' },
     );
+    replaceUser(mapApiUser(user));
   }
 
-  async function updateUserProfile(
-    userId: string,
-    updates: Pick<User, 'displayName' | 'email'>
-  ): Promise<void> {
-    await setDoc(
-      doc(db, 'users', userId),
-      {
-        displayName: updates.displayName,
-        email: updates.email,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
+  /** Display name only: the email belongs to the identity provider. */
+  async function updateUserProfile(userId: string, updates: Pick<User, 'displayName'> & Partial<Pick<User, 'email'>>): Promise<void> {
+    const user = await call(
+      api.PATCH('/users/{userId}', { params: { path: { userId } }, body: { displayName: updates.displayName } }),
+      { toast: 'Failed to update user profile' },
     );
+    replaceUser(mapApiUser(user));
   }
 
-  async function setUserActive(
-    userId: string,
-    isActive: boolean,
-    actorUserId: string
-  ): Promise<void> {
-    const updates: Record<string, unknown> = {
-      isActive,
-      updatedAt: serverTimestamp(),
-    };
-
-    if (!isActive) {
-      updates.deactivatedAt = serverTimestamp();
-      updates.deactivatedBy = actorUserId;
-    } else {
-      updates.deactivatedAt = null;
-      updates.deactivatedBy = null;
-    }
-
-    await setDoc(doc(db, 'users', userId), updates, { merge: true });
+  async function setUserActive(userId: string, isActive: boolean): Promise<void> {
+    const user = await call(
+      api.PATCH('/users/{userId}', { params: { path: { userId } }, body: { isActive } }),
+      { toast: 'Failed to update user status' },
+    );
+    replaceUser(mapApiUser(user));
   }
 
   function unsubscribeAll(): void {
-    if (usersUnsubscribe) {
-      usersUnsubscribe();
-      usersUnsubscribe = null;
-    }
+    // Nothing to tear down: users are fetched, not streamed.
   }
 
   return {

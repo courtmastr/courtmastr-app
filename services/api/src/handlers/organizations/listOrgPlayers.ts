@@ -1,0 +1,39 @@
+// GET /orgs/{orgId}/players (AP31): players registered in the org's tournaments (AP2, then each tournament's
+// registrations and roster), one entry per global identity (or per roster player without one). Names only: no
+// contact data (SEC-09).
+import type { Schema } from '@courtmastr/api-types';
+import { defineHandler } from '../../context';
+import { json, pageLimit, queryString } from '../../handler-support';
+import { searchText } from '../../workspace/common';
+import { getGlobalPlayer } from '../../workspace/global-players';
+import { offsetPage, requireOrgProfile } from '../../workspace/orgs';
+
+export default defineHandler('listOrgPlayers', async (ctx) => {
+  const { orgId } = ctx.request.pathParams;
+  await requireOrgProfile(ctx, orgId);
+  const tournaments = await ctx.deps.repos.tournaments.listByOrg(orgId);
+  const byKey = new Map<string, Schema<'PlayerSummary'> & { globalPlayerId?: string }>();
+  for (const t of tournaments) {
+    const [players, registrations] = await Promise.all([ctx.deps.repos.players.list(t.id), ctx.deps.repos.registrations.list(t.id)]);
+    const registered = new Set(registrations.flatMap((r) => [r.playerId, r.partnerPlayerId].filter((p): p is string => Boolean(p))));
+    for (const p of players) {
+      if (!registered.has(p.id)) continue;
+      const key = p.globalPlayerId ? `G#${p.globalPlayerId}` : `T#${p.id}`;
+      if (!byKey.has(key)) byKey.set(key, { id: p.globalPlayerId ?? p.id, firstName: p.firstName, lastName: p.lastName, ...(p.globalPlayerId ? { globalPlayerId: p.globalPlayerId } : {}) });
+    }
+  }
+  const q = searchText(queryString(ctx, 'q') ?? '');
+  const all = [...byKey.values()]
+    .filter((p) => (q ? searchText(`${p.firstName} ${p.lastName}`).includes(q) : true))
+    .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.id.localeCompare(b.id));
+  const page = offsetPage(all, queryString(ctx, 'cursor'), pageLimit(ctx));
+  const items = await Promise.all(
+    page.items.map(async ({ globalPlayerId, ...summary }): Promise<Schema<'PlayerSummary'>> => {
+      if (!globalPlayerId) return summary;
+      const global = await getGlobalPlayer(ctx, globalPlayerId);
+      return global ? { ...summary, firstName: global.firstName, lastName: global.lastName, identityStatus: global.identityStatus as Schema<'PlayerIdentityStatus'>, isVerified: global.isVerified } : summary;
+    }),
+  );
+  const result: Schema<'PlayerSummaryPage'> = { items, nextCursor: page.nextCursor };
+  return json(200, result);
+});

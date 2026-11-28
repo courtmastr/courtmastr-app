@@ -1,5 +1,5 @@
 import type { Match } from '@/types';
-import type { ScheduledMatch } from '@/composables/useMatchScheduler';
+import type { ScheduledMatch } from './types';
 
 export interface ScheduleScopeRef {
   categoryId: string;

@@ -1,0 +1,374 @@
+// @vitest-environment node
+// Transform unit tests over the legacy fixture (test/fixtures.ts): every rule of DDB 10.1 and the O-decisions it
+// implements, plus determinism (reruns produce identical items) and the dry-run report.
+import { describe, expect, it } from 'vitest';
+import { bracketKeys, keys, createPinHasher, migratedMatchId, scopeOf, type Item } from '@courtmastr/services-api';
+import { transform, type TransformResult } from '../src/transform';
+import { generateSlug } from '../src/transform/tournaments';
+import { mergeLegacyMatchScore } from '../src/transform/brackets';
+import { TransformState, iso, maskEmail, maskKey, plain, idString } from '../src/transform/common';
+import { decryptLegacyPin, transformVolunteerAccess } from '../src/transform/volunteer';
+import { validate } from '../src/validate';
+import { buildReport, renderMarkdown } from '../src/report';
+import { encryptPin, fixtureSnapshot, OPTIONS, PIN_PEPPER, PIN_SECRET, RUN_AT } from './fixtures';
+
+const run = (): TransformResult => transform(fixtureSnapshot(), OPTIONS);
+const result = run();
+const get = (k: { PK: string; SK: string }): Item | undefined => result.items.find((i) => i.PK === k.PK && i.SK === k.SK);
+const rejectOf = (path: string): string | undefined => result.rejects.find((r) => r.path === path)?.reason;
+
+describe('identity', () => {
+  it('drops legacy roles and keeps PII on the contact item only', () => {
+    const user = get(keys.user('uAdmin'));
+    expect(user).toMatchObject({ type: 'User', id: 'uAdmin', displayName: 'Ada Admin', isActive: true });
+    expect(user).not.toHaveProperty('role');
+    expect(user).not.toHaveProperty('email');
+    expect(get(keys.userContact('uAdmin'))).toMatchObject({ type: 'UserContact', email: 'ada.admin@example.test' });
+    expect(get(keys.userContact('uScorer'))).toMatchObject({ email: 'sam@example.test', phone: '+15550000001' });
+    expect(get(keys.user('uPlayer'))).toMatchObject({ isActive: false });
+    expect(get(keys.user('uOrganizer'))).toMatchObject({ activeOrgId: 'org1', photoUrl: 'https://example.test/olly.png' });
+    expect(get(keys.userContact('uNoEmail'))).toBeUndefined();
+    expect(rejectOf('users/bad id!')).toBe('invalid_id');
+  });
+
+  it('reports legacy admins and organizers for the O6 decision', () => {
+    expect(result.roles.admins.map((a) => [a.userId, a.approved])).toEqual([['uAdmin', true]]);
+    expect(result.roles.organizers.map((o) => o.userId)).toEqual(['uOrganizer']);
+    expect(result.roles.scorekeepers).toBe(1);
+    expect(result.roles.otherRoles).toEqual({ viewer: 1, player: 1 });
+    expect(result.roles.approvedAdminsWithoutUser).toEqual(['uGhostAdmin']);
+    expect(result.roles.nonCreatorOrganizers).toEqual([
+      { tournamentId: 't1', userId: 'uMissing' },
+      { tournamentId: 't1', userId: 'uScorer' },
+    ]);
+  });
+
+  it('rebuilds org slug claims, members and branding URLs', () => {
+    const org = get(keys.org('org1'));
+    expect(org).toMatchObject({ type: 'Org', name: 'Riverside Badminton', slug: 'riverside' });
+    expect(JSON.stringify(org)).toContain('https://assets.example.test/branding/orgs/org1/logo.png');
+    expect(JSON.stringify(org)).toContain('https://cdn.example.test/banner.png');
+    expect(get(keys.orgSlug('riverside'))).toMatchObject({ orgId: 'org1' });
+    expect(rejectOf('organizations/org2')).toBe('slug_collision');
+    expect(rejectOf('organizations/org1/members/uScorer')).toBe('invalid_role');
+    expect(result.items.filter((i) => i.type === 'OrgMember')).toHaveLength(1);
+    expect(result.sections.orgSlugIndex).toEqual({ legacyEntries: 2, rebuiltClaims: 1, divergent: 1 });
+    expect(result.warnings.some((w) => w.code === 'org_without_admin')).toBe(true);
+  });
+
+  it('rebuilds email claims from player data; merged identities do not claim; collisions block', () => {
+    expect(get(keys.emailClaim('ann@example.test'))).toMatchObject({ playerId: 'gp1' });
+    expect(get(keys.emailClaim('ben@example.test'))).toMatchObject({ playerId: 'gp2' });
+    expect(rejectOf('players/gp4')).toBe('email_collision');
+    expect(result.sections.playerEmailIndex).toMatchObject({ legacyEntries: 2, divergent: 1 });
+    expect(get(keys.globalPlayer('gp1'))).toMatchObject({ type: 'GlobalPlayer' });
+    expect(get(keys.globalPlayer('gp1'))).not.toHaveProperty('email');
+    expect(result.items.find((i) => i.type === 'GlobalPlayerStats' && String(i.PK) === 'GPLAYER#gp1')).toMatchObject({ source: 'legacy' });
+    expect(result.items.some((i) => i.type === 'UserPlayerLink')).toBe(true);
+  });
+
+  it('maps merge requests, notifications (90-day TTL), reviews and bug reports', () => {
+    expect(result.items.filter((i) => i.type === 'MergeRequest')).toHaveLength(2);
+    expect(result.items.filter((i) => i.type === 'UserMergeRequest')).toHaveLength(2);
+    const notes = result.items.filter((i) => i.type === 'Notification');
+    expect(notes).toHaveLength(1);
+    expect(typeof notes[0].expiresAt).toBe('number');
+    expect(result.warnings.find((w) => w.code === 'notifications_expired')).toBeDefined();
+    expect(result.items.find((i) => i.type === 'Review')).toMatchObject({ rating: 5, status: 'approved' });
+    expect(result.items.find((i) => i.type === 'BugReport')).toMatchObject({ screenshotKey: 'bug-screenshots/uOrganizer/s.png' });
+  });
+});
+
+describe('tournaments', () => {
+  it('writes META with org index keys, the slug claim and owner memberships', () => {
+    const t1 = get(keys.tournament('t1'));
+    expect(t1).toMatchObject({ type: 'Tournament', slug: 'spring-open', orgId: 'org1', timezone: 'America/New_York', statsState: 'done', organizerCount: 3, ownerCount: 1 });
+    expect(t1?.GSI1PK).toBe('ORG#org1');
+    expect(JSON.stringify(t1)).toContain('https://assets.example.test/branding/tournaments/t1/logo.png');
+    expect(get(keys.tournamentSlug('spring-open'))).toMatchObject({ tournamentId: 't1' });
+    const members = result.items.filter((i) => i.type === 'TournamentMember' && String(i.PK).includes('t1'));
+    expect(members.find((m) => m.userId === 'uOrganizer')).toMatchObject({ isOwner: true });
+    expect(members.find((m) => m.userId === 'uScorer')).toMatchObject({ isOwner: false });
+  });
+
+  it('imports org-less tournaments (O20) with a generated slug and the default timezone', () => {
+    const t2 = get(keys.tournament('t2'));
+    expect(t2).toMatchObject({ status: 'draft', timezone: 'America/Chicago', createdBy: 'migration', ownerCount: 0 });
+    expect(t2).not.toHaveProperty('orgId');
+    expect(t2).not.toHaveProperty('GSI1PK');
+    expect(result.sections.orgless).toEqual(['t2']);
+    expect(String(t2?.slug)).toBe(generateSlug('Garage Cup', 't2'));
+    expect(rejectOf('tournaments/t4')).toBe('invalid_slug');
+    expect(rejectOf('tournaments/t3/courts/k1')).toBe('orphan');
+  });
+
+  it('generates URL-safe, deterministic slugs', () => {
+    expect(generateSlug('Spring Open 2026!', 'abc')).toMatch(/^spring-open-2026-[0-9a-f]{6}$/);
+    expect(generateSlug('???', 'abc')).toBe(generateSlug('???', 'abc'));
+    expect(generateSlug('???', 'abc')).not.toBe(generateSlug('???', 'abd'));
+  });
+
+  it('maps categories with scoring, levels, assignments and the level config', () => {
+    expect(get(keys.category('t1', 'c1'))).toMatchObject({ type: 'Category', categoryType: 'singles', name: 'Open Singles' });
+    expect(JSON.stringify(get(keys.category('t1', 'c2')))).toContain('"pointsToWin":15');
+    expect(result.items.filter((i) => i.type === 'Level')).toHaveLength(1);
+    expect(result.items.filter((i) => i.type === 'LevelAssignment')).toHaveLength(2);
+    expect(result.items.filter((i) => i.type === 'LevelGenConfig')).toHaveLength(1);
+    expect(rejectOf('tournaments/t1/categories/c1/level_assignments/r9')).toBe('invalid_id');
+  });
+
+  it('maps the roster with contact items and registrations (checked_in is derived, not stored)', () => {
+    expect(get(keys.player('t1', 'p1'))).not.toHaveProperty('email');
+    expect(get(keys.playerContact('t1', 'p1'))).toMatchObject({ email: 'ann@example.test' });
+    expect(get(keys.registration('t1', 'r1'))).toMatchObject({ status: 'approved', seed: 1 });
+    expect(get(keys.registration('t1', 'r3'))?.GSI2PK).toBe('REGPENDING');
+    expect(get(keys.registration('t1', 'r4'))).toMatchObject({ status: 'withdrawn', partnerPlayerId: 'p5' });
+    expect(result.items.filter((i) => i.type === 'RegLink' && String(i.registrationId) === 'r4')).toHaveLength(2);
+    expect(rejectOf('tournaments/t1/registrations/r5')).toBe('unknown_category');
+    expect(rejectOf('tournaments/t1/registrations/r6')).toBe('unknown_player');
+  });
+
+  it('turns dailyCheckIns and the pre-daily fast path into CHECKIN items in the tournament timezone', () => {
+    // r1 checked in 2026-05-02T09:00Z = 05:00 in New York.
+    expect(get(keys.checkIn('t1', '2026-05-02', 'r1'))).toMatchObject({ registrationId: 'r1', allPresent: true });
+    expect(get(keys.checkIn('t1', '2026-05-02', 'r2'))).toMatchObject({ source: 'kiosk' });
+    expect(get(keys.checkIn('t1', '2026-05-03', 'r2'))).toBeDefined();
+  });
+
+  it('resolves the court current match from the live MatchState and frees unresolved courts', () => {
+    expect(get(keys.court('t1', 'court2'))).toMatchObject({ status: 'in_use', currentMatch: { bracketMatchId: '2', matchId: migratedMatchId('t1', scopeOf('c1'), '2') } });
+    expect(get(keys.court('t1', 'court3'))).toMatchObject({ status: 'available' });
+    expect(get(keys.court('t1', 'court4'))).toMatchObject({ status: 'maintenance', maintenanceReason: 'leak' });
+  });
+
+  it('maps feeds: activities (with the day index), audit, alerts, announcements and TBD entries', () => {
+    for (const type of ['Activity', 'AuditEntry', 'Alert', 'Announcement', 'TbdEntry']) expect(result.items.some((i) => i.type === type)).toBe(true);
+    expect(result.items.find((i) => i.type === 'Activity')?.GSI2PK).toBe('ACTDAY#2026-05-02');
+  });
+
+  it('reports documents no rule maps', () => {
+    expect(result.sections.unmapped).toEqual({
+      'organizations/*/extra/*': 1,
+      'strayCollection/*': 1,
+      'tournaments/*/categories/*/level_generation/*': 1,
+      'tournaments/*/unknownSub/*': 1,
+    });
+  });
+});
+
+describe('brackets and match state', () => {
+  const scope = scopeOf('c1');
+  const ms = (id: string): Item | undefined => get(bracketKeys.matchState('t1', scope, id));
+
+  it('stores bracket records, the scope META and a MatchRef per match', () => {
+    expect(get(bracketKeys.record('t1', scope, 'participant', 0))).toMatchObject({ type: 'BracketRecord', table: 'participant', idType: 'number' });
+    expect(get(bracketKeys.meta('t1', scope))).toMatchObject({ type: 'BracketScope', state: 'ready', categoryId: 'c1', levelId: null });
+    expect(get(keys.matchRef('t1', migratedMatchId('t1', scope, '0')))).toMatchObject({ bracketMatchId: '0', scope });
+    expect(get(bracketKeys.meta('t1', scopeOf('c1', 'lvA')))).toMatchObject({ levelId: 'lvA' });
+  });
+
+  it('derives MatchState from match_scores and participant.name', () => {
+    expect(ms('0')).toMatchObject({ status: 'completed', winnerId: 'r1', participant1Id: 'r1', participant2Id: 'r2', courtId: 'court1', corrected: true });
+    expect(ms('2')).toMatchObject({ status: 'in_progress', participant1Id: 'r1', participant2Id: 'r3', courtId: 'court2' });
+  });
+
+  it('turns a BYE into a walkover for the present side', () => {
+    expect(ms('1')).toMatchObject({ status: 'walkover', winnerId: 'r3', bye: true, scores: [] });
+  });
+
+  it('merges the legacy root match_scores into the category match (O14): the category doc wins', () => {
+    const merged = (result.sections.legacyRoots as { merged: { matchId: string; filledFields: string[]; conflictingFields: string[] }[] }).merged;
+    expect(merged.find((m) => m.matchId === '2')?.filledFields).toEqual(expect.arrayContaining(['plannedCourtId', 'publishedAt']));
+    expect(merged.find((m) => m.matchId === '0')?.conflictingFields).toEqual(expect.arrayContaining(['courtId', 'winnerId']));
+    expect(ms('2')).toMatchObject({ plannedCourtId: 'court2' });
+    expect(result.items.filter((i) => i.type === 'LegacyMatchScore')).toHaveLength(1);
+    expect(result.outcomes.get('tournaments/t1/match/0')).toBe('archived');
+  });
+
+  it('mergeLegacyMatchScore fills only missing fields', () => {
+    expect(mergeLegacyMatchScore(null, { status: 'completed', foo: 1 })).toEqual({ data: { status: 'completed' }, filled: ['status'], conflicts: [] });
+    expect(mergeLegacyMatchScore({ status: 'scheduled' }, { status: 'completed' }).conflicts).toEqual(['status']);
+  });
+
+  it('mergeLegacyMatchScore never fills a legacy result into a category doc that has its own result', () => {
+    const merged = mergeLegacyMatchScore({ status: 'ready' }, { status: 'completed', winnerId: 'r2', scores: [{ score1: 21, score2: 3 }], courtId: 'k1' });
+    expect(merged.data).toEqual({ status: 'ready', courtId: 'k1' });
+    expect(merged.filled).toEqual(['courtId']);
+    expect(merged.conflicts).toEqual(['status', 'scores', 'winnerId']);
+    expect(mergeLegacyMatchScore({ courtId: 'k1' }, { status: 'completed', winnerId: 'r2' }).filled).toEqual(['status', 'winnerId']);
+  });
+
+  it('maps corrections with legacy before/after fields and rejects orphans', () => {
+    const corr = result.items.find((i) => i.type === 'Correction');
+    expect(JSON.stringify(corr)).toContain('"winnerId":"r2"');
+    expect(rejectOf('tournaments/t1/categories/c1/match_scores/42')).toBe('orphan_match_score_empty');
+    expect(rejectOf('tournaments/t1/categories/c1/match_scores/42/corrections/c9')).toBe('orphan');
+    expect(rejectOf('tournaments/t1/match_scores/5/corrections/x1')).toBe('orphan');
+  });
+});
+
+describe('participant names that are not registration ids (AGENTS.md section 6)', () => {
+  it('blocks without crashing and keeps the display name out of the report', () => {
+    const snap = fixtureSnapshot();
+    const docs = snap.docs.map((d) => (d.path === 'tournaments/t1/categories/c1/participant/0' && d.data ? { ...d, data: { ...d.data, name: 'Ada Display Name' } } : d));
+    expect(docs.some((d) => d.data?.name === 'Ada Display Name')).toBe(true);
+    const r = transform({ ...snap, docs }, OPTIONS);
+    const v = validate(r, docs);
+    expect(v.ok).toBe(false);
+    expect(v.findings.find((f) => f.check === 'match_participant_without_registration')?.blocking).toBe(true);
+    const report = JSON.stringify(buildReport(r, docs, v, RUN_AT));
+    expect(report).not.toContain('Ada Display Name');
+    expect(report).toContain('(not an id)');
+  });
+});
+
+describe('roles only in Firebase custom claims (O6)', () => {
+  it('lists claim roles in the role report, also for Auth accounts without a users doc', () => {
+    const snap = fixtureSnapshot();
+    const auth = [...snap.auth.map((a) => (a.localId === 'uPlayer' ? { ...a, claimRole: 'admin' } : a)), { localId: 'uClaimsOnly', email: 'Claims.Only@example.test', createdAt: '1764000000000', claimRole: 'organizer', providerUserInfo: [] }];
+    const r = transform({ ...snap, auth }, OPTIONS);
+    expect(r.roles.admins.filter((a) => a.source === 'claims').map((a) => a.userId)).toEqual(['uPlayer']);
+    expect(r.roles.organizers.find((o) => o.userId === 'uClaimsOnly')).toMatchObject({ source: 'claims', email: 'claims.only@example.test', createdAt: '2025-11-24T16:00:00.000Z', approved: false });
+    expect(r.items.find((i) => i.type === 'User' && i.id === 'uPlayer')).not.toHaveProperty('role');
+  });
+});
+
+describe('volunteer PINs (O21, SEC-05)', () => {
+  it('decrypts legacy ciphertext', () => {
+    expect(decryptLegacyPin(encryptPin('739164'), PIN_SECRET)).toBe('739164');
+    expect(() => decryptLegacyPin('a.b', PIN_SECRET)).toThrow('Invalid encrypted PIN payload');
+    expect(() => decryptLegacyPin(encryptPin('739164'), 'wrong')).toThrow();
+  });
+
+  it('re-hashes 6-8 digit PINs, disables short ones and bumps pinRevision', async () => {
+    const checkin = get(keys.volunteerSecret('t1', 'checkin'));
+    expect(checkin).toMatchObject({ enabled: false, pinRevision: 2 });
+    expect(checkin).not.toHaveProperty('pinHash');
+    const scorer = get(keys.volunteerSecret('t1', 'scorekeeper'));
+    expect(scorer).toMatchObject({ enabled: true, pinRevision: 5 });
+    const hasher = createPinHasher(async () => PIN_PEPPER);
+    expect(await hasher.verify('111111', String(scorer?.pinHash))).toBe(true);
+    expect(await hasher.verify('111112', String(scorer?.pinHash))).toBe(false);
+    expect(JSON.stringify(result.items)).not.toMatch(/encryptedPin|maskedPin/);
+    const pins = result.sections.volunteerPins as { tournamentId: string; role: string; outcome: string; weak?: boolean }[];
+    expect(pins.map((p) => `${p.tournamentId}/${p.role}:${p.outcome}${p.weak ? ':weak' : ''}`)).toEqual([
+      't1/checkin:disabled_short_pin',
+      't1/scorekeeper:hashed:weak',
+      't2/checkin:disabled_undecryptable',
+      't2/scorekeeper:no_pin',
+    ]);
+  });
+
+  it('disables every PIN without the secret or pepper, and refuses non-numeric PINs', () => {
+    const state = new TransformState({ ...OPTIONS, pinSecret: undefined });
+    const items = transformVolunteerAccess('tx', { checkin: { enabled: true, encryptedPin: encryptPin('123456') } }, RUN_AT, state);
+    expect(items[0]).toMatchObject({ enabled: false });
+    expect((state.sections.volunteerPins as { outcome: string }[])[0].outcome).toBe('disabled_no_secret');
+    const state2 = new TransformState(OPTIONS);
+    transformVolunteerAccess('tx', { scorekeeper: { enabled: true, encryptedPin: encryptPin('12ab56') } }, RUN_AT, state2);
+    expect((state2.sections.volunteerPins as { outcome: string }[])[0].outcome).toBe('disabled_invalid_pin');
+    expect(transformVolunteerAccess('tx', 'nope', RUN_AT, state2)).toEqual([]);
+  });
+});
+
+describe('determinism, platform counters and helpers', () => {
+  it('produces identical items on a rerun (DDB 10.2 step 10)', () => {
+    expect(JSON.stringify(run().items)).toBe(JSON.stringify(result.items));
+  });
+
+  it('seeds PLATFORM/COUNTERS', () => {
+    expect(get(keys.platformCounters)).toMatchObject({ orgs: 2, users: 5, tournaments: 2, players: 4, tournamentsCreatedLast30d: 1 });
+  });
+
+  it('builds the storage manifest', () => {
+    expect(result.storageManifest.map((m) => m.action)).toEqual(['copy', 'copy', 'copy', 'skip_regenerated', 'unmapped']);
+    expect(result.urlRewrites.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('value helpers', () => {
+    expect(iso('2026-05-01T10:00:00Z')).toBe('2026-05-01T10:00:00.000Z');
+    expect(iso(1_700_000_000_000)).toBe(new Date(1_700_000_000_000).toISOString());
+    expect(iso('not a date')).toBeUndefined();
+    expect(iso({ seconds: 1, nanoseconds: 0 })).toBe('1970-01-01T00:00:01.000Z');
+    expect(maskEmail('someone@example.test')).toBe('s***@example.test');
+    expect(maskEmail(undefined)).toBeUndefined();
+    expect(maskKey('EMAIL#someone@example.test|CLAIM')).toBe('EMAIL#s***@example.test|CLAIM');
+    expect(maskKey('TOURN#t1|REG#r1')).toBe('TOURN#t1|REG#r1');
+    expect(plain([1, { a: null }])).toEqual([1, { a: null }]);
+    expect(idString(7)).toBe('7');
+    expect(idString('x')).toBe('x');
+    const state = new TransformState(OPTIONS);
+    state.add({ PK: 'A', SK: 'B', type: 'X' }, 'p');
+    state.add({ PK: 'A', SK: 'B', type: 'X' }, 'p');
+    expect(state.rejects[0].reason).toBe('duplicate_key');
+    state.mark('p', 'mapped');
+    expect(state.outcomes.get('p')).toBe('rejected');
+    expect(state.get('A', 'B')).toBeDefined();
+    expect(state.has('A', 'C')).toBe(false);
+  });
+});
+
+describe('validation and report', () => {
+  const snapshot = fixtureSnapshot();
+  const validation = validate(result, snapshot.docs);
+
+  it('blocks on collisions and invalid ids, and lists them', () => {
+    expect(validation.ok).toBe(false);
+    expect(validation.findings.filter((f) => f.blocking).map((f) => f.check)).toEqual(['reject_email_collision', 'reject_invalid_id', 'reject_invalid_slug', 'reject_slug_collision']);
+  });
+
+  it('checks item invariants', () => {
+    const bad = {
+      ...result,
+      items: [
+        ...result.items,
+        { PK: 'USER#x', SK: 'PROFILE', type: 'User', role: 'admin', email: 'x@example.test' },
+        { PK: 'TOURN#t1', SK: 'PRIVATE#VOL#x', type: 'VolunteerSecret', tournamentId: 't1', enabled: true, encryptedPin: 'a' },
+        { ...bracketKeys.matchState('t1', scopeOf('c1'), '77'), type: 'MatchState', tournamentId: 't1', scope: scopeOf('c1'), bracketMatchId: '77', participant1Id: 'ghost' },
+        { PK: 'TOURN#t1', SK: 'REGLINK#rX#pX', type: 'RegLink', tournamentId: 't1', playerId: 'pX' },
+        { PK: 'TOURN#t1', SK: 'REG#rX', type: 'Registration', tournamentId: 't1', categoryId: 'cX', status: 'checked_in' },
+        { PK: 'TOURN#t1', SK: 'BIG', type: 'Blob', blob: 'x'.repeat(400 * 1024) },
+        { PK: '', SK: 'X' },
+      ].filter((i) => i.SK !== 'COUNTERS'),
+      rejects: [...result.rejects, { path: 'q', entity: 'PendingScoreEvent', reason: 'pending_score_event' }],
+    } as TransformResult;
+    const checks = validate(
+      { ...bad, items: bad.items.filter((i) => !(i.PK === 'PLATFORM' && i.SK === 'COUNTERS')) },
+      [...snapshot.docs, { path: 'never/seen', data: {} }],
+    ).findings.map((f) => f.check);
+    for (const c of [
+      'role_on_user',
+      'pii_on_non_contact_item',
+      'legacy_pin_material',
+      'enabled_volunteer_without_hash',
+      'match_state_without_bracket_match',
+      'match_participant_without_registration',
+      'reglink_without_player',
+      'registration_without_category',
+      'registration_status_checked_in',
+      'item_too_large',
+      'missing_key',
+      'missing_type',
+      'pending_score_events_not_drained',
+      'document_without_outcome',
+      'platform_counters_missing',
+    ])
+      expect(checks).toContain(c);
+  });
+
+  it('renders JSON and markdown reports with masked emails', () => {
+    const report = buildReport(result, snapshot.docs, validation, RUN_AT);
+    expect(report.ok).toBe(false);
+    expect(report.sourceByPattern['tournaments/*/registrations/*']).toMatchObject({ mapped: 4, rejected: 2 });
+    expect(report.roles.admins[0].email).toBe('a***@example.test');
+    expect(report.storage).toEqual({ copy: 3, skipRegenerated: 1, unmapped: 1, bytes: 170 });
+    const md = renderMarkdown(report);
+    expect(md).toContain('**BLOCKED**');
+    expect(md).toContain('reject_slug_collision');
+    expect(md).not.toContain('ada.admin@example.test');
+    expect(md).not.toMatch(/olly@example\.test/);
+    const clean = renderMarkdown(buildReport({ ...result, rejects: [], warnings: [] }, [], { ok: true, findings: [] }, RUN_AT));
+    expect(clean).toContain('**PASS**');
+    expect(clean).toContain('No findings.');
+  });
+});

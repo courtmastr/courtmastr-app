@@ -1,33 +1,41 @@
-import { ref } from 'vue';
-import {
-  db,
-  collection,
-  doc,
-  getDocs,
-  addDoc,
-  deleteDoc,
-  serverTimestamp,
-} from '@/services/firebase';
-import { useAuthStore } from '@/stores/auth';
+// TBD schedule placeholders ("QF 10:00 AM - 12:00 PM") for rounds whose participants are not known yet
+// (/tournaments/{id}/tbd-schedule). They are published with the public snapshot and the public schedule.
+import { ref, type Ref } from 'vue';
+import { api, call, collectPages, newIdempotencyKey, toDate, type Schema } from '@/services/api';
 import type { TbdScheduleEntry } from '@/types';
-import { convertTimestamps } from '@/utils/firestore';
+import { logger } from '@/utils/logger';
 
-export function useTbdSchedule() {
-  const authStore = useAuthStore();
+const mapTbdEntry = (e: Schema<'TbdScheduleEntry'>): TbdScheduleEntry => ({
+  id: e.id,
+  categoryId: e.categoryId,
+  roundLabel: e.roundLabel,
+  startTime: e.startTime,
+  endTime: e.endTime,
+  ...(e.court ? { court: e.court } : {}),
+  createdAt: toDate(e.createdAt) ?? new Date(),
+  createdBy: e.createdBy ?? '',
+});
+
+export function useTbdSchedule(): {
+  entries: Ref<TbdScheduleEntry[]>;
+  loading: Ref<boolean>;
+  loadTbdEntries: (tournamentId: string) => Promise<void>;
+  addTbdEntry: (tournamentId: string, entry: Omit<TbdScheduleEntry, 'id' | 'createdAt' | 'createdBy'>) => Promise<void>;
+  removeTbdEntry: (tournamentId: string, entryId: string) => Promise<void>;
+} {
   const entries = ref<TbdScheduleEntry[]>([]);
   const loading = ref(false);
 
   async function loadTbdEntries(tournamentId: string): Promise<void> {
     loading.value = true;
     try {
-      const snap = await getDocs(
-        collection(db, `tournaments/${tournamentId}/tbdSchedule`)
+      const items = await collectPages((cursor) =>
+        call(api.GET('/tournaments/{tournamentId}/tbd-schedule', { params: { path: { tournamentId }, query: { cursor, limit: 100 } } }), { toast: false }),
       );
-      entries.value = snap.docs.map((d) =>
-        convertTimestamps({ id: d.id, ...d.data() }) as TbdScheduleEntry
-      );
+      entries.value = items.map(mapTbdEntry);
     } catch (err) {
-      // silently handled — callers see empty entries
+      // Callers see empty entries; the panel still works without placeholders.
+      logger.error('Error loading TBD schedule entries:', err);
     } finally {
       loading.value = false;
     }
@@ -37,30 +45,27 @@ export function useTbdSchedule() {
     tournamentId: string,
     entry: Omit<TbdScheduleEntry, 'id' | 'createdAt' | 'createdBy'>
   ): Promise<void> {
-    const data: Record<string, unknown> = {
-      categoryId: entry.categoryId,
-      roundLabel: entry.roundLabel,
-      startTime: entry.startTime,
-      endTime: entry.endTime,
-      createdAt: serverTimestamp(),
-      createdBy: authStore.currentUser?.id ?? '',
-    };
-    if (entry.court) data.court = entry.court;
-
-    const docRef = await addDoc(
-      collection(db, `tournaments/${tournamentId}/tbdSchedule`),
-      data
+    const created = await call(
+      api.POST('/tournaments/{tournamentId}/tbd-schedule', {
+        params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+        body: {
+          categoryId: entry.categoryId,
+          roundLabel: entry.roundLabel,
+          startTime: entry.startTime,
+          endTime: entry.endTime,
+          ...(entry.court ? { court: entry.court } : {}),
+        },
+      }),
+      { toast: 'Failed to add the TBD slot' },
     );
-    entries.value.push({
-      ...entry,
-      id: docRef.id,
-      createdAt: new Date(),
-      createdBy: authStore.currentUser?.id ?? '',
-    });
+    entries.value.push(mapTbdEntry(created));
   }
 
   async function removeTbdEntry(tournamentId: string, entryId: string): Promise<void> {
-    await deleteDoc(doc(db, `tournaments/${tournamentId}/tbdSchedule/${entryId}`));
+    await call(
+      api.DELETE('/tournaments/{tournamentId}/tbd-schedule/{entryId}', { params: { path: { tournamentId, entryId } } }),
+      { toast: 'Failed to remove the TBD slot' },
+    );
     entries.value = entries.value.filter((e) => e.id !== entryId);
   }
 

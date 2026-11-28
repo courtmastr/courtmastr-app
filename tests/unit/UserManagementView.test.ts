@@ -104,7 +104,7 @@ describe('UserManagementView', () => {
     expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'You cannot remove your own admin role');
   });
 
-  it('passes actor metadata when confirming status change', async () => {
+  it('changes user status on confirm (the server records the actor)', async () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as {
       requestStatusChange: (user: User) => void;
@@ -115,7 +115,7 @@ describe('UserManagementView', () => {
     vm.requestStatusChange(target);
     await vm.confirmStatusChange();
 
-    expect(mockDeps.setUserActive).toHaveBeenCalledWith('user-2', false, 'admin-1');
+    expect(mockDeps.setUserActive).toHaveBeenCalledWith('user-2', false);
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'User deactivated');
   });
 });

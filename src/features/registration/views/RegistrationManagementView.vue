@@ -21,6 +21,7 @@ import {
   type ImportPreviewRow,
 } from '@/features/registration/utils/csvParser';
 import { logger } from '@/utils/logger';
+import { registrationStatusLabel } from '@/constants/statusLabels';
 
 const route = useRoute();
 const router = useRouter();
@@ -473,8 +474,7 @@ async function approveRegistration(registrationId: string) {
   try {
     await registrationStore.approveRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id || ''
+      registrationId
     );
     notificationStore.showToast('success', 'Registration approved');
   } catch (error) {
@@ -504,8 +504,7 @@ async function undoCheckInRegistration(registrationId: string) {
   try {
     await registrationStore.undoCheckInRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id || ''
+      registrationId
     );
     notificationStore.showToast('success', 'Check-in undone');
   } catch (error) {
@@ -526,8 +525,7 @@ async function reinstateRegistration(registrationId: string) {
   try {
     await registrationStore.reinstateRegistration(
       tournamentId.value,
-      registrationId,
-      authStore.currentUser?.id || ''
+      registrationId
     );
     notificationStore.showToast('success', 'Registration reinstated');
   } catch (error) {
@@ -562,8 +560,7 @@ async function bulkApprove() {
     for (const regId of selectedRegistrations.value) {
       await registrationStore.approveRegistration(
         tournamentId.value,
-        regId,
-        authStore.currentUser?.id || ''
+        regId
       );
     }
     notificationStore.showToast('success', `${selectedRegistrations.value.length} registrations approved`);
@@ -1004,27 +1001,6 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
     <div class="compact-header mb-6">
       <div class="d-flex align-center justify-space-between flex-wrap gap-4">
         <div>
-          <div class="d-flex align-center text-grey-darken-1 text-caption mb-1">
-            <v-icon
-              size="small"
-              class="mr-1"
-            >
-              mdi-home
-            </v-icon>
-            Home <v-icon
-              size="small"
-              class="mx-1"
-            >
-              mdi-chevron-right
-            </v-icon>
-            Tournaments <v-icon
-              size="small"
-              class="mx-1"
-            >
-              mdi-chevron-right
-            </v-icon>
-            {{ tournament?.name }}
-          </div>
           <div class="d-flex align-center">
             <v-btn
               icon="mdi-arrow-left"
@@ -1556,7 +1532,7 @@ const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(t
                 :prepend-icon="getStatusIcon(item.status)"
                 size="small"
               >
-                {{ item.status }}
+                {{ registrationStatusLabel(item.status) }}
               </v-chip>
             </template>
             <template #item.actions="{ item }">

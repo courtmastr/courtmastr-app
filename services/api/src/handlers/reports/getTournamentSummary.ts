@@ -1,0 +1,82 @@
+// GET /tournaments/{tournamentId}/reports/summary: registration, check-in and match counters, average match length,
+// court utilization (from the court assignments in the audit trail) and per-category progress with the champion of finished elimination categories.
+import type { Schema } from '@courtmastr/api-types';
+import { defineHandler } from '../../context';
+import { keys } from '../../data/keys';
+import { json } from '../../handler-support';
+import { listMatchStates } from '../../matches/match-list';
+import { loadTournament } from '../../matches/support';
+import { registrationName } from '../../workspace/stats';
+
+const minutesBetween = (start?: string, end?: string): number | null => {
+  if (!start || !end) return null;
+  const ms = Date.parse(end) - Date.parse(start);
+  return Number.isFinite(ms) && ms >= 0 ? ms / 60_000 : null;
+};
+
+export default defineHandler('getTournamentSummary', async (ctx) => {
+  const { tournamentId } = ctx.request.pathParams;
+  await loadTournament(ctx, tournamentId);
+  const { repos, table } = ctx.deps;
+  const [registrations, categories, courts, players, matches, checkIns, audit] = await Promise.all([
+    repos.registrations.list(tournamentId),
+    repos.categories.list(tournamentId),
+    repos.courts.list(tournamentId),
+    repos.players.list(tournamentId),
+    listMatchStates(ctx, tournamentId, {}),
+    table.queryAll({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+      ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': 'CHECKIN#' },
+    }),
+    table.queryAll({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+      ExpressionAttributeValues: { ':pk': keys.tournamentLogPartition(tournamentId), ':prefix': keys.auditPrefix },
+    }),
+  ]);
+  // A finished match no longer carries its court: the last court assignment in the audit trail says where it ran.
+  const courtOfMatch = new Map<string, string>();
+  for (const entry of audit) {
+    const courtId = (entry.metadata as { courtId?: unknown } | undefined)?.courtId;
+    if ((entry.action === 'match.court_assigned' || entry.action === 'match.court_auto_assigned') && typeof courtId === 'string') courtOfMatch.set(String(entry.entityId), courtId);
+  }
+  const live = registrations.filter((r) => r.status !== 'withdrawn' && r.status !== 'rejected');
+  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const regMap = new Map(registrations.map((r) => [r.id, r]));
+  const played = matches.filter((m) => !m.bye);
+  const completed = played.filter((m) => m.status === 'completed' || m.status === 'walkover');
+  const durations = completed.map((m) => (m.status === 'completed' ? minutesBetween(m.startedAt, m.completedAt) : null)).filter((d): d is number => d !== null);
+
+  // The winner of the last elimination round once every match of the category's main bracket is final.
+  const champion = (category: (typeof categories)[number]): string | null => {
+    if (category.format === 'round_robin') return null;
+    const scoped = played.filter((m) => m.categoryId === category.id && m.levelId === null);
+    if (scoped.length === 0 || scoped.some((m) => m.status !== 'completed' && m.status !== 'walkover' && m.status !== 'cancelled')) return null;
+    const stageId = category.format === 'pool_to_elimination' ? category.eliminationStageId : undefined;
+    const elimination = scoped.filter((m) => m.bracket !== 'losers' && (stageId ? m.stageId === stageId : true));
+    const final = [...elimination].sort((a, b) => (a.bracket === 'finals' ? 1 : 0) - (b.bracket === 'finals' ? 1 : 0) || a.round - b.round).pop();
+    return final?.winnerId ? registrationName(regMap.get(final.winnerId), playerMap) : null;
+  };
+
+  const result: Schema<'TournamentSummaryReport'> = {
+    tournamentId,
+    registrations: live.length,
+    checkedIn: new Set(checkIns.filter((c) => c.allPresent === true).map((c) => String(c.registrationId))).size,
+    noShows: registrations.filter((r) => r.status === 'no_show').length,
+    matchesTotal: played.length,
+    matchesCompleted: completed.length,
+    walkovers: completed.filter((m) => m.status === 'walkover').length,
+    averageMatchMinutes: durations.length > 0 ? Math.round((durations.reduce((a, b) => a + b, 0) / durations.length) * 10) / 10 : null,
+    courtUtilization: courts.map((c) => {
+      const onCourt = completed.filter((m) => (m.courtId ?? courtOfMatch.get(m.apiMatchId) ?? m.plannedCourtId) === c.id);
+      return { courtId: c.id, name: c.name, matches: onCourt.length, busyMinutes: Math.round(onCourt.reduce((sum, m) => sum + (minutesBetween(m.startedAt, m.completedAt) ?? 0), 0)) };
+    }),
+    categories: categories.map((c) => ({
+      categoryId: c.id,
+      name: c.name,
+      registrations: live.filter((r) => r.categoryId === c.id).length,
+      matchesCompleted: completed.filter((m) => m.categoryId === c.id).length,
+      champion: champion(c),
+    })),
+  };
+  return json(200, result);
+});

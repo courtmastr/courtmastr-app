@@ -1,0 +1,4 @@
+## apps/mobile/README.md
+
+- [stale-not-built] README "Pending API endpoints" section: says `src/services/mobileEndpoints.ts` holds endpoints "being added" to `api/openapi.yaml` and each function must still be switched to the typed client. The spec already defines them (`api/openapi.yaml:380` listMyMatches, `:434` putMyDevice, `:510`/`:537` notification preferences, `:5525` selfCheckIn, `:9517` resolveAppLink), and `apps/mobile/src/services/mobileEndpoints.ts:1-2,65,105,111` already calls the typed client (`api.GET('/me/matches')`, etc.).
+- [missing] README "Pending API endpoints": says a 404 from `/me/matches` shows a plain "coming soon" card, not an error. No such card exists. `apps/mobile/src/stores/player.ts:62` sets `loadError` to the error's `userMessage` for any ApiError, including 404, and a grep for "coming soon" in `apps/mobile/src` finds nothing.

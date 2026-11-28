@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CourtMastr</string>
+    <string name="title_activity_main">CourtMastr</string>
+    <string name="package_name">com.courtmastr.app</string>
+    <string name="custom_url_scheme">com.courtmastr.app</string>
+</resources>

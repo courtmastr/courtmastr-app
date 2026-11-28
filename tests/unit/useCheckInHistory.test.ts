@@ -7,7 +7,8 @@ vi.mock('@/stores/registrations', () => ({
 vi.mock('@/stores/tournaments', () => ({
   useTournamentStore: vi.fn(),
 }));
-vi.mock('@/features/checkin/utils/checkInDateKey', () => ({
+vi.mock('@courtmastr/domain', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@courtmastr/domain')>()),
   formatCheckInDateKey: (date: Date) =>
     new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(date),
 }));

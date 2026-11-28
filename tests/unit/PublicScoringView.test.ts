@@ -1,28 +1,23 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import type { Match } from '@/types';
 import PublicScoringView from '@/features/public/views/PublicScoringView.vue';
+import {
+  makePublicMatch,
+  makePublicTournament,
+  publicFixtures,
+  resetPublicFixtures,
+} from '@tests/fixtures/publicReadModels';
 
 const runtime = {
-  matches: [] as Match[],
-  currentMatch: null as Match | null,
   canInstall: false,
+  authenticated: false,
+  canScore: false,
 };
 
 const mockDeps = vi.hoisted(() => ({
-  fetchTournament: vi.fn(),
-  subscribeTournament: vi.fn(),
-  unsubscribeTournament: vi.fn(),
-  subscribeAllMatches: vi.fn(),
-  unsubscribeMatches: vi.fn(),
-  subscribeMatch: vi.fn(),
-  clearCurrentMatch: vi.fn(),
-  startMatch: vi.fn(),
-  updateScore: vi.fn(),
-  decrementScore: vi.fn(),
-  subscribeRegistrations: vi.fn(),
-  subscribePlayers: vi.fn(),
-  unsubscribeRegistrations: vi.fn(),
+  routerPush: vi.fn(),
   installApp: vi.fn(),
   dismissInstallPrompt: vi.fn(),
 }));
@@ -30,47 +25,22 @@ const mockDeps = vi.hoisted(() => ({
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { tournamentId: 't1' },
+    query: {},
+    path: '/tournaments/t1/score',
+  }),
+  useRouter: () => ({
+    push: mockDeps.routerPush,
   }),
 }));
 
-vi.mock('@/stores/tournaments', () => ({
-  useTournamentStore: () => ({
-    currentTournament: { id: 't1', name: 'Spring Open' },
-    categories: [{ id: 'cat-1', name: "Men's Singles" }],
-    courts: [{ id: 'court-1', name: 'Court 1' }],
-    fetchTournament: mockDeps.fetchTournament,
-    subscribeTournament: mockDeps.subscribeTournament,
-    unsubscribeAll: mockDeps.unsubscribeTournament,
-  }),
-}));
+vi.mock('@/services/publicReadModels', async () => (await import('@tests/fixtures/publicReadModels')).publicReadModelsModule);
 
-vi.mock('@/stores/matches', () => ({
-  useMatchStore: () => ({
-    matches: runtime.matches,
-    currentMatch: runtime.currentMatch,
-    subscribeAllMatches: mockDeps.subscribeAllMatches,
-    unsubscribeAll: mockDeps.unsubscribeMatches,
-    subscribeMatch: mockDeps.subscribeMatch,
-    clearCurrentMatch: mockDeps.clearCurrentMatch,
-    startMatch: mockDeps.startMatch,
-    updateScore: mockDeps.updateScore,
-    decrementScore: mockDeps.decrementScore,
-  }),
-}));
-
-vi.mock('@/stores/registrations', () => ({
-  useRegistrationStore: () => ({
-    registrations: [],
-    players: [],
-    subscribeRegistrations: mockDeps.subscribeRegistrations,
-    subscribePlayers: mockDeps.subscribePlayers,
-    unsubscribeAll: mockDeps.unsubscribeRegistrations,
-  }),
-}));
-
-vi.mock('@/composables/useParticipantResolver', () => ({
-  useParticipantResolver: () => ({
-    getParticipantName: (registrationId?: string) => registrationId ?? 'TBD',
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    get isAuthenticated() {
+      return runtime.authenticated;
+    },
+    canScoreTournament: () => runtime.canScore,
   }),
 }));
 
@@ -85,26 +55,6 @@ vi.mock('@/composables/usePwaInstallPrompt', () => ({
     dismiss: mockDeps.dismissInstallPrompt,
   }),
 }));
-
-const makeReadyMatch = (): Match => ({
-  id: 'm1',
-  tournamentId: 't1',
-  categoryId: 'cat-1',
-  round: 1,
-  matchNumber: 1,
-  bracketPosition: {
-    bracket: 'winners',
-    round: 1,
-    position: 1,
-  },
-  participant1Id: 'reg-1',
-  participant2Id: 'reg-2',
-  status: 'ready',
-  courtId: 'court-1',
-  scores: [],
-  createdAt: new Date('2026-02-27T09:00:00.000Z'),
-  updatedAt: new Date('2026-02-27T09:00:00.000Z'),
-});
 
 const mountView = () =>
   shallowMount(PublicScoringView, {
@@ -137,72 +87,80 @@ const unwrapBoolean = (value: unknown): boolean => {
 
 describe('PublicScoringView', () => {
   beforeEach(() => {
-    runtime.matches = [makeReadyMatch()];
-    runtime.currentMatch = null;
+    setActivePinia(createPinia());
+    resetPublicFixtures();
     runtime.canInstall = false;
-
-    mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
-    mockDeps.subscribeTournament.mockReset();
-    mockDeps.unsubscribeTournament.mockReset();
-    mockDeps.subscribeAllMatches.mockReset();
-    mockDeps.unsubscribeMatches.mockReset();
-    mockDeps.subscribeMatch.mockReset();
-    mockDeps.clearCurrentMatch.mockReset();
-    mockDeps.startMatch.mockReset().mockResolvedValue(undefined);
-    mockDeps.updateScore.mockReset().mockResolvedValue(undefined);
-    mockDeps.decrementScore.mockReset().mockResolvedValue(undefined);
-    mockDeps.subscribeRegistrations.mockReset();
-    mockDeps.subscribePlayers.mockReset();
-    mockDeps.unsubscribeRegistrations.mockReset();
+    runtime.authenticated = false;
+    runtime.canScore = false;
+    publicFixtures.aliases = { t1: 'spring-open' };
+    publicFixtures.tournament = makePublicTournament();
+    publicFixtures.courts = [{
+      id: 'court-1',
+      name: 'Court 1',
+      status: 'available',
+      currentMatch: makePublicMatch({ id: 'm-ready', courtId: 'court-1', court: 'Court 1' }),
+      nextMatch: null,
+    }];
+    mockDeps.routerPush.mockReset();
     mockDeps.installApp.mockReset().mockResolvedValue(true);
     mockDeps.dismissInstallPrompt.mockReset();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('shows not-found state when tournament fetch fails', async () => {
-    mockDeps.fetchTournament.mockRejectedValueOnce(new Error('missing'));
+  it('shows not-found state when the tournament is not public', async () => {
+    publicFixtures.tournament = null;
+    publicFixtures.aliases = {};
 
     const wrapper = mountView();
     await flushPromises();
 
     const vm = wrapper.vm as unknown as { notFound: boolean | { value: boolean } };
     expect(unwrapBoolean(vm.notFound)).toBe(true);
-    expect(mockDeps.subscribeTournament).not.toHaveBeenCalled();
-    expect(mockDeps.subscribeAllMatches).not.toHaveBeenCalled();
-    expect(mockDeps.subscribeRegistrations).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
-  it('auto-starts ready match once before score updates', async () => {
-    vi.useFakeTimers();
+  it('sends anonymous viewers to the scorekeeper PIN before scoring a match', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+
+    const vm = wrapper.vm as unknown as {
+      scorableMatches: Match[] | { value: Match[] };
+      selectMatch: (match: Match) => void;
+    };
+    const matches = Array.isArray(vm.scorableMatches) ? vm.scorableMatches : vm.scorableMatches.value;
+    expect(matches.map((m) => m.id)).toEqual(['m-ready']);
+
+    vm.selectMatch(matches[0]);
+
+    expect(mockDeps.routerPush).toHaveBeenCalledWith({
+      path: '/tournaments/t1/scoring-access',
+      query: { redirect: '/tournaments/t1/scoring-kiosk/matches/m-ready/score' },
+    });
+    wrapper.unmount();
+  });
+
+  it('opens the staff scorer for a signed-in scorekeeper', async () => {
+    runtime.authenticated = true;
+    runtime.canScore = true;
 
     const wrapper = mountView();
     await flushPromises();
 
     const vm = wrapper.vm as unknown as {
+      scorableMatches: Match[] | { value: Match[] };
       selectMatch: (match: Match) => void;
-      addPoint: (participant: 'participant1' | 'participant2') => Promise<void>;
     };
-    const match = makeReadyMatch();
+    const matches = Array.isArray(vm.scorableMatches) ? vm.scorableMatches : vm.scorableMatches.value;
+    vm.selectMatch(matches[0]);
 
-    vm.selectMatch(match);
-
-    const firstAdd = vm.addPoint('participant1');
-    await vi.runAllTimersAsync();
-    await firstAdd;
-
-    await vm.addPoint('participant1');
-
-    expect(mockDeps.startMatch).toHaveBeenCalledTimes(1);
-    expect(mockDeps.updateScore).toHaveBeenCalledTimes(2);
+    expect(mockDeps.routerPush).toHaveBeenCalledWith({
+      path: '/tournaments/t1/matches/m-ready/score',
+      query: { category: 'cat-1' },
+    });
+    wrapper.unmount();
   });
 
   it('exposes live-match state for shell live badge rendering', async () => {
-    const liveMatch = makeReadyMatch();
-    liveMatch.status = 'in_progress';
-    runtime.matches = [liveMatch];
+    publicFixtures.live = [makePublicMatch({ id: 'm-live', status: 'in_progress' })];
 
     const wrapper = mountView();
     await flushPromises();
@@ -212,6 +170,7 @@ describe('PublicScoringView', () => {
     };
 
     expect(unwrapBoolean(vm.hasLiveMatches)).toBe(true);
+    wrapper.unmount();
   });
 
   it('exposes install prompt state for public scoring banner rendering', async () => {
@@ -225,5 +184,6 @@ describe('PublicScoringView', () => {
     };
 
     expect(unwrapBoolean(vm.showInstallPrompt)).toBe(true);
+    wrapper.unmount();
   });
 });

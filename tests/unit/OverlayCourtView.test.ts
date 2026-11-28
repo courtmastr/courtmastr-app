@@ -1,108 +1,37 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import type { Court, GameScore, Match } from '@/types';
+import { createPinia, setActivePinia } from 'pinia';
+import type { GameScore, Match } from '@/types';
 import OverlayCourtView from '@/features/overlay/views/OverlayCourtView.vue';
+import {
+  makePublicMatch,
+  makePublicTournament,
+  publicFixtures,
+  publicReadModelsModule,
+  resetPublicFixtures,
+} from '@tests/fixtures/publicReadModels';
+import type { PublicMatch } from '@/services/publicReadModels';
 
 const runtime = {
-  routeParams: {
-    tournamentId: 't1',
-    courtId: 'court-1',
-  },
-  courts: [] as Court[],
-  categories: [{ id: 'cat-1', name: "Men's Singles" }],
-  matches: [] as Match[],
+  routeParams: { tournamentId: 't1', courtId: 'court-1' } as Record<string, string>,
 };
-
-const mockDeps = vi.hoisted(() => ({
-  fetchTournament: vi.fn(),
-  subscribeTournament: vi.fn(),
-  unsubscribeTournament: vi.fn(),
-  subscribeAllMatches: vi.fn(),
-  unsubscribeMatches: vi.fn(),
-  subscribeRegistrations: vi.fn(),
-  subscribePlayers: vi.fn(),
-  unsubscribeRegistrations: vi.fn(),
-}));
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: runtime.routeParams,
     query: {},
+    path: '/overlay/t1/court/court-1',
   }),
 }));
 
-vi.mock('@/stores/tournaments', () => ({
-  useTournamentStore: () => ({
-    courts: runtime.courts,
-    categories: runtime.categories,
-    fetchTournament: mockDeps.fetchTournament,
-    subscribeTournament: mockDeps.subscribeTournament,
-    unsubscribeAll: mockDeps.unsubscribeTournament,
-  }),
-}));
+vi.mock('@/services/publicReadModels', async () => (await import('@tests/fixtures/publicReadModels')).publicReadModelsModule);
 
-vi.mock('@/stores/matches', () => ({
-  useMatchStore: () => ({
-    matches: runtime.matches,
-    subscribeAllMatches: mockDeps.subscribeAllMatches,
-    unsubscribeAll: mockDeps.unsubscribeMatches,
-  }),
-}));
-
-vi.mock('@/stores/registrations', () => ({
-  useRegistrationStore: () => ({
-    subscribeRegistrations: mockDeps.subscribeRegistrations,
-    subscribePlayers: mockDeps.subscribePlayers,
-    unsubscribeAll: mockDeps.unsubscribeRegistrations,
-  }),
-}));
-
-vi.mock('@/composables/useParticipantResolver', () => ({
-  useParticipantResolver: () => ({
-    getParticipantName: (registrationId?: string) => registrationId ?? 'TBD',
-  }),
-}));
-
-const makeCourt = (id: string, name: string): Court => ({
+const makeCourt = (id: string, currentMatch: PublicMatch | null = null, nextMatch: PublicMatch | null = null) => ({
   id,
-  tournamentId: 't1',
-  name,
-  number: Number(id.replace(/\D+/g, '')) || 1,
-  status: 'available',
-  createdAt: new Date('2026-02-27T09:00:00.000Z'),
-  updatedAt: new Date('2026-02-27T09:00:00.000Z'),
-});
-
-const makeScore = (score1: number, score2: number, gameNumber = 1): GameScore => ({
-  score1,
-  score2,
-  gameNumber,
-  isComplete: false,
-});
-
-const makeMatch = (
-  id: string,
-  status: Match['status'],
-  courtId: string,
-  scores: GameScore[] = []
-): Match => ({
-  id,
-  tournamentId: 't1',
-  categoryId: 'cat-1',
-  round: 1,
-  matchNumber: 1,
-  bracketPosition: {
-    bracket: 'winners',
-    round: 1,
-    position: 1,
-  },
-  participant1Id: `${id}-p1`,
-  participant2Id: `${id}-p2`,
-  status,
-  courtId,
-  scores,
-  createdAt: new Date('2026-02-27T09:00:00.000Z'),
-  updatedAt: new Date('2026-02-27T09:00:00.000Z'),
+  name: id.replace('court-', 'Court '),
+  status: 'available' as const,
+  currentMatch,
+  nextMatch,
 });
 
 const unwrap = <T>(value: T | { value: T }): T => {
@@ -116,25 +45,24 @@ const mountView = () => mount(OverlayCourtView);
 
 describe('OverlayCourtView', () => {
   beforeEach(() => {
+    setActivePinia(createPinia());
+    resetPublicFixtures();
     runtime.routeParams = { tournamentId: 't1', courtId: 'court-1' };
-    runtime.courts = [makeCourt('court-1', 'Court 1')];
-    runtime.matches = [];
-
-    mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
-    mockDeps.subscribeTournament.mockReset();
-    mockDeps.unsubscribeTournament.mockReset();
-    mockDeps.subscribeAllMatches.mockReset();
-    mockDeps.unsubscribeMatches.mockReset();
-    mockDeps.subscribeRegistrations.mockReset();
-    mockDeps.subscribePlayers.mockReset();
-    mockDeps.unsubscribeRegistrations.mockReset();
+    publicFixtures.tournament = makePublicTournament();
+    publicFixtures.aliases = { t1: 'spring-open' };
+    publicFixtures.courts = [makeCourt('court-1')];
   });
 
   it('prioritizes live over ready state for a court tile', async () => {
-    runtime.matches = [
-      makeMatch('ready-match', 'ready', 'court-1'),
-      makeMatch('live-match', 'in_progress', 'court-1', [makeScore(11, 8)]),
-    ];
+    publicFixtures.courts = [makeCourt(
+      'court-1',
+      makePublicMatch({
+        id: 'live-match',
+        status: 'in_progress',
+        games: [{ gameNumber: 1, score1: 11, score2: 8, isComplete: false }],
+      }),
+      makePublicMatch({ id: 'ready-match' }),
+    )];
 
     const wrapper = mountView();
     await flushPromises();
@@ -143,6 +71,7 @@ describe('OverlayCourtView', () => {
       tileState: 'live' | 'ready' | 'idle' | { value: 'live' | 'ready' | 'idle' };
       displayMatch: Match | null | { value: Match | null };
       currentGame: GameScore | { value: GameScore };
+      participant1Name: string | { value: string };
     };
     const displayMatch = unwrap(vm.displayMatch);
     const currentGame = unwrap(vm.currentGame);
@@ -151,12 +80,20 @@ describe('OverlayCourtView', () => {
     expect(displayMatch?.id).toBe('live-match');
     expect(currentGame.score1).toBe(11);
     expect(currentGame.score2).toBe(8);
-    expect(mockDeps.subscribeTournament).toHaveBeenCalledWith('t1');
-    expect(mockDeps.subscribeAllMatches).toHaveBeenCalledWith('t1');
+    expect(unwrap(vm.participant1Name)).toBe('Alex Kim');
+    expect(publicReadModelsModule.fetchPublicCourts).toHaveBeenCalledWith('spring-open', null);
+    wrapper.unmount();
   });
 
   it('shows idle state with default score when no live or ready match exists on court', async () => {
-    runtime.matches = [makeMatch('other-court-live', 'in_progress', 'court-2', [makeScore(3, 2)])];
+    publicFixtures.courts = [
+      makeCourt('court-1'),
+      makeCourt('court-2', makePublicMatch({
+        id: 'other-court-live',
+        status: 'in_progress',
+        games: [{ gameNumber: 1, score1: 3, score2: 2, isComplete: false }],
+      })),
+    ];
 
     const wrapper = mountView();
     await flushPromises();
@@ -173,5 +110,6 @@ describe('OverlayCourtView', () => {
     expect(currentGame.gameNumber).toBe(1);
     expect(currentGame.score1).toBe(0);
     expect(currentGame.score2).toBe(0);
+    wrapper.unmount();
   });
 });

@@ -15,7 +15,9 @@ import { test } from '@playwright/test';
 import { getTournamentId } from './utils/test-data';
 import type { Page } from '@playwright/test';
 
-const CHECKIN_PIN = '7531';
+const CHECKIN_PIN = '753146'; // 6-8 digits; matches E2E_PINS.checkin in scripts/seed/api-e2e.ts
+/** A volunteer desk cannot list registrations (SEC-08): it searches by name. Several seeded registrations match. */
+const SEARCH_QUERY = 'Robert';
 
 // ─── Setup: admin configures the volunteer check-in PIN ──────────────────────
 
@@ -30,9 +32,12 @@ adminTest.describe('Volunteer Check-In — Admin Setup', () => {
     await page.goto(`/tournaments/${tournamentId}/settings`);
     await expect(page.getByText('Volunteer Access')).toBeVisible({ timeout: 15000 });
 
-    // Find the Check-in card (distinct from Scorekeeper card)
-    const checkinCard = page.locator('.v-card').filter({ hasText: 'Check-in' }).first();
+    // The Check-in role card (outlined, inside the Volunteer Access card; distinct from the Scorekeeper card)
+    const checkinCard = page.locator('.v-card--variant-outlined').filter({ hasText: 'Enable Check-in access' });
     await expect(checkinCard).toBeVisible();
+    // Wait until the form shows the server's access state (the seed configures a PIN). Reading the toggle before
+    // that races the hydration: the click could turn an enabled role off, and the saved PIN would then be refused.
+    await expect(checkinCard.getByLabel('Current PIN')).not.toHaveValue('Not set', { timeout: 15000 });
 
     // Enable the toggle if it isn't already
     const enableToggle = checkinCard.getByLabel('Enable Check-in access');
@@ -60,7 +65,7 @@ test.describe('Volunteer Check-In — PIN Entry', () => {
 
   test('shows PIN entry form on the check-in access page', async ({ page }) => {
     await page.goto(`/tournaments/${tournamentId}/checkin-access`);
-    await expect(page.getByText('Front Desk PIN Access')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Check-in PIN', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByLabel('PIN')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Enter Volunteer Mode' })).toBeVisible();
   });
@@ -70,7 +75,7 @@ test.describe('Volunteer Check-In — PIN Entry', () => {
     await page.getByLabel('PIN').fill('0000');
     await page.getByRole('button', { name: 'Enter Volunteer Mode' }).click();
 
-    await expect(page.locator('.v-alert[type="error"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('.v-alert').filter({ hasText: 'PIN' })).toBeVisible({ timeout: 10000 });
     await expect(page).toHaveURL(/checkin-access/);
   });
 
@@ -80,13 +85,13 @@ test.describe('Volunteer Check-In — PIN Entry', () => {
     await page.getByRole('button', { name: 'Enter Volunteer Mode' }).click();
 
     await page.waitForURL(/checkin-kiosk/, { timeout: 15000 });
-    await expect(page.getByText('Check-In Command Center')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('checkin-stats')).toBeVisible({ timeout: 15000 });
   });
 
   test('direct navigation to checkin-kiosk without a session redirects to access page', async ({ page }) => {
     await page.goto(`/tournaments/${tournamentId}/checkin-kiosk`);
     await expect(page).toHaveURL(/checkin-access/, { timeout: 15000 });
-    await expect(page.getByText('Front Desk PIN Access')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('Check-in PIN', { exact: true })).toBeVisible({ timeout: 10000 });
   });
 });
 
@@ -104,34 +109,47 @@ test.describe('Volunteer Check-In — Kiosk Actions', () => {
     await page.getByLabel('PIN').fill(CHECKIN_PIN);
     await page.getByRole('button', { name: 'Enter Volunteer Mode' }).click();
     await page.waitForURL(/checkin-kiosk/, { timeout: 15000 });
-    await expect(page.getByText('Check-In Command Center')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('checkin-stats')).toBeVisible({ timeout: 15000 });
   }
+
+  /** Types the search; the desk clears the input after each check-in, so the specs search again to see the row. */
+  async function search(page: Page): Promise<void> {
+    const input = page.getByPlaceholder('Type player name, reg ID, or bib #');
+    await input.fill('');
+    await input.fill(SEARCH_QUERY);
+    await expect(page.getByTestId('rapid-search-results')).toBeVisible({ timeout: 15000 });
+  }
+
+  /** Check In buttons of rows that can still be checked in (checked-in rows keep a disabled button). */
+  const enabledCheckInButtons = (page: Page) =>
+    page.locator('[data-testid="search-suggestion-checkin-btn"]:not([disabled])');
 
   test('can check in a player — status changes to Checked In', async ({ page }) => {
     await enterKiosk(page);
+    await search(page);
 
-    // Wait for at least one check-in button (approved player)
-    const firstCheckInBtn = page.locator('[data-testid="search-suggestion-checkin-btn"]').first();
+    const firstCheckInBtn = enabledCheckInButtons(page).first();
     await expect(firstCheckInBtn).toBeVisible({ timeout: 15000 });
-
     await firstCheckInBtn.click();
+    await expect(page.locator('[data-testid="recent-undo-btn"]').first()).toBeVisible({ timeout: 10000 });
 
-    // A "Checked In" chip should now appear on the page
+    // Searching again shows the row with a "Checked In" chip
+    await search(page);
     await expect(
-      page.locator('.v-chip').filter({ hasText: 'Checked In' }).first()
+      page.getByTestId('rapid-search-results').locator('.v-chip').filter({ hasText: 'Checked In' }).first()
     ).toBeVisible({ timeout: 10000 });
   });
 
   test('can undo a recent check-in — status returns to Approved', async ({ page }) => {
     await enterKiosk(page);
+    await search(page);
 
-    // Check in any player
-    const firstCheckInBtn = page.locator('[data-testid="search-suggestion-checkin-btn"]').first();
+    const firstCheckInBtn = enabledCheckInButtons(page).first();
     await expect(firstCheckInBtn).toBeVisible({ timeout: 15000 });
     await firstCheckInBtn.click();
 
     // Wait for the "Recent Check-ins" section with an undo button
-    await expect(page.getByText('Recent Check-ins')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="recent-undo-btn"]').first()).toBeVisible({ timeout: 10000 });
     const undoBtn = page.locator('[data-testid="recent-undo-btn"]').first();
     await expect(undoBtn).toBeVisible({ timeout: 10000 });
 
@@ -143,41 +161,43 @@ test.describe('Volunteer Check-In — Kiosk Actions', () => {
 
   test('a checked-in player no longer shows a Check In button', async ({ page }) => {
     await enterKiosk(page);
+    await search(page);
 
-    // Count check-in buttons before
-    const checkInBtns = page.locator('[data-testid="search-suggestion-checkin-btn"]');
+    const checkInBtns = enabledCheckInButtons(page);
     await expect(checkInBtns.first()).toBeVisible({ timeout: 15000 });
     const countBefore = await checkInBtns.count();
 
-    // Check in the first player
     await checkInBtns.first().click();
-    await expect(
-      page.locator('.v-chip').filter({ hasText: 'Checked In' }).first()
-    ).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="recent-undo-btn"]').first()).toBeVisible({ timeout: 10000 });
 
-    // Count should have decreased (checked-in row loses its button)
-    const countAfter = await checkInBtns.count();
-    expect(countAfter).toBeLessThan(countBefore);
+    // The checked-in row loses its enabled button
+    await search(page);
+    await expect(async () => {
+      expect(await checkInBtns.count()).toBeLessThan(countBefore);
+    }).toPass({ timeout: 10000 });
   });
 
   test('checking in then undoing restores the Check In button', async ({ page }) => {
     await enterKiosk(page);
+    await search(page);
 
-    const checkInBtns = page.locator('[data-testid="search-suggestion-checkin-btn"]');
+    const checkInBtns = enabledCheckInButtons(page);
     await expect(checkInBtns.first()).toBeVisible({ timeout: 15000 });
     const countBefore = await checkInBtns.count();
 
     // Check in
     await checkInBtns.first().click();
-    await expect(page.getByText('Recent Check-ins')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="recent-undo-btn"]').first()).toBeVisible({ timeout: 10000 });
 
     // Undo
-    await page.locator('[data-testid="recent-undo-btn"]').first().click();
+    const undoBtn = page.locator('[data-testid="recent-undo-btn"]').first();
+    await undoBtn.click();
+    await expect(undoBtn).not.toBeVisible({ timeout: 10000 });
 
     // Button count should be restored
+    await search(page);
     await expect(async () => {
-      const countRestored = await checkInBtns.count();
-      expect(countRestored).toBe(countBefore);
+      expect(await checkInBtns.count()).toBe(countBefore);
     }).toPass({ timeout: 10000 });
   });
 });

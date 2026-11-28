@@ -28,6 +28,8 @@ test.describe('P0 - Auth and Role Guards', () => {
     await login(page, 'scorekeeper@courtmastr.com', 'score123');
 
     await page.goto(`/tournaments/${tournamentId}/match-control`);
-    await expect(page).toHaveURL('/dashboard');
+    // Denied routes now send a tournament member to what their role can do (#248): matches for a scorekeeper,
+    // the public bracket otherwise.
+    await expect(page).toHaveURL(new RegExp(`/tournaments/${tournamentId}/(matches|bracket)$`));
   });
 });

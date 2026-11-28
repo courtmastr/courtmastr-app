@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import { ref, computed, onUnmounted, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { gsap } from 'gsap';
-import { usePublicSnapshot } from '@/composables/usePublicSnapshot';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import PublicPageHeader from '@/features/public/components/snapshot/PublicPageHeader.vue';
 import CategorySelector from '@/features/public/components/snapshot/CategorySelector.vue';
 import ScheduleTab from '@/features/public/components/snapshot/ScheduleTab.vue';
@@ -10,10 +10,34 @@ import PoolsTab from '@/features/public/components/snapshot/PoolsTab.vue';
 import StandingsTab from '@/features/public/components/snapshot/StandingsTab.vue';
 import BracketTab from '@/features/public/components/snapshot/BracketTab.vue';
 import AddToHomeScreen from '@/features/public/components/snapshot/AddToHomeScreen.vue';
+import { withWinnerSide } from '@/features/public/utils/publicMatch';
+import type { MatchSnapshot, TournamentSnapshot } from '@/types';
 
 const route = useRoute();
 const router = useRouter();
-const { snapshot, loading, error, notFound, loadBySlug } = usePublicSnapshot();
+// The published snapshot read model (public/t/{slug}/snapshot.json), polled with If-None-Match. The participant list
+// resolves each match's winnerId (a registration id) to the side that won, since the snapshot carries names only.
+const { store: publicStore, initializing } = usePublicTournament(() => String(route.params.slug ?? ''), ['snapshot', 'participants']);
+const withWinner = (m: MatchSnapshot): MatchSnapshot => withWinnerSide(m, publicStore.participantName);
+
+const snapshot = computed<TournamentSnapshot | null>(() => {
+  const value = publicStore.snapshot;
+  if (!value) return null;
+  return {
+    meta: { ...value.meta, pushedBy: value.meta.pushedBy ?? '' },
+    categories: value.categories.map((c) => ({
+      ...c,
+      schedule: (c.schedule ?? []).map(withWinner),
+      pools: (c.pools ?? []).map((pool) => ({ ...pool, matches: pool.matches.map(withWinner) })),
+      standings: c.standings ?? [],
+      bracket: c.bracket ? { rounds: c.bracket.rounds.map((r) => ({ ...r, matches: r.matches.map(withWinner) })) } : undefined,
+    })),
+  } as TournamentSnapshot;
+});
+const loading = computed(() => initializing.value && !snapshot.value);
+// No public tournament, or the organizer has not published the snapshot yet.
+const notFound = computed(() => !snapshot.value && (publicStore.notFound || publicStore.snapshotMissing));
+const error = computed(() => (snapshot.value ? null : publicStore.error));
 
 const selectedCategoryId = ref<string>('');
 const activeTab = ref(0);
@@ -28,7 +52,7 @@ function switchTab(i: number) {
   if (i === 3 && snapshot.value) {
     void router.push({
       name: 'public-bracket',
-      params: { tournamentId: snapshot.value.meta.tournamentId },
+      params: { tournamentId: snapshot.value.meta.slug },
       query: selectedCategoryId.value ? { category: selectedCategoryId.value } : undefined,
     });
     return;
@@ -36,10 +60,11 @@ function switchTab(i: number) {
 
   tabTransitionName.value = i > activeTab.value ? 'tab-right' : 'tab-left';
   activeTab.value = i;
-  // GSAP animate the sliding indicator
+  // GSAP animate the sliding indicator (by position among the visible tabs)
+  const position = Math.max(0, visibleTabs.value.findIndex((t) => t.index === i));
   if (indicatorRef.value) {
     gsap.to(indicatorRef.value, {
-      x: i * 100 + '%',
+      x: position * 100 + '%',
       duration: 0.38,
       ease: 'back.out(1.4)',
     });
@@ -56,6 +81,15 @@ const tabs = [
 const selectedCategory = computed(() =>
   snapshot.value?.categories.find((c) => c.id === selectedCategoryId.value)
 );
+
+/** The Pools tab only for a division that plays pools (#251). `index` stays the tab's fixed id. */
+const visibleTabs = computed(() =>
+  tabs.map((tab, index) => ({ ...tab, index })).filter((tab) => tab.label !== 'Pools' || (selectedCategory.value?.pools.length ?? 0) > 0)
+);
+
+watch(visibleTabs, (list) => {
+  if (!list.some((t) => t.index === activeTab.value)) switchTab(0);
+});
 
 // Run page-load entrance timeline once snapshot arrives
 watch(snapshot, async (val) => {
@@ -133,13 +167,10 @@ watch(snapshot, (val) => {
   document.title = name;
 }, { once: true });
 
-onMounted(async () => {
-  const slug = route.params.slug as string;
-  await loadBySlug(slug);
-  if (snapshot.value?.categories.length) {
-    selectedCategoryId.value = snapshot.value.categories[0].id;
-  }
-});
+watch(snapshot, (val) => {
+  if (!val?.categories.length) return;
+  if (!val.categories.some((c) => c.id === selectedCategoryId.value)) selectedCategoryId.value = val.categories[0].id;
+}, { immediate: true });
 
 onUnmounted(() => {
   ctx?.revert();
@@ -179,10 +210,12 @@ onUnmounted(() => {
         mdi-calendar-remove
       </v-icon>
       <h2 class="pub-page__state-title">
-        Not published yet
+        {{ publicStore.notFound ? 'Tournament not found' : 'Not published yet' }}
       </h2>
       <p class="pub-page__state-sub">
-        The organizer hasn't published this tournament's schedule yet. Check back soon.
+        {{ publicStore.notFound
+          ? 'Check the link, or ask the organizer for the tournament page.'
+          : "The organizer hasn't published this tournament's schedule yet. Check back soon." }}
       </p>
     </div>
 
@@ -295,7 +328,10 @@ onUnmounted(() => {
         </svg>
       </div>
 
-      <PublicPageHeader :meta="snapshot.meta" />
+      <PublicPageHeader
+        :meta="snapshot.meta"
+        :status="publicStore.tournament?.status"
+      />
 
       <CategorySelector
         v-if="snapshot.categories.length > 1"
@@ -304,13 +340,18 @@ onUnmounted(() => {
       />
 
       <!-- Tab bar -->
-      <div class="pub-tabs">
+      <nav
+        class="pub-tabs"
+        aria-label="Tournament sections"
+      >
         <button
-          v-for="(tab, i) in tabs"
+          v-for="tab in visibleTabs"
           :key="tab.label"
+          type="button"
           class="pub-tab"
-          :class="{ 'pub-tab--active': activeTab === i }"
-          @click="switchTab(i)"
+          :class="{ 'pub-tab--active': activeTab === tab.index }"
+          :aria-current="activeTab === tab.index ? 'page' : undefined"
+          @click="switchTab(tab.index)"
         >
           <v-icon size="18">
             {{ tab.icon }}
@@ -320,8 +361,10 @@ onUnmounted(() => {
         <div
           ref="indicatorRef"
           class="pub-tab__indicator"
+          :style="{ width: `${100 / visibleTabs.length}%` }"
+          aria-hidden="true"
         />
-      </div>
+      </nav>
 
       <!-- Tab content -->
       <template v-if="selectedCategory">
@@ -372,7 +415,7 @@ onUnmounted(() => {
         <v-icon
           size="13"
           class="mr-1"
-          style="color:#3b82f6"
+          style="color:#93c5fd"
         >
           mdi-badminton
         </v-icon>
@@ -404,7 +447,7 @@ onUnmounted(() => {
   min-height: 60vh;
   padding: 24px 16px;
   text-align: center;
-  color: rgba(255,255,255,0.5);
+  color: rgba(255,255,255,0.72);
 }
 .pub-page__state-title {
   font-size: 18px;
@@ -414,7 +457,7 @@ onUnmounted(() => {
 }
 .pub-page__state-sub {
   font-size: 13px;
-  color: rgba(255,255,255,0.5);
+  color: rgba(255,255,255,0.72);
   max-width: 280px;
 }
 
@@ -437,7 +480,7 @@ onUnmounted(() => {
   min-height: 56px;
   border: none;
   background: transparent;
-  color: rgba(255,255,255,0.38);
+  color: rgba(255,255,255,0.7);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -449,15 +492,12 @@ onUnmounted(() => {
   background: rgba(255,255,255,0.04);
 }
 .pub-tab--active {
-  color: #3b82f6;
+  color: #93c5fd;
 }
 .pub-tab:focus-visible {
   outline: 2px solid #3b82f6;
   outline-offset: -3px;
   border-radius: 4px;
-}
-.pub-tab--active .v-icon {
-  filter: drop-shadow(0 0 5px rgba(59,130,246,0.6));
 }
 
 /* Sliding indicator — child of .pub-tabs, spans 25%; position driven by GSAP */
@@ -467,9 +507,8 @@ onUnmounted(() => {
   left: 0;
   width: 25%;
   height: 3px;
-  background: linear-gradient(90deg, #3b82f6 0%, #f59e0b 100%);
+  background: #60a5fa;
   border-radius: 2px 2px 0 0;
-  box-shadow: 0 0 10px 1px rgba(59,130,246,0.5);
   pointer-events: none;
 }
 
@@ -494,7 +533,6 @@ onUnmounted(() => {
   pointer-events: none;
   z-index: 9999;
   visibility: hidden; /* GSAP autoAlpha will unhide it */
-  filter: drop-shadow(0 0 10px rgba(88,166,255,0.5));
 }
 
 /* ── Footer ────────────────────────────────────── */
@@ -503,14 +541,14 @@ onUnmounted(() => {
   padding: 20px 16px;
   text-align: center;
   font-size: 11px;
-  color: rgba(255,255,255,0.28);
+  color: rgba(255,255,255,0.62);
   display: flex;
   align-items: center;
   justify-content: center;
   letter-spacing: 0.3px;
 }
 .pub-footer strong {
-  color: #3b82f6;
+  color: #93c5fd;
   font-weight: 700;
   margin-left: 3px;
 }

@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
-import { useMatchStore } from '@/stores/matches';
-import { useTournamentStore } from '@/stores/tournaments';
-import { useRegistrationStore } from '@/stores/registrations';
-import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
+import { toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { GameScore, Match } from '@/types';
 import '../overlay.css';
 
@@ -22,14 +20,14 @@ interface TickerItem {
 }
 
 const route = useRoute();
-const matchStore = useMatchStore();
-const tournamentStore = useTournamentStore();
-const registrationStore = useRegistrationStore();
-const { getParticipantName } = useParticipantResolver();
+// The court board read model (5 s) carries each court's current and next match.
+const { store: publicStore } = usePublicTournament(
+  () => String(route.params.tournamentId ?? ''),
+  ['courts'],
+);
 
-const tournamentId = computed(() => route.params.tournamentId as string);
 const speed = computed(() => route.query.speed as string | undefined);
-const tournament = computed(() => tournamentStore.currentTournament);
+const tournament = computed(() => publicStore.tournamentModel);
 const tournamentName = computed(() => tournament.value?.name?.trim() || 'Tournament');
 const tournamentInitials = computed(() => (
   tournamentName.value
@@ -67,7 +65,7 @@ const getCurrentGame = (match: Match): GameScore => {
 };
 
 const tickerItems = computed<TickerItem[]>(() => {
-  if (tournamentStore.courts.length === 0) {
+  if (publicStore.courts.length === 0) {
     return [
       {
         key: 'no-courts',
@@ -77,10 +75,10 @@ const tickerItems = computed<TickerItem[]>(() => {
     ];
   }
 
-  return tournamentStore.courts.map((court) => {
-    const liveMatch = matchStore.matches.find(
-      (match) => match.courtId === court.id && match.status === 'in_progress'
-    );
+  const tid = publicStore.tournamentId ?? '';
+  return publicStore.courts.map((court): TickerItem => {
+    const current = court.currentMatch ? toDisplayMatch(court.currentMatch, tid) : null;
+    const liveMatch = current?.status === 'in_progress' ? current : null;
 
     if (liveMatch) {
       const currentGame = getCurrentGame(liveMatch);
@@ -88,25 +86,23 @@ const tickerItems = computed<TickerItem[]>(() => {
         key: `live-${court.id}-${liveMatch.id}`,
         courtName: court.name,
         state: 'live',
-        participant1Name: getParticipantName(liveMatch.participant1Id),
-        participant2Name: getParticipantName(liveMatch.participant2Id),
+        participant1Name: liveMatch.participant1Name ?? 'TBD',
+        participant2Name: liveMatch.participant2Name ?? 'TBD',
         score1: currentGame.score1,
         score2: currentGame.score2,
         gameNumber: currentGame.gameNumber || 1,
       };
     }
 
-    const readyMatch = matchStore.matches.find(
-      (match) => match.courtId === court.id && match.status === 'ready'
-    );
+    const readyMatch = current ?? (court.nextMatch ? toDisplayMatch(court.nextMatch, tid) : null);
 
     if (readyMatch) {
       return {
         key: `ready-${court.id}-${readyMatch.id}`,
         courtName: court.name,
         state: 'ready',
-        participant1Name: getParticipantName(readyMatch.participant1Id),
-        participant2Name: getParticipantName(readyMatch.participant2Id),
+        participant1Name: readyMatch.participant1Name ?? 'TBD',
+        participant2Name: readyMatch.participant2Name ?? 'TBD',
       };
     }
 
@@ -120,20 +116,12 @@ const tickerItems = computed<TickerItem[]>(() => {
 
 const duplicatedTickerItems = computed(() => [...tickerItems.value, ...tickerItems.value]);
 
-onMounted(async () => {
+onMounted(() => {
   document.documentElement.classList.add('overlay-page');
-  await tournamentStore.fetchTournament(tournamentId.value);
-  tournamentStore.subscribeTournament(tournamentId.value);
-  matchStore.subscribeAllMatches(tournamentId.value);
-  registrationStore.subscribeRegistrations(tournamentId.value);
-  registrationStore.subscribePlayers(tournamentId.value);
 });
 
 onUnmounted(() => {
   document.documentElement.classList.remove('overlay-page');
-  tournamentStore.unsubscribeAll();
-  matchStore.unsubscribeAll();
-  registrationStore.unsubscribeAll();
 });
 </script>
 

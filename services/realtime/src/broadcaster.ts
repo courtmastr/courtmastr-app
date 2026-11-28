@@ -1,0 +1,269 @@
+// The broadcaster (DDB section 7): a DynamoDB Streams consumer. Per batch it coalesces to the latest image per item,
+// builds one event per changed item and posts it to the live subscribers of the item's channels, in parallel with
+// bounded concurrency. Staff and volunteer connections get the staff shapes (Match, Standings); public-ticket
+// connections get the public projections only (PublicMatch, PublicStandings), never PII. A connection that is
+// gone (410) is removed with its topic items. A connection whose credential has expired gets no event: it gets
+// TOKEN_EXPIRED, a 4401 close and is removed (CP-126). A change that cannot be turned into an event (a poison
+// item) is logged and returned in `failed`, without holding back the other changes of the batch (CP-128).
+import type { Schema } from '@courtmastr/api-types';
+import {
+  computeStandings,
+  courtToApi,
+  fromMatchStateItem,
+  matchToApi,
+  type AppDeps,
+  type AppLogger,
+  type CourtRecord,
+  type MatchStateRecord,
+} from '@courtmastr/services-api';
+import { indexSource, loadTournamentSource, toPublicMatch, toPublicStandings, type ProjectionIndex, type TableChange } from '@courtmastr/services-projector';
+import { matchChannel, tournamentChannel } from './auth';
+import type { ConnectionStore, Subscriber } from './connections';
+import { envelope, errorEnvelope, type EnvelopeType } from './envelope';
+import { GoneConnection, type PostToConnection } from './post';
+
+/** Item types the broadcaster reacts to (the Lambda event filter uses the same list). */
+export const BROADCAST_TYPES: ReadonlySet<string> = new Set(['MatchState', 'Court']);
+const POST_CONCURRENCY = 50;
+
+const itemKey = (change: TableChange): string => `${String(change.keys.PK)}|${String(change.keys.SK)}`;
+
+/**
+ * The latest change per item, in first-seen order, keeping the oldest old image of the run (so a burst of point
+ * events becomes one event that still knows what changed since the last delivered state).
+ */
+export const coalesceChanges = (changes: readonly TableChange[]): TableChange[] => {
+  const byItem = new Map<string, TableChange>();
+  for (const change of changes) {
+    const type = String((change.newImage ?? change.oldImage)?.type ?? '');
+    if (!BROADCAST_TYPES.has(type)) continue;
+    const key = itemKey(change);
+    const previous = byItem.get(key);
+    byItem.set(
+      key,
+      previous
+        ? {
+            // The first record's sequence number: a failure must make the stream retry from the earliest record.
+            ...(previous.sequenceNumber ? { sequenceNumber: previous.sequenceNumber } : {}),
+            keys: change.keys,
+            ...(change.newImage ? { newImage: change.newImage } : {}),
+            ...(previous.oldImage ? { oldImage: previous.oldImage } : {}),
+          }
+        : change,
+    );
+  }
+  return [...byItem.values()];
+};
+
+type Reason = NonNullable<Schema<'MatchUpdatedEvent'>['reason']>;
+
+export const reasonOf = (before: MatchStateRecord | null, after: MatchStateRecord): Reason => {
+  if (!before) return 'other';
+  if (after.status !== before.status) {
+    if (after.status === 'in_progress' && before.status !== 'in_progress') return 'start';
+    if (after.status === 'completed') return 'complete';
+    if (after.status === 'walkover') return 'walkover';
+    if (before.status === 'completed' || before.status === 'walkover') return 'reset';
+  }
+  if ((after.correctionCount ?? 0) > (before.correctionCount ?? 0)) return 'correction';
+  if (JSON.stringify(after.scores) !== JSON.stringify(before.scores)) return 'point';
+  if (after.courtId !== before.courtId) return 'court';
+  if (after.plannedStartAt !== before.plannedStartAt || after.plannedCourtId !== before.plannedCourtId || after.scheduleStatus !== before.scheduleStatus) return 'schedule';
+  return 'other';
+};
+
+const isFinalStatus = (status: string | undefined): boolean => status === 'completed' || status === 'walkover';
+
+interface Outgoing {
+  readonly channels: string[];
+  readonly type: EnvelopeType;
+  /** Body for staff and volunteer connections. */
+  readonly staff: unknown;
+  /** Body for public-ticket connections; resolves to null when nothing public can be sent. */
+  readonly publicBody: () => Promise<unknown>;
+}
+
+export interface BroadcastResult {
+  readonly events: number;
+  readonly sent: number;
+  readonly gone: string[];
+  /** Connections closed with 4401 because their credential expired. */
+  readonly expired: string[];
+  /** Changes that could not be turned into events (the stream handler reports them as batch item failures). */
+  readonly failed: TableChange[];
+}
+
+export interface BroadcasterOptions {
+  readonly deps: AppDeps;
+  readonly store: ConnectionStore;
+  readonly poster: PostToConnection;
+  readonly logger?: AppLogger;
+}
+
+const tournamentOf = (pk: string): string | null => /^TOURN#([A-Za-z0-9_-]{1,64})(?:#BRKT)?$/.exec(pk)?.[1] ?? null;
+
+export class Broadcaster {
+  constructor(private readonly options: BroadcasterOptions) {}
+
+  async handle(changes: readonly TableChange[]): Promise<BroadcastResult> {
+    const now = this.options.deps.clock.now();
+    const nowSeconds = Math.floor(now.getTime() / 1000);
+    const indexes = new Map<string, Promise<ProjectionIndex | null>>();
+    const publicIndex = (tournamentId: string): Promise<ProjectionIndex | null> => {
+      let promise = indexes.get(tournamentId);
+      if (!promise) {
+        promise = loadTournamentSource(this.options.deps.table, tournamentId).then((s) => (s ? indexSource(s) : null));
+        indexes.set(tournamentId, promise);
+      }
+      return promise;
+    };
+
+    const outgoing: Outgoing[] = [];
+    const failed: TableChange[] = [];
+    for (const change of coalesceChanges(changes)) {
+      try {
+        await this.eventsOf(change, outgoing, publicIndex);
+      } catch (err) {
+        failed.push(change);
+        this.options.logger?.error('broadcast event build failed; change skipped', { pk: String(change.keys.PK), sk: String(change.keys.SK), error: (err as Error).message });
+      }
+    }
+    return { ...(await this.deliver(outgoing, now, nowSeconds)), failed };
+  }
+
+  private async eventsOf(change: TableChange, outgoing: Outgoing[], publicIndex: (t: string) => Promise<ProjectionIndex | null>): Promise<void> {
+    const tournamentId = tournamentOf(String(change.keys.PK));
+    if (!tournamentId) return;
+    const image = change.newImage;
+    const type = String((image ?? change.oldImage)?.type);
+    if (!image) {
+      outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'resync', staff: { tournamentId, hint: `${type} removed` }, publicBody: async () => ({ tournamentId, hint: 'changed' }) });
+      return;
+    }
+    if (type === 'MatchState') {
+      const ms = fromMatchStateItem(image);
+      const before = change.oldImage ? fromMatchStateItem(change.oldImage) : null;
+      const reason = reasonOf(before, ms);
+      const channels = [tournamentChannel(tournamentId), matchChannel(tournamentId, ms.apiMatchId)];
+      outgoing.push({
+        channels,
+        type: 'matchUpdated',
+        staff: { tournamentId, matchId: ms.apiMatchId, version: ms.ver, match: matchToApi(ms), reason },
+        publicBody: async () => {
+          const index = await publicIndex(tournamentId);
+          return index ? { tournamentId, matchId: ms.apiMatchId, version: ms.ver, match: toPublicMatch(index, ms), reason } : null;
+        },
+      });
+      if (isFinalStatus(ms.status) && !isFinalStatus(before?.status)) outgoing.push(await this.standingsEvent(tournamentId, ms, publicIndex));
+    } else if (type === 'Court') {
+      const { PK: _pk, SK: _sk, type: _t, ...rest } = image;
+      const court = rest as unknown as CourtRecord;
+      const currentOf = async (): Promise<Schema<'PublicMatch'> | null> => {
+        if (!court.currentMatch) return null;
+        const index = await publicIndex(tournamentId);
+        const ms = index?.source.matches.find((m) => m.apiMatchId === court.currentMatch?.matchId);
+        return index && ms ? toPublicMatch(index, ms) : null;
+      };
+      const current = await currentOf();
+      const body = { tournamentId, courtId: court.id, court: courtToApi(court), currentMatch: current };
+      // Partner IDs (INT-03) are staff data: public-ticket connections get the court without them.
+      const { externalRefs: _refs, ...publicCourt } = body.court;
+      outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => ({ ...body, court: publicCourt }) });
+    }
+  }
+
+  private async standingsEvent(tournamentId: string, ms: MatchStateRecord, publicIndex: (t: string) => Promise<ProjectionIndex | null>): Promise<Outgoing> {
+    const index = await publicIndex(tournamentId);
+    const category = index?.categories.get(ms.categoryId);
+    const levelId = ms.levelId ?? null;
+    const computedAt = this.options.deps.clock.now().toISOString();
+    const staffStandings =
+      index && category
+        ? {
+            tournamentId,
+            categoryId: ms.categoryId,
+            levelId,
+            phase: null,
+            standings: computeStandings({ category, levelId, phase: null, matches: index.source.matches, registrations: index.source.registrations, players: index.players }).rows,
+            computedAt,
+          }
+        : { tournamentId, categoryId: ms.categoryId, levelId, standings: [] };
+    return {
+      channels: [tournamentChannel(tournamentId)],
+      type: 'standingsUpdated',
+      staff: { tournamentId, categoryId: ms.categoryId, levelId, standings: staffStandings },
+      publicBody: async () =>
+        index && category ? { tournamentId, categoryId: ms.categoryId, levelId, standings: toPublicStandings(index, { category, levelId }, computedAt) } : null,
+    };
+  }
+
+  private async deliver(outgoing: readonly Outgoing[], now: Date, nowSeconds: number): Promise<Omit<BroadcastResult, 'failed'>> {
+    const subscribers = new Map<string, Promise<Subscriber[]>>();
+    const subscribersOf = (channel: string): Promise<Subscriber[]> => {
+      let promise = subscribers.get(channel);
+      if (!promise) {
+        promise = this.options.store.subscribers(channel, nowSeconds);
+        subscribers.set(channel, promise);
+      }
+      return promise;
+    };
+    const posts: { connectionId: string; channel: string; data: string }[] = [];
+    const expired = new Map<string, Set<string>>();
+    for (const event of outgoing) {
+      let publicBody: unknown;
+      let publicLoaded = false;
+      for (const channel of event.channels) {
+        for (const sub of await subscribersOf(channel)) {
+          if (sub.credentialExpiresAtMs !== null && sub.credentialExpiresAtMs <= now.getTime()) {
+            const seen = expired.get(sub.connectionId) ?? new Set<string>();
+            expired.set(sub.connectionId, seen.add(channel));
+            continue;
+          }
+          if (sub.kind === 'public') {
+            if (!publicLoaded) {
+              publicLoaded = true;
+              try {
+                publicBody = await event.publicBody();
+              } catch (err) {
+                publicBody = null;
+                this.options.logger?.error('public projection failed; public subscribers skipped', { type: event.type, error: (err as Error).message });
+              }
+            }
+            if (publicBody !== null) posts.push({ connectionId: sub.connectionId, channel, data: JSON.stringify(envelope(event.type, now, { channel, data: publicBody })) });
+          } else {
+            posts.push({ connectionId: sub.connectionId, channel, data: JSON.stringify(envelope(event.type, now, { channel, data: event.staff })) });
+          }
+        }
+      }
+    }
+    const gone = new Map<string, Set<string>>();
+    const postedOn = new Map<string, Set<string>>();
+    for (const { connectionId, channel } of posts) postedOn.set(connectionId, (postedOn.get(connectionId) ?? new Set<string>()).add(channel));
+    let sent = 0;
+    for (let i = 0; i < posts.length; i += POST_CONCURRENCY) {
+      await Promise.all(
+        posts.slice(i, i + POST_CONCURRENCY).map(async ({ connectionId, data }) => {
+          if (gone.has(connectionId)) return;
+          try {
+            await this.options.poster.post(connectionId, data);
+            sent += 1;
+          } catch (err) {
+            if (err instanceof GoneConnection) gone.set(connectionId, postedOn.get(connectionId) ?? new Set<string>());
+            else this.options.logger?.error('PostToConnection failed', { connectionId, error: (err as Error).message });
+          }
+        }),
+      );
+    }
+    for (const [connectionId, channels] of expired) {
+      try {
+        await this.options.poster.post(connectionId, JSON.stringify(errorEnvelope('TOKEN_EXPIRED', 'The token expired; reconnect with a fresh one.', now)));
+        await this.options.poster.close(connectionId, 4401, 'token expired');
+      } catch (err) {
+        if (!(err instanceof GoneConnection)) this.options.logger?.error('closing an expired connection failed', { connectionId, error: (err as Error).message });
+      }
+      await this.options.store.remove(connectionId, [...channels]);
+    }
+    for (const [connectionId, channels] of gone) await this.options.store.remove(connectionId, [...channels]);
+    return { events: outgoing.length, sent, gone: [...gone.keys()], expired: [...expired.keys()] };
+  }
+}

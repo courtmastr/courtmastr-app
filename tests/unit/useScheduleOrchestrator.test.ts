@@ -9,8 +9,7 @@ const runtime = vi.hoisted(() => ({
 }));
 
 const mockDeps = vi.hoisted(() => ({
-  scheduleMatches: vi.fn(),
-  clearTimedScheduleScopes: vi.fn(),
+  generateSchedule: vi.fn(),
   publishSchedule: vi.fn(),
   showToast: vi.fn(),
 }));
@@ -21,27 +20,17 @@ vi.mock('@/stores/matches', () => ({
   }),
 }));
 
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({
-    currentUser: { id: runtime.currentUserId },
-  }),
-}));
-
 vi.mock('@/stores/notifications', () => ({
   useNotificationStore: () => ({
     showToast: mockDeps.showToast,
   }),
 }));
 
-vi.mock('@/composables/useMatchScheduler', () => ({
-  useMatchScheduler: () => ({
-    scheduleMatches: mockDeps.scheduleMatches,
+vi.mock('@/stores/schedule', () => ({
+  useMatchScheduleStore: () => ({
+    generateSchedule: mockDeps.generateSchedule,
+    publishSchedule: mockDeps.publishSchedule,
   }),
-}));
-
-vi.mock('@/composables/useTimeScheduler', () => ({
-  clearTimedScheduleScopes: mockDeps.clearTimedScheduleScopes,
-  publishSchedule: mockDeps.publishSchedule,
 }));
 
 const makeCategory = (overrides: Partial<Category> = {}): Category => ({
@@ -91,117 +80,97 @@ const makeMatch = (overrides: Partial<Match> = {}): Match => ({
   ...overrides,
 });
 
+const runParams = {
+  selectedCategoryIds: ['cat-1'],
+  startTime: new Date('2026-03-01T09:00:00.000Z'),
+  matchDurationMinutes: 30,
+  bufferMinutes: 5,
+  concurrency: 2,
+  mode: 'sequential' as const,
+  categoryCourtBudgets: {},
+  isReflowContext: false,
+  allowPublishedChanges: false,
+};
+
 describe('useScheduleOrchestrator', () => {
   beforeEach(() => {
-    mockDeps.scheduleMatches.mockReset().mockImplementation(async (_tournamentId: string, options: { levelId?: string }) => ({
-      scheduled: [
-        {
-          matchId: options.levelId ? `${options.levelId}-m1` : 'base-m1',
-          scheduledTime: new Date('2026-03-01T09:00:00.000Z'),
-          estimatedEndTime: new Date('2026-03-01T09:30:00.000Z'),
-          courtId: 'court-1',
-          courtNumber: 1,
-          sequence: 1,
-        },
-      ],
-      unscheduled: [],
-      stats: {
-        totalMatches: 1,
-        scheduledCount: 1,
-        unscheduledCount: 0,
-        courtUtilization: 0,
-        estimatedDuration: 30,
-      },
-    }));
-    mockDeps.clearTimedScheduleScopes.mockReset().mockResolvedValue({ clearedCount: 2 });
-    mockDeps.publishSchedule.mockReset().mockResolvedValue({ publishedCount: 1 });
-    mockDeps.showToast.mockReset();
     runtime.matches = [];
+    mockDeps.showToast.mockReset();
+    mockDeps.publishSchedule.mockReset().mockResolvedValue({ publishedCount: 1 });
+    // The server writes draft times; the store refetches the matches. Simulate that by planning the scope's matches.
+    mockDeps.generateSchedule.mockReset().mockImplementation(async (_t: string, input: { categoryIds: string[]; levelIds?: string[]; startTime: Date; courtIds: string[] }) => {
+      let scheduled = 0;
+      runtime.matches.forEach((match, index) => {
+        if (!input.categoryIds.includes(match.categoryId)) return;
+        if (input.levelIds && !input.levelIds.includes(match.levelId ?? '')) return;
+        runtime.matches[index] = {
+          ...match,
+          plannedStartAt: input.startTime,
+          plannedEndAt: new Date(input.startTime.getTime() + 30 * 60_000),
+          plannedCourtId: input.courtIds[0],
+          scheduleStatus: 'draft',
+        };
+        scheduled += 1;
+      });
+      return { scheduleVersion: 7, scheduledCount: scheduled, unscheduled: [] };
+    });
   });
 
-  it('clears level scopes before scheduling leveled targets', async () => {
+  it('runs the server scheduler once per level scope, one after another', async () => {
     runtime.matches = [
       makeMatch({ id: 'level-1-a', levelId: 'level-1' }),
       makeMatch({ id: 'level-2-a', levelId: 'level-2' }),
     ];
-
     const { useScheduleOrchestrator } = await import('@/scheduling/useScheduleOrchestrator');
+    const orchestrator = useScheduleOrchestrator('t-1', [makeCourt('court-1', 1), makeCourt('court-2', 2)], [makeCategory()]);
 
-    const orchestrator = useScheduleOrchestrator(
-      't-1',
-      [makeCourt('court-1', 1), makeCourt('court-2', 2)],
-      [makeCategory()]
-    );
+    const result = await orchestrator.run(runParams);
 
-    await orchestrator.run({
-      selectedCategoryIds: ['cat-1'],
-      startTime: new Date('2026-03-01T09:00:00.000Z'),
-      matchDurationMinutes: 30,
-      bufferMinutes: 5,
-      concurrency: 2,
-      mode: 'sequential',
-      categoryCourtBudgets: {},
-      isReflowContext: false,
-      allowPublishedChanges: false,
-    });
-
-    expect(mockDeps.clearTimedScheduleScopes).toHaveBeenCalledTimes(1);
-    expect(mockDeps.clearTimedScheduleScopes).toHaveBeenCalledWith('t-1', [
-      { categoryId: 'cat-1', levelId: 'level-1' },
-      { categoryId: 'cat-1', levelId: 'level-2' },
-    ]);
-
-    expect(mockDeps.scheduleMatches).toHaveBeenCalledTimes(2);
-    expect(mockDeps.scheduleMatches).toHaveBeenNthCalledWith(
-      1,
-      't-1',
-      expect.objectContaining({ categoryId: 'cat-1', levelId: 'level-1' })
-    );
-    expect(mockDeps.scheduleMatches).toHaveBeenNthCalledWith(
-      2,
-      't-1',
-      expect.objectContaining({ categoryId: 'cat-1', levelId: 'level-2' })
-    );
+    expect(mockDeps.generateSchedule).toHaveBeenCalledTimes(2);
+    const [first, second] = mockDeps.generateSchedule.mock.calls.map((call) => call[1]);
+    expect(first).toMatchObject({ categoryIds: ['cat-1'], levelIds: ['level-1'], courtIds: ['court-1', 'court-2'] });
+    expect(second).toMatchObject({ categoryIds: ['cat-1'], levelIds: ['level-2'] });
+    // The second scope starts after the first ends plus the buffer.
+    expect(second.startTime.toISOString()).toBe('2026-03-01T09:35:00.000Z');
+    expect(result.stats.scheduledCount).toBe(2);
+    expect(orchestrator.hasDraft.value).toBe(true);
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Draft updated: 2 matches scheduled');
   });
 
-  it('does not clear scopes for non-leveled categories', async () => {
-    runtime.matches = [
-      makeMatch({ id: 'base-1', categoryId: 'cat-singles', levelId: undefined }),
-    ];
-
+  it('schedules a category without levels as one scope', async () => {
+    runtime.matches = [makeMatch({ id: 'base-a' })];
     const { useScheduleOrchestrator } = await import('@/scheduling/useScheduleOrchestrator');
-
     const orchestrator = useScheduleOrchestrator(
       't-1',
       [makeCourt('court-1', 1)],
-      [
-        makeCategory({
-          id: 'cat-singles',
-          name: "Men's Singles",
-          format: 'single_elimination',
-          levelingStatus: null,
-          poolStageId: null,
-        }),
-      ]
+      [makeCategory({ format: 'single_elimination', levelingStatus: undefined })]
     );
 
-    await orchestrator.run({
-      selectedCategoryIds: ['cat-singles'],
-      startTime: new Date('2026-03-01T09:00:00.000Z'),
-      matchDurationMinutes: 30,
-      bufferMinutes: 5,
-      concurrency: 1,
-      mode: 'sequential',
-      categoryCourtBudgets: {},
-      isReflowContext: false,
-      allowPublishedChanges: false,
-    });
+    await orchestrator.run(runParams);
 
-    expect(mockDeps.clearTimedScheduleScopes).not.toHaveBeenCalled();
-    expect(mockDeps.scheduleMatches).toHaveBeenCalledTimes(1);
-    expect(mockDeps.scheduleMatches).toHaveBeenCalledWith(
-      't-1',
-      expect.objectContaining({ categoryId: 'cat-singles', levelId: undefined })
-    );
+    expect(mockDeps.generateSchedule).toHaveBeenCalledTimes(1);
+    expect(mockDeps.generateSchedule.mock.calls[0][1].levelIds).toBeUndefined();
+  });
+
+  it('publishes the draft version the run produced', async () => {
+    runtime.matches = [makeMatch({ id: 'base-a' })];
+    const { useScheduleOrchestrator } = await import('@/scheduling/useScheduleOrchestrator');
+    const orchestrator = useScheduleOrchestrator('t-1', [makeCourt('court-1', 1)], [makeCategory({ levelingStatus: undefined })]);
+
+    await orchestrator.run(runParams);
+    await orchestrator.publish(['cat-1']);
+
+    expect(mockDeps.publishSchedule).toHaveBeenCalledWith('t-1', ['cat-1'], 7);
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Published schedule (1 matches)');
+  });
+
+  it('toasts and rethrows a scheduler failure', async () => {
+    runtime.matches = [makeMatch({ id: 'base-a' })];
+    mockDeps.generateSchedule.mockRejectedValueOnce(new Error('No available courts to schedule'));
+    const { useScheduleOrchestrator } = await import('@/scheduling/useScheduleOrchestrator');
+    const orchestrator = useScheduleOrchestrator('t-1', [makeCourt('court-1', 1)], [makeCategory({ levelingStatus: undefined })]);
+
+    await expect(orchestrator.run(runParams)).rejects.toThrow('No available courts to schedule');
+    expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'No available courts to schedule');
   });
 });

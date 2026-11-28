@@ -32,6 +32,38 @@ module.exports = {
   },
   overrides: [
     {
+      // E8 part 3: the SPA talks to the CourtMastr API only (src/services/api.ts, publicReadModels.ts).
+      files: ['src/**/*.{ts,vue}'],
+      rules: {
+        'no-restricted-imports': ['error', {
+          patterns: [
+            { group: ['firebase', 'firebase/*'], message: 'The SPA has no Firebase SDK. Use @/services/api.' },
+            { group: ['@aws-sdk/*'], message: 'No AWS SDK in the SPA. Use @/services/api or the auth provider.' },
+          ],
+        }],
+      },
+    },
+    {
+      files: ['services/*/src/**/*.ts', 'packages/*/src/**/*.ts'],
+      rules: {
+        '@typescript-eslint/no-explicit-any': 'error',
+      },
+    },
+    {
+      files: ['src/**/*.{ts,vue}'],
+      excludedFiles: ['src/types/brackets-viewer.d.ts'],
+      rules: {
+        '@typescript-eslint/no-explicit-any': 'warn',
+      },
+    },
+    {
+      // Ionic web components use the native `slot` attribute (owner decision 2026-11-27, apps/mobile only).
+      files: ['apps/mobile/**/*.vue'],
+      rules: {
+        'vue/no-deprecated-slot-attribute': 'off',
+      },
+    },
+    {
       files: ['**/*.cjs'],
       rules: {
         '@typescript-eslint/no-var-requires': 'off',

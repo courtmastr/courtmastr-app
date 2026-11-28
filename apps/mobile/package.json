@@ -1,0 +1,40 @@
+{
+  "name": "@courtmastr/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CourtMastr mobile app for players and scorers (Capacitor + Vue 3 + Ionic Vue). Organizers and admins stay on the web app.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -p tsconfig.json --noEmit && vite build",
+    "type-check": "vue-tsc -p tsconfig.json --noEmit",
+    "preview": "vite preview",
+    "cap:sync": "npm run build && cap sync",
+    "cap:android": "cap open android",
+    "cap:ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor-mlkit/barcode-scanning": "^8.2.2",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/push-notifications": "^8.1.3",
+    "@courtmastr/api-client": "*",
+    "@courtmastr/api-types": "*",
+    "@courtmastr/domain": "*",
+    "@ionic/vue": "^9.0.14",
+    "@ionic/vue-router": "^9.0.14",
+    "amazon-cognito-identity-js": "^6.3.22",
+    "ionicons": "^8.1.1",
+    "pinia": "^3.0.4",
+    "vue": "^3.5.24",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}

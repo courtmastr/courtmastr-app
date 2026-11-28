@@ -6,7 +6,8 @@ import { useUserStore } from '@/stores/users';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { useNotificationStore } from '@/stores/notifications';
 import type { Organization, OrganizationMember, OrgSponsor } from '@/types';
-import { validateBrandingFile, uploadOrgLogo, uploadOrgBanner } from '@/services/orgBrandingStorage';
+import { validateBrandingFile } from '@/services/uploads';
+import { tournamentStatusLabel } from '@/constants/statusLabels';
 
 const orgStore = useOrganizationsStore();
 const authStore = useAuthStore();
@@ -25,15 +26,18 @@ const addingMember = ref(false);
 const enrichedMembers = computed(() => {
   return members.value.map(m => {
     const u = userStore.users.find(user => user.id === m.uid);
+    const listedName = (m as OrganizationMember & { displayName?: string }).displayName;
     return {
       ...m,
-      displayName: u?.displayName || 'Unknown User',
+      displayName: listedName || u?.displayName || 'Unknown User',
       email: u?.email || 'No email',
     }
   });
 });
 
 const currentUserIsAdmin = computed(() => {
+  if (authStore.isSuperAdmin) return true;
+  if (org.value && authStore.orgRole(org.value.id) === 'admin') return true;
   const currentUserId = authStore.currentUser?.id;
   const member = members.value.find(m => m.uid === currentUserId);
   return member?.role === 'admin';
@@ -97,9 +101,7 @@ const { execute: executeBannerUpload, loading: bannerUploading } = useAsyncOpera
 function uploadLogo() {
   return executeLogoUpload(async () => {
     if (!org.value || !logoFile.value) return;
-    const { downloadUrl } = await uploadOrgLogo(org.value.id, logoFile.value);
-    await orgStore.updateOrg(org.value.id, { logoUrl: downloadUrl });
-    org.value = { ...org.value, logoUrl: downloadUrl };
+    org.value = await orgStore.setOrgLogo(org.value.id, logoFile.value);
     logoFile.value = null;
     notificationStore.showToast('success', 'Logo updated');
   });
@@ -108,9 +110,7 @@ function uploadLogo() {
 function uploadBanner() {
   return executeBannerUpload(async () => {
     if (!org.value || !bannerFile.value) return;
-    const { downloadUrl } = await uploadOrgBanner(org.value.id, bannerFile.value);
-    await orgStore.updateOrg(org.value.id, { bannerUrl: downloadUrl });
-    org.value = { ...org.value, bannerUrl: downloadUrl };
+    org.value = await orgStore.setOrgBanner(org.value.id, bannerFile.value);
     bannerFile.value = null;
     notificationStore.showToast('success', 'Banner updated');
   });
@@ -118,15 +118,13 @@ function uploadBanner() {
 
 async function removeLogo() {
   if (!org.value) return;
-  await orgStore.updateOrg(org.value.id, { logoUrl: null });
-  org.value = { ...org.value, logoUrl: null };
+  org.value = await orgStore.setOrgLogo(org.value.id, null);
   notificationStore.showToast('success', 'Logo removed');
 }
 
 async function removeBanner() {
   if (!org.value) return;
-  await orgStore.updateOrg(org.value.id, { bannerUrl: null });
-  org.value = { ...org.value, bannerUrl: null };
+  org.value = await orgStore.setOrgBanner(org.value.id, null);
   notificationStore.showToast('success', 'Banner removed');
 }
 
@@ -183,7 +181,7 @@ const { execute, loading } = useAsyncOperation();
 
 function loadOrg() {
   return execute(async () => {
-    const activeOrgId = authStore.currentUser?.activeOrgId ?? orgStore.currentOrg?.id;
+    const activeOrgId = authStore.currentUser?.activeOrgId ?? orgStore.currentOrg?.id ?? authStore.orgMemberships[0]?.orgId;
     if (!activeOrgId) return;
     org.value = await orgStore.fetchOrgById(activeOrgId);
     if (org.value) {
@@ -202,7 +200,8 @@ function loadOrg() {
       };
       await Promise.all([
         orgStore.fetchOrgTournaments(activeOrgId),
-        userStore.fetchUsers(),
+        // The user directory is platform-admin only; org admins add members by email.
+        authStore.isSuperAdmin ? userStore.fetchUsers() : Promise.resolve(),
       ]);
       members.value = await orgStore.fetchOrgMembers(activeOrgId);
     }
@@ -243,8 +242,9 @@ async function handleAddMember() {
     newMemberUserId.value = null;
     newMemberRole.value = 'organizer';
     members.value = await orgStore.fetchOrgMembers(org.value.id);
-  } catch(e: any) {
-    notificationStore.showToast('error', e.message || 'Failed to add member');
+  } catch (e: unknown) {
+    // The store surfaced the API's reason as a toast.
+    console.error('Error adding org member:', e);
   } finally {
     addingMember.value = false;
   }
@@ -633,7 +633,7 @@ onMounted(loadOrg);
                 {{ t.name }}
               </div>
               <div style="font-size:12px;color:#64748b;">
-                {{ t.sport ?? '—' }} · {{ t.status }}
+                {{ t.sport ?? '—' }} · {{ tournamentStatusLabel(t.status) }}
               </div>
             </div>
             <div class="d-flex align-center ga-2">
@@ -648,6 +648,7 @@ onMounted(loadOrg);
                 variant="text"
                 size="small"
                 icon="mdi-arrow-right"
+                :aria-label="`Open ${t.name}`"
                 :to="`/tournaments/${t.id}`"
               />
             </div>
@@ -711,11 +712,13 @@ onMounted(loadOrg);
           <v-card>
             <v-card-title>Add Organization Member</v-card-title>
             <v-card-text>
-              <v-autocomplete
+              <v-combobox
                 v-model="newMemberUserId"
                 :items="availableUsers"
+                :return-object="false"
                 label="Search User"
                 placeholder="Type name or email"
+                hint="Pick a user or enter the email of an existing account"
                 item-title="title"
                 item-value="value"
                 variant="outlined"
@@ -854,6 +857,7 @@ onMounted(loadOrg);
               </div>
               <v-btn
                 icon="mdi-delete-outline"
+                :aria-label="`Remove sponsor ${sponsor.name}`"
                 size="small"
                 variant="text"
                 color="error"

@@ -1052,10 +1052,6 @@ grep -rn "registrations.value.find.*playerId" src/features/ --include="*.vue"
 - ⚠️ `PublicLiveScoresView.vue` — has local implementation
 - ⚠️ `PublicScoringView.vue` — has local implementation
 - ⚠️ `ScoringInterfaceView.vue` — has local implementation
-- ⚠️ `MatchAnnouncementPanel.vue` — has local implementation
-- ⚠️ `DraggableMatchQueue.vue` — has local implementation
-- ⚠️ `MatchStatsDashboard.vue` — has local implementation
-- ⚠️ `CourtStatusBoard.vue` — has local implementation
 - ⚠️ `CourtManagement.vue` — has local implementation
 - ⚠️ `WalkoverDialog.vue` — has local implementation
 
@@ -2125,34 +2121,28 @@ rg -n "defineProps<\\{[\\s\\S]*showActions\\?: boolean[\\s\\S]*\\}\\>" src/featu
 | **Severity** | High |
 | **Status** | ✅ Active |
 
+**Model (API):** A category's matches live in scopes. The base scope (`S#<category>#`) holds the pool stage. Elimination play lives **either** in the base scope (the category elimination stage, `category.eliminationStageId`) **or** in level scopes (one bracket per level), never both. `GET .../categories/{categoryId}/matches` returns base and level scopes together on purpose (completed pool matches plus level matches), so a category that had both kinds of elimination would show stale `vs TBD` matches from the one not being played.
+
 **Anti-Pattern (❌):**
 ```typescript
-targetScopes = categoryIds.flatMap((cid, index) => {
-  const levelScopes = levelSnapshots[index].docs.map((levelDoc) => ({
-    categoryId: cid,
-    levelId: levelDoc.id,
-  }));
-  return [{ categoryId: cid }, ...levelScopes];
-});
+// Client-side scope picking to hide one of two elimination brackets.
+const shown = matches.filter((m) => (hasLevels ? m.levelId : !m.levelId));
 ```
 
 **Correct Pattern (✅):**
 ```typescript
-targetScopes = categoryIds.flatMap((cid, index) => {
-  const levelScopes = levelSnapshots[index].docs.map((levelDoc) => ({
-    categoryId: cid,
-    levelId: levelDoc.id,
-  }));
-  return levelScopes.length > 0 ? levelScopes : [{ categoryId: cid }];
-});
+// services/api/src/matches/level-service.ts (generateLevels): the server refuses the second kind.
+if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'Delete the elimination stage before generating levels.');
 ```
 
-**Rule:** If a category has level brackets, operational reads for match control/status must use only level scopes for that category. Base category scopes are fallback-only for categories without levels.
+**Rule:** The server keeps the two kinds of elimination apart; clients do not filter scopes to work around a category that has both. Enforced in the API (tests in `services/api/test/brackets.test.ts`): levels and level brackets cannot be generated while the category has an elimination stage (409 `ELIMINATION_EXISTS`), and a category elimination stage cannot be generated while any level has a bracket (409 `LEVEL_BRACKETS_EXIST`). Levels without brackets do not block, because levels cannot be deleted through the API.
 
 **Detection:**
 ```bash
-rg -n "return \\[\\{ categoryId: cid \\}, \\.\\.\\.levelScopes\\]" src/stores/matches.ts
-rg -n "targetScopes = \\[\\{ categoryId, levelId \\}\\];" src/stores/matches.ts
+# The guard must be present in generateLevels.
+rg -n "ELIMINATION_EXISTS" services/api/src/matches/level-service.ts services/api/src/matches/bracket-service.ts
+# No client-side scope filtering to hide a second elimination bracket.
+rg -n "hasLevels \? .*levelId" src
 ```
 
 ---
@@ -2453,7 +2443,7 @@ const standings = buildPoolStandingsEntries(
 **Detection:**
 ```bash
 rg -n "sortWithBWFTiebreaker|aggregateStats|extractPoolQualifiers|winRate[^\\n]*pointDifference|pointDifference[^\\n]*pointsFor" src/composables/usePoolLeveling.ts src/composables/useBracketGenerator.ts src/stores/tournaments.ts functions/src/bracket.ts functions/src/bracketHelpers.ts --glob "*.ts"
-rg -n "buildPoolStandingsEntries" src/utils/poolStandings.ts src/composables/usePoolLeveling.ts src/composables/usePublishSnapshot.ts src/features/brackets/components/RoundRobinStandings.vue src/features/brackets/components/PoolDrawView.vue --glob "*.ts" --glob "*.vue"
+rg -n "buildPoolStandingsEntries" packages/domain/src/standings/poolStandings.ts packages/domain/src/pools/leveling.ts src/composables/usePoolLeveling.ts src/composables/usePublishSnapshot.ts src/features/brackets/components/RoundRobinStandings.vue src/features/brackets/components/PoolDrawView.vue --glob "*.ts" --glob "*.vue"
 rg -n "toPoolStandingsParticipants" src/composables/usePoolLeveling.ts src/composables/usePublishSnapshot.ts src/features/brackets/components/RoundRobinStandings.vue src/features/brackets/components/PoolDrawView.vue --glob "*.ts" --glob "*.vue"
 rg -n "useLeaderboard|generateSnapshot|aggregateStats|sortWithBWFTiebreaker" src/features/brackets/components/SmartBracketView.vue src/features/brackets/components/StandingsTab.vue --glob "*.vue" --glob "*.ts"
 ```
@@ -5613,7 +5603,7 @@ const gamesNeeded = getGamesNeeded(scoringConfig.value);
 
 **Detection:**
 ```bash
-rg -n "match\\.scoringConfig|selectedMatch\\?\\.scoringConfig|\\|\\| BADMINTON_CONFIG|\\?\\? BADMINTON_CONFIG" src/features/scoring src/features/tournaments/dialogs/ManualScoreDialog.vue src/composables/useLeaderboard.ts --glob '!src/features/scoring/utils/validation.ts'
+rg -n "match\\.scoringConfig|selectedMatch\\?\\.scoringConfig|\\|\\| BADMINTON_CONFIG|\\?\\? BADMINTON_CONFIG" src/features/scoring src/features/tournaments/dialogs/ManualScoreDialog.vue src/composables/useLeaderboard.ts --glob '!packages/domain/src/scoring/validation.ts'
 ```
 
 ---
@@ -5885,6 +5875,891 @@ fi
 
 ---
 
+## Category: AWS API (services/api, DynamoDB)
+
+### CP-111: Round-Robin Corrections Must Not Walk `nextMatches`
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | COR-01 regression (fixed in 36bac57): brackets-manager's `find.nextMatches` returns the next round of a round-robin group, so a winner change on a pool match "cascaded" into every other pool match of the participant |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+// Any stage: the walk follows round-robin "next rounds" as if they were bracket links.
+next = (await manager.find.nextMatches(Number(id))).map((m) => String(m.id));
+```
+
+**Correct Pattern (✅):**
+```ts
+const stage = record ? session.store.records('stage').find((s) => String(s.id) === String(record.stage_id)) : undefined;
+if (!stage || (stage.type !== 'single_elimination' && stage.type !== 'double_elimination')) return [];
+// ... only then walk manager.find.nextMatches(...)
+// A round-robin correction rewrites the result on the match record itself (it is archived, nothing depends on it).
+```
+
+**Rule:** Only elimination stages have downstream bracket links. A correction or reset of a round-robin match touches that match only; never derive "downstream" from `nextMatches` without an elimination-stage guard.
+
+**Detection:**
+```bash
+rg -n "nextMatches\(" services/api/src --type ts | while IFS=: read -r file line _; do
+  sed -n "$((line > 20 ? line - 20 : 1)),${line}p" "$file" | rg -q "single_elimination|double_elimination" || echo "Violation: $file:$line walks nextMatches without an elimination-stage guard (COR-01)"
+done
+```
+
+---
+
+### CP-112: Non-Atomic (Bulk) Flushes Must Verify the Finalize Conditions Before Writing
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | f783937: a bulk bracket flush batch-wrote every record, then the finalize transaction checked the caller's conditions (category version, court holder, idempotency record). A failing condition left a half-written scope behind a held lease (BRACKET_BUSY for 120 s, then BRACKET_EXISTS) |
+| **Severity** | Critical |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+await this.takeLease(options);                 // lease only
+await this.table.batchWrite(items);            // written ...
+const tx = transaction(this.table);
+options.decorate?.(tx);                        // ... before these conditions are ever checked
+await tx.commit();
+```
+
+**Correct Pattern (✅):**
+```ts
+const finalize = transaction(this.table);      // 1. build the finalize first
+this.addMetaFinalize(finalize, options, options.opId);
+options.decorate?.(finalize);
+// 2. lease + ConditionChecks of the finalize's own conditions, in ONE transaction
+await this.takeLease(options, finalize.conditionChecks().slice(1));
+await this.table.batchWrite(items);            // 3. only now write
+await finalize.commit();                       // 4. finalize (lease owner condition)
+```
+
+**Rule:** Every `BatchWriteItem` path that ends in a finalize transaction must first take its lease in one transaction with `ConditionCheck`s of that finalize's conditions (`Transaction.conditionChecks()`), so a foreseeable finalize failure aborts before anything is written.
+
+**Detection:**
+```bash
+rg -n "batchWrite\(" services/api/src --type ts -g '!**/data/table.ts' | while IFS=: read -r file line _; do
+  sed -n "$((line > 12 ? line - 12 : 1)),${line}p" "$file" | rg -q "takeLease\([^)]*conditionChecks|lease\.commit\(\)" || echo "Violation: $file:$line batch-writes without first taking a lease that checks the finalize conditions"
+done
+```
+
+---
+
+### CP-113: Direct MatchState Writers Must Respect the Bulk-Lease Fence
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up: a bulk bracket flush (regeneration, deletion, large correction) batch-wrote MatchStates unconditionally, while `scorePoint`, `startMatch`, court assignment, non-deciding `completeGame`, score replacement, release, auto-assign and scheduling write MatchState directly without looking at the scope lease. A point scored between the bulk load and the flush was silently overwritten |
+| **Severity** | Critical |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+// Bulk side: unconditional overwrite of a MatchState loaded earlier.
+await this.table.batchWrite(writes.map((w) => ({ put: w.item })));
+// Direct side: only its own version check, blind to the bulk lease.
+tx.put(toMatchStateItem(written), { condition: '#ver = :expectedVer', /* ... */ });
+```
+
+**Correct Pattern (✅):**
+```ts
+// Bulk side (BracketSession.commit): after the lease, fence every existing MatchState it rewrites or deletes.
+//   SET bulkLease = {opId, leaseUntil} IF ver = :loadedVer   -> a failure means a direct write moved the match:
+//   remove the fences, release the lease, throw TransactionConflictError (withScopeRetry reloads).
+const lock = await this.takeLease(options, finalize.conditionChecks().slice(1));
+await this.fenceMatchStates(writes, lock);
+await this.table.batchWrite(/* a Put clears the fence */);
+
+// Direct side: AND the fence to the condition, load with `now`, commit through commitMatchWrites.
+const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId, now);        // fenced -> 409 BRACKET_BUSY
+tx.put(toMatchStateItem(written), andNotBulkLeased({ condition: '#ver = :expectedVer', /* ... */ }, now));
+await commitMatchWrites(ctx, tx, [ms]);                                             // lost to a fence -> BRACKET_BUSY
+```
+
+**Rule:** Outside `BracketSession`, every write of a MatchState item ANDs `andNotBulkLeased(now)` to its condition, and a command reads with `loadMatchState(..., now)` and commits with `commitMatchWrites`. The fence lives on the MatchState itself, so `scorePoint` stays one `UpdateItem` (DDB 4.2, 5.3).
+
+**Detection:**
+```bash
+rg -n "toMatchStateItem\(|Key: \{ \.\.\.bracketKeys\.matchState|^\s+bracketKeys\.matchState\(tournamentId, ms\.scope, ms\.bracketMatchId\),$" services/api/src/matches --type ts -g '!bracket-session.ts' -g '!match-state.ts' | while IFS=: read -r file line _; do
+  sed -n "$((line > 25 ? line - 25 : 1)),$((line + 5))p" "$file" | rg -q "andNotBulkLeased\(|notBulkLeased\(" || echo "Violation: $file:$line writes a MatchState without the bulk-lease fence"
+done
+rg -n "loadMatchState\(ctx\.deps\.table, [^)]*\)" services/api/src/matches --type ts | rg -v ", now\)|ctx\.now\.toISOString\(\)\)" | sed 's/^/Check (commands must pass now): /'
+```
+
+---
+
+### CP-114: Batch-Written Level Generation Must Lease the Category and Pre-Check Its Finalize
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up: `generateLevels` batch-wrote levels, assignments and the config before its finalize transaction checked the category version and the idempotency record (partial commit on failure), and its unconditional level Puts could erase a `stageId` set by a level bracket generated concurrently |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+await ctx.deps.table.batchWrite(items);            // levels overwritten unconditionally
+const tx = transaction(ctx.deps.table);
+ctx.deps.repos.categories.updateInTransaction(tx, category, changes, now, onFail); // checked only now
+decorate(tx);
+await tx.commit();
+```
+
+**Correct Pattern (✅):**
+```ts
+const finalize = transaction(ctx.deps.table);      // category fields IF levelsLock.opId = :op, REMOVE levelsLock
+/* ... audit, decorate(finalize) ... */
+const lease = transaction(ctx.deps.table);
+lease.update(categoryKey, 'SET #levelsLock = :lock', { condition: `#ver = :expected AND ${levelsLeaseFree.condition}`, /* ... */ });
+for (const level of existing) lease.conditionCheck(repo.levelKey(level), { condition: 'attribute_not_exists(stageId) OR stageId = :noStage', /* ... */ });
+for (const check of finalize.conditionChecks().slice(1)) lease.raw(check.item, check.onConditionFailed);
+await lease.commit();
+await ctx.deps.table.batchWrite(items);
+await finalize.commit();
+// Level-bracket generation/deletion add levelsNotBusy(tx, ...) (409 LEVELS_BUSY); updateInTransaction ANDs levelsLeaseFree.
+```
+
+**Rule:** CP-112 applies to every batch path, not only brackets. Writers of the items a batch overwrites (here: a level's `stageId`) must refuse while the batch's lease is live.
+
+**Detection:**
+```bash
+rg -n "levels\.levelKey\(level\), 'SET" services/api/src --type ts | while IFS=: read -r file line _; do
+  sed -n "$((line - 3)),${line}p" "$file" | rg -q "levelsNotBusy\(" || echo "Violation: $file:$line writes a level without checking the levels lease"
+done
+rg -q "levelsLeaseFree" services/api/src/data/repositories/workspace.ts || echo "Violation: category bracket writes ignore the levels lease"
+```
+
+---
+
+### CP-115: Transaction Sizing Must Fall Back to Bulk Mode, Not Throw
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up: `BracketSession.commit` sized its transactional path with a fixed 12-item reserve for caller items. A score correction with `cascade` adds one court release per reset match, so `decorate` could push past 100 items and the command failed with a plain `Error` (500) |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+if (writes.length + 1 + reserve <= TRANSACTION_LIMIT) {
+  /* ... */
+  options.decorate?.(tx);   // Transaction.push: throw new Error('A transaction holds at most 100 items')
+  await tx.commit();
+}
+```
+
+**Correct Pattern (✅):**
+```ts
+let fits = true;
+try {
+  options.decorate?.(tx);
+} catch (err) {
+  if (!(err instanceof TransactionTooLargeError)) throw err;
+  fits = false;              // fall through to the leased bulk path
+}
+if (fits) { await tx.commit(); return; }
+```
+
+**Rule:** A reserve is an estimate. When caller items do not fit, take the bulk path; the 100-item limit is a typed `TransactionTooLargeError`, never a plain `Error`.
+
+**Detection:**
+```bash
+rg -n "throw new Error\('A transaction holds" services/api/src --type ts && echo "Violation: the transaction size limit must raise TransactionTooLargeError"
+rg -q "instanceof TransactionTooLargeError" services/api/src/matches/bracket-session.ts || echo "Violation: BracketSession.commit does not fall back to bulk mode"
+```
+
+---
+
+### CP-116: Array Query Parameters Must Be Split Before Ajv Validation
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up (9c90351 only split in the handlers): `status` filters (`style: form, explode: false`) arrive as one comma-joined string; the generated Ajv query validator never wraps or splits scalars, so every `?status=` filter answered 400 before the handler ran |
+| **Severity** | Medium |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+const query = { ...request.query };          // { status: 'ready,in_progress' }
+run('query', validators.query, query);       // type: array -> 400
+```
+
+**Correct Pattern (✅):**
+```ts
+// scripts/api/generate.mjs emits `export const queryArrays = ["status"]` per operation.
+for (const name of validators.queryArrays) {
+  const value = query[name];
+  if (typeof value === 'string') query[name] = value === '' ? [] : value.split(',');
+}
+run('query', validators.query, query);       // each item validated and coerced
+```
+
+**Rule:** Query arrays are split once, in `validateRequest`, from the generated `queryArrays` list (regenerate with `npm run api:gen`). Handlers read arrays, never re-parse strings.
+
+**Detection:**
+```bash
+rg -q "validators\.queryArrays" services/api/src/middleware/validate.ts || echo "Violation: validateRequest does not split array query parameters"
+node -e "
+const y=require('yaml'),fs=require('fs');const d=y.parse(fs.readFileSync('api/openapi.yaml','utf8'));
+const deref=(n)=>{while(n&&n.\$ref){n=n.\$ref.slice(2).split('/').reduce((a,k)=>a[k],d);}return n;};
+for(const item of Object.values(d.paths))for(const m of ['get','put','post','patch','delete']){const op=item[m];if(!op)continue;
+for(const p of [...(item.parameters||[]),...(op.parameters||[])].map(deref)){if(p.in!=='query'||deref(p.schema||{}).type!=='array')continue;
+const js=fs.readFileSync('packages/api-schema/src/validators/'+op.operationId+'.gen.js','utf8');
+if(!new RegExp('queryArrays = \\\\[[^\\\\]]*\"'+p.name+'\"').test(js))console.log('Violation: '+op.operationId+' query '+p.name+' is not split (run npm run api:gen)');}}"
+```
+
+---
+
+### CP-117: A Missing Required If-Match Is 428 Problem+JSON, and the Spec Must Say So
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E6 follow-up: the spec documents 428 for a missing `If-Match` on match mutations, but the header is `required: true`, so the generated header validator answered 400 `VALIDATION_FAILED` before `parseIfMatch` ran; `scorePoint` listed 428 although its `If-Match` is optional |
+| **Severity** | Medium |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+run('headers', validators.headers, { ...request.headers });   // required If-Match missing -> 400
+```
+
+**Correct Pattern (✅):**
+```ts
+if (OPERATIONS[operationId].ifMatch === 'required' && request.headers['if-match'] === undefined) throw errors.preconditionRequired(); // 428 PRECONDITION_REQUIRED
+run('headers', validators.headers, { ...request.headers });
+```
+
+**Rule:** Status codes the spec promises must be what the pipeline answers: an operation lists a 428 response exactly when its `If-Match` is required, and the validator maps the missing header to 428 before generic header validation.
+
+**Detection:**
+```bash
+node -e "
+const y=require('yaml'),fs=require('fs');const d=y.parse(fs.readFileSync('api/openapi.yaml','utf8'));
+const deref=(n)=>{while(n&&n.\$ref){n=n.\$ref.slice(2).split('/').reduce((a,k)=>a[k],d);}return n;};
+for(const item of Object.values(d.paths))for(const m of ['get','put','post','patch','delete']){const op=item[m];if(!op)continue;
+const h=[...(item.parameters||[]),...(op.parameters||[])].map(deref).find((p)=>p.in==='header'&&p.name==='If-Match');
+if(Boolean(h&&h.required)!==Boolean((op.responses||{})['428']))console.log('Violation: '+op.operationId+' If-Match '+(h&&h.required?'required':'optional')+' but 428 '+((op.responses||{})['428']?'listed':'missing'));}"
+rg -q "ifMatch === 'required'" services/api/src/middleware/validate.ts || echo "Violation: validateRequest answers 400 for a missing required If-Match"
+```
+
+---
+
+### CP-118: A Record Field Named `type` Must Not Share the Item's Entity-Type Attribute
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 registrations: `CategoryRepository.create` wrote `{ type: 'Category', ...record }`, so the category's `type` (singles/doubles) overwrote the entity type, and `withoutKeys` (which strips `type`) dropped it on read. Every category read back without a type: imports and self-registration treated singles as doubles, and `GET /categories/{id}` answered no `type` |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+tx.put({ ...keys.category(t, c), type: 'Category', ...strip(record) });       // record.type wins, then is stripped on read
+```
+
+**Correct Pattern (✅):**
+```ts
+const { type, ...rest } = strip(record);
+tx.put({ ...keys.category(t, c), ...rest, categoryType: type, type: 'Category' }); // map back in readCategory()
+// updates write `categoryType`, never `type` (updateCategory maps the field)
+```
+
+**Rule:** The item attribute `type` is reserved for the entity type. A domain field called `type` is stored under its own name (`categoryType`, `operationType`) and mapped in the repository's read and write functions.
+
+**Detection:**
+```bash
+rg -n "type: '[A-Z][A-Za-z]+', \.\.\.(strip\()?(record|rest|next)" services/api/src && echo "Check: a spread after the entity type can overwrite it"
+rg -n "categoryType|CATEGORY_TYPE_ATTRIBUTE" services/api/src/data/repositories/workspace.ts >/dev/null || echo "Violation: categories store their type under the entity-type attribute"
+```
+
+---
+
+### CP-119: Guards That Can Refuse a Command Run Before Its Write
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 `updateRegistration`: the duplicate-seed check ran after the transaction committed, so a refused PATCH (409) had already changed the registration |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+await tx.commit();
+if (seedTaken(next)) throw errors.conflict('SEED_TAKEN', '...');   // refused, but written
+```
+
+**Correct Pattern (✅):**
+```ts
+if (seedTaken(planned)) throw errors.conflict('SEED_TAKEN', '...'); // inside build(), before the transaction
+await tx.commit();
+```
+
+**Rule:** Every check that can refuse a command (409/422) runs in the read/plan phase; nothing after `commit()` may throw a client error.
+
+**Detection:**
+```bash
+rg -n -A3 "await tx.commit\(\);" services/api/src | rg "throw errors\.(conflict|unprocessable|badRequest)" && echo "Violation: refusal after commit"
+```
+
+---
+
+### CP-120: Invisible Characters in Regexes Are Written as `\u` Escapes
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 text cleaning and CSV import: regexes held literal zero-width, bidi-control and BOM characters, which `no-irregular-whitespace` rejects and reviewers cannot see |
+| **Severity** | Low |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+text.replace(/^<literal U+FEFF>/, '');
+```
+
+**Correct Pattern (✅):**
+```ts
+text.replace(/^\uFEFF/, '');
+value.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, '');
+```
+
+**Rule:** Zero-width, bidi-control and BOM characters appear in source only as `\u` escapes.
+
+**Detection:**
+```bash
+rg -n "[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]" services/api/src && echo "Violation: literal invisible character"
+```
+
+---
+
+### CP-121: Optimistic Versions Must Stay Monotonic (Clear, Don't Delete)
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 `undoCheckIn` deleted the `CHECKIN#<day>#r` item, so the day version fell back to 0. A desk holding the ETag of an earlier check-in could then undo a newer check-in by another desk (ABA lost update, COR-07) |
+| **Severity** | High |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+assertVersion(ctx.ifMatch, current?.ver ?? 0);
+tx.delete(keys.checkIn(t, day, r), { condition: '#ver = :ver', ... }); // the next write starts again at ver 1
+```
+
+**Correct Pattern (✅):**
+```ts
+const cleared = { ...current, presence: allFalse, allPresent: false, ver: current.ver + 1 };
+tx.update(keys.checkIn(t, day, r), 'SET #presence = :presence, allPresent = :all, #ver = :next', { condition: '#ver = :ver', ... });
+return json(200, view, { etag: etag(cleared.ver) });
+```
+
+**Rule:** An item whose `ver` backs If-Match/ETag is never deleted to "undo" it while clients may hold its ETag; clear it and bump `ver`, so a version value is never reused.
+
+**Detection:**
+```bash
+rg -n "\.delete\(keys\.[a-zA-Z]+\([^)]*\), \{ condition: '#ver = :ver'" services/api/src && echo "Review: deleting a versioned item resets its ETag"
+```
+
+---
+
+### CP-122: Every Schema-Valid Input Must Map to a Valid Key (No KeyPartError 500s)
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E5 `EMAIL#` claim keys rejected `#` and local parts over 64 characters, but `format: email` accepts both, so `POST /players` (and roster create, update, self-registration) with `a#b@example.test` answered 500 |
+| **Severity** | Medium |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+const EMAIL_KEY_PATTERN = /^[^\s#@]{1,64}@[^\s#@]{1,190}$/; // stricter than the schema: valid input -> KeyPartError -> 500
+emailClaim: (e) => ({ PK: `EMAIL#${email(e)}`, SK: 'CLAIM' }),
+```
+
+**Correct Pattern (✅):**
+```ts
+const email = (v: string) => check('email', EMAIL_KEY_PATTERN, v).replace(/%/g, '%25').replace(/#/g, '%23'); // injective encoding
+const normalized = claimableEmail(input.email); // 422 INVALID_EMAIL at the boundary when it cannot be a key
+```
+
+**Rule:** A key builder that is stricter than the request schema needs a boundary check that answers 4xx; text that may legally contain `#` is encoded injectively, never rejected with a 500.
+
+**Detection:**
+```bash
+rg -n "keys\.emailClaim\(" services/api/src | rg -v "workspace/global-players.ts" && echo "Violation: EMAIL# key built outside the claimableEmail boundary"
+```
+
+---
+
+### CP-123: Never `allOf` a Closed Schema With Extra Properties
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 projector: `PublicMatch` was `allOf: [MatchSnapshot, {categoryId, games, version, ...}]` with `MatchSnapshot` closed (`additionalProperties: false`), so no public match carrying the extra fields could validate; `CategoryStanding` and `PoolStandingRow` had the same shape over the closed `PlayerStanding` |
+| **Severity** | High (every projected public file would fail its schema; a validator would either be skipped or reject all output) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```yaml
+PublicMatch:
+  allOf:
+  - $ref: '#/components/schemas/MatchSnapshot'   # additionalProperties: false
+  - type: object
+    properties: { categoryId: ..., games: ... }   # each allOf member is checked alone: categoryId is "additional" to MatchSnapshot
+```
+
+**Correct Pattern (✅):**
+```yaml
+PublicMatch:
+  type: object
+  required: [id, player1, player2, status]
+  properties: { id: ..., player1: ..., categoryId: ..., games: ... }   # one flat, closed object
+  additionalProperties: false
+```
+
+**Rule:** Extending a closed schema means copying its properties into a new flat closed schema. `npm run api:gen` (`checkClosedAllOf` in `scripts/api/generate.mjs`) fails on any `allOf` whose closed member is extended by another member.
+
+**Detection:**
+```bash
+npm run api:gen 2>&1 | grep -A5 "Unsatisfiable allOf" && echo "Violation: allOf extends a closed schema"
+```
+
+---
+
+### CP-124: Assign an Async Loop's Promise Before Its Body Can Finish
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 dev stream pump: `pump()` did `this.running = (async () => { try { ... break ... } finally { this.running = null } })()`. With an empty feed the body never awaited, so `finally` cleared `running` *before* the assignment ran, leaving a settled promise in `running` for good. `drain()`'s `while (this.running) await this.running` then spun forever on microtasks (timers, including vitest's test timeout, never fired) and the pump stopped waking up |
+| **Severity** | High (hangs the dev runner's realtime path and the test process with no timeout or error) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+this.running = (async () => {
+  try {
+    for (;;) { const batch = read(); if (batch.length === 0) break; await handle(batch); }
+  } finally {
+    this.running = null; // runs synchronously when the first read is empty: before the assignment above
+  }
+})();
+```
+
+**Correct Pattern (✅):**
+```typescript
+this.running = (async () => {
+  await Promise.resolve(); // yield first: the assignment always lands before `finally`
+  try { /* ... */ } finally { this.running = null; }
+})();
+```
+
+**Rule:** An async IIFE that clears its own "in flight" field in `finally` must yield before any path can reach `finally`; otherwise a synchronous fast path leaves the field holding a settled promise. Any `while (x) await x` loop over such a field becomes a microtask spin.
+
+**Detection:**
+```bash
+rg -n -U 'this\.\w+ = \(async \(\) => \{\n\s*try' services packages --glob '!**/node_modules/**' && echo "Check: does the body yield before finally can clear the field?"
+```
+
+---
+
+### CP-125: A Nullable Enum Must List `null`
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 broadcaster: `matchUpdated` events validated against `MatchUpdatedEvent` failed for every unscheduled match because `Match.scheduleStatus` was `type: [string, 'null']` with `enum: [draft, published]`; JSON Schema checks `enum` independently, so `null` was rejected. `nextMatchSlot` and `loserNextMatchSlot` had the same shape |
+| **Severity** | Medium (any runtime validation of a Match with null in those fields fails; generated clients see a contract the server cannot meet) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```yaml
+scheduleStatus:
+  type: [string, 'null']
+  enum: [draft, published]   # null fails the enum keyword
+```
+
+**Correct Pattern (✅):**
+```yaml
+scheduleStatus:
+  type: [string, 'null']
+  enum: [draft, published, null]
+```
+
+**Rule:** When `type` includes `'null'`, `enum` must include `null`. `npm run api:gen` (`checkNullableEnums` in `scripts/api/generate.mjs`) fails on any nullable enum without it.
+
+**Detection:**
+```bash
+npm run api:gen 2>&1 | grep -A5 "Nullable enum without null" && echo "Violation: nullable enum without null"
+```
+
+---
+
+### CP-126: Push Channels Must Re-Check Credential Expiry at Delivery
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 broadcaster: token expiry (`TOKEN_EXPIRED`, close 4401) was only checked when the client sent a message. A subscriber that stayed silent kept receiving staff `Match`/`Standings` events after its Cognito token (1 h) or volunteer session expired, until the 2 h API Gateway cap |
+| **Severity** | High (an expired or ended credential keeps reading tournament data) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// TOPIC item: { connectionId, kind, expiresAt }  -- no credential expiry
+for (const sub of await store.subscribers(channel, nowSeconds)) posts.push({ connectionId: sub.connectionId, data });
+```
+
+**Correct Pattern (✅):**
+```typescript
+// TOPIC item carries credentialExpiresAtMs (copied at subscribe)
+if (sub.credentialExpiresAtMs !== null && sub.credentialExpiresAtMs <= now.getTime()) {
+  expired.add(sub.connectionId); // gets TOKEN_EXPIRED + close 4401 + removal, never the event
+  continue;
+}
+```
+
+**Rule:** Authorization decided at subscribe time must carry its expiry with the subscription, and every fan-out checks it before delivering.
+
+**Detection:**
+```bash
+rg -n "credentialExpiresAtMs" services/realtime/src/broadcaster.ts services/realtime/src/connections.ts || echo "Violation: broadcaster does not check credential expiry"
+```
+
+---
+
+### CP-127: Gone-Connection Cleanup Must Not Depend on the Parent Item
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 `ConnectionStore.remove` returned early when the `WSCONN#` item was missing, and otherwise deleted only the topics that item listed. A `TOPIC#…/CONN#…` item orphaned by a subscribe racing `$disconnect` was never deleted: every broadcast posted to it, got 410 and "removed" nothing, until TTL (up to 2 h 10 m) |
+| **Severity** | Medium (wasted PostToConnection calls on every event; grows with churn) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+async remove(connectionId: string): Promise<void> {
+  const connection = await this.get(connectionId);
+  if (!connection) return; // orphaned TOPIC items survive
+  for (const channel of connection.topics) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
+}
+```
+
+**Correct Pattern (✅):**
+```typescript
+async remove(connectionId: string, seenOn: readonly string[] = []): Promise<void> {
+  const connection = await this.get(connectionId);
+  for (const channel of new Set([...(connection?.topics ?? []), ...seenOn])) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
+  if (!connection) return;
+  // ...
+}
+// broadcaster: store.remove(connectionId, channelsItWasFoundOn)
+```
+
+**Rule:** When a child item (subscription) is found to point at something gone, delete that child directly; do not route the cleanup only through the parent's list.
+
+**Detection:**
+```bash
+rg -n "store\.remove\(connectionId\)" services/realtime/src/broadcaster.ts && echo "Violation: gone cleanup does not pass the channels it saw"
+```
+
+---
+
+### CP-128: Stream Consumers Isolate Poison Records and Report Batch Item Failures
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E7 broadcaster and projector Lambda handlers returned `void` and let any error escape. One unreadable item (or one tournament whose rebuild failed) failed the whole batch, so every other tournament on the shard stopped getting live updates and read-model rebuilds until retries ran out; there was no `batchItemFailures` response for ADR-001 4.5's `ReportBatchItemFailures` + bisect + SQS DLQ path |
+| **Severity** | High (one bad record stalls realtime for every tournament on the shard) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+export const handler = async (event: DynamoStreamEvent): Promise<void> => {
+  await projector.handleBatch(changesOf(event)); // first throw fails every record
+};
+```
+
+**Correct Pattern (✅):**
+```typescript
+export const handler = async (event: DynamoStreamEvent): Promise<StreamBatchResponse> => {
+  const { failed } = await projector.handleBatchIsolated(changesOf(event)); // per-tournament try/catch
+  return batchItemFailures(failed); // lowest failed SequenceNumber; Lambda retries from it, then the DLQ
+};
+```
+
+**Rule:** A stream consumer catches per unit of work (item, tournament), finishes the rest, and returns the lowest failed sequence number. The event source mapping must enable `ReportBatchItemFailures` (otherwise the response is ignored), bisect-on-error, a retry cap and an on-failure destination.
+
+**Detection:**
+```bash
+rg -n "DynamoStreamEvent\): Promise<void>" services --glob '!**/node_modules/**' && echo "Violation: stream handler without batch item failures"
+```
+
+---
+
+### CP-129: Browse Players by Org Scope, Never an Unfiltered `GET /players`
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 1: `PlayerMergeView` still called `playersStore.fetchPlayers()` with no term. On the API, `GET /players` needs a name prefix or email (400 QUERY_REQUIRED), so the store returns an empty list and the merge page offered no players. `PlayersListView` had been fixed the same way; the unit-test auth mock also lacked `orgMemberships`, which threw an unhandled rejection that failed the vitest run |
+| **Severity** | Medium (screen silently empty) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+await playersStore.fetchPlayers(); // no search term: nothing to list on the API
+```
+
+**Correct Pattern (✅):**
+```typescript
+const orgId = orgStore.currentOrg?.id ?? authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId;
+if (orgId) await playersStore.fetchOrgPlayers(orgId);
+else await playersStore.fetchPlayers();
+```
+
+**Rule:** A screen that browses players (not a search box) lists the org in scope with `fetchOrgPlayers`. `fetchPlayers(q)` is for search only. Test mocks of `useAuthStore` must include every field the view reads (`orgMemberships`).
+
+**Detection:**
+```bash
+rg -n "fetchPlayers\(\)" src --glob '*.vue' && echo "Check: unfiltered player browse (needs fetchOrgPlayers or a search term)"
+```
+
+---
+
+### CP-130: Every Tournament Staff Route Declares a Membership Guard
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 1: `/tournaments/:tournamentId` (the staff tournament dashboard) only had `requiresAuth`. With roles now coming from `GET /me`, an org organizer who is not a member of another org's tournament could open its dashboard: the API answered 403, but the page still rendered the "Draft — Configure your tournament" shell and its actions |
+| **Severity** | Medium (UI exposes staff actions to non-members; the API still refuses them) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+{ path: '/tournaments/:tournamentId', component: TournamentDashboard, meta: { requiresAuth: true } }
+```
+
+**Correct Pattern (✅):**
+```typescript
+{ path: '/tournaments/:tournamentId', component: TournamentDashboard, meta: { requiresAuth: true, requiresTournamentStaff: true } }
+// guard: hasTournamentAccess(id, 'score') || hasTournamentAccess(id, 'checkin'), else redirect to dashboard
+```
+
+**Rule:** A staff route under `/tournaments/:tournamentId` carries `requiresAdmin`, `requiresScorekeeper`, `requiresCheckin` or `requiresTournamentStaff`, so the router checks the `/me` membership for that tournament. Public pages set `requiresAuth: false` explicitly.
+
+**Detection:**
+```bash
+awk '/path: .\/tournaments\/:tournamentId/{p=$0} /meta:/{if(p){print p" | "$0; p=""}}' src/router/index.ts | grep "requiresAuth: true }"
+```
+
+---
+
+### CP-131: A Volunteer Session Searches; It Never Lists Registrations
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3: the volunteer front desk (`/checkin-kiosk`, check-in PIN session) called `subscribeRegistrations`. A `volunteer:checkin` principal may not list registrations (SEC-08), so the store returned an empty list and the desk had nothing to check in. The bib auto-assignment also PATCHed registrations, which a volunteer may not do |
+| **Severity** | High (the volunteer desk could not check anyone in) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+registrationStore.subscribeRegistrations(tournamentId); // volunteer: always empty
+await options.assignBibNumber(registrationId, nextBib);  // volunteer: 403
+```
+
+**Correct Pattern (✅):**
+```typescript
+// RapidCheckInPanel emits queryChange; the volunteer desk searches the kiosk projection (2+ characters).
+if (!authStore.isAuthenticated) await registrationStore.searchCheckInCandidates(tournamentId, query, categories);
+useFrontDeskCheckInWorkflow({ ..., canAssignBib: () => authStore.isAuthenticated });
+```
+
+**Rule:** Screens that run under a volunteer session call only the routes whose `x-courtmastr-authz` lists `volunteer:<role>`. For check-in that is `GET /kiosk/check-in-candidates` and `PUT/DELETE /registrations/{id}/check-in`. Rows built from the kiosk projection keep their shape after a check-in (`rememberCheckIn`), because the server answer names players the volunteer cannot read.
+
+**Detection:**
+```bash
+python3 -c "import yaml;d=yaml.safe_load(open('api/openapi.yaml'));[print(m.upper(),p) for p,o in d['paths'].items() for m,x in o.items() if isinstance(x,dict) and 'volunteer:checkin' in str(x.get('x-courtmastr-authz'))]"
+```
+
+---
+
+### CP-132: A Read Model Built From Another Aggregate Must Map That Aggregate's Changes
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3: the public org files are written by a tournament rebuild, and `projectionRequestOf` returned null for `Org` changes. A new org name, about text, logo, banner or sponsor never reached `/public/orgs/{slug}` until one of the org's tournaments changed |
+| **Severity** | Medium (public page stale after a branding edit) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+if (!PROJECTED_TYPES.has(type) || type === 'Org') return null; // the org change is dropped
+```
+
+**Correct Pattern (✅):**
+```typescript
+const orgId = orgIdOf(change);                 // ORG#<id> / PROFILE
+const [first] = await tournaments.listByOrg(orgId);
+if (first) requests.push({ tournamentId: first.id, snapshot: false }); // that rebuild writes the org files
+```
+
+**Rule:** For every item type in `PROJECTED_TYPES`, some change path must end in a rebuild that writes the files built from it, on both the Lambda path (`handleBatch*`) and the local path (`notify` and `flush`).
+
+**Detection:**
+```bash
+rg -n "PROJECTED_TYPES|=== 'Org'" services/projector/src
+```
+
+---
+
+### CP-133: Count Walkovers as Finished Matches
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3: level-bracket byes are stored as `walkover` matches. The tournament dashboard counted only `completed`, so a finished 28-team tournament showed 85% complete, while the reports page (which counts `completed` and `walkover`) showed 79/79 |
+| **Severity** | Low (wrong progress figure) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+const completedMatches = matches.value.filter((m) => m.status === 'completed').length;
+```
+
+**Correct Pattern (✅):**
+```typescript
+const completedMatches = matches.value.filter((m) => m.status === 'completed' || m.status === 'walkover').length;
+```
+
+**Rule:** A progress or completion figure treats `completed` and `walkover` as finished, the same on every screen.
+
+**Detection:**
+```bash
+rg -n "status === 'completed'\)\.length" src --glob '*.vue'
+```
+
+---
+
+### CP-134: Never Compare a Winner Registration ID With a Display Name
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3 verification: the public snapshot page (`/t/:slug`) highlighted winners with `match.winnerId === match.player1`. `winnerId` is a registration id and `player1` is a display name, so no winner was ever highlighted (0 of 42 completed matches) and pool W/L fell back to the score line |
+| **Severity** | Medium (wrong public results display) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<div :class="{ 'player--winner': match.winnerId === match.player1 }">
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Resolve the registration id through the public participant list (participants.json), then compare names.
+const withWinner = (m: MatchSnapshot): MatchSnapshot => withWinnerSide(m, publicStore.participantName);
+// template: :class="{ 'player--winner': match.winnerSide === 1 }"
+```
+
+**Rule:** `winnerId`, `participant1Id` and `participant2Id` are registration ids (AGENTS.md section 6). Compare them only with other registration ids; to match a display name, resolve the id first.
+
+**Detection:**
+```bash
+rg -n "winnerId === [a-zA-Z.]*(player[12]|Name)" src
+```
+
+---
+
+### CP-135: Small Text on a Tinted Dark Chip Uses the Light Tint, Not the Accent
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-26 |
+| **Source Bug** | E8 part 3 verification: on `/t/:slug` the pool, round and DONE chips (9-10px) used the 500-weight accent (`#3b82f6`, `#a78bfa`, `#4caf50`) on an 18% tint of itself over `#1e293b`: 3.09, 4.19 and 4.16 to 1, below WCAG AA 4.5. The pool leader rank (`var(--accent)`) and loss count (`#f87171`) failed the same way |
+| **Severity** | Medium (WCAG AA failure on the public page) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```css
+.badge--pool { background: rgba(56,139,253,0.18); color: #3b82f6; }
+```
+
+**Correct Pattern (✅):**
+```css
+.badge--pool { background: rgba(56,139,253,0.18); color: #93c5fd; } /* 6.3:1 */
+```
+
+**Rule:** Text under 18.66px bold / 24px regular needs 4.5:1. On the dark public cards use the 300-weight tint of a hue for text; keep the 500 accent for dots, borders and fills.
+
+**Detection:**
+```bash
+rg -n "color: #(3b82f6|8b5cf6|a78bfa|4caf50|f87171|ef4444)" src/features/public --glob '*.vue'
+```
+
+---
+
+### CP-140: A Background List Load Lets the Server Decide and Stays Quiet on 401/403
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | #246: the scorer screen, check-in and register pages loaded `/players` and `/registrations` for every role. Scorekeepers, players and kiosk visitors got "Failed to load players" toasts on screens that worked. A client-side role gate was tried first and hid rosters from organizers whose `/me` did not yet list a new tournament |
+| **Severity** | Medium (false error toasts on core volunteer screens) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Toasts and logs a refusal the spec says is expected for this role.
+call(api.GET('/tournaments/{tournamentId}/players', opts), { toast: 'Failed to load players' });
+
+// Or guesses authz on the client from a /me snapshot that can be stale.
+if (authStore.tournamentRole(id) !== 'organizer') return;
+```
+
+**Correct Pattern (✅):**
+```typescript
+const QUIET_REFUSALS = [401, 403] as const;
+try {
+  await call(request, { toast: 'Failed to load players', quietStatuses: QUIET_REFUSALS });
+} catch (err) {
+  if (isQuietRefusal(err)) { players.value = []; return; } // expected for this role
+  logger.error('Error fetching players:', err);
+}
+```
+
+**Rule:** For a list that some roles may not read (see `x-courtmastr-authz` in `api/openapi.yaml`), call it and treat 401/403 as "empty, no toast". Keep the toast for every other failure. Do not copy the authz table into the client.
+
+**Detection:**
+```bash
+# Both list calls must show quietStatuses in their options; review any that do not.
+rg -n "api.GET\('/tournaments/\{tournamentId\}/(players|registrations)'" src --glob '*.ts' --glob '*.vue' -A4
+```
+
+---
+
 ## Adding New Patterns
 
 Use `TEMPLATE.md` in this directory. Every pattern needs:
@@ -5894,3 +6769,295 @@ Use `TEMPLATE.md` in this directory. Every pattern needs:
 4. **Anti-Pattern** (bad code)
 5. **Correct Pattern** (good code)
 6. **Detection** (grep/script to find violations)
+
+### CP-136: An Email Is an Identity Key Only When It Is Verified
+
+**Anti-pattern:** a lookup or update that trusts any email attribute or input.
+```typescript
+const matches = (await identity.findByEmail(email)).filter((u) => u.enabled);
+```
+
+**Correct pattern:** match only verified directory emails. For a self-service change, the new address must equal the caller's verified token email. Platform admin is the only bypass. The user pool sets `attributes_require_verification_before_update = ["email"]`.
+```typescript
+const matches = (await identity.findByEmail(email)).filter((u) => u.enabled && u.emailVerified);
+```
+
+**Detection:** `grep -rn "findByEmail(" services/*/src | grep -v emailVerified`
+
+### CP-137: Bracket Record Ids Keep Their Stored Type
+
+**Anti-pattern:** `manager.update.match({ id: Number(ms.bracketMatchId) })`, `Number(stageId) === category.eliminationStageId`. Migrated brackets carry Firestore string ids, so these become NaN: "Match not found", or a silently ignored setting.
+
+**Correct pattern:** pass the record's own id (`session.bracketMatchRecordId(id)`), and compare ids as strings.
+
+**Detection:** `grep -rnE "Number\([^)]*[iI]d\)|num\(stageId\)" services/api/src/matches packages/domain/src`
+
+### CP-138: A Token Refresh Must Not Sign Out on a Transient Error
+
+**Anti-pattern:** `try { session = await refresh(rt) } catch { await signOut(); }`. Poor venue Wi-Fi then wipes the scorer's session.
+
+**Correct pattern:** sign out only on a definitive auth failure (`isDefinitiveAuthFailure(err)`). Otherwise keep the session and refresh token and retry on the next call.
+
+**Detection:** `grep -rnE "catch" -A2 src/services/auth | grep signOut`
+
+### CP-139: Precache Only What Gets Uploaded
+
+**Anti-pattern:** removing files from `dist/` after `vite build` while `sw.js` still precaches them. Workbox then fails the whole install.
+
+**Correct pattern:** exclude the files in `workbox.globIgnores` (`vite.config.ts`) and run `node scripts/aws/check-precache.mjs dist` after any post-build change to `dist/`.
+
+**Detection:** `grep -n "rm -f dist/" .github/workflows/*.yml`, then confirm each removed file is in `globIgnores`.
+
+### CP-149: A Multi-Step Non-Transactional Write Needs an Undo Journal
+
+**Anti-pattern:** take a lease, run unconditioned `BatchWrite`s, then finalize, with no way back. A crash part way leaves the resource locked for good (`BRACKET_BUSY`).
+
+**Correct pattern:** before the first destructive batch, persist an undo journal (each original item or "absent", plus a fingerprint of each new item) and arm a marker on the lease. Clear the marker in the same atomic step that releases the lease. Recover only after the lease has expired: claim it, restore with conditioned writes, and refuse to guess when a key has moved. Write sites use `BracketSession.loadForWrite(..., now)`; reads keep `load`.
+
+**Detection:** `grep -rn "batchWrite(" services/*/src | grep -v "bracket-session.ts\|data/table.ts"`
+
+### CP-141: Reserve a Limited Attempt Before the Expensive Check
+
+**Anti-pattern:** read the counter, compare it with the limit, run the slow check (scrypt), then `ADD #n :one` on failure. A parallel burst all read the same count and gets far more guesses than the limit.
+
+**Correct pattern:** `UpdateItem ADD #n :one` with `ConditionExpression: 'attribute_not_exists(#n) OR #n < :limit'` before the check. Reject on a failed condition. Give the reservation back when the attempt did not fail.
+
+**Detection:** `grep -rn "ADD #n :one" services/api/src | grep -v ConditionExpression`
+
+### CP-142: A Uniqueness Claim Must Not Outlive What It Guards
+
+**Anti-pattern:** write a guard item (`SELFREG#…`, `attribute_not_exists(PK)`) on create and never release it. A withdrawn, rejected or deleted record then blocks re-creation forever.
+
+**Correct pattern:** when the claim exists, load what it points to. If that is gone or terminal, take the claim over in the same transaction, conditioned on the claim still pointing at the old record and the old record being unchanged.
+
+**Detection:** `grep -rn "attribute_not_exists(PK)" services/api/src/handlers`, then confirm each guard item has a release or takeover path.
+
+### CP-143: A Dedup Window Must Cover the Largest Batch the Contract Allows
+
+**Anti-pattern:** remember the last 8 event ids while a batch can hold 50. A retried batch then reports the device's own applied events as `stale`.
+
+**Correct pattern:** size the window to the batch `maxItems` (`RECENT_EVENTS = 50`). An unknown id at a used sequence stays `stale`, never `duplicate`.
+
+**Detection:** compare `grep -rn "RECENT_EVENTS\s*=" services/api/src` with `grep -n "ScoreEventBatch:" -A15 api/openapi.yaml | grep maxItems`.
+
+### CP-144: A Scoring Guard Uses the Same Config as the Scoring View
+
+**Anti-pattern:** `resolveMatchScoringConfig(match.scoringConfig ?? null)` in a store. Match reads and realtime pushes carry no config, so the guard falls back to 21 points and ignores taps in a 30-point game.
+
+**Correct pattern:** resolve from tournament settings, category and stage, as the view does (CP-106), and toast when a tap is refused.
+
+**Detection:** `grep -rnE "resolveMatchScoringConfig\([a-z.]*scoringConfig \?\? null\)" src`
+
+### CP-145: Drop Queued Work Only After the Command That Supersedes It Succeeds
+
+**Anti-pattern:** `await outbox.discard(id); await sendCommand();`. A failed command has already destroyed the scorer's offline points.
+
+**Correct pattern:** `await sendCommand(); await outbox.discard(id);`
+
+**Detection:** `grep -rn -B2 "outbox\.discard(" src/stores`
+
+### CP-146: Pause an Auth-Refused Outbox per Tournament, Not Globally
+
+**Anti-pattern:** one `paused` flag set on any 401. One tournament's refused queue stops every queue, and every resume prompts for the PIN again.
+
+**Correct pattern:** keep a set of paused tournament ids, report once per pause, and do not prompt for a tournament the current credential cannot cover.
+
+**Detection:** `grep -rn "paused = true\|private paused = false" packages/api-client/src`
+
+### CP-147: Sign-Out Must Clear All In-Memory User Data
+
+**Anti-pattern:** `clearSession(); router.push('/')`. Every other store keeps the previous user's data on a shared device.
+
+**Correct pattern:** after `clearSession()`, do a full load with `window.location.assign('/')`.
+
+**Detection:** `grep -n -A6 "signOut = async\|async function signOut" src/stores/auth.ts`
+
+### CP-148: No Cache-First Service-Worker Rule for Data the Page Polls
+
+**Anti-pattern:** `handler: 'StaleWhileRevalidate'` on `/v1/...` read models. The page polls with ETags and still shows the cached copy.
+
+**Correct pattern:** `NetworkFirst` with `networkTimeoutSeconds`. Keep cache-first strategies for immutable assets only.
+
+**Detection:** `grep -n "StaleWhileRevalidate" vite.config.ts`
+
+### CP-150: A Read Behind a Timed-Out NetworkFirst Rule Must Say It Came From the Cache
+
+**Anti-pattern:** `handler: 'NetworkFirst', options: { networkTimeoutSeconds: 3 }` on a read whose `version` or `lastSeq` feeds If-Match or seq numbering. On slow Wi-Fi the page gets the cached copy as if it were fresh, and the refetch after a 412 gets the same stale copy.
+
+**Correct pattern:** a `cachedResponseWillBeUsed` plugin marks cached answers (`x-cm-from-cache: 1`) and returns `null` for `request.cache === 'no-store'`. The store records the flag. Before the first command, and always after a 412, it re-reads with `fetchMatch(..., { fresh: true })`. If that fails it keeps the held copy and queues offline as before.
+
+**Detection:** `grep -rn "isStaleVersion(err)" -A2 src/stores | grep "fetchMatch(" | grep -v "fresh: true"`
+
+### CP-151: Every State-Changing Staff or Kiosk Action Writes an Audit Row With a Human Label
+
+**Source bug:** #196. Staff check-in, check-in undo and kiosk self check-in wrote no audit row, and the no-show rows read `Marked no-show for 01J...` (the raw registration id).
+
+**Anti-pattern:** a state change committed without an audit put, or a description built from an id.
+```typescript
+const checkIn = await writePresence(ctx, { tournament, registration, day, playerIds, present: true, source: sourceOf(ctx) });
+// ...
+describe: (r) => `Marked no-show for ${r.id}`,
+```
+
+**Correct pattern:** put the audit row in the same transaction as the state change (`decorate` on `writePresence`, `tx.put(...)` before `commit()`, or `transitionRegistration`'s audit). Name the subject with `registrationLabel(ctx, tournamentId, reg)` (team name, else player names, the id only when nothing resolves). The actor comes from `actorOf(ctx)` (a kiosk is its volunteer session, `vol:<sessionId>`), never from the body.
+```typescript
+const label = await registrationLabel(ctx, tournamentId, registration);
+await writePresence(ctx, {
+  tournament, registration, day, playerIds, present: true, source,
+  decorate: (tx) => tx.put(tournamentAudit(ctx, tournamentId, { action: 'check_in', entityType: 'registration', entityId: registration.id, description: `Checked in ${label}`, metadata: { dateKey: day, playerIds, source } })),
+});
+```
+
+**Detection:**
+```bash
+# Handlers that write state but never reference an audit helper (review each hit; reads are false positives).
+grep -rLE "tournamentAudit|commandAudit|orgAudit|platformAudit|transitionRegistration" services/api/src/handlers --include=*.ts | xargs grep -lE "tx\.(put|update|delete)\(|writePresence\(|\.commit\(\)"
+# Audit descriptions built from a raw id.
+grep -rnE "describe: \(r\) => .*\\\$\{r\.id\}|description: .*\\\$\{[a-zA-Z.]*\.id\}" services/api/src
+```
+
+### CP-152: Serializers Sort Explicitly, Never by Storage or Insertion Order
+
+**Source bug:** #122. `toPublicBracket` grouped rounds into a `Map` in the order of a match sort keyed on round number only, so a double-elimination bracket came out as `Round 1, Grand final, Losers round 1, Round 2, ...`.
+
+**Anti-pattern:** emitting `[...map.entries()]` (or query results) as-is, relying on whatever order the items arrived in.
+```typescript
+bracket: { rounds: [...rounds.entries()].map(([label, list]) => ({ label, matches: list })) },
+```
+
+**Correct pattern:** carry the sort keys with each group and sort on fields that exist on the data (here `bracket` winners, losers, finals, then `round`, then label as a tiebreak). Test with the input fed in a scrambled order.
+```typescript
+const BRACKET_ORDER: Record<MatchStateRecord['bracket'], number> = { winners: 0, losers: 1, finals: 2 };
+[...rounds.entries()].sort(([la, a], [lb, b]) => BRACKET_ORDER[a.bracket] - BRACKET_ORDER[b.bracket] || a.round - b.round || la.localeCompare(lb));
+```
+
+**Detection:**
+```bash
+# Map/Set contents emitted without a sort in the public serializers (review each hit).
+grep -rnE "\[\.\.\.[a-zA-Z]+\.(entries|values|keys)\(\)\]\.map" services/projector/src services/api/src/views
+```
+
+### CP-153: Reset a Bracket Subtree Leaves First, With the Game Counts Dropped
+
+**Source bug:** #121. A cascading correction of a semi whose final was completed returned 409 `BRACKET_LOCKED` ("The match is locked.") in every scope. brackets-manager's `reset.matchResults` keeps `opponent.score`, so the reset final still reads as Running and the semi's reset is refused. In double elimination, reversing the breadth-first downstream walk also reset a losers-bracket match before the grand final it feeds.
+
+**Anti-pattern:**
+```typescript
+for (const id of [...collectDownstreamMatchIds(id, nextOf)].reverse()) await manager.reset.matchResults(recordId(id));
+```
+
+**Correct pattern:** walk the downstream links into a topological order (post-order DFS, reversed) so the reversed list really is leaves first, and drop `opponent1/2.score` from the stored record before `reset.matchResults`, so the reset match reads as Ready and its previous matches are un-archived.
+```typescript
+session.store.update('match', record.id, { ...record, opponent1: unscored(record.opponent1), opponent2: unscored(record.opponent2) });
+await session.manager().reset.matchResults(record.id);
+```
+
+**Detection:**
+```bash
+# Every reset.matchResults call must be preceded by dropping the scores (review each hit).
+grep -rn -B10 "reset\.matchResults(" services/api/src | grep -E "reset\.matchResults|unscored"
+# Breadth-first downstream lists reversed as a reset order.
+grep -rn "collectDownstreamMatchIds" services/api/src
+```
+
+---
+
+### CP-154: Do Not Show Counts Over a List the Current Session Cannot Load
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | Staging test run: the check-in desk in volunteer PIN mode showed "0/0 checked in · 0%" and "0 no-show" on a live tournament. A volunteer session may not list registrations (SEC-08, CP-131), so the roster store stays empty and every count computed from it reads zero |
+| **Severity** | Medium (a live desk looked like nobody had registered) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<v-chip>{{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%</v-chip>
+<!-- stats come from registrationStore.registrations, which is empty for a volunteer session -->
+```
+
+**Correct Pattern (✅):**
+```vue
+<template v-if="!isVolunteerDesk">
+  <v-chip data-testid="checkin-rate">{{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%</v-chip>
+</template>
+```
+
+**Rule:** A total, rate or count is shown only when the session can load the list it is computed from. When it cannot, hide the figure instead of showing zeros (an empty list is not "none").
+
+**Detection:**
+```bash
+# Views that run under a volunteer session: review each count/rate they render.
+grep -rln "isVolunteerDesk\|!authStore.isAuthenticated" src/features --include=*.vue | xargs grep -n "stats\.\|\.length }}"
+```
+
+---
+
+### CP-155: Never Show a Raw Id as a Display Name Fallback
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-27 |
+| **Source Bug** | Staging test run: the volunteer PIN page's top bar showed "Tournament 01M8F0…" before sign-in, because `VolunteerLayout` fell back to `` `Tournament ${routeTournamentId}` `` when no tournament was loaded |
+| **Severity** | Low (cosmetic, but the first thing a volunteer sees) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+return routeTournamentId ? `Tournament ${routeTournamentId}` : 'Tournament';
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Use a name the page may read without a token (the public read model), else a neutral title.
+if (publicName.value?.tournamentId === routeTournamentId) return publicName.value.name;
+return route.meta.volunteerAccessPage ? 'Volunteer sign-in' : 'Tournament';
+```
+
+**Rule:** Ids are for URLs and logs. A label shown to people uses the entity's name from a source the current session may read, or a neutral word, never the id.
+
+**Detection:**
+```bash
+grep -rnE '`(Tournament|Match|Player|Court|Category) \$\{[A-Za-z.]*[Ii]d\}`' src --include=*.vue --include=*.ts
+```
+
+---
+
+### CP-156: Pool Tables Come From Pool-Stage Groups Only, and Totals Count Every Finished Match
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Migration parity run on production data: `GET .../categories/{id}/standings` without `phase` on three `pool_to_elimination` categories lost 17 to 20 wins and losses each against the legacy app. `computeStandings` took every `groupId` of the scope as a pool, so the knockout groups became extra "pools", and `groupOf.set(p, ms.groupId)` let the last match seen move a knockout player into a knockout group with only its knockout results |
+| **Severity** | High (published standings silently drop results) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Without a phase, `matches` holds the pool stage AND the elimination stage.
+const groups = [...new Set(matches.map((ms) => ms.groupId).filter(Boolean))];
+for (const ms of matches) for (const p of [ms.participant1Id, ms.participant2Id]) if (p && ms.groupId) groupOf.set(p, ms.groupId);
+// each table counts only its own group's matches: cross-group knockout results vanish
+buildPoolStandingsEntries(members, finished.filter((ms) => ms.groupId === group));
+```
+
+**Correct Pattern (✅):**
+```typescript
+const isPoolStage = (ms) => category.format === 'round_robin' || ms.stageId === category.poolStageId;
+const poolMatches = pooled ? matches.filter((ms) => ms.groupId && isPoolStage(ms)) : [];
+const groups = [...new Set(poolMatches.map((ms) => ms.groupId))];          // pools only
+for (const ms of poolMatches) /* groupOf.set(...) */;                       // membership from the pool stage
+const overall = new Map(buildPoolStandingsEntries(participants, finished).map((e) => [e.registrationId, e]));
+// rank a pool table by its pool matches, emit each member's overall entry in that order
+buildPoolStandingsEntries(members, finishedPool.filter((ms) => ms.groupId === group)).sort(compare)
+  .forEach((e, i) => rows.push(toRow(overall.get(e.registrationId) ?? e, i + 1, poolLabel(index))));
+```
+
+**Rule:** A `groupId` is not a pool unless its match belongs to the pool stage (`stageId === category.poolStageId`, or any match of a `round_robin`); elimination stages have groups too (winners, losers, final, third place). Derive pool membership and pool tables from pool-stage matches only, rank a pool by pool results, and build the row totals over every finished match of the scope with all participants present (`buildPoolStandingsEntries` counts a match only when both sides are in the participant list). `phase=pool` stays pool-only. Also filter by `categoryId` inside the standings function: some callers pass a whole tournament of matches.
+
+**Detection:**
+```bash
+grep -rnE "\.map\(\(?\w+\)? => \w+\.groupId\)|groupOf\.set\(" services/api/src services/projector/src services/realtime/src packages/domain/src src --include=*.ts --include=*.vue
+# every hit must iterate pool-stage matches (poolMatches), never the whole scope
+```

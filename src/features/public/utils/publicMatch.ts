@@ -1,0 +1,106 @@
+// Public read-model matches (PublicMatch) as the SPA Match the shared public views already render.
+// A public match carries display names instead of registration ids, so participant ids stay unset and every name
+// comes from participant1Name/participant2Name; the pool label stands in for the scope.
+import type { PublicMatch } from '@/services/publicReadModels';
+import type { PublicCourt } from '@/stores/publicTournament';
+import type { Court, Match, MatchSnapshot, MatchStatus } from '@/types';
+
+const statusOf = (status: PublicMatch['status']): MatchStatus =>
+  status === 'in_progress' ? 'in_progress' : status === 'completed' ? 'completed' : 'scheduled';
+
+const roundNumberOf = (label: string | undefined): number => {
+  const digits = label ? /(\d+)/.exec(label)?.[1] : undefined;
+  return digits ? Number(digits) : 0;
+};
+
+const dateOf = (value: string | undefined): Date | undefined => {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+};
+
+/** The pool or round scope of a public match: `pool:<categoryId>:<label>`, or null for elimination matches. */
+export const publicScopeKey = (match: Pick<PublicMatch, 'categoryId' | 'poolLabel'>): string | null =>
+  match.poolLabel ? `pool:${match.categoryId ?? ''}:${match.poolLabel}` : null;
+
+export const toDisplayMatch = (m: PublicMatch, tournamentId: string): Match => {
+  const scores = (m.games ?? []).map((g) => ({
+    gameNumber: g.gameNumber,
+    score1: g.score1,
+    score2: g.score2,
+    isComplete: g.isComplete,
+    ...(g.winnerId ? { winnerId: g.winnerId } : {}),
+  }));
+  const planned = dateOf(m.time);
+  return {
+    id: m.id,
+    tournamentId,
+    categoryId: m.categoryId ?? '',
+    round: roundNumberOf(m.round),
+    matchNumber: 0,
+    bracketPosition: { bracket: 'winners', round: roundNumberOf(m.round), position: 0 },
+    participant1Name: m.isTbd ? 'TBD' : m.player1,
+    participant2Name: m.isTbd ? 'TBD' : m.player2,
+    winnerId: m.winnerId,
+    status: statusOf(m.status),
+    courtId: m.courtId ?? undefined,
+    courtName: m.court,
+    plannedCourtId: m.courtId ?? null,
+    plannedStartAt: planned,
+    plannedEndAt: dateOf(m.endTime),
+    scheduledTime: planned,
+    scheduleStatus: planned ? 'published' : undefined,
+    scores,
+    categoryName: m.categoryName,
+    score: m.score,
+    version: m.version,
+    createdAt: dateOf(m.updatedAt) ?? new Date(0),
+    updatedAt: dateOf(m.updatedAt) ?? new Date(0),
+  };
+};
+
+/** Games won by each side, from the completed games of a public match. */
+export const gamesWon = (m: Pick<Match, 'scores'>): { p1: number; p2: number } => {
+  let p1 = 0;
+  let p2 = 0;
+  for (const g of m.scores ?? []) {
+    if (!g.isComplete) continue;
+    if (g.score1 > g.score2) p1 += 1;
+    else if (g.score2 > g.score1) p2 += 1;
+  }
+  return { p1, p2 };
+};
+
+/** A court of the public court board as the SPA Court the overlays render. */
+export const toDisplayCourt = (c: PublicCourt, tournamentId: string): Court => ({
+  id: c.id,
+  tournamentId,
+  name: c.name,
+  number: c.number ?? 0,
+  status: c.status,
+  ...(c.currentMatch ? { currentMatchId: c.currentMatch.id } : {}),
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+});
+
+/** Games won by one side (1 or 2) of a public match. */
+export const gamesWonBy = (m: Pick<Match, 'scores'>, side: 1 | 2): number => {
+  const won = gamesWon(m);
+  return side === 1 ? won.p1 : won.p2;
+};
+
+/**
+ * A snapshot match with its winning side. `winnerId` is a registration id (AGENTS.md section 6) while the snapshot
+ * carries display names, so the side is found by resolving the id through the public participant list
+ * (participants.json maps registrationId to the same displayName the projector writes into player1/player2).
+ */
+export const withWinnerSide = (
+  match: MatchSnapshot,
+  nameOf: (registrationId: string | null | undefined) => string | null,
+): MatchSnapshot => {
+  const winner = nameOf(match.winnerId);
+  if (!winner) return match;
+  if (winner === match.player1) return { ...match, winnerSide: 1 };
+  if (winner === match.player2) return { ...match, winnerSide: 2 };
+  return match;
+};

@@ -1,30 +1,39 @@
 <script setup lang="ts">
+// Read-only bracket view over the API (GET .../bracket), refreshed by matchUpdated events on the tournament channel.
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { useBracketStore } from '@/stores/brackets';
+import { useTournamentStore } from '@/stores/tournaments';
+import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { getRealtimeClient, tournamentChannel } from '@/services/realtime';
 import { isRoundRobinStage } from '@/features/brackets/utils/stageLayout';
-import { prepareViewerData } from '@/features/brackets/utils/prepareViewerData';
-import { db, onSnapshot, collection, doc, getDoc } from '@/services/firebase';
-import { ClientFirestoreStorage } from '@/services/brackets-storage';
-import { query, where, getDocs } from 'firebase/firestore';
-import type { Stage, Match, MatchGame, Participant, Round } from 'brackets-model';
+import { prepareViewerData, type ViewerData } from '@/features/brackets/utils/prepareViewerData';
+import { pickStage, toViewerData, type ApiBracket } from '@/features/brackets/utils/bracketData';
+import type { Stage } from 'brackets-model';
 
 import 'brackets-viewer/dist/brackets-viewer.min.css';
 import { logger } from '@/utils/logger';
 
+interface BracketsViewerGlobal {
+  render: (data: unknown, config: Record<string, unknown>) => void;
+}
+
 let bracketsViewerLoaded = false;
 
-async function loadBracketsViewer() {
+async function loadBracketsViewer(): Promise<void> {
   if (bracketsViewerLoaded) return;
   await import('brackets-viewer/dist/brackets-viewer.min.js');
   bracketsViewerLoaded = true;
 }
-
-
 
 const props = defineProps<{
   tournamentId: string;
   categoryId: string;
   levelId?: string;
 }>();
+
+const bracketStore = useBracketStore();
+const tournamentStore = useTournamentStore();
+const { getParticipantName } = useParticipantResolver();
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -39,291 +48,92 @@ const lastUpdatedLabel = computed(() => {
   return `${minutes}m ago`;
 });
 
-const stages = ref<Stage[]>([]);
-const rounds = ref<Round[]>([]);
-const matches = ref<Match[]>([]);
-const matchGames = ref<MatchGame[]>([]);
-const participants = ref<Participant[]>([]);
+const viewerData = ref<ViewerData | null>(null);
+const stages = computed<Stage[]>(() => viewerData.value?.stages ?? []);
 const containerId = `bracket-${Math.random().toString(36).slice(2)}`;
 const isRoundRobinStageLayout = computed(() => isRoundRobinStage(stages.value));
 
-// Real-time listener unsubscribe functions
-let matchUnsubscribe: (() => void) | null = null;
-let matchGameUnsubscribe: (() => void) | null = null;
-let matchScoresUnsubscribe: (() => void) | null = null;
-
-// Debounced fetch function to prevent excessive updates
+let unsubscribeChannel: (() => void) | null = null;
 let fetchTimeout: ReturnType<typeof setTimeout> | null = null;
 
-function debouncedFetchBracketData() {
-  if (fetchTimeout) {
-    clearTimeout(fetchTimeout);
-  }
-  fetchTimeout = setTimeout(() => {
-    fetchBracketData();
-  }, 300); // 300ms debounce
-}
+const debouncedFetchBracketData = (): void => {
+  if (fetchTimeout) clearTimeout(fetchTimeout);
+  fetchTimeout = setTimeout(() => void fetchBracketData(), 300);
+};
 
-async function fetchRegistrationNames(): Promise<Map<string, string>> {
-  const namesMap = new Map<string, string>();
-  
-  try {
-    // Fetch all registrations for this category
-    const registrationsQuery = query(
-      collection(db, 'tournaments', props.tournamentId, 'registrations'),
-      where('categoryId', '==', props.categoryId)
-    );
-    
-    const regSnapshot = await getDocs(registrationsQuery);
-    
-    // Collect all player IDs
-    const playerIds: string[] = [];
-    const registrationMap = new Map<string, any>();
-    
-    for (const regDoc of regSnapshot.docs) {
-      const reg = regDoc.data();
-      registrationMap.set(regDoc.id, reg);
-      
-      if (reg.participantType === 'team') {
-        // For teams, use team name directly
-        namesMap.set(regDoc.id, reg.teamName || 'Unknown Team');
-      } else if (reg.playerId) {
-        playerIds.push(reg.playerId);
-      }
-    }
-    
-    // Fetch all players in one batch
-    if (playerIds.length > 0) {
-      // Firestore 'in' query supports up to 10 values, so chunk if needed
-      const chunkSize = 10;
-      for (let i = 0; i < playerIds.length; i += chunkSize) {
-        const chunk = playerIds.slice(i, i + chunkSize);
-        const playersQuery = query(
-          collection(db, 'tournaments', props.tournamentId, 'players'),
-          where('__name__', 'in', chunk)
-        );
-        
-        const playerSnapshot = await getDocs(playersQuery);
-        const playerMap = new Map<string, any>();
-        
-        for (const playerDoc of playerSnapshot.docs) {
-          playerMap.set(playerDoc.id, playerDoc.data());
-        }
-        
-        // Map registrations to player names
-        for (const [regId, reg] of registrationMap.entries()) {
-          if (reg.playerId && playerMap.has(reg.playerId)) {
-            const player = playerMap.get(reg.playerId);
-            const name = `${player.firstName || ''} ${player.lastName || ''}`.trim();
-            namesMap.set(regId, name || 'Unknown');
-          }
-        }
-      }
-    }
-  } catch (err) {
-    logger.error('Error fetching registration names:', err);
-  }
-  
-  return namesMap;
-}
+/** The stage the category currently shows (its stageId); a level's bracket has one stage. */
+const preferredStageId = (): number | null | undefined =>
+  props.levelId ? undefined : tournamentStore.categories.find((c) => c.id === props.categoryId)?.stageId;
 
-async function fetchBracketData() {
+/** Names: the server's participant names on the bracket's matches first, then the registration resolver. */
+const nameResolver = (bracket: ApiBracket): ((registrationId: string) => string) => {
+  const names = new Map<string, string>();
+  for (const m of bracket.matches) {
+    if (m.participant1Id && m.participant1Name) names.set(m.participant1Id, m.participant1Name);
+    if (m.participant2Id && m.participant2Name) names.set(m.participant2Id, m.participant2Name);
+  }
+  return (registrationId) => names.get(registrationId) ?? getParticipantName(registrationId);
+};
+
+async function fetchBracketData(): Promise<void> {
   try {
-    loading.value = true;
     error.value = null;
-
-    logger.debug('🔍 Fetching bracket data for:', props.tournamentId, props.categoryId);
-
-    const categoryPath = props.levelId
-      ? `tournaments/${props.tournamentId}/categories/${props.categoryId}/levels/${props.levelId}`
-      : `tournaments/${props.tournamentId}/categories/${props.categoryId}`;
-    const storage = new ClientFirestoreStorage(db, categoryPath);
-
-    const stageData = await storage.select('stage') as Stage[] | null;
-    
-    if (!stageData || stageData.length === 0) {
-      logger.debug('⚠️ No bracket generated yet');
-      stages.value = [];
-      rounds.value = [];
-      matches.value = [];
-      matchGames.value = [];
-      participants.value = [];
-      loading.value = false;
+    const bracket = await bracketStore.fetchBracket(props.tournamentId, props.categoryId, props.levelId);
+    const stage = bracket ? pickStage(bracket, preferredStageId()) : undefined;
+    if (!bracket || !stage) {
+      viewerData.value = null;
       return;
     }
-
-    let stage = stageData[0];
-    try {
-      const preferredStageDocRef = props.levelId
-        ? doc(db, 'tournaments', props.tournamentId, 'categories', props.categoryId, 'levels', props.levelId)
-        : doc(db, 'tournaments', props.tournamentId, 'categories', props.categoryId);
-      const preferredStageDoc = await getDoc(preferredStageDocRef);
-      const preferredStageId = preferredStageDoc.exists() ? preferredStageDoc.data()?.stageId : null;
-
-      if (preferredStageId !== null && preferredStageId !== undefined) {
-        const matchingStage = stageData.find(
-          (candidate) => String(candidate.id) === String(preferredStageId)
-        );
-        if (matchingStage) {
-          stage = matchingStage;
-        }
-      }
-    } catch (stageResolveError) {
-      logger.warn('Unable to resolve preferred stageId for category:', stageResolveError);
-    }
-
-    stages.value = [stage];
-    logger.debug('📊 Found stage:', stage);
-
-    const [matchesData, participantsData, matchGamesData, roundsData] = await Promise.all([
-      storage.select('match', { stage_id: stage.id }) as Promise<Match[] | null>,
-      storage.select('participant') as Promise<Participant[] | null>,
-      storage.select('match_game', { stage_id: stage.id }) as Promise<MatchGame[] | null>,
-      storage.select('round', { stage_id: stage.id }) as Promise<Round[] | null>,
-    ]);
-
-    matches.value = matchesData || [];
-    matchGames.value = matchGamesData || [];
-    rounds.value = roundsData || [];
-
-    const rawParticipants = participantsData || [];
-    logger.debug(`📊 Loaded ${matches.value.length} matches, ${matchGames.value.length} match games, ${rawParticipants.length} participants`);
-
-    const namesMap = await fetchRegistrationNames();
-    
-    participants.value = rawParticipants.map(p => {
-      const registrationId = p.name;
-      const displayName = namesMap.get(registrationId) || `Player ${p.id}`;
-      
-      return {
-        ...p,
-        name: displayName,
-      };
-    });
-
-    loading.value = false;
+    viewerData.value = toViewerData(bracket, String(stage.id), nameResolver(bracket));
     lastUpdated.value = new Date();
+    loading.value = false;
     await nextTick();
     renderBracket();
-
-  } catch (err: any) {
-    logger.error('❌ Error fetching bracket data:', err);
-    error.value = err.message || 'Failed to load bracket';
+  } catch (err) {
+    logger.error('Error fetching bracket data:', err);
+    error.value = err instanceof Error && err.message ? err.message : 'Failed to load bracket';
+  } finally {
     loading.value = false;
   }
 }
 
-function setupRealtimeListeners() {
+function setupRealtimeListeners(): void {
   cleanupRealtimeListeners();
-  logger.debug(`🔄 [BracketsViewer] Setting up real-time listeners for category ${props.categoryId}`);
-
-  const basePath = props.levelId
-    ? `tournaments/${props.tournamentId}/categories/${props.categoryId}/levels/${props.levelId}`
-    : `tournaments/${props.tournamentId}/categories/${props.categoryId}`;
-  const unsubscribers: (() => void)[] = [];
-
-  // Listener 1: /match collection
-  const matchPath = `${basePath}/match`;
-    const unsubMatch = onSnapshot(
-      collection(db, matchPath),
-      () => {
-        logger.debug('   🔄 Match collection changed');
-        debouncedFetchBracketData();
-      },
-      (error) => logger.error('   ❌ Error listening to matches:', error)
-    );
-  unsubscribers.push(unsubMatch);
-
-  // Listener 2: /match_game collection
-  const matchGamesPath = `${basePath}/match_game`;
-    const unsubGame = onSnapshot(
-      collection(db, matchGamesPath),
-      () => {
-        logger.debug('   🔄 Match_game collection changed');
-        debouncedFetchBracketData();
-      },
-      (error) => logger.error('   ❌ Error listening to match_games:', error)
-    );
-  unsubscribers.push(unsubGame);
-
-  // Listener 3: /match_scores collection
-  const matchScoresPath = `${basePath}/match_scores`;
-    const unsubScores = onSnapshot(
-      collection(db, matchScoresPath),
-      () => {
-        logger.debug('   🔄 Match_scores collection changed');
-        debouncedFetchBracketData();
-      },
-      (error) => logger.error('   ❌ Error listening to match_scores:', error)
-    );
-  unsubscribers.push(unsubScores);
-
-  // Combine into single unsubscribe
-  const combinedUnsubscribe = () => unsubscribers.forEach(u => u());
-  matchUnsubscribe = combinedUnsubscribe;
-  matchGameUnsubscribe = combinedUnsubscribe;
-  matchScoresUnsubscribe = combinedUnsubscribe;
-
-  logger.debug('✅ [BracketsViewer] Real-time listeners active');
+  unsubscribeChannel = getRealtimeClient().subscribe(tournamentChannel(props.tournamentId), {
+    onEvents: (events) => {
+      const touched = events.some(
+        (e) => e.type === 'matchUpdated' && e.match.categoryId === props.categoryId && (!props.levelId || e.match.levelId === props.levelId),
+      );
+      if (touched) debouncedFetchBracketData();
+    },
+    onResync: debouncedFetchBracketData,
+    onError: (code, detail) => logger.warn('Realtime bracket channel refused', { code, detail }),
+  });
 }
 
-function cleanupRealtimeListeners() {
-  logger.debug('🧹 [BracketsViewer] Cleaning up real-time listeners');
-  const unsubscribe = matchUnsubscribe || matchGameUnsubscribe || matchScoresUnsubscribe;
-  if (unsubscribe) {
-    unsubscribe();
-  }
-  // Clear any pending debounce timeouts
+function cleanupRealtimeListeners(): void {
+  unsubscribeChannel?.();
+  unsubscribeChannel = null;
   if (fetchTimeout) {
     clearTimeout(fetchTimeout);
     fetchTimeout = null;
   }
-  matchUnsubscribe = null;
-  matchGameUnsubscribe = null;
-  matchScoresUnsubscribe = null;
 }
 
-function renderBracket() {
-  if (!bracketContainer.value) {
-    logger.error('❌ Bracket container not found');
-    return;
-  }
-  
-  if (stages.value.length === 0) {
-    logger.debug('⚠️ No stages to render');
-    return;
-  }
-
-  logger.debug('🎨 Rendering bracket:', {
-    stages: stages.value.length,
-    matches: matches.value.length,
-    matchGames: matchGames.value.length,
-    participants: participants.value.length,
-  });
+function renderBracket(): void {
+  if (!bracketContainer.value || !viewerData.value || stages.value.length === 0) return;
 
   try {
-    const viewer = (window as any).bracketsViewer;
+    const viewer = (window as unknown as { bracketsViewer?: BracketsViewerGlobal }).bracketsViewer;
     if (!viewer || !viewer.render) {
       throw new Error('Brackets viewer library not loaded');
     }
 
-    // Clear previous bracket before re-rendering
-    if (bracketContainer.value) {
-      bracketContainer.value.innerHTML = '';
-    }
+    bracketContainer.value.innerHTML = '';
 
-    // LOCKED CONTRACT: Do not pass raw Firestore match ordering directly to
-    // brackets-viewer. brackets-manager data is correct, but brackets-viewer
-    // derives visual columns from first-seen round order. This preparation step
-    // keeps 9/10-player level brackets aligned with the expected layout.
-    // Deep clone to remove Vue proxies
-    const data = JSON.parse(JSON.stringify(prepareViewerData({
-      stages: stages.value,
-      rounds: rounds.value,
-      matches: matches.value,
-      matchGames: matchGames.value,
-      participants: participants.value,
-    })));
+    // LOCKED CONTRACT: brackets-viewer derives visual columns from first-seen round order, so the matches are
+    // sorted by round first (prepareViewerData). Deep clone to remove Vue proxies.
+    const data = JSON.parse(JSON.stringify(prepareViewerData(viewerData.value)));
 
     viewer.render(data, {
       selector: '#' + containerId,
@@ -333,12 +143,9 @@ function renderBracket() {
       showLowerBracketSlotsOrigin: true,
       highlightParticipantOnHover: true,
     });
-
-    logger.debug('✅ Bracket rendered successfully');
-
-  } catch (err: any) {
-    logger.error('❌ Error rendering bracket:', err);
-    error.value = err.message || 'Failed to render bracket';
+  } catch (err) {
+    logger.error('Error rendering bracket:', err);
+    error.value = err instanceof Error && err.message ? err.message : 'Failed to render bracket';
   }
 }
 
@@ -350,6 +157,7 @@ onMounted(async () => {
 
 watch(() => `${props.categoryId}:${props.levelId || ''}`, async () => {
   cleanupRealtimeListeners();
+  loading.value = true;
   await fetchBracketData();
   setupRealtimeListeners();
 });

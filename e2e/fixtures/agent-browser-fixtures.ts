@@ -40,7 +40,7 @@ export async function debugWithAgentBrowser(
   
   const url = page.url();
   await agentBrowser.open(url);
-  await agentBrowser.waitForTimeout(500);
+  await agentBrowser.waitForLoad();
   
   const snapshot = await agentBrowser.snapshot();
   if (snapshot.success && snapshot.data) {

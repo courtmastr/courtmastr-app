@@ -1,0 +1,179 @@
+# Spectral ruleset for api/openapi.yaml (ADR-001 section 4.2 rule 2, section 7.1).
+# Run with: npm run api:lint. Custom functions live in api/spectral-functions/.
+extends:
+  - spectral:oas
+
+functionsDir: ./spectral-functions
+functions:
+  - courtmastrSecurity
+  - courtmastrAuthz
+  - courtmastrIdempotency
+  - courtmastrClosedSchema
+  - courtmastrPublicSchema
+  - courtmastrIdRef
+  - courtmastrResponses
+  - courtmastrCache
+
+aliases:
+  Operation:
+    - '$.paths[*][get,put,post,delete,patch,options,head,trace]'
+
+rules:
+  # spectral:oas already errors on duplicate operationIds; keep it an explicit error here.
+  operation-operationId-unique: error
+  operation-operationId: error
+
+  courtmastr-security:
+    description: Every operation has a non-empty security, except under /public/*, where it must be [].
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '#Operation'
+    then:
+      function: courtmastrSecurity
+
+  courtmastr-authz:
+    description: Every operation has x-courtmastr-authz with known terms and a resource template whose placeholders exist.
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '#Operation'
+    then:
+      function: courtmastrAuthz
+      functionOptions:
+        terms:
+          - public
+          - public-ticket
+          - authenticated
+          - self
+          - platform:admin
+          - org:admin
+          - org:organizer
+          - tournament:organizer
+          - tournament:scorekeeper
+          - tournament:checkin
+          - volunteer:scorekeeper
+          - volunteer:checkin
+          - volunteer:kiosk
+          - partner:read
+          - partner:sync
+          - partner:manage
+        httpOnlyPublic:
+          - public
+        wsOnly:
+          - public-ticket
+        scopedPrefixes:
+          - 'org:'
+          - 'tournament:'
+          - 'volunteer:'
+          - 'partner:'
+        resourceKinds:
+          - tournament
+          - org
+          - player
+          - user
+          - upload
+          - mergeRequest
+        volunteerPrefix: 'volunteer:'
+        volunteerScheme: volunteerSession
+        userScheme: cognitoJwt
+        # Partner API keys (INT-02): partner:read on GET only, partner:sync / partner:manage on writes only, always with an org or
+        # tournament resource, never on a forbidden path; the scheme and the terms come together or not at all.
+        partnerPrefix: 'partner:'
+        partnerScheme: partnerKey
+        partnerReadTerm: partner:read
+        partnerWriteTerms:
+          - partner:sync
+          - partner:manage
+        partnerResourceKinds:
+          - org
+          - tournament
+        partnerForbiddenPaths:
+          - '/members(/|$)'
+          - '/partner-credentials(/|$)'
+          - '/volunteer-access(/|$)'
+          - '/kiosk/'
+          - '^/(admin|users|me|volunteer-sessions|operations|merge-requests|reviews|bug-reports|uploads|players|public)(/|$)'
+
+  courtmastr-idempotency-key:
+    description: Every POST, PUT, PATCH or DELETE under matches, brackets or check-ins declares Idempotency-Key.
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '#Operation'
+    then:
+      function: courtmastrIdempotency
+      functionOptions:
+        header: Idempotency-Key
+        methods: [post, put, patch, delete]
+        segments: [matches, bracket, brackets, elimination, check-in, check-ins, self-check-ins, score-events]
+
+  courtmastr-closed-request-body:
+    description: Every request body schema is closed (additionalProperties false), including nested objects.
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '$.paths[*][*].requestBody.content[*].schema'
+    then:
+      function: courtmastrClosedSchema
+
+  courtmastr-public-schemas:
+    description: Public* schemas are closed and expose no email, phone, pin* or token* property (SEC-09, SEC-04).
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '$.components.schemas'
+    then:
+      function: courtmastrPublicSchema
+      functionOptions:
+        prefix: Public
+        forbiddenProperty: '^(email|phone|pin|token)'
+
+  courtmastr-id-ref:
+    description: Identifier properties and parameters use #/components/schemas/Id (DDB section 0.4).
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '$'
+    then:
+      function: courtmastrIdRef
+      functionOptions:
+        idRef: '#/components/schemas/Id'
+        # Opaque trace / echo tokens; never part of a DynamoDB key. externalId and externalPaymentId are partner IDs (ExternalId
+        # pattern, never a `#`); keys.externalRef re-checks the pattern before one becomes part of a key (INT-03).
+        allow: [correlationId, requestId, externalId, externalPaymentId]
+
+  courtmastr-operation-id-camel-case:
+    description: operationId is camelCase.
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '#Operation.operationId'
+    then:
+      function: casing
+      functionOptions:
+        type: camel
+
+  courtmastr-problem-responses:
+    description: Every operation has a 429 and a default application/problem+json response.
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '#Operation.responses'
+    then:
+      function: courtmastrResponses
+      functionOptions:
+        required: ['429', default]
+        mediaType: application/problem+json
+
+  courtmastr-cache:
+    description: x-courtmastr-cache s3-readmodel routes name an objectKey and keep the query string out of the cache key (R13).
+    message: '{{error}}'
+    severity: error
+    resolved: false
+    given: '#Operation.x-courtmastr-cache'
+    then:
+      function: courtmastrCache
+      functionOptions:
+        origins: [s3-readmodel, lambda]
+        queryKeys: [levelId, when]

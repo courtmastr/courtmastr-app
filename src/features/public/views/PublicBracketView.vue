@@ -1,46 +1,44 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { useTournamentStore } from '@/stores/tournaments';
-import { useMatchStore } from '@/stores/matches';
+import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePwaInstallPrompt } from '@/composables/usePwaInstallPrompt';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { BRAND_INSTALL_PROMPT_TITLE } from '@/constants/branding';
 import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
-import BracketsManagerViewer from '@/features/brackets/components/BracketsManagerViewer.vue';
-import type { LevelDefinition } from '@/types';
+import PoolsTab from '@/features/public/components/snapshot/PoolsTab.vue';
+import BracketTab from '@/features/public/components/snapshot/BracketTab.vue';
+import type { PublicResource } from '@/stores/publicTournament';
+import type { BracketSnapshot, PoolSnapshot } from '@/types';
 import { logger } from '@/utils/logger';
 
 const route = useRoute();
-const tournamentStore = useTournamentStore();
-const matchStore = useMatchStore();
 
-const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
-const categories = computed(() => tournamentStore.categories);
-const loading = computed(() => tournamentStore.loading);
+// The route carries a slug or a legacy tournamentId; the bracket comes from the read model
+// public/t/{slug}/bracket-{categoryId}[-{levelId}].json.
+const routeRef = computed(() => String(route.params.tournamentId ?? ''));
+const { store: publicStore, initializing, trackMore, untrackMore } = usePublicTournament(() => routeRef.value, []);
+
+const tournament = computed(() => publicStore.tournamentModel);
+const categories = computed(() => publicStore.categories);
+const loading = computed(() => initializing.value);
+const notFound = computed(() => !initializing.value && publicStore.notFound);
 
 const isEmbedMode = computed(() => route.query?.embed === 'true');
 const queryCategory = computed(() => route.query?.category as string | undefined);
 const queryLevel = computed(() => route.query?.level as string | undefined);
 
 const selectedCategory = ref<string | null>(null);
-const categoryLevels = ref<Record<string, LevelDefinition[]>>({});
-const selectedLevelId = ref<string | null>(null);
-const notFound = ref(false);
 const { canInstall, installApp, dismiss } = usePwaInstallPrompt();
 const showInstallPrompt = computed(() => canInstall.value);
-const canonicalPath = computed(() => `/tournaments/${tournamentId.value}/bracket`);
+const canonicalPath = computed(() => `/tournaments/${publicStore.slug ?? routeRef.value}/bracket`);
 
-const selectedCategoryLevels = computed(() =>
-  selectedCategory.value ? categoryLevels.value[selectedCategory.value] || [] : []
+const currentBracket = computed(() =>
+  selectedCategory.value ? publicStore.bracketFor(selectedCategory.value, queryLevel.value ?? null) : null
 );
-
-const hasPublishedSchedule = computed(() =>
-  matchStore.matches.some(
-    (match) => match.scheduleStatus === 'published' || Boolean(match.publishedAt)
-  )
-);
+const pools = computed<PoolSnapshot[]>(() => (currentBracket.value?.pools ?? []) as PoolSnapshot[]);
+const bracket = computed<BracketSnapshot | undefined>(() => (currentBracket.value?.bracket ?? undefined) as BracketSnapshot | undefined);
+const hasPublishedSchedule = computed(() => pools.value.length > 0 || (bracket.value?.rounds.length ?? 0) > 0);
 
 const handleInstallApp = async (): Promise<void> => {
   try {
@@ -63,39 +61,21 @@ watch(
   { immediate: true }
 );
 
-onMounted(async () => {
-  try {
-    await tournamentStore.fetchTournament(tournamentId.value);
-  } catch {
-    notFound.value = true;
-    return;
+watch(categories, (list) => {
+  if (list.length === 0) return;
+  if (!selectedCategory.value || !list.some((c) => c.id === selectedCategory.value)) {
+    selectedCategory.value = list.some((c) => c.id === queryCategory.value) ? queryCategory.value ?? null : list[0].id;
   }
-  tournamentStore.subscribeTournament(tournamentId.value);
-  matchStore.subscribeAllMatches(tournamentId.value);
+}, { immediate: true });
 
-  if (categories.value.length > 0) {
-    selectedCategory.value = queryCategory.value ?? categories.value[0].id;
-  }
-});
-
-onUnmounted(() => {
-  matchStore.unsubscribeAll();
-  tournamentStore.unsubscribeAll();
-});
-
-watch(selectedCategory, async (categoryId) => {
+let trackedBracket: PublicResource | null = null;
+watch([selectedCategory, queryLevel], ([categoryId, levelId]) => {
+  if (trackedBracket) untrackMore([trackedBracket]);
+  trackedBracket = null;
   if (!categoryId) return;
-  selectedLevelId.value = null;
-  try {
-    const levels = await tournamentStore.fetchCategoryLevels(tournamentId.value, categoryId);
-    categoryLevels.value = { ...categoryLevels.value, [categoryId]: levels };
-    if (queryLevel.value && levels.some((l) => l.id === queryLevel.value)) {
-      selectedLevelId.value = queryLevel.value;
-    }
-  } catch (error) {
-    logger.error('Failed to fetch category levels:', error);
-  }
-});
+  trackedBracket = { kind: 'bracket', categoryId, levelId: levelId ?? null };
+  void trackMore([trackedBracket]);
+}, { immediate: true });
 </script>
 
 <template>
@@ -104,12 +84,19 @@ watch(selectedCategory, async (categoryId) => {
     v-if="isEmbedMode"
     class="embed-root"
   >
-    <BracketsManagerViewer
+    <div
       v-if="selectedCategory && hasPublishedSchedule"
-      :tournament-id="tournamentId"
-      :category-id="selectedCategory"
-      :level-id="selectedLevelId || undefined"
-    />
+      class="public-bracket-board"
+    >
+      <PoolsTab
+        v-if="pools.length > 0"
+        :pools="pools"
+      />
+      <BracketTab
+        v-if="bracket"
+        :bracket="bracket"
+      />
+    </div>
     <div
       v-else-if="!selectedCategory || !hasPublishedSchedule"
       class="embed-placeholder"
@@ -218,20 +205,6 @@ watch(selectedCategory, async (categoryId) => {
                 hide-details
                 style="max-width: 280px"
               />
-              <v-select
-                v-if="selectedCategoryLevels.length > 0"
-                v-model="selectedLevelId"
-                :items="selectedCategoryLevels"
-                item-title="name"
-                item-value="id"
-                label="Level Bracket"
-                placeholder="All levels"
-                clearable
-                variant="outlined"
-                density="comfortable"
-                hide-details
-                style="max-width: 280px"
-              />
             </div>
           </div>
         </v-card-text>
@@ -258,12 +231,19 @@ watch(selectedCategory, async (categoryId) => {
       </v-card>
 
       <template v-else>
-        <BracketsManagerViewer
+        <div
           v-if="selectedCategory"
-          :tournament-id="tournamentId"
-          :category-id="selectedCategory"
-          :level-id="selectedLevelId || undefined"
-        />
+          class="public-bracket-board"
+        >
+          <PoolsTab
+            v-if="pools.length > 0"
+            :pools="pools"
+          />
+          <BracketTab
+            v-if="bracket"
+            :bracket="bracket"
+          />
+        </div>
         <v-card
           v-else
           class="bracket-surface-card text-center pa-12"
@@ -285,6 +265,14 @@ watch(selectedCategory, async (categoryId) => {
   </TournamentPublicShell>
 </template>
 <style scoped>
+/* The read-model pool and bracket panels are designed on the dark public surface. */
+.public-bracket-board {
+  background: #0f172a;
+  border-radius: 24px;
+  padding: 8px 0;
+  overflow: hidden;
+}
+
 .opacity-80 {
   opacity: 0.8;
 }
@@ -317,7 +305,7 @@ watch(selectedCategory, async (categoryId) => {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: rgba(var(--v-theme-on-surface), 0.45);
+  color: rgba(var(--v-theme-on-surface), 0.7);
   white-space: nowrap;
 }
 

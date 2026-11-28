@@ -63,17 +63,28 @@ describe('VolunteerAccessView', () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as VolunteerAccessVm;
 
-    vm.pin = '4829';
+    vm.pin = '482913';
     await vm.submitPin();
 
     expect(mockDeps.requestSession).toHaveBeenCalledWith({
       tournamentId: 't1',
       role: 'checkin',
-      pin: '4829',
+      pin: '482913',
     });
     expect(mockDeps.routerPush).toHaveBeenCalledWith({
       name: 'volunteer-checkin-kiosk',
       params: { tournamentId: 't1' },
     });
+  });
+
+  it('rejects a PIN that is not 6 to 8 digits without calling the API', async () => {
+    const wrapper = mountView();
+    const vm = wrapper.vm as unknown as VolunteerAccessVm & { error: string | null };
+
+    vm.pin = '0000';
+    await vm.submitPin();
+
+    expect(mockDeps.requestSession).not.toHaveBeenCalled();
+    expect(vm.error).toBe('PIN must be 6 to 8 digits');
   });
 });

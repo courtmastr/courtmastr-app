@@ -9,9 +9,12 @@ import { PLAYER_IDENTITY_V2 } from '@/config/featureFlags';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { usePlayerCandidatePicker } from '@/composables/usePlayerCandidatePicker';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
+import { fetchPublicTournament, resolveSlugForTournamentId } from '@/services/publicReadModels';
+import { mapPublicTournament } from '@/services/apiMappers';
 import BrandIconBadge from '@/components/common/BrandIconBadge.vue';
 import PlayerCandidateSuggestions from '@/components/players/PlayerCandidateSuggestions.vue';
 import { logger } from '@/utils/logger';
+import type { Category, Tournament } from '@/types';
 
 const route = useRoute();
 const tournamentStore = useTournamentStore();
@@ -19,9 +22,20 @@ const registrationStore = useRegistrationStore();
 const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
 
+/** What the form needs of a category: the staff view or the public read model. */
+type RegistrableCategory = Pick<Category, 'id' | 'name' | 'type'>;
+
 const tournamentId = computed(() => route.params.tournamentId as string);
-const tournament = computed(() => tournamentStore.currentTournament);
-const categories = computed(() => tournamentStore.categories);
+// A player has no staff role, so the tournament usually comes from the public read model (no settings there).
+const publicTournament = ref<Tournament | null>(null);
+const publicCategories = ref<RegistrableCategory[]>([]);
+const staffTournament = computed(() =>
+  tournamentStore.currentTournament?.id === tournamentId.value ? tournamentStore.currentTournament : null
+);
+const tournament = computed(() => staffTournament.value ?? publicTournament.value);
+const categories = computed<RegistrableCategory[]>(() =>
+  staffTournament.value ? tournamentStore.categories : publicCategories.value
+);
 
 usePublicPageMetadata({
   title: 'Tournament Registration',
@@ -32,16 +46,8 @@ usePublicPageMetadata({
 
 const { loading, execute } = useAsyncOperation<void>();
 const submitted = ref(false);
-
-interface RegistrationDraft {
-  tournamentId: string;
-  categoryId: string;
-  participantType: 'player';
-  playerId: string;
-  status: 'pending' | 'approved';
-  registeredBy: string;
-  partnerPlayerId?: string;
-}
+/** Whether the server put any of the new registrations on the approval queue. */
+const pendingApproval = ref(false);
 
 // Form
 const firstName = ref('');
@@ -72,7 +78,9 @@ const {
 
 const isRegistrationOpen = computed(() => {
   if (!tournament.value) return false;
-  return tournament.value.status === 'registration' && tournament.value.settings.allowSelfRegistration;
+  if (tournament.value.status !== 'registration') return false;
+  // The public read model has no settings: the server enforces allowSelfRegistration on submit.
+  return staffTournament.value ? staffTournament.value.settings.allowSelfRegistration : true;
 });
 
 const doublesCategories = computed(() => {
@@ -84,8 +92,38 @@ const doublesCategories = computed(() => {
 
 const needsPartner = computed(() => doublesCategories.value.length > 0);
 
+const loadPublicTournament = async (): Promise<void> => {
+  const slug = await resolveSlugForTournamentId(tournamentId.value);
+  if (!slug) return;
+  const result = await fetchPublicTournament(slug);
+  if (result.kind !== 'fresh') return;
+  publicTournament.value = mapPublicTournament(result.data);
+  publicCategories.value = result.data.categories.map((c) => ({ id: c.id, name: c.name, type: c.type ?? 'singles' }));
+};
+
+/** Set when neither view of the tournament could be read: the page shows a message instead of a spinner. */
+const loadFailed = ref(false);
+
+/** Staff of this tournament can read the staff view (settings included); everyone else uses the public read model. */
+const hasStaffRole = (): boolean =>
+  authStore.isSuperAdmin || authStore.tournamentRole(tournamentId.value) !== null || authStore.orgMemberships.some((o) => o.role === 'admin');
+
 onMounted(async () => {
-  await tournamentStore.fetchTournament(tournamentId.value);
+  if (hasStaffRole()) {
+    try {
+      await tournamentStore.fetchTournament(tournamentId.value);
+      return;
+    } catch (err) {
+      // An org admin of another club has no rights here: fall through to the public view.
+      logger.warn('Tournament details unavailable for self-registration, using the public view', err);
+    }
+  }
+  try {
+    await loadPublicTournament();
+  } catch (publicErr) {
+    logger.error('Error loading the public tournament for self-registration:', publicErr);
+  }
+  if (!tournament.value) loadFailed.value = true;
 });
 
 function parseFullName(value: string): { firstName: string; lastName: string } | null {
@@ -142,49 +180,24 @@ async function searchPartnerPlayerCandidates(): Promise<void> {
 async function submitRegistration() {
   await execute(
     async () => {
-      // Create player record
-      const playerId = await registrationStore.addPlayer(tournamentId.value, {
-        firstName: firstName.value,
-        lastName: lastName.value,
-        email: email.value,
-        phone: phone.value,
-        userId: authStore.currentUser?.id,
-      }, PLAYER_IDENTITY_V2 ? selectedCandidate.value : undefined);
-
-      // Create partner if needed
-      let partnerPlayerId: string | undefined;
-      if (needsPartner.value && partnerName.value) {
-        const parsedPartnerName = parseFullName(partnerName.value);
-        const pFirstName = parsedPartnerName?.firstName ?? partnerName.value.trim();
-        const pLastName = parsedPartnerName?.lastName ?? '';
-        partnerPlayerId = await registrationStore.addPlayer(tournamentId.value, {
-          firstName: pFirstName,
-          lastName: pLastName,
-          email: partnerEmail.value,
-        }, PLAYER_IDENTITY_V2 ? partnerSelectedCandidate.value : undefined);
-      }
-
-      // Create registrations for each selected category
-      const requiresApproval = tournament.value?.settings.requireApproval ?? true;
+      // O19: the signed-in caller is the primary player; the server links their profile. One category per call.
+      const parsedPartnerName = needsPartner.value && partnerName.value ? parseFullName(partnerName.value) : null;
+      const partner = parsedPartnerName
+        ? {
+            firstName: parsedPartnerName.firstName,
+            lastName: parsedPartnerName.lastName || parsedPartnerName.firstName,
+            email: partnerEmail.value.trim() || undefined,
+          }
+        : undefined;
 
       for (const categoryId of selectedCategories.value) {
         const category = categories.value.find((c) => c.id === categoryId);
         const isDoubles = category?.type === 'doubles' || category?.type === 'mixed_doubles';
-
-        const registrationData: RegistrationDraft = {
-          tournamentId: tournamentId.value,
+        const registration = await registrationStore.selfRegister(tournamentId.value, {
           categoryId,
-          participantType: 'player',
-          playerId,
-          status: requiresApproval ? 'pending' : 'approved',
-          registeredBy: authStore.currentUser?.id || playerId,
-        };
-
-        if (isDoubles && partnerPlayerId) {
-          registrationData.partnerPlayerId = partnerPlayerId;
-        }
-
-        await registrationStore.createRegistration(tournamentId.value, registrationData);
+          partner: isDoubles ? partner : undefined,
+        });
+        if (registration.status === 'pending') pendingApproval.value = true;
       }
 
       submitted.value = true;
@@ -300,7 +313,7 @@ function formatDate(date: Date): string {
             Registration Submitted!
           </h2>
           <p class="text-body-1 text-grey mt-2">
-            {{ tournament?.settings.requireApproval
+            {{ pendingApproval
               ? 'Your registration is pending approval. You will be notified once approved.'
               : 'Your registration has been confirmed.' }}
           </p>
@@ -427,6 +440,27 @@ function formatDate(date: Date): string {
           </v-card-text>
         </v-card>
 
+        <!-- Not available: private, not published, or not found -->
+        <v-card
+          v-else-if="loadFailed"
+          class="text-center py-8"
+        >
+          <v-card-text>
+            <h2 class="text-h6 font-weight-bold mb-2">
+              Registration is not available
+            </h2>
+            <p class="text-body-2 text-medium-emphasis mb-4">
+              This tournament is private, not published yet, or does not exist.
+            </p>
+            <v-btn
+              color="primary"
+              to="/tournaments"
+            >
+              Back to tournaments
+            </v-btn>
+          </v-card-text>
+        </v-card>
+
         <!-- Loading -->
         <v-card
           v-else
@@ -446,7 +480,6 @@ function formatDate(date: Date): string {
 .registration-closed {
   border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
   border-radius: 20px;
-  background:
-    linear-gradient(136deg, rgba(var(--v-theme-surface), 0.96) 0%, rgba(247, 251, 255, 0.95) 54%, rgba(246, 252, 246, 0.94) 100%);
+  background: rgb(var(--v-theme-surface));
 }
 </style>

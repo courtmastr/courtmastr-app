@@ -3,13 +3,14 @@ import { computed, ref, watch } from 'vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
+import { useBracketStore } from '@/stores/brackets';
+import { usePoolLeveling } from '@/composables/usePoolLeveling';
 import {
   getDefaultLevelNames,
-  usePoolLeveling,
   assignByGlobalBands,
   assignByPoolPosition,
   type PoolMapping,
-} from '@/composables/usePoolLeveling';
+} from '@courtmastr/domain';
 import type { LevelEliminationFormat, LevelingMode } from '@/types';
 
 const props = defineProps<{
@@ -25,6 +26,8 @@ const emit = defineEmits<{
 }>();
 
 const notificationStore = useNotificationStore();
+
+const bracketStore = useBracketStore();
 const tournamentStore = useTournamentStore();
 const poolLeveling = usePoolLeveling();
 
@@ -266,7 +269,7 @@ async function generateLevels(): Promise<void> {
       overridden: row.overridden,
     }));
 
-    await tournamentStore.generateCategoryLevels(props.tournamentId, props.categoryId, {
+    await bracketStore.generateCategoryLevels(props.tournamentId, props.categoryId, {
       mode: selectedMode.value,
       recommendedMode: recommendedMode.value,
       levelNames: levelNames.value,

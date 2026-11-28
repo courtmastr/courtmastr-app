@@ -1,17 +1,9 @@
-// Dashboard Store — aggregated counts
+// Dashboard Store — the org dashboard counters and recent activity (GET /orgs/{orgId}/dashboard) plus the org
+// player count (GET /orgs/{orgId}/players). The org is the user's active org, else their first org membership.
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import {
-  db,
-  collection,
-  collectionGroup,
-  query,
-  where,
-  getDocs,
-  orderBy,
-  limit,
-} from '@/services/firebase';
-import { convertTimestamps } from '@/utils/firestore';
+import { useAuthStore } from '@/stores/auth';
+import { api, call, collectPages, toDate } from '@/services/api';
 import { logger } from '@/utils/logger';
 
 export interface ActivityItem {
@@ -28,41 +20,52 @@ export const useDashboardStore = defineStore('dashboard', () => {
   const recentActivity = ref<ActivityItem[]>([]);
   const loading = ref(false);
 
-  const fetchCounts = async (): Promise<void> => {
-    loading.value = true;
-    try {
-      const [pendingSnap, playersSnap] = await Promise.all([
-        getDocs(query(collectionGroup(db, 'registrations'), where('status', '==', 'pending'))),
-        getDocs(collection(db, 'players')),
-      ]);
+  const currentOrgId = (): string | null => {
+    const authStore = useAuthStore();
+    return authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId ?? null;
+  };
 
-      pendingRegistrationCount.value = pendingSnap.size;
-      totalPlayerCount.value = playersSnap.size;
+  const fetchDashboard = async (orgId: string): Promise<void> => {
+    try {
+      const dashboard = await call(api.GET('/orgs/{orgId}/dashboard', { params: { path: { orgId } } }), { toast: false });
+      pendingRegistrationCount.value = dashboard.pendingRegistrations ?? 0;
+      recentActivity.value = (dashboard.recentActivities ?? []).map((a) => ({
+        id: a.id,
+        type: a.type,
+        message: a.message,
+        tournamentId: a.tournamentId,
+        createdAt: toDate(a.createdAt) ?? new Date(),
+      }));
     } catch (err) {
       logger.error('Error fetching dashboard counts:', err);
-    } finally {
-      loading.value = false;
     }
   };
 
-  const fetchRecentActivity = async (): Promise<void> => {
+  const fetchPlayerCount = async (orgId: string): Promise<void> => {
     try {
-      const q = query(
-        collectionGroup(db, 'activities'),
-        orderBy('createdAt', 'desc'),
-        limit(10)
+      const players = await collectPages((cursor) =>
+        call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), { toast: false }),
       );
-      const snap = await getDocs(q);
-      recentActivity.value = snap.docs.map((d) =>
-        convertTimestamps({ id: d.id, ...d.data() }) as ActivityItem
-      );
+      totalPlayerCount.value = players.length;
     } catch (err) {
-      logger.error('Error fetching recent activity:', err);
+      logger.error('Error fetching dashboard player count:', err);
     }
   };
 
   const refresh = async (): Promise<void> => {
-    await Promise.all([fetchCounts(), fetchRecentActivity()]);
+    const orgId = currentOrgId();
+    if (!orgId) {
+      pendingRegistrationCount.value = 0;
+      totalPlayerCount.value = 0;
+      recentActivity.value = [];
+      return;
+    }
+    loading.value = true;
+    try {
+      await Promise.all([fetchDashboard(orgId), fetchPlayerCount(orgId)]);
+    } finally {
+      loading.value = false;
+    }
   };
 
   return {

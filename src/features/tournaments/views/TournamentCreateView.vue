@@ -8,7 +8,7 @@ import { CATEGORY_TEMPLATES, CATEGORY_TYPE_LABELS, CATEGORY_GENDER_LABELS, type 
 import {
   DEFAULT_RANKING_PRESET,
   DEFAULT_RANKING_PROGRESSION,
-} from '@/features/leaderboard/rankingPresets';
+} from '@courtmastr/domain';
 import { logger } from '@/utils/logger';
 
 const categoryTypeItems = Object.entries(CATEGORY_TYPE_LABELS).map(([value, title]) => ({ value, title }));
