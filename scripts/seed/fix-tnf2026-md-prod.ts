@@ -18,6 +18,14 @@ import {
   TNF_2026_TOURNAMENT_NAME,
 } from './tnf2026-core';
 
+const getRequiredEnv = (name: string): string => {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`${name} is required`);
+  }
+  return value;
+};
+
 const app = initializeApp({
   apiKey: 'AIzaSyAiCLrYmiFZyM_fNVxVvf34AaVHn_bPWOY',
   authDomain: 'courtmaster-v2.firebaseapp.com',
@@ -44,7 +52,7 @@ async function main(): Promise<void> {
 
   try {
     console.log('[1] Signing in as admin...');
-    const credential = await signInWithEmailAndPassword(auth, 'admin@courtmastr.com', 'admin123');
+    const credential = await signInWithEmailAndPassword(auth, 'admin@courtmastr.com', getRequiredEnv('COURTMASTR_SEED_OPERATOR_PASSWORD'));
     const adminId = credential.user.uid;
     console.log(`  Admin UID: ${adminId}`);
 
