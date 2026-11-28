@@ -98,7 +98,7 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
   await expect.poll(() => serverScores(tournamentId, match.id)).toEqual(score(5, 1));
   // The deciding game is confirmed through the "End the match?" dialog (#279).
   await page.getByRole('button', { name: 'Confirm game and end match' }).click();
-  await page.getByRole('button', { name: 'End match' }).click();
+  await page.getByRole('button', { name: 'End match', exact: true }).click();
 
   await expect.poll(async () => {
     const final = await readMatch(tournamentId, match.id);

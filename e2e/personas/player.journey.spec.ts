@@ -23,19 +23,23 @@ test('player: self-register, then see own schedule', async ({ page }) => {
   // Register.
   await signIn(page, player.email);
   await page.goto(`/tournaments/${t.tournamentId}/register`);
-  await expect(page.getByText('Register for Tournament')).toBeVisible();
-  await page.getByLabel('First Name').fill('Riley');
-  await page.getByLabel('Last Name').fill(family);
-  await page.getByLabel('Email', { exact: true }).fill(player.email);
-  // Leaving the email field starts a player-candidate lookup that re-renders the form, which can swallow the first
-  // click on the category; click until the box is checked.
+  // Round 2: the entry form takes the player's details from their account (read-only).
+  await expect(page.getByText('Enter this tournament')).toBeVisible();
+  await expect(page.getByLabel('First name')).toHaveValue('Riley');
+  await expect(page.getByLabel('Last name')).toHaveValue(family);
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue(player.email);
+  // The form can re-render while the account details load, which can swallow the first click on the category;
+  // click until the box is checked.
   const categoryBox = page.getByLabel(categoryName);
   await expect(async () => {
     if (!(await categoryBox.isChecked())) await categoryBox.click();
     await expect(categoryBox).toBeChecked({ timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Submit Registration' }).click();
-  await expect(page.getByText('Registration Submitted!')).toBeVisible();
+  await page.getByRole('button', { name: 'Submit entry' }).click();
+  const success = page.getByTestId('self-registration-success');
+  await expect(success.getByText('Entry sent')).toBeVisible();
+  await expect(success).toContainText(categoryName);
+  await expect(success.getByText('Your entry is confirmed.')).toBeVisible();
 
   const registrations = await api<{ items: { id: string; status: string; playerId: string }[] }>(
     'GET', `/v1/tournaments/${t.tournamentId}/registrations?limit=100`, await tokenFor('admin'),
