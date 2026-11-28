@@ -207,7 +207,10 @@ describe('AppLayout public footer', () => {
     const menuItemTitles = wrapper.findAll('v-list-item-stub')
       .map((item) => item.attributes('title'));
 
-    expect(menuItemTitles).toContain('My Tournaments');
+    // A viewer/player account gets the player dashboard and the account page, never "My Tournaments" (#298).
+    expect(menuItemTitles).toContain('My dashboard');
+    expect(menuItemTitles).not.toContain('My Tournaments');
+    expect(menuItemTitles).toContain('Account');
     expect(menuItemTitles).toContain('Help Center');
   });
 

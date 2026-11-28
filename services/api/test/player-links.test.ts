@@ -150,7 +150,7 @@ describe('tournament join code on the PIN screen (PD-6)', () => {
     }
     const unknown = await h.exchangePin({ tournamentId: 'ZZZ-ZZZ', role: 'scorekeeper', pin: '482913', ip: '198.51.100.40' });
     expect(unknown.status).toBe(401);
-    expect((unknown.body as Problem).code).toBe('INVALID_PIN');
+    expect((unknown.body as unknown as Problem).code).toBe('INVALID_PIN');
   });
 
   it('normalizes typed codes and never uses look-alike characters', () => {

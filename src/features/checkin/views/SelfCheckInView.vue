@@ -5,6 +5,8 @@ import type { SelfCheckInCandidate } from '@/features/checkin/composables/useSel
 import { rankItemsByQuery } from '@/features/checkin/composables/checkInSearchUtils';
 import { useActiveIndexNavigation } from '@/features/checkin/composables/useActiveIndexNavigation';
 import { useSelfCheckIn } from '@/features/checkin/composables/useSelfCheckIn';
+import { usePlayerSelfCheckIn } from '@/features/checkin/composables/usePlayerSelfCheckIn';
+import { formatMatchDateTime, formatMatchTime } from '@/utils/dateTime';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
@@ -23,6 +25,39 @@ const volunteerAccessStore = useVolunteerAccessStore();
 // An unattended kiosk unlocks with the check-in PIN in kiosk mode: that session only reaches the /kiosk routes.
 const kioskLocked = computed(() =>
   !authStore.isAuthenticated && !volunteerAccessStore.hasValidSession(tournamentId.value, 'checkin'));
+
+// Staff (platform admin, any org member, or a member of this tournament) run the name-search kiosk. Every other
+// signed-in account is a player and checks in for themselves only (item 15, PD-4).
+const isStaffHere = computed(() =>
+  authStore.isSuperAdmin
+  || authStore.orgMemberships.length > 0
+  || authStore.tournamentRole(tournamentId.value) !== null);
+const playerMode = computed(() => authStore.isAuthenticated && !isStaffHere.value);
+const playerCheckIn = usePlayerSelfCheckIn(tournamentId.value);
+const playerState = playerCheckIn.state;
+const playerData = playerCheckIn.data;
+const headerTournamentName = computed(() => tournament.value?.name || playerData.value?.tournament.name || '');
+const signInLink = computed(() => ({ path: '/login', query: { redirect: route.fullPath } }));
+const playerEmail = computed(() => authStore.currentUser?.email ?? 'your account');
+const checkedInAtLabel = computed(() => {
+  const at = playerData.value?.entries.find((e) => e.checkedInAt)?.checkedInAt;
+  return at ? formatMatchTime(at) : '';
+});
+const bibLabel = computed(() => {
+  const bib = playerData.value?.entries.find((e) => typeof e.bibNumber === 'number')?.bibNumber;
+  return typeof bib === 'number' ? `Bib ${bib}` : '';
+});
+const hasDoublesEntry = computed(() => Boolean(playerData.value?.entries.some((e) => e.partnerName)));
+const firstMatchLabel = computed(() => {
+  const next = playerCheckIn.firstMatch.value;
+  if (!next) return '';
+  const when = next.at ? formatMatchDateTime(next.at) : '';
+  return [next.categoryName, when].filter(Boolean).join(', ');
+});
+
+const checkInPlayer = async (): Promise<void> => {
+  await playerCheckIn.checkIn();
+};
 const kioskPin = ref('');
 const kioskUnlocking = ref(false);
 const kioskError = ref<string | null>(null);
@@ -231,6 +266,11 @@ const checkInMeAndPartner = async (): Promise<void> => {
 };
 
 onMounted(async () => {
+  if (playerMode.value) {
+    // A player never calls the staff tournament read (it answers 403 for them).
+    await playerCheckIn.load();
+    return;
+  }
   try {
     const session = volunteerAccessStore.currentSession;
     if (authStore.isAuthenticated) {
@@ -262,10 +302,10 @@ onUnmounted(() => {
       <div class="self-checkin-page__header-text">
         <span class="self-checkin-page__app-name">{{ BRAND_NAME }}</span>
         <span
-          v-if="tournament?.name"
+          v-if="headerTournamentName"
           class="self-checkin-page__tournament-name"
         >
-          {{ tournament.name }}
+          {{ headerTournamentName }}
         </span>
       </div>
     </header>
@@ -282,18 +322,181 @@ onUnmounted(() => {
           lg="7"
         >
           <v-card
-            v-if="kioskLocked"
+            v-if="playerMode"
+            rounded="lg"
+            elevation="2"
+            class="self-checkin-player"
+            data-testid="player-self-checkin"
+          >
+            <v-card-text class="pa-6">
+              <div
+                v-if="playerState === 'loading'"
+                class="text-center py-6"
+              >
+                <v-progress-circular
+                  indeterminate
+                  color="primary"
+                  aria-label="Loading your entries"
+                />
+              </div>
+
+              <template v-else-if="playerState === 'done'">
+                <div class="text-center">
+                  <v-icon
+                    icon="mdi-check-circle"
+                    color="success"
+                    size="64"
+                    class="mb-3"
+                  />
+                  <h1 class="text-h5 font-weight-bold mb-2">
+                    You are checked in.
+                  </h1>
+                  <p
+                    v-if="checkedInAtLabel"
+                    class="text-body-1 mb-1"
+                  >
+                    Checked in at {{ checkedInAtLabel }}
+                  </p>
+                  <p
+                    v-if="bibLabel"
+                    class="text-body-1 mb-1"
+                  >
+                    {{ bibLabel }}
+                  </p>
+                  <p
+                    v-if="firstMatchLabel"
+                    class="text-body-1 mb-1"
+                  >
+                    Your first match: {{ firstMatchLabel }}
+                  </p>
+                  <p
+                    v-if="hasDoublesEntry"
+                    class="text-body-2 text-medium-emphasis mt-3"
+                  >
+                    This checks in you only. Your partner checks in separately.
+                  </p>
+                </div>
+              </template>
+
+              <template v-else-if="playerState === 'noEntry'">
+                <h1 class="text-h5 font-weight-bold mb-2">
+                  No entry found
+                </h1>
+                <p class="text-body-1">
+                  We could not find an entry for {{ playerEmail }} in this tournament. See the front desk.
+                </p>
+              </template>
+
+              <template v-else-if="playerState === 'unavailable'">
+                <h1 class="text-h5 font-weight-bold mb-2">
+                  Check-in is not available
+                </h1>
+                <p class="text-body-1">
+                  Check-in is not available right now. See the front desk.
+                </p>
+              </template>
+
+              <template v-else>
+                <h1 class="text-h5 font-weight-bold mb-4">
+                  Check in to {{ playerData?.tournament.name || 'this tournament' }}
+                </h1>
+                <v-list
+                  density="comfortable"
+                  class="mb-4"
+                  border
+                  rounded="lg"
+                >
+                  <v-list-item
+                    v-for="entry in playerData?.entries ?? []"
+                    :key="entry.registrationId"
+                    :title="entry.categoryName"
+                    :subtitle="entry.partnerName ? `With ${entry.partnerName}` : undefined"
+                  >
+                    <template #append>
+                      <v-chip
+                        size="small"
+                        variant="tonal"
+                        :color="entry.checkedIn ? 'success' : 'default'"
+                      >
+                        {{ entry.checkedIn ? 'Checked in' : 'Entered' }}
+                      </v-chip>
+                    </template>
+                  </v-list-item>
+                </v-list>
+
+                <v-alert
+                  v-if="playerCheckIn.submitError.value"
+                  type="error"
+                  variant="tonal"
+                  class="mb-4"
+                  role="alert"
+                >
+                  {{ playerCheckIn.submitError.value }}
+                </v-alert>
+
+                <template v-if="playerState === 'ready'">
+                  <v-btn
+                    color="primary"
+                    size="x-large"
+                    block
+                    :loading="playerCheckIn.submitting.value"
+                    data-testid="player-check-in"
+                    @click="checkInPlayer"
+                  >
+                    Check in
+                  </v-btn>
+                  <p
+                    v-if="hasDoublesEntry"
+                    class="text-body-2 text-medium-emphasis mt-3"
+                  >
+                    This checks in you only. Your partner checks in separately.
+                  </p>
+                </template>
+                <p
+                  v-else-if="playerState === 'disabled'"
+                  class="text-body-1"
+                >
+                  Self check-in is off for this tournament. See the front desk.
+                </p>
+                <p
+                  v-else
+                  class="text-body-1"
+                >
+                  Check-in is not open yet.{{ firstMatchLabel ? ` Your first match: ${firstMatchLabel}.` : '' }} Come back when the desk opens check-in.
+                </p>
+              </template>
+            </v-card-text>
+          </v-card>
+
+          <v-card
+            v-else-if="kioskLocked"
             rounded="lg"
             elevation="2"
             data-testid="kiosk-unlock"
           >
             <v-card-title class="text-h5 font-weight-bold">
-              Unlock Self Check-In
+              Check in
             </v-card-title>
-            <v-card-subtitle>
-              A staff member enters the front-desk PIN to start this kiosk.
-            </v-card-subtitle>
             <v-card-text>
+              <p class="text-body-1 mb-4">
+                Players: sign in to check yourself in.
+              </p>
+              <v-btn
+                color="primary"
+                size="large"
+                block
+                :to="signInLink"
+                data-testid="self-checkin-sign-in"
+              >
+                Sign in to check in
+              </v-btn>
+              <v-divider class="my-6" />
+              <div class="text-subtitle-1 font-weight-bold">
+                Front-desk kiosk
+              </div>
+              <p class="text-body-2 text-medium-emphasis mb-3">
+                A staff member enters the front-desk PIN to start this kiosk.
+              </p>
               <v-alert
                 v-if="kioskError"
                 type="error"
@@ -306,10 +509,13 @@ onUnmounted(() => {
                 <v-text-field
                   v-model="kioskPin"
                   label="Front-desk PIN"
+                  hint="For volunteers at the desk"
+                  persistent-hint
                   type="password"
                   inputmode="numeric"
                   autocomplete="off"
                   variant="outlined"
+                  class="mb-2"
                   :disabled="kioskUnlocking"
                 />
                 <v-btn
@@ -539,6 +745,11 @@ onUnmounted(() => {
 
 .self-checkin-view {
   flex: 1;
+}
+
+.self-checkin-player {
+  max-width: 480px;
+  margin: 0 auto;
 }
 
 .self-checkin-view__selected-indicator {

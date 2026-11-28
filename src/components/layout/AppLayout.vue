@@ -126,7 +126,9 @@ const userMenuItems = computed(() => {
   }
 
   return [
-    { title: 'My Tournaments', icon: 'mdi-view-dashboard', action: () => router.push('/tournaments') },
+    authStore.isScorekeeper
+      ? { title: 'My Tournaments', icon: 'mdi-view-dashboard', action: () => router.push('/tournaments') }
+      : { title: 'My dashboard', icon: 'mdi-view-dashboard', action: () => router.push('/dashboard') },
     ...(route.params.tournamentId && authStore.isOrganizer
       ? [{
           title: 'Tournament Settings',
@@ -134,6 +136,7 @@ const userMenuItems = computed(() => {
           action: () => router.push(`/tournaments/${route.params.tournamentId as string}/settings`),
         }]
       : []),
+    { title: 'Account', icon: 'mdi-account-circle-outline', action: () => router.push('/profile') },
     { title: 'Help Center', icon: 'mdi-help-circle-outline', action: () => router.push('/help') },
     { divider: true },
     { title: 'Logout', icon: 'mdi-logout', action: handleLogout },
@@ -165,6 +168,13 @@ async function handleLogout() {
   await authStore.signOut();
   router.push('/');
 }
+
+/** The user menu's role chip: an account with no staff role is a "Player" (never "Viewer"). */
+const roleLabel = computed(() => {
+  const role = currentUser.value?.role;
+  if (!role || role === 'viewer' || role === 'player') return 'Player';
+  return role.charAt(0).toUpperCase() + role.slice(1);
+});
 
 function getRoleBadgeColor(role: string): string {
   switch (role) {
@@ -538,7 +548,7 @@ async function submitBugReport() {
                   :color="getRoleBadgeColor(currentUser?.role || 'viewer')"
                   label
                 >
-                  {{ currentUser?.role ? currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1) : '' }}
+                  {{ roleLabel }}
                 </v-chip>
               </v-list-item-subtitle>
             </v-list-item>

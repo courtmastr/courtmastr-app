@@ -488,6 +488,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
     const mapped: TournamentVolunteerAccess = {
       checkin: mapVolunteerEntry(access.checkin),
       scorekeeper: mapVolunteerEntry(access.scorekeeper),
+      joinCode: access.joinCode ?? null,
     };
     patchTournament(tournamentId, { volunteerAccess: mapped });
     return mapped;

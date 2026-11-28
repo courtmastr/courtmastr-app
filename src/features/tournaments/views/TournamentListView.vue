@@ -106,11 +106,11 @@ function formatDate(date: Date): string {
       <v-col cols="12">
         <EmptyState
           icon="mdi-trophy-outline"
-          title="No tournaments yet"
-          :message="isAdmin ? 'Create your first tournament to get started.' : 'Tournaments you help run appear here. Your own entries are on your dashboard.'"
+          :title="isAdmin ? 'No tournaments yet' : 'You are not running any tournaments'"
+          :message="isAdmin ? 'Create your first tournament to get started.' : 'Looking for your matches? Open your player dashboard.'"
           :action="isAdmin
             ? { label: 'Create Tournament', handler: () => router.push('/tournaments/create') }
-            : { label: 'My registrations', handler: () => router.push('/dashboard') }"
+            : { label: 'My dashboard', handler: () => router.push('/dashboard') }"
         />
       </v-col>
     </v-row>
