@@ -13,6 +13,14 @@ import { getFirestore } from 'firebase/firestore';
 import { createOrSignIn } from './helpers';
 import { runTNF2025Seed } from './tnf2025-core';
 
+const getRequiredEnv = (name: string): string => {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`${name} is required`);
+  }
+  return value;
+};
+
 const app = initializeApp({
   apiKey: 'AIzaSyAiCLrYmiFZyM_fNVxVvf34AaVHn_bPWOY',
   authDomain: 'courtmaster-v2.firebaseapp.com',
@@ -37,13 +45,13 @@ async function main(): Promise<void> {
     console.log('\n[1] Setting up admin user...');
     const adminId = await createOrSignIn(auth, db, {
       email: 'admin@courtmastr.com',
-      password: 'admin123',
+      password: getRequiredEnv('COURTMASTR_SEED_OPERATOR_PASSWORD'),
       displayName: 'Tournament Admin',
       role: 'admin',
     });
 
     // Re-authenticate as admin
-    await signInWithEmailAndPassword(auth, 'admin@courtmastr.com', 'admin123');
+    await signInWithEmailAndPassword(auth, 'admin@courtmastr.com', getRequiredEnv('COURTMASTR_SEED_OPERATOR_PASSWORD'));
 
     console.log('\n[2] Seeding TNF 2025 tournament...');
     const tournamentId = await runTNF2025Seed({
@@ -58,7 +66,7 @@ async function main(): Promise<void> {
     console.log('='.repeat(64));
     console.log(`\n  Tournament ID: ${tournamentId}`);
     console.log("  Categories: Men's Singles, Men's Doubles, Women's Doubles, Mixed Doubles, Special");
-    console.log('  Login: admin@courtmastr.com / admin123');
+    console.log('  Login: admin@courtmastr.com / <COURTMASTR_SEED_OPERATOR_PASSWORD>');
     console.log('');
 
     process.exit(0);

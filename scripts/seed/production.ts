@@ -27,6 +27,14 @@ import {
   TNF_2026_ORG_SLUG,
 } from './tnf2026-core';
 
+const getRequiredEnv = (name: string): string => {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`${name} is required`);
+  }
+  return value;
+};
+
 const app = initializeApp({
   apiKey: 'AIzaSyAiCLrYmiFZyM_fNVxVvf34AaVHn_bPWOY',
   authDomain: 'courtmaster-v2.firebaseapp.com',
@@ -52,18 +60,18 @@ async function main(): Promise<void> {
     console.log('\n[1] Setting up users...');
     const adminId = await createOrSignIn(auth, db, {
       email: 'admin@courtmastr.com',
-      password: 'admin123',
+      password: getRequiredEnv('COURTMASTR_SEED_OPERATOR_PASSWORD'),
       displayName: 'Tournament Admin',
       role: 'admin',
     });
     const tnfOrganizerId = await createOrSignIn(auth, db, {
       email: 'tnf-organizer@courtmastr.com',
-      password: 'tnf123',
+      password: getRequiredEnv('COURTMASTR_TNF_ORGANIZER_PASSWORD'),
       displayName: 'TNF Organizer',
       role: 'organizer',
     });
 
-    await signInWithEmailAndPassword(auth, 'admin@courtmastr.com', 'admin123');
+    await signInWithEmailAndPassword(auth, 'admin@courtmastr.com', getRequiredEnv('COURTMASTR_SEED_OPERATOR_PASSWORD'));
 
     console.log('\n[2] Setting up TNF org...');
     const tnfOrgId = await createSeedOrg(db, adminId, {
@@ -104,8 +112,8 @@ async function main(): Promise<void> {
     console.log(`\n  TNF Org ID:    ${tnfOrgId}  (/${TNF_2026_ORG_SLUG})`);
     console.log(`  Tournament ID: ${tournamentId}`);
     console.log("  Categories: Men's Singles, Men's Doubles, Women's Doubles, Mixed Doubles, Youth Doubles, Kids Doubles");
-    console.log('  Login: tnf-organizer@courtmastr.com / tnf123  → TNF only');
-    console.log('  Login: admin@courtmastr.com / admin123        → all tournaments');
+    console.log('  Login: tnf-organizer@courtmastr.com / <COURTMASTR_TNF_ORGANIZER_PASSWORD>  → TNF only');
+    console.log('  Login: admin@courtmastr.com / <COURTMASTR_SEED_OPERATOR_PASSWORD>        → all tournaments');
     console.log('');
 
     process.exit(0);
