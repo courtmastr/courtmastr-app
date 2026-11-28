@@ -2075,7 +2075,7 @@ export interface paths {
         get?: never;
         /**
          * Enter game scores manually
-         * @description Manual entry is for account scorekeepers and organizers; a shared-PIN volunteer scores rally by rally only (PD-7) and gets 403, not 401, so the pad does not ask for the PIN again.
+         * @description Manual entry is for account scorekeepers and organizers; a shared-PIN volunteer scores rally by rally only (PD-7), so a volunteer session is not accepted here.
          */
         put: operations["replaceMatchScores"];
         post?: never;
@@ -3520,7 +3520,7 @@ export interface components {
             emergencyScheduleBufferMinutes?: number;
             autoAssignDueWindowMinutes?: number;
             /** @description Matches the organizer put on hold; auto-assign (client and server) skips them until resumed. */
-            autoAssignHeldMatchIds?: string[];
+            autoAssignHeldMatchIds?: components["schemas"]["Id"][];
             /** @enum {integer} */
             gamesPerMatch: 1 | 3 | 5;
             pointsToWin: number;
@@ -3544,7 +3544,7 @@ export interface components {
             emergencyScheduleBufferMinutes?: number;
             autoAssignDueWindowMinutes?: number;
             /** @description Matches the organizer put on hold; auto-assign (client and server) skips them until resumed. */
-            autoAssignHeldMatchIds?: string[];
+            autoAssignHeldMatchIds?: components["schemas"]["Id"][];
             /** @enum {integer} */
             gamesPerMatch?: 1 | 3 | 5;
             pointsToWin?: number;

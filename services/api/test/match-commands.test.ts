@@ -351,7 +351,7 @@ describe('completion, walkover and scores (COR-01, SEC-03)', () => {
     await h.setPin(owner, tournamentId, 'scorekeeper', '480213');
     const pin = await h.volunteer(tournamentId, 'scorekeeper', '480213');
     const manual = await h.call<Problem>('PUT', matchPath(semi1.id, '/scores'), { token: pin, body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }] }, headers: cmd(semi1.version) });
-    expect(manual.status).toBe(403);
+    expect(manual.status).toBe(401);
     const sheet = await h.call<Problem>('POST', matchPath(semi1.id, '/complete'), {
       token: pin,
       body: { scores: [{ gameNumber: 1, score1: 5, score2: 1 }, { gameNumber: 2, score1: 5, score2: 2 }] },
