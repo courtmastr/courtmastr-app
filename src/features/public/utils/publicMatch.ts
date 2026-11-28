@@ -104,3 +104,45 @@ export const withWinnerSide = (
   if (winner === match.player2) return { ...match, winnerSide: 2 };
   return match;
 };
+
+/** Game scores of a snapshot score line ("21-18, 11-9") as [side 1, side 2] pairs; unreadable games are skipped. */
+export const scoreGames = (score: string | undefined): [number, number][] => {
+  if (!score) return [];
+  const games: [number, number][] = [];
+  for (const part of score.split(/[,;]/)) {
+    const [a, b] = part.split(/[–-]/).map((x) => Number.parseInt(x.trim(), 10));
+    if (Number.isFinite(a) && Number.isFinite(b)) games.push([a, b]);
+  }
+  return games;
+};
+
+/** The winning side of a finished match: the resolved winnerSide, else the side that won more games. */
+export const winningSide = (m: Pick<MatchSnapshot, 'status' | 'winnerSide' | 'score'>): 1 | 2 | undefined => {
+  if (m.winnerSide) return m.winnerSide;
+  if (m.status !== 'completed') return undefined;
+  let one = 0;
+  let two = 0;
+  for (const [a, b] of scoreGames(m.score)) {
+    if (a > b) one += 1;
+    else if (b > a) two += 1;
+  }
+  if (one === two) return undefined;
+  return one > two ? 1 : 2;
+};
+
+/** A side whose player is not known yet (the projector writes "TBD"). */
+export const isPlaceholderName = (name: string | undefined | null): boolean =>
+  !name || name.trim() === '' || name.trim().toUpperCase() === 'TBD';
+
+/** The display name of a side: "To be decided" for a placeholder. */
+export const sideName = (name: string | undefined | null): string => (isPlaceholderName(name) ? 'To be decided' : String(name));
+
+export const matchStatusLabel = (status: MatchSnapshot['status']): string =>
+  status === 'in_progress' ? 'Live' : status === 'completed' ? 'Final' : 'Upcoming';
+
+/** "{A} versus {B}, {status}, {score}" for a match card or bracket box (design review item 7). */
+export const matchAriaLabel = (m: Pick<MatchSnapshot, 'player1' | 'player2' | 'status' | 'score'>): string => {
+  const parts = [`${sideName(m.player1)} versus ${sideName(m.player2)}`, matchStatusLabel(m.status)];
+  if (m.score) parts.push(m.score);
+  return parts.join(', ');
+};

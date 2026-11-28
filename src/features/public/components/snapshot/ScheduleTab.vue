@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import { gsap } from 'gsap';
+import MatchScoreRows from '@/features/public/components/snapshot/MatchScoreRows.vue';
+import { matchAriaLabel } from '@/features/public/utils/publicMatch';
+import { formatMatchDay, formatMatchTime, localDayKey } from '@/utils/dateTime';
 import type { MatchSnapshot } from '@/types';
 
 interface Props {
   matches: MatchSnapshot[];
+  /** The tournament is taking entries: an empty schedule says when times come (design review item 16). */
+  registrationOpen?: boolean;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { registrationOpen: false });
 
 const search = ref('');
 const tabRef = ref<HTMLElement | null>(null);
@@ -37,19 +42,6 @@ watch(() => props.matches, animateCards, { immediate: true });
 watch(search, animateCards);
 onUnmounted(() => { ctx?.revert(); });
 
-// Parse date from formatted string like "Apr 15, 10:00 AM" → "Apr 15"
-function extractDate(time?: string): string {
-  if (!time) return 'Unscheduled';
-  const parts = time.split(',');
-  return parts[0]?.trim() ?? 'Unscheduled';
-}
-
-function extractTime(time?: string): string {
-  if (!time) return '';
-  const parts = time.split(',');
-  return parts[1]?.trim() ?? time;
-}
-
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase();
   if (!q) return props.matches;
@@ -70,19 +62,37 @@ const STATUS_GROUPS: Record<MatchSnapshot['status'], string> = {
 };
 const STATUS_GROUP_ORDER = ['Live', 'Up next', 'Completed'];
 
-// Group by date; then the status groups, in order
-const groupedByDate = computed(() => {
-  const dated = new Map<string, MatchSnapshot[]>();
+// Group by the viewer's local day ("Sat 28 Nov", rule R1); then the status groups, in order
+const groupedByDate = computed((): [string, MatchSnapshot[]][] => {
+  const dated = new Map<string, { label: string; matches: MatchSnapshot[] }>();
   const byStatus = new Map<string, MatchSnapshot[]>();
   for (const m of filtered.value) {
-    const target = m.time ? dated : byStatus;
-    const key = m.time ? extractDate(m.time) : STATUS_GROUPS[m.status] ?? 'Up next';
-    if (!target.has(key)) target.set(key, []);
-    target.get(key)!.push(m);
+    const day = localDayKey(m.time);
+    if (day) {
+      const group = dated.get(day) ?? { label: formatMatchDay(m.time), matches: [] };
+      group.matches.push(m);
+      dated.set(day, group);
+      continue;
+    }
+    const key = STATUS_GROUPS[m.status] ?? 'Up next';
+    byStatus.set(key, [...(byStatus.get(key) ?? []), m]);
   }
+  const days = [...dated.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, g]): [string, MatchSnapshot[]] => [g.label, [...g.matches].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''))]);
   const statusEntries = STATUS_GROUP_ORDER.filter((k) => byStatus.has(k)).map((k): [string, MatchSnapshot[]] => [k, byStatus.get(k)!]);
-  return [...dated.entries(), ...statusEntries];
+  return [...days, ...statusEntries];
 });
+
+/**
+ * The card's top line after the time: the court while live, then one scope (the pool, else the round). Nothing
+ * else (design review item 7, the `/distill` note).
+ */
+const metaParts = (m: MatchSnapshot): string[] => {
+  const parts: string[] = [];
+  if (m.status === 'in_progress' && m.court) parts.push(m.court);
+  const scope = m.poolLabel ?? m.round;
+  if (scope && !m.isTbd) parts.push(scope);
+  return parts;
+};
 </script>
 
 <template>
@@ -119,7 +129,23 @@ const groupedByDate = computed(() => {
 
     <!-- Empty -->
     <div
-      v-if="matches.length === 0"
+      v-if="matches.length === 0 && registrationOpen"
+      class="schedule-empty"
+      data-testid="schedule-empty-registration"
+    >
+      <v-icon
+        size="40"
+        color="grey"
+      >
+        mdi-calendar-clock
+      </v-icon>
+      <p class="schedule-empty__title">
+        Draw and schedule come later
+      </p>
+      <p>Times are published after registration closes.</p>
+    </div>
+    <div
+      v-else-if="matches.length === 0"
       class="schedule-empty"
     >
       <v-icon
@@ -144,121 +170,84 @@ const groupedByDate = computed(() => {
     </div>
 
     <!-- Date groups -->
-    <div
+    <section
       v-for="[date, dayMatches] in groupedByDate"
       :key="date"
       class="schedule-day"
     >
       <!-- Day header -->
       <div class="schedule-day__header">
-        <span class="schedule-day__date">{{ date }}</span>
+        <h3
+          class="schedule-day__date"
+          data-testid="schedule-day-header"
+        >
+          {{ date }}
+        </h3>
         <span class="schedule-day__count">{{ dayMatches.length }} match{{ dayMatches.length !== 1 ? 'es' : '' }}</span>
       </div>
 
-      <!-- Match cards -->
-      <div
-        v-for="(match, mi) in dayMatches"
-        :key="match.id"
-        class="match-card"
-        :class="{
-          'match-card--live': match.status === 'in_progress',
-          'match-card--done': match.status === 'completed',
-          'match-card--tbd': match.isTbd,
-        }"
-        :style="{ '--mi': mi }"
-      >
-        <div class="match-card__inner">
-          <!-- Top row: time + badges + status -->
-          <div class="match-card__meta">
-            <span class="match-card__time">
-              <v-icon
-                size="11"
-                class="mr-1"
-                style="opacity:0.5"
-              >mdi-clock-outline</v-icon>
-              {{ extractTime(match.time) }}
-            </span>
-            <div class="match-card__badges">
-              <span
-                v-if="match.court"
-                class="badge badge--court"
-              >
-                <v-icon
-                  size="9"
-                  class="mr-1"
-                >mdi-map-marker</v-icon>{{ match.court }}
-              </span>
-              <span
-                v-if="match.poolLabel"
-                class="badge badge--pool"
-              >{{ match.poolLabel }}</span>
-              <span
-                v-if="match.round && !match.isTbd"
-                class="badge badge--round"
-              >{{ match.round }}</span>
-              <span
+      <!-- Match cards: one column on a phone, two from md -->
+      <v-row dense>
+        <v-col
+          v-for="(match, mi) in dayMatches"
+          :key="match.id"
+          cols="12"
+          md="6"
+        >
+          <article
+            class="match-card"
+            :class="{
+              'match-card--live': match.status === 'in_progress',
+              'match-card--done': match.status === 'completed',
+              'match-card--tbd': match.isTbd,
+            }"
+            :style="{ '--mi': mi }"
+            :aria-label="matchAriaLabel(match)"
+            data-testid="schedule-match-card"
+          >
+            <div class="match-card__inner">
+              <!-- Top line: time, court (live only), pool or round; then one status chip -->
+              <div class="match-card__meta">
+                <span class="match-card__line">
+                  <time
+                    v-if="match.time"
+                    :datetime="match.time"
+                    class="match-card__time"
+                  >{{ formatMatchTime(match.time) }}</time>
+                  <template
+                    v-for="(part, pi) in metaParts(match)"
+                    :key="pi"
+                  >{{ pi > 0 || match.time ? ' · ' : '' }}{{ part }}</template>
+                </span>
+                <span
+                  v-if="match.status === 'in_progress'"
+                  class="status-pill status-pill--live"
+                >
+                  <span class="live-dot" />LIVE
+                </span>
+                <span
+                  v-else-if="match.status === 'completed'"
+                  class="status-pill status-pill--done"
+                >Final</span>
+              </div>
+
+              <!-- Players -->
+              <div
                 v-if="match.isTbd"
-                class="badge badge--tbd"
-              >PLACEHOLDER</span>
+                class="match-card__tbd-block"
+              >
+                <span class="match-card__tbd-title">{{ match.round ?? 'Match' }}</span>
+                <span class="match-card__tbd-sub">To be decided</span>
+              </div>
+              <MatchScoreRows
+                v-else
+                :match="match"
+              />
             </div>
-            <!-- Status pill -->
-            <span
-              v-if="match.status === 'in_progress'"
-              class="status-pill status-pill--live"
-            >
-              <span class="live-dot" />LIVE
-            </span>
-            <span
-              v-else-if="match.status === 'completed'"
-              class="status-pill status-pill--done"
-            >
-              <v-icon
-                size="10"
-                class="mr-1"
-              >mdi-check</v-icon>DONE
-            </span>
-          </div>
-
-          <!-- Players row -->
-          <div
-            v-if="match.isTbd"
-            class="match-card__tbd-block"
-          >
-            <v-icon
-              size="18"
-              class="mr-2"
-              style="color:#f59e0b"
-            >
-              mdi-help-circle
-            </v-icon>
-            <span class="match-card__tbd-title">{{ match.round ?? 'TBD Match' }}</span>
-            <span class="match-card__tbd-sub">Matchup to be determined</span>
-          </div>
-          <div
-            v-else
-            class="match-card__players"
-          >
-            <span
-              class="player"
-              :class="{ 'player--winner': match.winnerSide === 1 }"
-            >{{ match.player1 }}</span>
-            <span class="vs">VS</span>
-            <span
-              class="player"
-              :class="{ 'player--winner': match.winnerSide === 2 }"
-            >{{ match.player2 }}</span>
-          </div>
-
-          <!-- Score -->
-          <div
-            v-if="match.score"
-            class="match-card__score"
-          >
-            {{ match.score }}
-          </div>
-        </div>
-      </div>
-    </div>
+          </article>
+        </v-col>
+      </v-row>
+    </section>
   </div>
 </template>
 
@@ -342,11 +331,11 @@ const groupedByDate = computed(() => {
   margin-bottom: 8px;
 }
 .schedule-day__date {
+  margin: 0;
   font-family: 'Barlow Condensed', 'Inter', sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: 0.04em;
   color: #93c5fd;
 }
 .schedule-day__count {
@@ -357,8 +346,9 @@ const groupedByDate = computed(() => {
 /* ── Match card ──────────────────────────────────────── */
 .match-card {
   display: flex;
+  max-width: 720px;
+  height: 100%;
   border-radius: 10px;
-  margin-bottom: 7px;
   overflow: hidden;
   background: #1e293b;
   border: 1px solid rgba(255,255,255,0.06);
@@ -394,29 +384,23 @@ const groupedByDate = computed(() => {
   margin-bottom: 7px;
   flex-wrap: wrap;
 }
-.match-card__time {
+.match-card__line {
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
   color: rgba(255,255,255,0.7);
-  display: flex;
-  align-items: center;
-  margin-right: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-/* Badges */
-.match-card__badges { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
-.badge {
-  font-size: 10px;
+.match-card__time {
+  font-variant-numeric: tabular-nums;
+}
+.schedule-empty__title {
+  font-size: 15px;
   font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 10px;
-  letter-spacing: 0.4px;
-  display: flex;
-  align-items: center;
+  color: #e6edf3;
 }
-.badge--pool    { background: rgba(56,139,253,0.18); color: #93c5fd; }
-.badge--round   { background: rgba(163,113,247,0.18); color: #c4b5fd; }
-.badge--court   { background: rgba(255,255,255,0.07); color: rgba(255,255,255,0.7); }
-.badge--tbd     { background: rgba(245,158,11,0.2); color: #f59e0b; letter-spacing: 0.8px; }
 
 /* Status pills */
 .status-pill {
@@ -454,45 +438,6 @@ const groupedByDate = computed(() => {
   50%       { opacity: 0.4; transform: scale(0.7); }
 }
 
-/* ── Players ─────────────────────────────────────────── */
-.match-card__players {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-bottom: 4px;
-}
-.player {
-  font-size: 14px;
-  font-weight: 600;
-  color: rgba(255,255,255,0.88);
-  line-height: 1.35;
-  word-break: break-word;
-  overflow-wrap: break-word;
-  hyphens: auto;
-  max-width: 100%;
-}
-.player--winner {
-  color: #ffffff;
-  font-weight: 800;
-}
-.vs {
-  font-size: 9px;
-  font-weight: 800;
-  color: rgba(255,255,255,0.7);
-  letter-spacing: 1px;
-  align-self: center;
-  padding: 1px 0;
-}
-
-/* ── Score ───────────────────────────────────────────── */
-.match-card__score {
-  font-size: 11px;
-  font-weight: 700;
-  color: #4caf50;
-  letter-spacing: 0.3px;
-}
-
-/* reduced-motion handled by gsap.matchMedia() in script */
 
 /* ── TBD block ───────────────────────────────────────── */
 .match-card__tbd-block {
