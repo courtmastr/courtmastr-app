@@ -27,6 +27,8 @@ export const mapApiUser = (user: ApiUser, effectiveRole?: UserRole): User => ({
   createdAt: toDate(user.createdAt) ?? new Date(),
   updatedAt: toDate(user.updatedAt) ?? new Date(),
   activeOrgId: user.activeOrgId ?? null,
+  ...(user.accessRole ? { accessRole: user.accessRole } : {}),
+  ...(user.orgIds ? { orgIds: user.orgIds } : {}),
 });
 
 /**

@@ -5,6 +5,8 @@ import PlayersListView from '@/features/players/views/PlayersListView.vue';
 import type { GlobalPlayer } from '@/types';
 
 const routerPush = vi.fn();
+const runtime = vi.hoisted(() => ({ isSuperAdmin: false }));
+const fetchPlayersOfOrgs = vi.fn().mockResolvedValue(undefined);
 
 const mockPlayers: GlobalPlayer[] = [
   {
@@ -56,6 +58,8 @@ vi.mock('vue-router', () => ({
 vi.mock('@/stores/players', () => ({
   usePlayersStore: () => ({
     players: mockPlayers,
+    playerOrgIds: { p1: ['org-1'], p2: ['org-2'] },
+    fetchPlayersOfOrgs,
     fetchPlayers: vi.fn().mockResolvedValue(undefined),
     fetchOrgPlayers: vi.fn().mockResolvedValue(undefined),
   }),
@@ -73,6 +77,16 @@ vi.mock('@/stores/auth', () => ({
     currentUser: { id: 'admin-1', role: 'admin', activeOrgId: null },
     orgMemberships: [],
     isAdmin: true,
+    get isSuperAdmin() {
+      return runtime.isSuperAdmin;
+    },
+  }),
+}));
+
+vi.mock('@/stores/superAdmin', () => ({
+  useSuperAdminStore: () => ({
+    allOrgs: [{ id: 'org-1', name: 'Summit Badminton Club' }, { id: 'org-2', name: 'Lakeside Club' }],
+    fetchAllOrgs: vi.fn().mockResolvedValue(undefined),
   }),
 }));
 
@@ -86,6 +100,36 @@ vi.mock('@/composables/useAsyncOperation', () => ({
 describe('PlayersListView', () => {
   beforeEach(() => {
     routerPush.mockReset().mockResolvedValue(undefined);
+    runtime.isSuperAdmin = false;
+    fetchPlayersOfOrgs.mockClear();
+  });
+
+  it('shows platform admins every club roster with the club on each row and a club filter (T-32)', async () => {
+    runtime.isSuperAdmin = true;
+    const passthroughStub = defineComponent({ template: '<div v-bind="$attrs"><slot /></div>' });
+    const wrapper = shallowMount(PlayersListView, {
+      global: {
+        stubs: {
+          'v-container': passthroughStub,
+          'v-text-field': passthroughStub,
+          'v-select': passthroughStub,
+          'v-progress-circular': passthroughStub,
+          'v-icon': passthroughStub,
+          'v-chip': passthroughStub,
+          'v-btn': passthroughStub,
+        },
+      },
+    });
+    await Promise.resolve();
+
+    expect(fetchPlayersOfOrgs).toHaveBeenCalledWith(['org-1', 'org-2']);
+    expect(wrapper.find('[data-testid="players-club-filter"]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid="player-club"]').map((n) => n.text())).toEqual(['Summit Badminton Club', 'Lakeside Club']);
+    expect(wrapper.text()).toContain('80% win rate');
+
+    (wrapper.vm as unknown as { clubFilter: string }).clubFilter = 'org-2';
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll('[data-testid="player-list-card"]')).toHaveLength(1);
   });
 
   it('shows a single top-level merge action and merged-player status details', async () => {

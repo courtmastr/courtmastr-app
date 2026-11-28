@@ -27,7 +27,7 @@ export default defineHandler('addOrgMember', async (ctx) => {
     metadata: { orgId, role: input.role },
   });
   const preview = { orgId, userId: target.id, role: input.role, joinedAt: now, addedBy: callerId };
-  const response = json(201, orgMemberToApi(preview, target.displayName));
+  const response = json(201, orgMemberToApi(preview, { displayName: target.displayName }));
   await ctx.deps.repos.orgs.addMember({ orgId, userId: target.id, role: input.role, addedBy: callerId, now }, audit, withIdempotency(ctx, response));
   ctx.deps.membershipCache.invalidate(cacheKeys.orgMember(orgId, target.id));
   return response;

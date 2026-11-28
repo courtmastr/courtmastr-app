@@ -3192,7 +3192,15 @@ export interface components {
             /** Format: date-time */
             readonly updatedAt: string;
             activeOrgId?: components["schemas"]["Id"] | null;
+            accessRole?: components["schemas"]["UserAccessRole"];
+            /** @description Organizations the user is a member of, or volunteers in a tournament of. Listed by GET /users only. */
+            readonly orgIds?: components["schemas"]["Id"][];
         };
+        /**
+         * @description The user's highest access from the server-owned memberships (platform admin group, org memberships, tournament memberships). Informational only, it grants nothing. Listed by GET /users only.
+         * @enum {string}
+         */
+        UserAccessRole: "platform_admin" | "club_admin" | "organizer" | "scorekeeper" | "checkin" | "player";
         /** @description First-login profile creation. There is deliberately no `role` field (SEC-01); email comes from the verified Cognito token. */
         UserProfileCreate: {
             displayName: string;
@@ -3346,6 +3354,10 @@ export interface components {
             /** Format: date-time */
             readonly joinedAt: string;
             readonly displayName?: string;
+            /** @description The member's account email. Returned to org admins and platform admins only. */
+            readonly email?: string;
+            /** @description True when the member is also a platform admin. The organization page lists such members apart from the club's own staff. Absent when the identity directory cannot be read. */
+            readonly isPlatformAdmin?: boolean;
         };
         OrgMemberAdd: {
             /**

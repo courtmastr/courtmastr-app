@@ -78,7 +78,9 @@ describe('user management integration', () => {
     setActivePinia(createPinia());
     runtime.authUser = { id: 'admin-1', role: 'admin' };
     Object.values(api).forEach((fn) => fn.mockReset());
-    api.GET.mockResolvedValue(apiOk(page([apiUser('admin-1', 'admin'), apiUser('user-2', 'viewer')])));
+    api.GET.mockImplementation((path: string) =>
+      Promise.resolve(path === '/users' ? apiOk(page([apiUser('admin-1', 'admin'), apiUser('user-2', 'viewer')])) : apiOk(page([]))),
+    );
     mockDeps.showToast.mockReset();
     mockDeps.routerPush.mockReset();
   });
@@ -89,23 +91,26 @@ describe('user management integration', () => {
     expect(api.GET).toHaveBeenCalledWith('/users', expect.anything());
 
     const vm = wrapper.vm as unknown as {
-      handleRoleChange: (user: User, role: User['role']) => Promise<void>;
+      requestPlatformRoleChange: (user: User) => void;
+      confirmPlatformRoleChange: () => Promise<void>;
       requestStatusChange: (user: User) => void;
       confirmStatusChange: () => Promise<void>;
     };
 
-    await vm.handleRoleChange(makeUser('admin-1', 'admin'), 'viewer');
+    vm.requestPlatformRoleChange(makeUser('admin-1', 'admin'));
+    await vm.confirmPlatformRoleChange();
     expect(api.PUT).not.toHaveBeenCalled();
     expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'You cannot remove your own admin role');
 
-    api.PUT.mockResolvedValueOnce(apiOk(apiUser('user-2', 'organizer')));
-    await vm.handleRoleChange(makeUser('user-2', 'viewer'), 'organizer');
+    api.PUT.mockResolvedValueOnce(apiOk(apiUser('user-2', 'admin')));
+    vm.requestPlatformRoleChange(makeUser('user-2', 'viewer'));
+    await vm.confirmPlatformRoleChange();
     expect(api.PUT).toHaveBeenCalledWith(
       '/users/{userId}/platform-role',
-      expect.objectContaining({ params: expect.objectContaining({ path: { userId: 'user-2' } }), body: { role: 'organizer' } }),
+      expect.objectContaining({ params: expect.objectContaining({ path: { userId: 'user-2' } }), body: { role: 'admin' } }),
     );
 
-    api.PATCH.mockResolvedValueOnce(apiOk(apiUser('user-2', 'organizer', false)));
+    api.PATCH.mockResolvedValueOnce(apiOk(apiUser('user-2', 'admin', false)));
     vm.requestStatusChange(makeUser('user-2', 'viewer', true));
     await vm.confirmStatusChange();
 
