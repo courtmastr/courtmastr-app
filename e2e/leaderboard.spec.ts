@@ -47,7 +47,7 @@ test.describe('Tournament-wide Leaderboard', () => {
     await expect(page.locator('.v-skeleton-loader')).not.toBeVisible({ timeout: 15000 });
     // Depending on seeded data, page may show either a populated table or empty-state text
     await expect(
-      page.getByText(/no completed matches yet/i)
+      page.getByText(/no results yet/i)
         .or(page.locator('.leaderboard-table'))
         .or(page.locator('.v-data-table'))
     ).toBeVisible({ timeout: 10000 });
@@ -59,8 +59,10 @@ test.describe('Tournament-wide Leaderboard', () => {
 
     // Search box
     await expect(page.getByRole('textbox', { name: /search participant/i })).toBeVisible();
+    // Round 2 (#295): an Event picker (one event by default, "All events" last) sits above the filters.
+    await expect(page.getByLabel('Event')).toContainText(/all events/i);
     // Status chips
-    const statusRow = page.locator('.v-chip-group');
+    const statusRow = page.locator('.v-chip-group').filter({ hasText: /eliminated/i });
     await expect(statusRow).toContainText(/all/i);
     await expect(statusRow).toContainText(/active/i);
     await expect(statusRow).toContainText(/eliminated/i);
@@ -124,7 +126,7 @@ test.describe('Leaderboard — search filter', () => {
 
     // Either an empty table or a "no participants match" alert
     await expect(
-      page.getByText(/no participants match/i).or(page.getByText(/no completed matches yet/i))
+      page.getByText(/no participants match/i).or(page.getByText(/no results yet/i))
     ).toBeVisible({ timeout: 5000 });
   });
 
@@ -138,7 +140,7 @@ test.describe('Leaderboard — search filter', () => {
 
     // After clearing, the empty state or table is back
     await expect(
-      page.getByText(/no completed matches yet/i).or(page.locator('.v-data-table'))
+      page.getByText(/no results yet/i).or(page.locator('.v-data-table'))
     ).toBeVisible({ timeout: 5000 });
   });
 });

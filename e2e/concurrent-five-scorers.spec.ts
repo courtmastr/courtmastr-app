@@ -79,7 +79,7 @@ test('five concurrent mobile scorers keep every point, including an undo, and co
       const complete = page.getByRole('button', { name: 'Confirm game and end match' });
       await expect(complete).toBeEnabled({ timeout: 15_000 });
       await complete.tap();
-      await page.getByRole('button', { name: 'End match' }).tap();
+      await page.getByRole('button', { name: 'End match', exact: true }).tap();
     }));
     for (const match of scenario.matches) {
       await expect.poll(async () => {

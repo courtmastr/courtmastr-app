@@ -19,7 +19,9 @@ test.describe('P0 - Org Branding Public Home', () => {
     const sponsorName = 'Summit Shuttle';
 
     await page.goto('/org/profile');
-    await expect(page.getByText(scenario.orgName)).toBeVisible({ timeout: 30000 });
+    // A platform admin sees a club picker and a "You are viewing <club>" note (#290, #300); the picker names the club.
+    await expect(page.getByTestId('org-club-picker')).toContainText(scenario.orgName, { timeout: 30000 });
+    await expect(page.getByText(`You are viewing ${scenario.orgName} as platform admin.`)).toBeVisible();
 
     const activeFileInputs = page.locator('.v-window-item--active input[type="file"]');
     await activeFileInputs.nth(0).setInputFiles(logoAssetPath);

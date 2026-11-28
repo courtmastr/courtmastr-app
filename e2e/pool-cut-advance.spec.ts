@@ -8,7 +8,7 @@
  * Test groups:
  *   1. Banner visibility
  *   2. Dialog interaction (read-only — shared tournament, reseeded before suite)
- *   3. Generate Bracket (mutates category — uses a separate tournament)
+ *   3. Create knockout draw (mutates category — uses a separate tournament)
  *
  * Expected global ranking for 12-player, 3-pool scenario (courtmaster_default
  * points: win=2, loss=1, ties broken alphabetically):
@@ -216,9 +216,9 @@ test.describe('Pool Cut — Dialog', () => {
     await expect(dialog.locator('.v-chip').filter({ hasText: /^\s*Eliminated\s*$/ })).toHaveCount(6, { timeout: 5000 });
   });
 
-  test('Generate Bracket button is enabled when pool is complete and N ≥ 2', async ({ page }) => {
+  test('Create knockout draw button is enabled when pool is complete and N ≥ 2', async ({ page }) => {
     const dialog = await openDialog(page, scenario.tournamentId);
-    const generateBtn = dialog.getByRole('button', { name: /Generate Bracket/i });
+    const generateBtn = dialog.getByRole('button', { name: 'Create knockout draw' });
     await expect(generateBtn).toBeEnabled({ timeout: 10000 });
   });
 });
@@ -234,11 +234,11 @@ test.describe('Pool Cut — Generate Bracket', () => {
     genScenario = await seedPoolCutGenerateScenario();
   });
 
-  test('clicking Generate Bracket creates bracket, shows success toast, and closes dialog', async ({ page }) => {
+  test('clicking Create knockout draw creates the bracket, shows success toast, and closes dialog', async ({ page }) => {
     const dialog = await openDialog(page, genScenario.tournamentId);
 
     // Use default N=8 and generate
-    const generateBtn = dialog.getByRole('button', { name: /Generate Bracket/i });
+    const generateBtn = dialog.getByRole('button', { name: 'Create knockout draw' });
     await expect(generateBtn).toBeEnabled({ timeout: 10000 });
     await generateBtn.click();
 
