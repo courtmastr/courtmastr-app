@@ -52,7 +52,8 @@ export const toMyMatch = (item: ApiMyMatch, checkedIn?: boolean): MyMatch => {
     opponentName: item.opponentName ?? (item.side === 1 ? m.participant2Name : m.participant1Name) ?? null,
     courtId: m.courtId ?? null,
     courtName: m.courtName ?? null,
-    plannedStartAt: m.plannedStartAt ?? m.scheduledTime ?? null,
+    // A draft time is not the player's to see (R-05): only a published schedule gives a planned time.
+    plannedStartAt: m.scheduleStatus === 'published' ? (m.plannedStartAt ?? m.scheduledTime ?? null) : null,
     estimatedStartAt: item.estimatedStartAt,
     queuePosition: item.queuePosition,
     score: m.score ?? null,

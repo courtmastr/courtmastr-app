@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildPadView, checkTap, courtLabel, partnersOf, reachedDecidingInterval, scoreLine, type PadMatch } from '../src/logic/scorePad';
 import { syncChip } from '../src/logic/syncState';
-import { formatWait } from '../src/logic/wait';
+import { formatWait, matchWait } from '../src/logic/wait';
 import { parseScannedCode } from '../src/logic/appLink';
 import { groupByDay, nextMatch } from '../src/logic/myMatches';
 import { routeForPush } from '../src/logic/alerts';
@@ -140,6 +140,14 @@ describe('wait estimate', () => {
     expect(formatWait(null, now, 1)).toBe('next in line');
     expect(formatWait(null, now, 3)).toBe('3 matches ahead');
     expect(formatWait(null, now)).toBeNull();
+  });
+
+  it('R-05: no "starts any minute now" for a match with no published time unless it is on a court', () => {
+    const queued = { status: 'scheduled', plannedStartAt: null, estimatedStartAt: '2026-11-27T10:00:00Z', queuePosition: 1 };
+    expect(matchWait(queued, now)).toBeNull();
+    expect(matchWait({ ...queued, plannedStartAt: '2026-11-27T10:30:00Z', estimatedStartAt: '2026-11-27T10:30:00Z' }, now)).toBe('about 30 min');
+    expect(matchWait({ ...queued, status: 'ready', courtName: 'Court 2' }, now)).toBe('any minute now');
+    expect(matchWait({ ...queued, status: 'completed' }, now)).toBeNull();
   });
 });
 
