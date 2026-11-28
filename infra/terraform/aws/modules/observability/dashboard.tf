@@ -3,10 +3,12 @@
 locals {
   ns = var.metrics_namespace
 
-  lambda_lines = { for metric in ["Errors", "Throttles", "Invocations"] : metric => [
-    for fn in var.dashboard_functions : ["AWS/Lambda", metric, "FunctionName", fn]
-  ] }
-  lambda_p95 = [for fn in var.dashboard_functions : ["AWS/Lambda", "Duration", "FunctionName", fn, { stat = "p95" }]]
+  # One SEARCH per widget instead of one line per function: about 40 functions x 3 metrics would put the dashboard far
+  # past the 50 metrics the free tier allows a dashboard ($3/month otherwise). No name filter: an account holds one
+  # environment, so every function in it is this environment's.
+  lambda_search = { for metric, stat in { Errors = "Sum", Throttles = "Sum", Duration = "p95" } :
+    metric => "SEARCH('{AWS/Lambda,FunctionName} MetricName=\"${metric}\"', '${stat}', 300)"
+  }
 
   # SEARCH over the services' EMF metrics: one line per operationId that emitted the metric in the time range.
   emf_search = { for metric in ["ScoringCommand", "ScoringCommandError", "Conflict409", "PreconditionFailed412", "PreconditionRequired428", "IdempotentReplay", "RateLimited"] :
@@ -61,9 +63,9 @@ locals {
       ["AWS/ApiGateway", "ClientError", "ApiId", var.websocket_api.api_id, "Stage", var.websocket_api.stage],
       ["AWS/ApiGateway", "ExecutionError", "ApiId", var.websocket_api.api_id, "Stage", var.websocket_api.stage],
     ] },
-    { key = "lambda_errors", x = 0, y = 12, title = "Lambda errors", stat = "Sum", metrics = local.lambda_lines["Errors"] },
-    { key = "lambda_throttles", x = 8, y = 12, title = "Lambda throttles", stat = "Sum", metrics = local.lambda_lines["Throttles"] },
-    { key = "lambda_duration", x = 16, y = 12, title = "Lambda duration p95 (ms)", stat = "p95", metrics = local.lambda_p95 },
+    { key = "lambda_errors", x = 0, y = 12, title = "Lambda errors", stat = "Sum", metrics = [[{ expression = local.lambda_search["Errors"], id = "errors" }]] },
+    { key = "lambda_throttles", x = 8, y = 12, title = "Lambda throttles", stat = "Sum", metrics = [[{ expression = local.lambda_search["Throttles"], id = "throttles" }]] },
+    { key = "lambda_duration", x = 16, y = 12, title = "Lambda duration p95 (ms)", stat = "p95", metrics = [[{ expression = local.lambda_search["Duration"], id = "p95" }]] },
     { key = "dynamodb", x = 0, y = 18, title = "DynamoDB capacity and throttles", stat = "Sum", metrics = [
       ["AWS/DynamoDB", "ConsumedReadCapacityUnits", "TableName", var.table_name],
       ["AWS/DynamoDB", "ConsumedWriteCapacityUnits", "TableName", var.table_name],
