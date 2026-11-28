@@ -152,4 +152,46 @@ describe('computeStandings on a round robin (one stage)', () => {
     for (const r of rows) expect([r.wins, r.losses], r.registrationId).toEqual(expected.get(r.registrationId));
     expect(computeStandings({ category: rr, levelId: null, phase: 'pool', matches: pool, registrations, players }).rows).toEqual(rows);
   });
+
+  it('#285: ranks by head-to-head among the tied and marks only rows level on every tie-break with sharedRank', () => {
+    const rr = { id: 'cat', format: 'round_robin', poolStageId: POOL_STAGE, eliminationStageId: null } as unknown as CategoryRecord;
+    // Pool A: a circle with the same scores (a1 > a2 > a3 > a1), level on everything. Pool B: b3 and b2 win two each,
+    // b2 with the better game difference, but b3 beat b2; b4 and b1 win one each and b4 beat b1.
+    const b4 = { id: 'b4', categoryId: 'cat', status: 'approved', teamName: 'B4', registeredAt: '2026-01-07T00:00:00.000Z' } as unknown as RegistrationRecord;
+    const close = (p1Wins: boolean) => [
+      { gameNumber: 1, score1: p1Wins ? 21 : 19, score2: p1Wins ? 19 : 21, isComplete: true },
+      { gameNumber: 2, score1: p1Wins ? 19 : 21, score2: p1Wins ? 21 : 19, isComplete: true },
+      { gameNumber: 3, score1: p1Wins ? 21 : 19, score2: p1Wins ? 19 : 21, isComplete: true },
+    ];
+    const clear = [
+      { gameNumber: 1, score1: 21, score2: 10, isComplete: true },
+      { gameNumber: 2, score1: 21, score2: 10, isComplete: true },
+    ];
+    const matches = [
+      match(POOL_STAGE, 'g1', 'a1', 'a2', 'a1'),
+      match(POOL_STAGE, 'g1', 'a2', 'a3', 'a2'),
+      match(POOL_STAGE, 'g1', 'a3', 'a1', 'a3'),
+      match(POOL_STAGE, 'g2', 'b3', 'b2', 'b3', { scores: close(true) }),
+      match(POOL_STAGE, 'g2', 'b1', 'b3', 'b1', { scores: close(true) }),
+      match(POOL_STAGE, 'g2', 'b3', 'b4', 'b3', { scores: close(true) }),
+      match(POOL_STAGE, 'g2', 'b2', 'b1', 'b2', { scores: clear }),
+      match(POOL_STAGE, 'g2', 'b2', 'b4', 'b2', { scores: clear }),
+      match(POOL_STAGE, 'g2', 'b4', 'b1', 'b4', { scores: clear }),
+    ];
+    const rows = computeStandings({ category: rr, levelId: null, phase: null, matches, registrations: [...registrations, b4], players }).rows;
+    expect(rows.filter((r) => r.poolLabel === 'Pool A').map((r) => [r.rank, r.sharedRank])).toEqual([
+      [1, 1],
+      [2, 1],
+      [3, 1],
+    ]);
+    const poolB = rows.filter((r) => r.poolLabel === 'Pool B');
+    expect(poolB.map((r) => [r.registrationId, r.rank, r.sharedRank])).toEqual([
+      ['b3', 1, undefined],
+      ['b2', 2, undefined],
+      ['b4', 3, undefined],
+      ['b1', 4, undefined],
+    ]);
+    expect(poolB[0].wins).toBe(poolB[1].wins);
+    expect(poolB[1].setWins - poolB[1].setLosses).toBeGreaterThan(poolB[0].setWins - poolB[0].setLosses);
+  });
 });
