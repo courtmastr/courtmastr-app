@@ -64,6 +64,17 @@ const bracketIframeSnippet = computed(() =>
   `<iframe src="${bracketEmbedUrl.value}" width="100%" height="600" frameborder="0" allowfullscreen></iframe>`
 );
 
+/** The schedule and live-score embeds for a facility's own site (#231). */
+const pageEmbeds = computed(() =>
+  [
+    { key: 'schedule', label: 'Schedule embed code', url: `${origin.value}/tournaments/${tournamentId.value}/schedule?embed=true` },
+    { key: 'live', label: 'Live scores embed code', url: `${origin.value}/tournaments/${tournamentId.value}/live?embed=true` },
+  ].map((embed) => ({
+    ...embed,
+    snippet: `<iframe src="${embed.url}" width="100%" height="600" frameborder="0" allowfullscreen></iframe>`,
+  }))
+);
+
 const courtScorerLinks = computed<CourtScorerLink[]>(() =>
   tournamentStore.courts.map((court) => ({
     courtId: court.id,
@@ -318,6 +329,53 @@ onUnmounted(() => {
               >
                 Preview
               </v-btn>
+            </div>
+          </v-card-text>
+        </v-card>
+      </v-col>
+
+      <v-col cols="12">
+        <v-card>
+          <v-card-title class="text-h6">
+            Schedule and Live Score Embed Code
+          </v-card-title>
+          <v-card-text>
+            <p class="text-body-2 text-medium-emphasis mb-4">
+              Paste a snippet into your facility's website to show the public schedule or the live scores. Public data only; a "Powered by CourtMastr" link is always shown.
+            </p>
+            <div
+              v-for="embed in pageEmbeds"
+              :key="embed.key"
+              class="mb-4"
+            >
+              <v-textarea
+                :model-value="embed.snippet"
+                :label="embed.label"
+                variant="outlined"
+                readonly
+                rows="3"
+                hide-details
+                class="mb-3"
+                style="font-family: monospace; font-size: 0.82rem"
+              />
+              <div class="d-flex ga-2">
+                <v-btn
+                  size="small"
+                  variant="tonal"
+                  prepend-icon="mdi-content-copy"
+                  @click="copyUrl(embed.snippet)"
+                >
+                  Copy Snippet
+                </v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  prepend-icon="mdi-open-in-new"
+                  @click="previewUrl(embed.url)"
+                >
+                  Preview
+                </v-btn>
+              </div>
             </div>
           </v-card-text>
         </v-card>

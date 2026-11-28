@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, shallowMount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { config, flushPromises, shallowMount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Match } from '@/types';
 import PublicScheduleView from '@/features/public/views/PublicScheduleView.vue';
@@ -13,6 +13,7 @@ import {
 
 const runtime = {
   canInstall: false,
+  query: {} as Record<string, string>,
 };
 
 const mockDeps = vi.hoisted(() => ({
@@ -25,7 +26,9 @@ const mockDeps = vi.hoisted(() => ({
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { tournamentId: 't1' },
-    query: {},
+    get query() {
+      return runtime.query;
+    },
   }),
   useRouter: () => ({
     push: mockDeps.routerPush,
@@ -115,6 +118,7 @@ describe('PublicScheduleView', () => {
     setActivePinia(createPinia());
     resetPublicFixtures();
     runtime.canInstall = false;
+    runtime.query = {};
     publicFixtures.aliases = { t1: 'spring-open' };
     publicFixtures.tournament = makePublicTournament();
 
@@ -212,5 +216,55 @@ describe('PublicScheduleView', () => {
 
     expect(readBoolean(vm.showInstallPrompt)).toBe(true);
     wrapper.unmount();
+  });
+
+  // Partner-site embeds (#231): no links to other pages, a CourtMastr credit, no install banner or reviews.
+  describe('embeds', () => {
+    // Render the stubs' default slots, so buttons inside cards are visible to the assertions.
+    beforeEach(() => {
+      config.global.renderStubDefaultSlot = true;
+    });
+    afterEach(() => {
+      config.global.renderStubDefaultSlot = false;
+    });
+
+    const buttonIcons = (wrapper: ReturnType<typeof mountView>): string[] =>
+      wrapper.findAll('v-btn-stub').map((b) => b.attributes('prependicon') ?? b.attributes('prepend-icon') ?? '');
+
+    it('renders the live-score embed without exit or bracket links', async () => {
+      runtime.canInstall = true;
+      runtime.query = { view: 'display', embed: 'true' };
+      const wrapper = mountView();
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="embed-watermark"]').exists()).toBe(true);
+      expect(buttonIcons(wrapper)).not.toContain('mdi-fullscreen-exit');
+      expect(buttonIcons(wrapper)).not.toContain('mdi-tournament');
+      const vm = wrapper.vm as unknown as { showInstallPrompt: boolean | { value: boolean } };
+      expect(readBoolean(vm.showInstallPrompt)).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('keeps the exit and bracket links on the venue display', async () => {
+      runtime.query = { view: 'display' };
+      const wrapper = mountView();
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="embed-watermark"]').exists()).toBe(false);
+      expect(buttonIcons(wrapper)).toContain('mdi-fullscreen-exit');
+      expect(buttonIcons(wrapper)).toContain('mdi-tournament');
+      wrapper.unmount();
+    });
+
+    it('renders the schedule embed without reviews', async () => {
+      runtime.query = { embed: 'true' };
+      const wrapper = mountView();
+      await flushPromises();
+
+      const shell = wrapper.findComponent({ name: 'TournamentPublicShell' });
+      expect(shell.exists()).toBe(true);
+      expect(shell.props('showReviews')).toBe(false);
+      wrapper.unmount();
+    });
   });
 });

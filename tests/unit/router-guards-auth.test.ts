@@ -183,6 +183,36 @@ describe('router auth guards', () => {
     expect(embed.name).toBe('public-bracket');
   }, ROUTER_GUARD_TEST_TIMEOUT_MS);
 
+  it('opens only the embed pages inside a frame (#231)', async () => {
+    vi.doMock('@/router/embed', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@/router/embed')>()),
+      isFramed: () => true,
+    }));
+    try {
+      const schedule = await runGuard('/tournaments/t1/schedule?embed=true', { isAuthenticated: false });
+      expect(schedule.type).toBe('allow');
+      expect(schedule.name).toBe('public-schedule');
+
+      const live = await runGuard('/tournaments/t1/live?embed=true', { isAuthenticated: false });
+      expect(live.name).toBe('public-schedule');
+      expect(live.fullPath).toBe('/tournaments/t1/schedule?embed=true&view=display');
+
+      const bracket = await runGuard('/tournaments/t1/bracket?embed=true', { isAuthenticated: false });
+      expect(bracket.name).toBe('public-bracket');
+
+      // From an open embed, the admin app and the non-embed public pages never render in the frame.
+      const router = await loadRouter(createAuthState({ isAuthenticated: true, isAdmin: true }), createVolunteerState());
+      await router.push('/tournaments/t1/schedule?embed=true');
+      await router.isReady();
+      for (const path of ['/dashboard', '/login', '/tournaments/t1', '/tournaments/t1/schedule', '/t/spring-open']) {
+        await router.push(path).catch(() => undefined);
+        expect(router.currentRoute.value.fullPath, path).toBe('/tournaments/t1/schedule?embed=true');
+      }
+    } finally {
+      vi.doUnmock('@/router/embed');
+    }
+  }, ROUTER_GUARD_TEST_TIMEOUT_MS);
+
   it('registers help routes before organization slug routes', async () => {
     const result = await runGuard('/help/run-a-tournament', { isAuthenticated: false });
 

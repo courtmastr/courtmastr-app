@@ -7,6 +7,7 @@ import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { useNotificationStore } from '@/stores/notifications';
 import { hasTournamentAccess } from '@/guards/tournamentAccess';
 import { redirectToPublicPage } from '@/router/publicRedirect';
+import { isFramed, mayOpenLocation } from '@/router/embed';
 import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 import { BRAND_NAME } from '@/constants/branding';
@@ -614,6 +615,13 @@ const denyRoute = (tournamentId: string): RouteLocationRaw => {
 };
 
 router.beforeEach(async (to, _from, next) => {
+  // Inside a partner's iframe only the embed pages open (#231): the app never renders in a foreign frame.
+  if (!mayOpenLocation(to, isFramed())) {
+    logger.warn('Refused to open a non-embed page inside a frame:', to.fullPath);
+    next(false);
+    return;
+  }
+
   const authStore = useAuthStore();
   const volunteerAccessStore = useVolunteerAccessStore();
 

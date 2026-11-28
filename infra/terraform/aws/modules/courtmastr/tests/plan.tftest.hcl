@@ -82,6 +82,38 @@ run "staging_defaults" {
   }
 }
 
+# Issue #231: partner sites read the public read models cross-origin and frame only the embed pages.
+run "cross_site_public_access" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for path in ["/v1/public/tournaments/*", "/v1/public/orgs/*", "/v1/public/tid/*"] :
+      join(",", module.cdn.header_policies.behaviors[path]) == "GET,HEAD,OPTIONS"
+    ])
+    error_message = "The read-model behaviors accept OPTIONS (the rewrite function answers the CORS preflight) and nothing that writes."
+  }
+
+  assert {
+    condition = (
+      module.cdn.header_policies.public_read_cors.allow_credentials == false &&
+      join(",", module.cdn.header_policies.public_read_cors.allow_origins) == "*" &&
+      join(",", module.cdn.header_policies.public_read_cors.allow_methods) == "GET,HEAD,OPTIONS"
+    )
+    error_message = "Read-model CORS: any origin, read-only methods, never credentials."
+  }
+
+  assert {
+    condition     = toset(module.cdn.header_policies.embeddable_paths) == toset(["/tournaments/*/bracket", "/tournaments/*/schedule", "/tournaments/*/live"]) && alltrue([for path in module.cdn.header_policies.embeddable_paths : contains(keys(module.cdn.header_policies.behaviors), path)])
+    error_message = "Only the bracket, schedule and live-score embeds have a framable behavior."
+  }
+
+  assert {
+    condition     = endswith(module.cdn.header_policies.csp.security, "frame-ancestors 'none'") && endswith(module.cdn.header_policies.csp.public_read, "frame-ancestors 'none'") && endswith(module.cdn.header_policies.csp.embeddable, "frame-ancestors *")
+    error_message = "Everything but the embed pages (the authenticated app included) refuses framing."
+  }
+}
+
 # Local zips (npm run bundle:lambdas first): the plan hashes each zip for source_code_hash.
 run "push_off_until_credentials" {
   command = plan

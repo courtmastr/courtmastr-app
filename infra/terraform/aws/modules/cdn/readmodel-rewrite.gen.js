@@ -4,6 +4,8 @@
 // URI to the projector's object key ({param} from the path, [-{q}] only when the selecting query parameter q is
 // present), drops the query string so it is not part of the cache key, and answers 404 for anything else. The same
 // mapping as objectKeyFor() in services/projector/src/build.ts and the dev server (tests/unit/infra-aws.test.ts).
+// Public reads may be fetched cross-origin (#231): it answers the CORS preflight itself (S3 has no CORS rules) and
+// its 404 carries Access-Control-Allow-Origin; the behaviors' response headers policy adds it to the S3 answers.
 var ROUTES = [
   { id: 'getPublicBracket', re: /^\/v1\/public\/tournaments\/([^\/]+)\/categories\/([^\/]+)\/bracket$/, params: ["slug","categoryId"], query: ["levelId"], defaults: {}, key: 'public/t/{slug}/bracket-{categoryId}[-{levelId}].json' },
   { id: 'getPublicStandings', re: /^\/v1\/public\/tournaments\/([^\/]+)\/categories\/([^\/]+)\/standings$/, params: ["slug","categoryId"], query: ["levelId"], defaults: {}, key: 'public/t/{slug}/standings-{categoryId}[-{levelId}].json' },
@@ -23,13 +25,27 @@ var ROUTES = [
 var SAFE = /^[A-Za-z0-9_-]{1,64}$/;
 var TID = /^\/v1\/public\/tid\/([A-Za-z0-9_-]{1,64})\.json$/;
 
+function preflight() {
+  return {
+    statusCode: 204,
+    statusDescription: 'No Content',
+    headers: {
+      'access-control-allow-origin': { value: '*' },
+      'access-control-allow-methods': { value: 'GET, HEAD, OPTIONS' },
+      'access-control-allow-headers': { value: '*' },
+      'access-control-max-age': { value: '86400' }
+    }
+  };
+}
+
 function notFound() {
   return {
     statusCode: 404,
     statusDescription: 'Not Found',
     headers: {
       'content-type': { value: 'application/problem+json' },
-      'cache-control': { value: 'public, max-age=60' }
+      'cache-control': { value: 'public, max-age=60' },
+      'access-control-allow-origin': { value: '*' }
     },
     body: { encoding: 'text', data: '{"type":"about:blank","title":"Not Found","status":404,"code":"NOT_FOUND"}' }
   };
@@ -50,6 +66,7 @@ function objectKey(route, values) {
 
 function handler(event) {
   var request = event.request;
+  if (request.method === 'OPTIONS') return preflight();
   if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
   var uri = request.uri;
   var tid = TID.exec(uri);

@@ -6,6 +6,7 @@ import BrandLogo from '@/components/common/BrandLogo.vue';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
 import TournamentSponsorStrip from '@/components/common/TournamentSponsorStrip.vue';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
+import { isFramed } from '@/router/embed';
 import {
   BRAND_COMPANY_NAME,
   BRAND_NAME,
@@ -48,6 +49,8 @@ const tournamentIdForReviews = computed(() => {
   const routeId = route.params.tournamentId;
   return typeof routeId === 'string' ? routeId : '';
 });
+// In a partner's iframe (schedule embed, #231) the brand link opens a new tab: the app itself refuses framing.
+const poweredByTarget = isFramed() ? '_blank' : undefined;
 const containerStyle = computed(() => ({
   maxWidth: `${props.maxWidth}px`,
 }));
@@ -249,6 +252,8 @@ onUnmounted(() => {
       <footer class="tournament-public-shell__powered-by">
         <a
           href="/"
+          :target="poweredByTarget"
+          rel="noopener"
           class="tournament-public-shell__powered-by-link"
           :title="`Tournament software by ${BRAND_NAME}`"
         >
