@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useAuthStore } from '@/stores/auth';
@@ -25,6 +26,7 @@ import { registrationStatusLabel } from '@/constants/statusLabels';
 
 const route = useRoute();
 const router = useRouter();
+const { xs } = useDisplay();
 const tournamentStore = useTournamentStore();
 const registrationStore = useRegistrationStore();
 const authStore = useAuthStore();
@@ -1462,19 +1464,50 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
             item-value="id"
             show-select
             mobile-breakpoint="sm"
+            :hide-default-header="xs"
           >
             <template #[`header.data-table-select`]="{ allSelected, someSelected, selectAll }">
               <v-checkbox-btn
                 :model-value="allSelected"
                 :indeterminate="someSelected && !allSelected"
-                aria-label="Select all on this page"
+                aria-label="Select all registrations"
                 @update:model-value="selectAll"
               />
+            </template>
+            <!-- Phones (#303): Vuetify's mobile header renders its own unnamed select-all box (no slot), so it is
+                 replaced by this row. Sorting stays in the Sort filter above the table. -->
+            <template
+              v-if="xs"
+              #thead="{ allSelected, someSelected, selectAll }"
+            >
+              <thead>
+                <tr>
+                  <th colspan="6">
+                    <div class="d-flex align-center">
+                      <v-checkbox-btn
+                        :model-value="allSelected"
+                        :indeterminate="someSelected && !allSelected"
+                        aria-label="Select all registrations"
+                        class="flex-grow-0"
+                        @update:model-value="selectAll"
+                      />
+                      <span class="text-body-2">Select all</span>
+                    </div>
+                  </th>
+                </tr>
+              </thead>
             </template>
             <template #[`item.data-table-select`]="{ item, props: selectProps }">
               <v-checkbox-btn
                 v-bind="selectProps"
                 :aria-label="`Select ${participantLabel(item)}`"
+              />
+            </template>
+            <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
+              <v-btn
+                v-bind="expandProps"
+                :aria-label="`Details for ${participantLabel(item)}`"
+                :aria-expanded="isExpanded(internalItem)"
               />
             </template>
             <template #item.participant="{ item }">

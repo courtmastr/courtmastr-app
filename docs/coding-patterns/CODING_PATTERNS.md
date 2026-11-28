@@ -7131,3 +7131,239 @@ watch(needsPlayerNames, async (needed) => {
 ```bash
 grep -rnE "Loading = computed\(\(\) =>[^;]*\.length === 0" src --include=*.vue
 ```
+
+---
+
+### CP-159: A Public Bracket Keeps Its BYE Slots and Names Empty Slots From the Feeder Rule
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#284, design review item 8 point 3): the public Bracket tab drew a connected tree, but `toPublicBracket` built the rounds from `visibleMatches` (no BYEs), so a 6-draw published a "Round 1" of two matches (titled "Semi-finals"), the pairs no longer lined up with the next round, and every empty side read "To be decided" with no "Winner of QF2" |
+| **Severity** | Medium (spectator-facing, wrong round names and missing slot labels) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Projector: the bracket rounds drop the BYEs, so round sizes and slot order are lost.
+for (const ms of visibleMatches(index.source).filter(inScope)) rounds.get(roundLabel(ms))?.push(toMatchSnapshot(...));
+// Client: an empty side only ever says "To be decided"; a second, home-made feeder rule would drift from the scheduler's.
+const name = isPlaceholderName(raw) ? 'To be decided' : raw;
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Projector: knockout rounds keep the BYEs that moved a player on, marked, with each box's number in its round.
+const knockout = index.source.matches.filter((ms) => inScope(scope)(ms) && (ms.bye ? isAdvancingBye(ms) : ms.status !== 'cancelled'));
+// { ...snapshot, matchNumber: ms.matchNumber, bye: true }   (no walkover score line on a BYE)
+// Client: labels from the shared structural rule (packages/domain computeFeeders), read by the box and its aria-label.
+const slotLabels = computed(() => bracketSlotLabels(rounds.value)); // "Bye", "Winner of QF2", "Loser of SF1"
+```
+
+**Rule:** The schedule hides BYEs; the bracket does not. Publish every knockout slot (BYEs marked `bye: true`, every box with `matchNumber`) and derive empty-slot text on the client from `computeFeeders`, never from a second rule. Name a slot only when the feeder is certain (main draw, single-elimination third place); otherwise "To be decided". The box `aria-label` reads the same text.
+
+**Detection:**
+```bash
+grep -n "visibleMatches\|isAdvancingBye" services/projector/src/serializers.ts   # toPublicBracket rounds must not use visibleMatches
+grep -rn "'To be decided'\|sideName(" src/features/public/components --include=*.vue   # bracket boxes go through slotLabels
+```
+
+---
+
+### CP-160: Order a Pool Table With Head-to-Head as a Group Sort, Never a Pairwise Comparator
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#285, design review item 9 point 1): pool tables ranked by match points, wins, game difference, point difference with no head-to-head, so a player who beat a rival level on wins could sit below them; the public "=" label compared columns only, so rows that head-to-head separates would read "=1" |
+| **Severity** | High (published ranking and the pool-to-knockout cut disagree with the stated rule) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// No head-to-head; and a pairwise head-to-head step is not transitive for a 3-way circle (A>B, B>C, C>A).
+rows.sort(comparePoolStandingsEntries);
+const levelKey = (r) => [r.mp, r.wins, r.setWins - r.setLosses, r.pointsDiff].join('|'); // "=" from columns only
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Wins, then the mini-league of the tied entries' matches among themselves, then game and point difference;
+// every split restarts the procedure for the smaller group. Groups that nothing separates are the true ties.
+const groups = rankPoolStandingsGroups(entries, matches);             // packages/domain
+const ordered = groups.flat();                                         // = rankPoolStandingsEntries / buildPoolStandingsEntries
+// server rows: sharedRank on rows of a group of 2+; client "=" reads row.sharedRank; PD-3 tie = same group
+```
+
+**Rule:** Every pool table (API standings, projector snapshot, organizer views, pool cut and tie detection) orders with `rankPoolStandingsGroups` / `rankPoolStandingsEntries` (also what `buildPoolStandingsEntries` returns). `comparePoolStandingsEntries` is statistics-only and must not order a pool table on its own. Pass the table's matches finished or not: head-to-head only ranks a group whose entries all have a match against each other (one pool), so teams of different pools are never ordered by a mini-league they could not play. "Level on every tie-break" means "in the same group": the server marks it (`sharedRank`), the client never recomputes it from columns, and `findUnbreakableQualifierTies` / `findQualifierCutTies` ask the organizer only for such groups.
+
+**Detection:**
+```bash
+git grep -n "sort(comparePoolStandingsEntries\|comparePoolStandingsEntries(" -- packages/domain/src services src   # only a tie-breaker after poolRank is allowed
+git grep -n "levelKey\|setWins - r.setLosses" -- src/features/public   # "=" must come from sharedRank
+```
+
+---
+
+### CP-161: A Server-Enforced Tournament Setting Needs an Organizer Switch, Read With Its Documented Default
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#291, PD-4): the API honoured `settings.allowSelfCheckIn` (absent = on) and refused self check-in when it was off, but Tournament Settings had no switch and `SETTINGS_FIELDS` in `src/stores/tournaments.ts` dropped the field, so an organizer could never turn self check-in off |
+| **Severity** | Medium (organizer cannot make check-in desk-only) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// The setting exists in TournamentSettingsUpdate, but the store's whitelist never sends it and no form shows it.
+const SETTINGS_FIELDS = ['allowSelfRegistration', 'requireApproval', /* allowSelfCheckIn missing */] as const;
+// And where it is read, "unset" is treated as off although the spec says absent means on.
+const selfCheckIn = tournament.settings.allowSelfCheckIn ?? false;
+```
+
+**Correct Pattern (✅):**
+```typescript
+const SETTINGS_FIELDS = ['allowSelfRegistration', 'requireApproval', 'allowSelfCheckIn', /* ... */] as const;
+// Form state: same default as the server (absent = on), saved through updateTournament(... settings ...) with a toast.
+allowSelfCheckIn: tournament.value.settings.allowSelfCheckIn !== false,
+```
+```vue
+<v-switch v-model="settings.allowSelfCheckIn" label="Players can check themselves in" persistent-hint hint="..." />
+```
+
+**Rule:** Every property of `TournamentSettingsUpdate` that changes behaviour is in `SETTINGS_FIELDS` and has a control on the organizer's settings screen. A boolean whose spec says "absent means on" is read with `!== false` everywhere (server, web, app), so the screen and the server agree on an unset value.
+
+**Detection:**
+```bash
+# Settings the API accepts but the web store never sends (prints nothing when all are wired):
+for f in $(awk '/^    TournamentSettingsUpdate:/{f=1;next} f&&/^        [a-zA-Z]+:$/{gsub(/[ :]/,"");print} f&&/^      additionalProperties: false/{exit}' api/openapi.yaml); do grep -q "'$f'" src/stores/tournaments.ts || echo "missing in SETTINGS_FIELDS: $f"; done
+```
+
+---
+
+### CP-162: A PIN Session That Cannot Read the Roster Gets Counts From a Kiosk-Scoped Response, Not a Hidden Counter
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#302, item 26 point 6): the check-in desk opened with the check-in PIN (`/checkin-kiosk`, no staff sign-in) hid the "9 of 17 players checked in · 53%" header counter, because a volunteer session may not list registrations (SEC-08) and a client-side count would have read 0 of 0 |
+| **Severity** | Medium (volunteers run the desk without knowing how many players are still missing) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<!-- Hides the counter, or counts only the rows the volunteer happened to search for. -->
+<template v-if="!isVolunteerDesk">
+  <v-chip>{{ stats.checkedIn }} of {{ stats.approvedTotal }} players checked in · {{ stats.ratePercent }}%</v-chip>
+</template>
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Server: an additive counts-only field on the kiosk-scoped response the session already reaches
+// (GET /kiosk/check-in-candidates; without `q` it returns only the counter). No names, no new permission.
+return json(200, { items, checkInSummary: { checkedInPlayers, totalPlayers } });
+
+// Web: the same maths as the staff desk (computeFrontDeskStats), refreshed after each check-in or undo.
+const headerStats = computed(() => {
+  if (!isVolunteerDesk.value) return stats.value;
+  const s = registrationStore.checkInSummary;
+  return s ? computeFrontDeskStats({ approved: s.totalPlayers - s.checkedInPlayers, checkedIn: s.checkedInPlayers, noShow: 0 }) : null;
+});
+```
+
+**Rule:** When a restricted session (volunteer or kiosk PIN) needs a figure over data it may not list, add counts only to a response that session can already read, and run them through the same function the full view uses. Do not widen the session's permissions, and do not show a figure computed from partial client data. Show nothing until the counts arrive, never "0 of 0".
+
+**Detection:**
+```bash
+# Percent maths outside computeFrontDeskStats (each hit is a second copy of the counter):
+grep -rnE "Math\.round\(\([a-zA-Z.]*[cC]heckedIn[a-zA-Z.]* / " src/features/checkin --include=*.vue --include=*.ts
+# Counters hidden for PIN sessions instead of fed by server counts (prints nothing when none):
+grep -rn -A4 'v-if="!isVolunteerDesk"' src/features/checkin --include=*.vue | grep "checked in"
+```
+
+### CP-163: Colour Text Judged on Its Real Background, Including Tonal Tints and Gradients
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Issue #303 (UI round 2, Item 27): the 700 status shades pass 4.5:1 on white but tonal chips put them on a 12% tint of themselves (4.0-4.4:1). Grey helper text at 0.4-0.5 opacity or `#94A3B8` measured 2.4-3.3:1, and active nav text on its gradient tint 2.6-4.3:1. Report: `docs/testing/ui-round2/04-contrast-scan.md` |
+| **Severity** | Medium (WCAG 1.4.3 failures on staff pages) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```scss
+// Checked against white only; on a tint, a grey box or a gradient it fails.
+.stat-label { color: #94a3b8; }                          // 2.6:1 on white
+.helper { color: rgba(var(--v-theme-on-surface), 0.5); } // 3.3:1 on #F1F5F9
+.box { background: rgba(var(--v-theme-surface-variant), 0.26); } // surface-variant is #424242: a mid-grey box
+// theme: success '#15803D' as text on its own tonal tint: 4.1-4.3:1
+```
+
+**Correct Pattern (✅):**
+```scss
+.stat-label { color: #475569; }                          // slate 600 on white and on light tints
+.helper { color: rgba(var(--v-theme-on-surface), 0.7); }
+.box { background: rgba(var(--v-theme-on-surface), 0.05); }
+// theme: success '#166534', warning '#9A3412', secondary '#92400E', error '#B91C1C' (5:1+ on their own tint)
+```
+
+**Rule:** Measure text against the background it actually sits on: tonal underlays, translucent boxes and every stop of a gradient. Secondary text uses slate 500 `#64748B` on white and slate 600 `#475569` on tints, or on-surface at 0.7 or more. Never use `#94A3B8`, or 0.5 opacity or less, on a light surface. Run `node scripts/testing/contrast-scan.mjs` against the local stack after colour changes.
+
+**Detection:**
+```bash
+git grep -nE "color: *#94a3b8|color: *rgba\(var\(--v-theme-on-surface\), *0\.[0-5]\)|rgba\(var\(--v-theme-surface-variant\)" -- 'src/*.vue' 'src/*.scss'
+```
+
+### CP-164: Every Control Has an Accessible Name at Every Breakpoint, Including Vuetify Defaults
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Issue #303 (UI round 2, Item 27): at 390px the Registrations select-all checkbox had no name. Below `mobile-breakpoint`, `v-data-table` renders its own mobile header with an unnamed checkbox and ignores the `header.data-table-select` slot. Row expand chevrons (`show-expand`), an unlabelled `v-slider` and icon-only toggle buttons whose text is hidden on phones (`hidden-sm-and-down`) were unnamed too. Categories had no `h1`. |
+| **Severity** | Medium (screen-reader users cannot tell what the control does) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<!-- Named on desktop only: the mobile header has no slot and draws its own select-all box. -->
+<v-data-table show-select show-expand mobile-breakpoint="sm">
+  <template #[`header.data-table-select`]="{ allSelected, selectAll }">
+    <v-checkbox-btn :model-value="allSelected" aria-label="Select all" @update:model-value="selectAll" />
+  </template>
+</v-data-table>
+<v-btn value="command" prepend-icon="mdi-view-dashboard-variant"><span class="hidden-sm-and-down">Command Center</span></v-btn>
+<v-slider v-model="minimumMatches" hide-details />
+```
+
+**Correct Pattern (✅):**
+```vue
+<v-data-table show-select show-expand mobile-breakpoint="sm" :hide-default-header="xs">
+  <template #[`header.data-table-select`]="{ allSelected, someSelected, selectAll }">
+    <v-checkbox-btn :model-value="allSelected" :indeterminate="someSelected && !allSelected" aria-label="Select all registrations" @update:model-value="selectAll" />
+  </template>
+  <template v-if="xs" #thead="{ allSelected, someSelected, selectAll }">
+    <thead><tr><th colspan="6">
+      <v-checkbox-btn :model-value="allSelected" :indeterminate="someSelected && !allSelected" aria-label="Select all registrations" @update:model-value="selectAll" />
+    </th></tr></thead>
+  </template>
+  <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
+    <v-btn v-bind="expandProps" :aria-label="`Details for ${item.name}`" :aria-expanded="isExpanded(internalItem)" />
+  </template>
+</v-data-table>
+<v-btn value="command" prepend-icon="mdi-view-dashboard-variant" aria-label="Command Center view" :aria-pressed="viewMode === 'command'">
+  <span class="hidden-sm-and-down">Command Center</span>
+</v-btn>
+<v-slider v-model="minimumMatches" aria-label="Minimum matches" hide-details />
+```
+
+**Rule:** Check names at phone and desktop widths, because Vuetify swaps in different markup below `mobile-breakpoint`. Give every `show-expand` table an `item.data-table-expand` slot with a name. A control whose text is hidden at some breakpoint gets an `aria-label` that contains the visible text. Each page has exactly one `h1`. `node scripts/testing/contrast-scan.mjs` reports unnamed controls (from Chromium's accessibility tree) and pages without exactly one `h1`.
+
+**Detection:**
+```bash
+# Tables that show expand chevrons without naming them
+for f in $(git grep -l "show-expand" -- 'src/*.vue'); do grep -q "item.data-table-expand" "$f" || echo "unnamed expand: $f"; done
+# Toggle/icon buttons whose only text is hidden on phones (check each has an aria-label)
+git grep -n -B4 'class="hidden-sm-and-down"' -- 'src/*.vue' | grep "<v-btn"
+```

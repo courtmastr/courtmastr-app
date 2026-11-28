@@ -217,9 +217,10 @@ defineExpose({
 <template>
   <div>
     <div class="d-flex justify-space-between align-center mb-4">
-      <h3 class="text-h6">
+      <!-- The page's only h1 (#303); text-h6 keeps the existing look. -->
+      <h1 class="text-h6">
         Categories ({{ categories.length }})
-      </h3>
+      </h1>
       <v-btn
         color="primary"
         prepend-icon="mdi-plus"

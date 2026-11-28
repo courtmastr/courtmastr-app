@@ -2,7 +2,7 @@
 // volunteer (PIN) re-entry flow or looping on the login page.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import type { AuthProvider, AuthSession } from '@/services/auth';
+import { AuthProviderError, type AuthProvider, type AuthSession } from '@/services/auth/AuthProvider';
 
 const deps = vi.hoisted(() => ({
   meStatus: 200,
@@ -43,6 +43,9 @@ const provider: AuthProvider = {
   completeRedirect: async () => null,
   getAccessToken: async () => deps.token,
   signOut: async () => undefined,
+  changePassword: async (current: string) => {
+    if (current !== 'right-password') throw new AuthProviderError('invalid_credentials', 'Incorrect username or password.');
+  },
 };
 
 vi.mock('@/services/auth', async (importOriginal) => ({
@@ -152,5 +155,14 @@ describe('auth store: refused staff credential (C-04)', () => {
     expect(store.session).toBeNull();
     expect(store.error).toMatch(/sign in again/i);
     expect(deps.push).not.toHaveBeenCalled();
+  });
+
+  it('changes the password through the provider and passes its error code through', async () => {
+    const store = await signedIn();
+    await expect(store.changePassword('right-password', 'new-password-1')).resolves.toBeUndefined();
+    await expect(store.changePassword('wrong', 'new-password-1')).rejects.toMatchObject({ code: 'invalid_credentials' });
+    // A failed password change is not a sign-in failure: the session and the sign-in error stay as they were.
+    expect(store.isAuthenticated).toBe(true);
+    expect(store.error).toBeNull();
   });
 });

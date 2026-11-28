@@ -5541,7 +5541,7 @@ paths:
       summary: 'Kiosk: search registrations by name'
       tags:
       - Check-in
-      description: At most 20 results, minimal projection (SEC-08).
+      description: At most 20 results, minimal projection (SEC-08). `checkInSummary` carries the tournament's people counter for the desk header (counts only, no names); without `q` the response has no items and only the counter.
       security:
       - cognitoJwt: []
       - volunteerSession: []
@@ -5563,7 +5563,8 @@ paths:
       - $ref: '#/components/parameters/TournamentId'
       - name: q
         in: query
-        required: true
+        required: false
+        description: Name to search for. Leave it out to read only `checkInSummary`.
         schema:
           type: string
           minLength: 2
@@ -5583,6 +5584,8 @@ paths:
                     items:
                       $ref: '#/components/schemas/SelfCheckInCandidate'
                     maxItems: 20
+                  checkInSummary:
+                    $ref: '#/components/schemas/KioskCheckInSummary'
                 additionalProperties: false
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -13786,6 +13789,20 @@ components:
                 type: string
             additionalProperties: false
       additionalProperties: false
+    KioskCheckInSummary:
+      type: object
+      description: 'People checked in today, for the check-in desk header: "9 of 17 players checked in". Counts the players of approved and no-show registrations in every category; counts only (SEC-08).'
+      required:
+      - checkedInPlayers
+      - totalPlayers
+      properties:
+        checkedInPlayers:
+          type: integer
+          minimum: 0
+        totalPlayers:
+          type: integer
+          minimum: 0
+      additionalProperties: false
     SelfCheckInCandidate:
       type: object
       description: 'Minimal kiosk projection: no player IDs, contact details or other registrations (SEC-08).'
@@ -15653,6 +15670,9 @@ components:
       properties:
         rank:
           type: integer
+        sharedRank:
+          type: integer
+          description: Set when the row is level with another row of its table on every tie-break (wins, head-to-head among the tied, game and point difference); the rank they share, shown as "=1".
         name:
           type: string
         mp:
@@ -15695,6 +15715,9 @@ components:
       properties:
         rank:
           type: integer
+        sharedRank:
+          type: integer
+          description: Set when the row is level with another row of its table on every tie-break (wins, head-to-head among the tied, game and point difference); the rank they share, shown as "=1".
         name:
           type: string
         mp:
@@ -15802,6 +15825,14 @@ components:
         isTbd:
           type: boolean
           const: true
+        matchNumber:
+          type: integer
+          minimum: 1
+          description: Bracket rounds only. The match number inside its round (1-based), so the public bracket can name an empty slot ("Winner of QF2").
+        bye:
+          type: boolean
+          const: true
+          description: Bracket rounds only. A BYE; the present side advances without playing and the other side is empty.
       additionalProperties: false
     PoolSnapshot:
       type: object

@@ -400,6 +400,12 @@ button,
   color: #64748B !important;
 }
 
+// On the dark theme slate 500 is 3.1:1; slate 400 measures 6:1 on the dark surface.
+.v-theme--courtmasterDarkTheme .text-grey,
+.v-theme--courtmasterDarkTheme.text-grey {
+  color: #94A3B8 !important;
+}
+
 // Touch targets on phones (#303, R4): every button is at least 44px tall, icon buttons 44x44.
 @media (max-width: 599.98px) {
   .v-btn:not(.v-btn--icon) {

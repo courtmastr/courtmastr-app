@@ -7,9 +7,13 @@ import type { MatchSnapshot } from '@/types';
 // per game on the right. The winner is marked by weight and a check icon, never by colour alone.
 interface Props {
   match: MatchSnapshot;
+  /** Text for a side whose player is not known yet ("Bye", "Winner of QF2"); else "To be decided" (item 8). */
+  slotLabels?: Partial<Record<1 | 2, string>>;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  slotLabels: () => ({}),
+});
 
 const games = computed(() => scoreGames(props.match.score));
 const winner = computed(() => winningSide(props.match));
@@ -19,12 +23,16 @@ const note = computed(() => earlyEndNote(props.match.score));
 const rows = computed(() =>
   ([1, 2] as const).map((side) => {
     const raw = side === 1 ? props.match.player1 : props.match.player2;
+    const placeholder = isPlaceholderName(raw);
+    // The empty side of a BYE did not lose a match: it reads "Bye" at the placeholder's 60% opacity only.
+    const bye = placeholder && props.match.bye === true;
     return {
       side,
-      name: sideName(raw),
-      placeholder: isPlaceholderName(raw),
+      name: placeholder ? (props.slotLabels[side] ?? sideName(raw)) : sideName(raw),
+      placeholder,
+      bye,
       won: winner.value === side,
-      lost: winner.value !== undefined && winner.value !== side,
+      lost: winner.value !== undefined && winner.value !== side && !bye,
       games: games.value.map(([a, b]) => ({ points: side === 1 ? a : b, won: side === 1 ? a > b : b > a })),
       note: winner.value !== undefined && winner.value !== side ? note.value : null,
     };
@@ -46,7 +54,8 @@ const rows = computed(() =>
     >
       <span
         class="score-row__name"
-        :class="{ 'score-row__name--placeholder': row.placeholder }"
+        :class="{ 'score-row__name--placeholder': row.placeholder, 'score-row__name--bye': row.bye }"
+        :data-testid="row.placeholder ? `score-row-slot-${row.side}` : undefined"
       >{{ row.name }}</span>
       <v-icon
         v-if="row.won"
@@ -106,6 +115,9 @@ const rows = computed(() =>
   font-style: italic;
   font-weight: 400;
   opacity: 0.6;
+}
+.score-row__name--bye {
+  font-style: normal;
 }
 .score-row__check {
   flex-shrink: 0;

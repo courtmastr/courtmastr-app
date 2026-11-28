@@ -196,6 +196,10 @@ export interface MatchSnapshot {
   poolLabel?: string;
   round?: string;
   isTbd?: true;
+  /** Bracket rounds only: the match number inside its round (1-based). */
+  matchNumber?: number;
+  /** Bracket rounds only: a BYE; the present side advances and the other side is empty. */
+  bye?: true;
 }
 
 export interface PoolSnapshot {
@@ -205,6 +209,8 @@ export interface PoolSnapshot {
 
 export interface PlayerStanding {
   rank: number;
+  /** Set when the row is level with another row of its table on every tie-break: the rank they share ("=1"). */
+  sharedRank?: number;
   name: string;
   /** The pool the row ranks in, when the category plays pools (#251). */
   poolLabel?: string;
@@ -233,6 +239,7 @@ export interface TournamentSettings {
   bufferMinutes?: number; // Buffer between planned matches
   allowSelfRegistration: boolean;
   requireApproval: boolean;
+  allowSelfCheckIn?: boolean; // Signed-in players may check themselves in (PD-4); absent means on
   autoAssignEnabled?: boolean;
   autoStartEnabled?: boolean;
   autoReadyLeadMinutes?: number;

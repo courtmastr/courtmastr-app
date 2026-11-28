@@ -148,6 +148,15 @@ function statusColor(entry: LeaderboardEntry): string {
     show-expand
     item-value="participantName"
   >
+    <!-- Expand toggle with a name (#303): Vuetify's default chevron button has none. -->
+    <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
+      <v-btn
+        v-bind="expandProps"
+        :aria-label="`Details for ${item.participantName}`"
+        :aria-expanded="isExpanded(internalItem)"
+      />
+    </template>
+
     <!-- Column header tooltips -->
     <template #header.matchPoints>
       <v-tooltip

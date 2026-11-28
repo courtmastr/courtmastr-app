@@ -48,7 +48,8 @@ describe('StandingsTab table semantics', () => {
   });
 
   it('marks rows level on every tie-break with "=" and no top-row highlight', () => {
-    const level = { mp: 3, wins: 1, losses: 1, setWins: 2, setLosses: 2, pointsDiff: 0 };
+    // The server marks rows level on every tie-break (head-to-head included) with the rank they share (#285).
+    const level = { mp: 3, wins: 1, losses: 1, setWins: 2, setLosses: 2, pointsDiff: 0, sharedRank: 1 };
     const wrapper = mount(StandingsTab, {
       props: { standings: [makeStanding(1, level), makeStanding(2, level)] },
       global: { stubs: { 'v-icon': true } },
@@ -58,6 +59,18 @@ describe('StandingsTab table semantics', () => {
     expect(ranks).toEqual(['=1', '=1']);
     expect(wrapper.find('.s-row--top').exists()).toBe(false);
     expect(wrapper.find('[data-testid="standings-footnote"]').text()).toContain('= Level on all tie-breaks.');
+    wrapper.unmount();
+  });
+
+  it('#285: rows with equal columns that head-to-head separated keep their own ranks (no "=")', () => {
+    const level = { mp: 3, wins: 1, losses: 1, setWins: 2, setLosses: 2, pointsDiff: 0 };
+    const wrapper = mount(StandingsTab, {
+      props: { standings: [makeStanding(1, level), makeStanding(2, level)] },
+      global: { stubs: { 'v-icon': true } },
+    });
+
+    expect(wrapper.findAll('tbody tr td:first-child').map((c) => c.text())).toEqual(['1', '2']);
+    expect(wrapper.find('[data-testid="standings-footnote"]').text()).not.toContain('= Level on all tie-breaks.');
     wrapper.unmount();
   });
 

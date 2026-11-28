@@ -337,6 +337,43 @@ describe('check-in (COR-07, O17)', () => {
     expectStatus(await h.call('PUT', `${base()}/registrations/${regId}/check-in`, { token: checkin.token, body: {} }), 409);
   });
 
+  it('gives the PIN desk the people counter, counts only, with or without a search (item 26)', async () => {
+    const t = await h.tournament(owner, orgId);
+    const singles = await createCategory(h, owner, t.id);
+    const doubles = await createCategory(h, owner, t.id, { type: 'doubles' });
+    const solo = await register(h, owner, t.id, singles, await createPlayer(h, owner, t.id, 'Solo'));
+    const absent = await register(h, owner, t.id, singles, await createPlayer(h, owner, t.id, 'Absent'));
+    const a = await createPlayer(h, owner, t.id, 'PairA');
+    const b = await createPlayer(h, owner, t.id, 'PairB');
+    const pair = expectStatus(
+      await h.call<{ id: string }>('POST', `/v1/tournaments/${t.id}/registrations`, {
+        token: owner.token,
+        body: { categoryId: doubles, participantType: 'team', playerId: a, partnerPlayerId: b, teamName: 'Pair Team', status: 'approved' },
+      }),
+      201,
+    ).body.id;
+    const pending = await h.call<{ id: string }>('POST', `/v1/tournaments/${t.id}/registrations`, {
+      token: owner.token,
+      body: { categoryId: singles, participantType: 'player', playerId: await createPlayer(h, owner, t.id, 'Pending') },
+    });
+    expectStatus(pending, 201);
+    await h.setPin(owner, t.id, 'checkin', '135792');
+    const desk = await h.volunteer(t.id, 'checkin', '135792', { ip: '203.0.113.78' });
+    const summary = async (query = '') =>
+      expectStatus(await h.call<{ items: unknown[]; checkInSummary: unknown }>('GET', `/v1/tournaments/${t.id}/kiosk/check-in-candidates${query}`, { token: desk }), 200).body;
+
+    // Without a search: no names at all, only the counter. Pending entries do not count.
+    expect(await summary()).toEqual({ items: [], checkInSummary: { checkedInPlayers: 0, totalPlayers: 4 } });
+    expectStatus(await h.call('PUT', `/v1/tournaments/${t.id}/registrations/${solo}/check-in`, { token: desk, body: {}, headers: cmd() }), 200);
+    expectStatus(await h.call('PUT', `/v1/tournaments/${t.id}/registrations/${pair}/check-in`, { token: desk, body: { participantIds: [a] }, headers: cmd() }), 200);
+    // One player of the pair counts as one person; a no-show stays in the total and is never checked in.
+    expectStatus(await h.call('PUT', `/v1/tournaments/${t.id}/registrations/${absent}/no-show`, { token: owner.token, headers: cmd() }), 200);
+    expect((await summary()).checkInSummary).toEqual({ checkedInPlayers: 2, totalPlayers: 4 });
+    // A search carries the same counter.
+    expect((await summary('?q=solo')).checkInSummary).toEqual({ checkedInPlayers: 2, totalPlayers: 4 });
+    expect(JSON.stringify(await summary())).not.toContain(a);
+  });
+
   it('serves the kiosk a minimal projection and records kiosk check-ins (SEC-08)', async () => {
     const t = await h.tournament(owner, orgId);
     const categoryId = await createCategory(h, owner, t.id);

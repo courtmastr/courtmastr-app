@@ -11,7 +11,7 @@ import BrandLogo from '@/components/common/BrandLogo.vue';
 import BulkCheckInPanel from '@/features/checkin/components/BulkCheckInPanel.vue';
 import CheckInHistoryPanel from '@/features/checkin/components/CheckInHistoryPanel.vue';
 import RapidCheckInPanel from '@/features/checkin/components/RapidCheckInPanel.vue';
-import { useFrontDeskCheckInWorkflow } from '@/features/checkin/composables/useFrontDeskCheckInWorkflow';
+import { computeFrontDeskStats, useFrontDeskCheckInWorkflow } from '@/features/checkin/composables/useFrontDeskCheckInWorkflow';
 
 type FrontDeskMode = 'rapid' | 'bulk';
 type FrontDeskTab = 'checkin' | 'history';
@@ -102,11 +102,35 @@ const stats = workflow.stats;
 const throughput = workflow.throughput;
 const bulkUndoToken = workflow.bulkUndoToken;
 
+/**
+ * The header counter (item 26). A volunteer desk may not list the roster (SEC-08), so its numbers come from the
+ * server's counts-only summary, run through the same maths as the staff desk. Null until the summary loads.
+ */
+const headerStats = computed(() => {
+  if (!isVolunteerDesk.value) return stats.value;
+  const summary = registrationStore.checkInSummary;
+  if (!summary) return null;
+  return computeFrontDeskStats({
+    approved: summary.totalPlayers - summary.checkedInPlayers,
+    checkedIn: summary.checkedInPlayers,
+    noShow: 0,
+  });
+});
+
 const statsTone = computed(() => {
-  if (stats.value.ratePercent > 80) return 'success';
-  if (stats.value.ratePercent >= 50) return 'warning';
+  const rate = headerStats.value?.ratePercent ?? 0;
+  if (rate > 80) return 'success';
+  if (rate >= 50) return 'warning';
   return 'error';
 });
+
+/** After a check-in or undo at a volunteer desk, reload the counts (staff desks count their own list). */
+const refreshDeskCounter = (): void => {
+  if (!isVolunteerDesk.value) return;
+  registrationStore.fetchCheckInSummary(tournamentId.value).catch((error: unknown) => {
+    console.error('Error refreshing the check-in counter:', error);
+  });
+};
 
 const showScanOverlay = (payload: { type: 'success' | 'error'; title: string; subtitle?: string }): void => {
   scanOverlay.value = payload;
@@ -156,6 +180,7 @@ const handleScanSubmit = async (raw: string): Promise<void> => {
       subtitle: result.bibNumber ? `Bib #${result.bibNumber} assigned` : undefined,
     });
     announceCheckIn(result);
+    refreshDeskCounter();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to process scan';
     showScanOverlay({
@@ -176,6 +201,7 @@ const handleQuickCheckIn = async (registrationId: string): Promise<void> => {
   try {
     const result = await workflow.checkInOne(registrationId, bibStartFrom.value);
     announceCheckIn(result);
+    refreshDeskCounter();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to check in participant';
     notificationStore.showToast('error', message);
@@ -195,6 +221,7 @@ const handleUndoItem = async (registrationId: string): Promise<void> => {
   try {
     await workflow.undoItem(registrationId);
     notificationStore.showToast('success', 'Check-in removed');
+    refreshDeskCounter();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to undo check-in';
     notificationStore.showToast('error', message);
@@ -212,6 +239,7 @@ const handleBulkCheckIn = async (): Promise<void> => {
     const result = await workflow.bulkCheckIn(selectedIds.value, bibStartFrom.value);
     const successCount = result.successIds.length;
     const failedCount = result.failed.length;
+    if (successCount > 0) refreshDeskCounter();
 
     if (failedCount > 0) {
       notificationStore.showToast(
@@ -234,6 +262,7 @@ const handleBulkCheckIn = async (): Promise<void> => {
 const handleBulkUndo = async (): Promise<void> => {
   try {
     const result = await workflow.undoBulk();
+    refreshDeskCounter();
     notificationStore.showToast(
       'success',
       `Bulk undo complete (${result.successIds.length} restored)`
@@ -248,6 +277,7 @@ const handleUndoLatestShortcut = async (): Promise<void> => {
   try {
     await workflow.undoLatest();
     notificationStore.showToast('success', 'Last check-in undone');
+    refreshDeskCounter();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unable to undo last check-in';
     notificationStore.showToast('warning', message);
@@ -263,6 +293,7 @@ onMounted(async () => {
   registrationStore.subscribePlayers(tournamentId.value);
   // A check-in volunteer may not list matches (SEC-08): the "Now Playing" list stays empty instead of a 403 toast.
   if (!isVolunteerDesk.value) matchStore.subscribeAllMatches(tournamentId.value);
+  refreshDeskCounter();
 });
 
 onUnmounted(() => {
@@ -338,23 +369,23 @@ onUnmounted(() => {
         class="frontdesk-checkin__stats d-flex flex-wrap align-center ga-2 mb-3"
         data-testid="checkin-stats"
       >
-        <!-- A volunteer desk may not list the roster (SEC-08), so its counts would read 0/0: show none instead. -->
-        <template v-if="!isVolunteerDesk">
-          <v-chip
-            size="small"
-            :color="statsTone"
-            variant="tonal"
-            data-testid="checkin-rate"
-          >
-            {{ stats.checkedIn }} of {{ stats.approvedTotal }} players checked in · {{ stats.ratePercent }}%
-          </v-chip>
-          <v-chip
-            size="small"
-            variant="outlined"
-          >
-            {{ stats.noShow }} no-show
-          </v-chip>
-        </template>
+        <!-- A volunteer desk may not list the roster (SEC-08): its counter comes from the server's counts. -->
+        <v-chip
+          v-if="headerStats"
+          size="small"
+          :color="statsTone"
+          variant="tonal"
+          data-testid="checkin-rate"
+        >
+          {{ headerStats.checkedIn }} of {{ headerStats.approvedTotal }} players checked in · {{ headerStats.ratePercent }}%
+        </v-chip>
+        <v-chip
+          v-if="!isVolunteerDesk"
+          size="small"
+          variant="outlined"
+        >
+          {{ stats.noShow }} no-show
+        </v-chip>
         <v-chip
           size="small"
           variant="outlined"

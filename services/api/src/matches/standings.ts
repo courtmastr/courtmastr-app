@@ -3,7 +3,7 @@
 // label "Pool A", "Pool B", ... by group order); other formats rank the whole scope. The pure part is shared with the
 // public projector, which publishes the same rows (without registration PII, SEC-11).
 import type { Schema } from '@courtmastr/api-types';
-import { buildPoolStandingsEntries, comparePoolStandingsEntries, DEFAULT_RANKING_PRESET, type PoolStandingsEntry } from '@courtmastr/domain';
+import { buildPoolStandingsEntries, DEFAULT_RANKING_PRESET, rankPoolStandingsGroups, type PoolStandingsEntry } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import type { CategoryRecord, RegistrationRecord, TournamentPlayerRecord, TournamentRecord } from '../data/repositories';
 import { registrationName } from '../workspace/stats';
@@ -50,8 +50,9 @@ export const phaseMatches = (category: CategoryRecord, matches: readonly MatchSt
   return matches.filter((ms) => ms.stageId === stageId);
 };
 
-const toRow = (entry: PoolStandingsEntry, rank: number, label: string | undefined): Schema<'CategoryStanding'> => ({
+const toRow = (entry: PoolStandingsEntry, rank: number, label: string | undefined, sharedRank: number | undefined): Schema<'CategoryStanding'> => ({
   rank,
+  ...(sharedRank !== undefined ? { sharedRank } : {}),
   name: entry.participantName,
   mp: entry.matchPoints,
   wins: entry.matchesWon,
@@ -97,25 +98,32 @@ export const computeStandings = (input: StandingsInput): StandingsRows => {
   const groups = [...new Set(poolMatches.map((ms) => ms.groupId).filter((g): g is string => g !== null && g !== undefined))].sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true }),
   );
-  const finishedPool = finished.filter((ms) => ms.groupId && isPoolStage(ms));
   const overall = new Map(buildPoolStandingsEntries(participants, finished.map(asDomain)).map((e) => [e.registrationId, e]));
   const rows: Schema<'CategoryStanding'>[] = [];
-  /** Ranks `members` by `ranking` and emits their overall rows in that order. */
+  /**
+   * Ranks `members` by the finished matches of `ranking` (wins, head-to-head among the tied, game and point difference: rankPoolStandingsGroups)
+   * and emits their overall rows in that order; rows level on every tie-break carry the rank they share. `ranking`
+   * also holds the unfinished matches: they tell who meets whom, so head-to-head only ranks entries that all met.
+   */
   const pushTable = (members: typeof participants, ranking: readonly MatchStateRecord[], label: string | undefined): void => {
-    const order = buildPoolStandingsEntries(members, ranking.map(asDomain)).sort(comparePoolStandingsEntries);
-    order.forEach((entry, i) => rows.push(toRow(overall.get(entry.registrationId) ?? entry, i + 1, label)));
+    const results = ranking.map(asDomain);
+    let rank = 1;
+    for (const group of rankPoolStandingsGroups(buildPoolStandingsEntries(members, results), results)) {
+      const shared = group.length > 1 ? rank : undefined;
+      for (const entry of group) rows.push(toRow(overall.get(entry.registrationId) ?? entry, rank++, label, shared));
+    }
   };
   if (pooled && groups.length > 1) {
     const groupOf = new Map<string, string>();
     for (const ms of poolMatches) for (const p of [ms.participant1Id, ms.participant2Id]) if (p && ms.groupId) groupOf.set(p, ms.groupId);
     for (const [index, group] of groups.entries()) {
-      pushTable(participants.filter((p) => groupOf.get(p.registrationId) === group), finishedPool.filter((ms) => ms.groupId === group), poolLabel(index));
+      pushTable(participants.filter((p) => groupOf.get(p.registrationId) === group), poolMatches.filter((ms) => ms.groupId === group), poolLabel(index));
     }
     // Anyone who plays in the scope but in no pool group (elimination only) still gets a row, unlabelled.
     const ungrouped = participants.filter((p) => !groupOf.has(p.registrationId) && playing.has(p.registrationId));
-    if (ungrouped.length > 0) pushTable(ungrouped, finished, undefined);
+    if (ungrouped.length > 0) pushTable(ungrouped, matches, undefined);
   } else {
-    pushTable(participants, groups.length === 1 ? finishedPool : finished, groups.length === 1 ? poolLabel(0) : undefined);
+    pushTable(participants, groups.length === 1 ? poolMatches : matches, groups.length === 1 ? poolLabel(0) : undefined);
   }
   return { rows, version: matches.reduce((sum, ms) => sum + ms.ver, 0) };
 };

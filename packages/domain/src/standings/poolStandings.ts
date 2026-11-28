@@ -1,5 +1,6 @@
 // Pool standings (smart-bracket order). Moved from src/utils/poolStandings.ts (ADR-001 E4).
 import type { MatchStatus } from '../scoring/types';
+import { groupByDescending } from './leaderboard';
 
 export interface PoolStandingsParticipant {
   registrationId: string;
@@ -75,6 +76,10 @@ function isFinishedMatch(match: PoolStandingsMatch): boolean {
   );
 }
 
+/**
+ * Statistics-only order (match points, wins, game difference, point difference, games won, then the fallback order).
+ * It cannot see head-to-head results: order a pool table with rankPoolStandingsEntries, never with this alone.
+ */
 export function comparePoolStandingsEntries(a: PoolStandingsEntry, b: PoolStandingsEntry): number {
   if (b.matchPoints !== a.matchPoints) return b.matchPoints - a.matchPoints;
   if (b.matchesWon !== a.matchesWon) return b.matchesWon - a.matchesWon;
@@ -85,6 +90,85 @@ export function comparePoolStandingsEntries(a: PoolStandingsEntry, b: PoolStandi
     return a.fallbackOrder - b.fallbackOrder;
   }
   return a.participantName.localeCompare(b.participantName);
+}
+
+const compareFallback = (a: PoolStandingsEntry, b: PoolStandingsEntry): number => {
+  if (a.fallbackOrder !== undefined && b.fallbackOrder !== undefined) return a.fallbackOrder - b.fallbackOrder;
+  return a.participantName.localeCompare(b.participantName);
+};
+
+/** Wins of each entry in the finished matches the entries of `group` played against each other (the mini-league). */
+const headToHeadWins = (group: readonly PoolStandingsEntry[], matches: readonly PoolStandingsMatch[]): Map<string, number> => {
+  const wins = new Map(group.map((entry) => [entry.registrationId, 0]));
+  for (const match of matches) {
+    if (!isFinishedMatch(match) || !match.participant1Id || !match.participant2Id) continue;
+    if (!wins.has(match.participant1Id) || !wins.has(match.participant2Id)) continue;
+    const winnerId = match.winnerId as string;
+    if (wins.has(winnerId)) wins.set(winnerId, (wins.get(winnerId) as number) + 1);
+  }
+  return wins;
+};
+
+/**
+ * True when every two entries of `group` have a match against each other (finished or not), as in one pool. Entries
+ * from different pools never met, so head-to-head cannot rank them: a mini-league would only punish the team that had
+ * no match against the others.
+ */
+const allMetEachOther = (group: readonly PoolStandingsEntry[], matches: readonly PoolStandingsMatch[]): boolean => {
+  const ids = new Set(group.map((entry) => entry.registrationId));
+  const pairs = new Set<string>();
+  for (const match of matches) {
+    if (match.status === 'cancelled' || !match.participant1Id || !match.participant2Id) continue;
+    if (!ids.has(match.participant1Id) || !ids.has(match.participant2Id)) continue;
+    pairs.add([match.participant1Id, match.participant2Id].sort().join('\u0000'));
+  }
+  return pairs.size === (ids.size * (ids.size - 1)) / 2;
+};
+
+/** Tie-breaks after head-to-head, on the overall record: game difference, point difference, games won. */
+const AFTER_HEAD_TO_HEAD: readonly ((entry: PoolStandingsEntry) => number)[] = [
+  (entry) => entry.gameDifference,
+  (entry) => entry.pointDifference,
+  (entry) => entry.gamesWon,
+];
+
+/**
+ * Ranks entries level on match points and wins (BWF round robin): first by wins in the matches among them only (two
+ * tied: the winner of their match; three or more: the mini-league), then by game difference, point difference and
+ * games won. Every split restarts the procedure for a smaller tied group, so head-to-head decides again between the
+ * entries a later step leaves level. Head-to-head applies only to a group whose entries all have a match against each
+ * other (one pool); an unfinished match counts as no win. Returns the groups no step can separate, in rank order.
+ */
+const rankLevelOnWins = <T extends PoolStandingsEntry>(group: T[], matches: readonly PoolStandingsMatch[]): T[][] => {
+  if (group.length < 2) return [group];
+  const steps: ((entry: T) => number)[] = [...AFTER_HEAD_TO_HEAD];
+  if (allMetEachOther(group, matches)) {
+    const wins = headToHeadWins(group, matches);
+    steps.unshift((entry) => wins.get(entry.registrationId) ?? 0);
+  }
+  for (const step of steps) {
+    const split = groupByDescending(group, step);
+    if (split.length > 1) return split.flatMap((part) => rankLevelOnWins(part, matches));
+  }
+  return [[...group].sort(compareFallback)];
+};
+
+/**
+ * The order of a pool table, as groups of entries level on every tie-break: match points, wins, head-to-head among
+ * the tied, game difference, point difference, games won. A group with more than one entry is a true tie (shown as
+ * "=" and, across a qualifying cut, settled by the organizer, PD-3); its order inside is the fallback order.
+ * `matches` are the matches the entries play, finished or not: only finished ones count, the others tell which
+ * entries meet each other.
+ */
+export function rankPoolStandingsGroups<T extends PoolStandingsEntry>(entries: readonly T[], matches: readonly PoolStandingsMatch[]): T[][] {
+  return groupByDescending([...entries], (entry) => entry.matchPoints)
+    .flatMap((byPoints) => groupByDescending(byPoints, (entry) => entry.matchesWon))
+    .flatMap((levelOnWins) => rankLevelOnWins(levelOnWins, matches));
+}
+
+/** The entries of a pool table in rank order (rankPoolStandingsGroups, flattened). */
+export function rankPoolStandingsEntries<T extends PoolStandingsEntry>(entries: readonly T[], matches: readonly PoolStandingsMatch[]): T[] {
+  return rankPoolStandingsGroups(entries, matches).flat();
 }
 
 export function sortRegistrationsForPoolStandings<T extends { id: string; registeredAt?: unknown }>(
@@ -192,5 +276,5 @@ export function buildPoolStandingsEntries(
     }
   }
 
-  return Array.from(standingsMap.values()).sort(comparePoolStandingsEntries);
+  return rankPoolStandingsEntries(Array.from(standingsMap.values()), matches);
 }

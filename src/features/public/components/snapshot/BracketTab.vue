@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import MatchScoreRows from '@/features/public/components/snapshot/MatchScoreRows.vue';
-import { inPairs, treeRounds } from '@/features/public/utils/bracketRounds';
+import { bracketSlotLabels, inPairs, treeRounds } from '@/features/public/utils/bracketRounds';
 import { finalLabel, matchAriaLabel } from '@/features/public/utils/publicMatch';
 import { formatMatchTime } from '@/utils/dateTime';
 import type { BracketSnapshot, MatchSnapshot } from '@/types';
@@ -20,6 +20,8 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const rounds = computed(() => treeRounds(props.bracket?.rounds ?? []));
+// "Bye", "Winner of QF2", "Loser of SF1" for the sides whose player is not known yet (item 8).
+const slotLabels = computed(() => bracketSlotLabels(rounds.value));
 const selectedRound = ref(0);
 
 watch(rounds, (list) => {
@@ -28,6 +30,7 @@ watch(rounds, (list) => {
 
 /** The status line at the top of a box: the time, "Live · Court 5", or "Final". */
 const statusLine = (m: MatchSnapshot): { text: string; tone: 'live' | 'final' | 'time' } | null => {
+  if (m.bye) return null;
   if (m.status === 'in_progress') return { text: m.court ? `Live · ${m.court}` : 'Live', tone: 'live' };
   if (m.status === 'completed') return { text: finalLabel(m.score), tone: 'final' };
   const time = formatMatchTime(m.time);
@@ -125,7 +128,7 @@ const onTouchEnd = (event: TouchEvent): void => {
                 <article
                   class="bracket-box"
                   :class="{ 'bracket-box--live': match.status === 'in_progress' }"
-                  :aria-label="matchAriaLabel(match)"
+                  :aria-label="matchAriaLabel(match, slotLabels.get(match.id))"
                   data-testid="bracket-box"
                 >
                   <div
@@ -141,7 +144,10 @@ const onTouchEnd = (event: TouchEvent): void => {
                       {{ statusLine(match)?.text }}
                     </template>
                   </div>
-                  <MatchScoreRows :match="match" />
+                  <MatchScoreRows
+                    :match="match"
+                    :slot-labels="slotLabels.get(match.id)"
+                  />
                 </article>
               </div>
             </div>

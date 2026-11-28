@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import TournamentSettingsView from '@/features/tournaments/views/TournamentSettingsView.vue';
 
@@ -143,8 +143,9 @@ interface TournamentSettingsVm {
   saveVolunteerPin: (role: 'checkin' | 'scorekeeper') => Promise<void>;
 }
 
-const mountView = () => shallowMount(TournamentSettingsView, {
+const mountView = (renderSlots = false) => shallowMount(TournamentSettingsView, {
   global: {
+    renderStubDefaultSlot: renderSlots,
     stubs: [
       'StateBanner',
       'v-container',
@@ -285,6 +286,61 @@ describe('TournamentSettingsView volunteer access', () => {
       'error',
       expect.stringContaining('Sponsor')
     );
+  });
+
+  describe('self check-in switch (PD-4)', () => {
+    interface SelfCheckInVm {
+      settings: { allowSelfCheckIn: boolean };
+      saveRegistrationSection: () => Promise<void>;
+    }
+    const settings = runtime.currentTournament.settings as Record<string, unknown>;
+    const findSwitch = (wrapper: ReturnType<typeof mountView>) => wrapper.find('[data-testid="allow-self-check-in-switch"]');
+
+    afterEach(() => {
+      delete settings.allowSelfCheckIn;
+    });
+
+    it('shows the switch on when the setting is unset, and off when the organizer turned it off', async () => {
+      const unset = mountView(true);
+      await flushPromises();
+      expect(findSwitch(unset).attributes('label')).toBe('Players can check themselves in');
+      expect(findSwitch(unset).attributes('hint')).toBe(
+        'Players signed in to their account check in from their own phone when check-in is open. Turn off to check everyone in at the desk.',
+      );
+      expect((unset.vm as unknown as SelfCheckInVm).settings.allowSelfCheckIn).toBe(true);
+
+      settings.allowSelfCheckIn = false;
+      const off = mountView();
+      await flushPromises();
+      expect((off.vm as unknown as SelfCheckInVm).settings.allowSelfCheckIn).toBe(false);
+    });
+
+    it('saves allowSelfCheckIn through the settings update and confirms with a toast', async () => {
+      const wrapper = mountView();
+      await flushPromises();
+      const vm = wrapper.vm as unknown as SelfCheckInVm;
+
+      vm.settings.allowSelfCheckIn = false;
+      await vm.saveRegistrationSection();
+
+      expect(mockDeps.updateTournament).toHaveBeenCalledWith('t1', {
+        settings: expect.objectContaining({ allowSelfCheckIn: false }),
+      });
+      expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Registration settings saved');
+    });
+
+    it('shows an error toast when the save fails', async () => {
+      mockDeps.updateTournament.mockRejectedValueOnce(new Error('Could not save settings'));
+      const wrapper = mountView();
+      await flushPromises();
+      const vm = wrapper.vm as unknown as SelfCheckInVm;
+
+      vm.settings.allowSelfCheckIn = false;
+      await vm.saveRegistrationSection();
+
+      expect(mockDeps.showToast).toHaveBeenCalledWith('error', 'Could not save settings');
+      expect(mockDeps.showToast).not.toHaveBeenCalledWith('success', expect.anything());
+    });
   });
 
   it('saves a check-in PIN through the volunteer-access API', async () => {

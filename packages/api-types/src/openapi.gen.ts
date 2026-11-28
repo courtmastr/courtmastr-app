@@ -1664,7 +1664,7 @@ export interface paths {
         };
         /**
          * Kiosk: search registrations by name
-         * @description At most 20 results, minimal projection (SEC-08).
+         * @description At most 20 results, minimal projection (SEC-08). `checkInSummary` carries the tournament's people counter for the desk header (counts only, no names); without `q` the response has no items and only the counter.
          */
         get: operations["searchSelfCheckInCandidates"];
         put?: never;
@@ -4325,6 +4325,11 @@ export interface components {
                 code?: string;
             }[];
         };
+        /** @description People checked in today, for the check-in desk header: "9 of 17 players checked in". Counts the players of approved and no-show registrations in every category; counts only (SEC-08). */
+        KioskCheckInSummary: {
+            checkedInPlayers: number;
+            totalPlayers: number;
+        };
         /** @description Minimal kiosk projection: no player IDs, contact details or other registrations (SEC-08). */
         SelfCheckInCandidate: {
             registrationId: components["schemas"]["Id"];
@@ -5023,6 +5028,8 @@ export interface components {
         };
         PlayerStanding: {
             rank: number;
+            /** @description Set when the row is level with another row of its table on every tie-break (wins, head-to-head among the tied, game and point difference); the rank they share, shown as "=1". */
+            sharedRank?: number;
             name: string;
             /** @description Match points. */
             mp: number;
@@ -5039,6 +5046,8 @@ export interface components {
         /** @description A PlayerStanding row plus the registration it belongs to. Flat and closed rather than an allOf over the closed PlayerStanding (CP-123). */
         CategoryStanding: {
             rank: number;
+            /** @description Set when the row is level with another row of its table on every tie-break (wins, head-to-head among the tied, game and point difference); the rank they share, shown as "=1". */
+            sharedRank?: number;
             name: string;
             /** @description Match points. */
             mp: number;
@@ -5084,6 +5093,13 @@ export interface components {
             round?: string;
             /** @constant */
             isTbd?: true;
+            /** @description Bracket rounds only. The match number inside its round (1-based), so the public bracket can name an empty slot ("Winner of QF2"). */
+            matchNumber?: number;
+            /**
+             * @description Bracket rounds only. A BYE; the present side advances without playing and the other side is empty.
+             * @constant
+             */
+            bye?: true;
         };
         PoolSnapshot: {
             label: string;
@@ -10109,8 +10125,9 @@ export interface operations {
     };
     searchSelfCheckInCandidates: {
         parameters: {
-            query: {
-                q: string;
+            query?: {
+                /** @description Name to search for. Leave it out to read only `checkInSummary`. */
+                q?: string;
             };
             header?: never;
             path: {
@@ -10128,6 +10145,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["SelfCheckInCandidate"][];
+                        checkInSummary?: components["schemas"]["KioskCheckInSummary"];
                     };
                 };
             };

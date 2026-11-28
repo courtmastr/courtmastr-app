@@ -103,6 +103,14 @@ describe('player store', () => {
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({});
   });
 
+  it('reads whether self check-in is on for the check-in screen, and null when it cannot', async () => {
+    const off = await setup(() => json(200, { tournament: { id: 't1', name: 'Open', slug: 'open' }, selfCheckInEnabled: false, dateKey: '2026-11-28', entries: [] }));
+    expect(await off.player.selfCheckInEnabled('t1')).toBe(false);
+    expect(off.calls[0].path).toBe('/v1/me/check-in?tournamentId=t1');
+    const failing = await setup(() => json(500, { status: 500, title: 'Server error' }));
+    expect(await failing.player.selfCheckInEnabled('t1')).toBeNull();
+  });
+
   it('reverts an alert toggle the server refused', async () => {
     const { player } = await setup(() => json(500, { status: 500, title: 'Server error' }));
     await expect(player.setPreference('match_next_up', false)).rejects.toBeTruthy();

@@ -105,6 +105,7 @@ interface SchedulingSettingsForm {
 interface RegistrationSettingsForm {
   allowSelfRegistration: boolean;
   requireApproval: boolean;
+  allowSelfCheckIn: boolean;
 }
 
 const cloneScoringConfig = (config: ScoringConfig): ScoringConfig => ({
@@ -189,6 +190,7 @@ const settings = ref({
   matchDurationMinutes: 30,
   allowSelfRegistration: true,
   requireApproval: true,
+  allowSelfCheckIn: true,
   // Scoring settings with defaults
   gamesPerMatch: 3,
   pointsToWin: 21,
@@ -488,6 +490,7 @@ const getSchedulingSettingsForm = (): SchedulingSettingsForm => ({
 const getRegistrationSettingsForm = (): RegistrationSettingsForm => ({
   allowSelfRegistration: settings.value.allowSelfRegistration,
   requireApproval: settings.value.requireApproval,
+  allowSelfCheckIn: settings.value.allowSelfCheckIn,
 });
 
 const isBasicInfoEqual = (left: BasicInfoForm | null, right: BasicInfoForm | null): boolean => (
@@ -512,7 +515,8 @@ const isRegistrationSettingsEqual = (
   right: RegistrationSettingsForm | null
 ): boolean => (
   left?.allowSelfRegistration === right?.allowSelfRegistration &&
-  left?.requireApproval === right?.requireApproval
+  left?.requireApproval === right?.requireApproval &&
+  left?.allowSelfCheckIn === right?.allowSelfCheckIn
 );
 
 const areScoringOverrideRecordsEqual = (
@@ -596,6 +600,8 @@ const buildTournamentSettingsUpdate = (
     matchDurationMinutes: currentSettings.matchDurationMinutes || 30,
     allowSelfRegistration: currentSettings.allowSelfRegistration ?? true,
     requireApproval: currentSettings.requireApproval ?? true,
+    // PD-4: self check-in is on unless the organizer turned it off.
+    allowSelfCheckIn: currentSettings.allowSelfCheckIn !== false,
     gamesPerMatch: normalizedScoringConfig.gamesPerMatch,
     pointsToWin: normalizedScoringConfig.pointsToWin,
     mustWinBy: normalizedScoringConfig.mustWinBy,
@@ -631,6 +637,7 @@ const hydrateFormState = (): void => {
     matchDurationMinutes: tournament.value.settings.matchDurationMinutes || 30,
     allowSelfRegistration: tournament.value.settings.allowSelfRegistration ?? true,
     requireApproval: tournament.value.settings.requireApproval ?? true,
+    allowSelfCheckIn: tournament.value.settings.allowSelfCheckIn !== false,
     gamesPerMatch: normalizedScoringConfig.gamesPerMatch,
     pointsToWin: normalizedScoringConfig.pointsToWin,
     mustWinBy: normalizedScoringConfig.mustWinBy,
@@ -879,6 +886,7 @@ async function saveRegistrationSection(): Promise<void> {
       settings: buildTournamentSettingsUpdate({
         allowSelfRegistration: settings.value.allowSelfRegistration,
         requireApproval: settings.value.requireApproval,
+        allowSelfCheckIn: settings.value.allowSelfCheckIn,
       }),
     });
     initialRegistrationSettings.value = getRegistrationSettingsForm();
@@ -1838,7 +1846,7 @@ async function confirmDelete() {
 
         <!-- Registration Settings -->
         <v-card class="mb-4">
-          <v-card-title>Registration Settings</v-card-title>
+          <v-card-title>Registration and Check-in</v-card-title>
           <v-card-text>
             <v-switch
               v-model="settings.allowSelfRegistration"
@@ -1854,6 +1862,14 @@ async function confirmDelete() {
               persistent-hint
               color="primary"
               :disabled="!settings.allowSelfRegistration"
+            />
+            <v-switch
+              v-model="settings.allowSelfCheckIn"
+              label="Players can check themselves in"
+              hint="Players signed in to their account check in from their own phone when check-in is open. Turn off to check everyone in at the desk."
+              persistent-hint
+              color="primary"
+              data-testid="allow-self-check-in-switch"
             />
           </v-card-text>
           <v-card-actions class="px-4 pb-4">
