@@ -1,6 +1,7 @@
-import { computed, type ComputedRef } from 'vue';
+import { computed, ref, type ComputedRef, type Ref } from 'vue';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
+import { isApiError } from '@/services/api';
 import {
     getNextTournamentState,
     getTournamentStateLabel,
@@ -11,56 +12,63 @@ import type { TournamentLifecycleState } from '@/types';
 /**
  * Reusable composable for advancing / reverting tournament lifecycle state.
  * Keeps both `state` (lifecycle) and `status` (simple) in sync atomically.
+ * The confirm dialog lives in StateBanner (StateChangeDialog); these actions run only after it is confirmed.
  *
  * Usage:
- *   const { advanceState, revertToLive, getNextState } = useTournamentStateAdvance(tournamentId);
+ *   const { advanceState, transitionTo, getNextState, transitioning } = useTournamentStateAdvance(tournamentId);
  */
-export const useTournamentStateAdvance = (tournamentId: ComputedRef<string>) => {
+export const useTournamentStateAdvance = (tournamentId: ComputedRef<string>): {
+    advanceState: () => Promise<void>;
+    transitionTo: (targetState: TournamentLifecycleState) => Promise<void>;
+    getNextState: (currentState: TournamentLifecycleState | undefined) => TournamentLifecycleState | null;
+    nextState: ComputedRef<TournamentLifecycleState | null>;
+    transitioning: Ref<boolean>;
+} => {
     const tournamentStore = useTournamentStore();
     const notificationStore = useNotificationStore();
 
     const tournament = computed(() => tournamentStore.currentTournament);
+    const transitioning = ref(false);
 
     const getNextState = (currentState: TournamentLifecycleState | undefined): TournamentLifecycleState | null => {
         if (!currentState) return 'REG_OPEN';
         return getNextTournamentState(currentState);
     };
 
-    /**
-     * Advance to the next state in the lifecycle flow.
-     * Updates BOTH `state` and `status` atomically.
-     * Returns the next state if caller needs it (e.g., for confirmation dialogs).
-     */
-    const advanceState = async (): Promise<void> => {
-        if (!tournament.value?.state) return;
-        const nextState = getNextTournamentState(tournament.value.state);
-        if (!nextState) return;
-
-        try {
-            await tournamentStore.updateTournament(tournamentId.value, {
-                state: nextState,
-                status: tournamentStateToStatus(nextState),
-            });
-            notificationStore.showToast('success', `Tournament moved to ${getTournamentStateLabel(nextState)}`);
-        } catch (error) {
-            notificationStore.showToast('error', 'Failed to advance tournament state');
-        }
-    };
-
-    /**
-     * Transition to a specific state (e.g., revert COMPLETED → LIVE).
-     * Updates BOTH `state` and `status` atomically.
-     */
-    const transitionTo = async (targetState: TournamentLifecycleState): Promise<void> => {
+    const runTransition = async (targetState: TournamentLifecycleState): Promise<void> => {
+        const fromState = tournament.value?.state;
+        transitioning.value = true;
         try {
             await tournamentStore.updateTournament(tournamentId.value, {
                 state: targetState,
                 status: tournamentStateToStatus(targetState),
             });
-            notificationStore.showToast('success', `Tournament reverted to ${getTournamentStateLabel(targetState)}`);
+            notificationStore.showToast(
+                'success',
+                fromState === 'COMPLETED' && targetState === 'LIVE'
+                    ? 'Tournament reopened. It is Live again.'
+                    : `Tournament is now ${getTournamentStateLabel(targetState)}.`,
+            );
         } catch (error) {
-            notificationStore.showToast('error', 'Failed to update tournament state');
+            console.error('Error changing tournament state:', error);
+            // API failures are already toasted by the store with the server's reason.
+            if (!isApiError(error)) notificationStore.showToast('error', 'Could not change the tournament state.');
+        } finally {
+            transitioning.value = false;
         }
+    };
+
+    /** Advance to the next state in the lifecycle flow. */
+    const advanceState = async (): Promise<void> => {
+        if (!tournament.value?.state) return;
+        const nextState = getNextTournamentState(tournament.value.state);
+        if (!nextState) return;
+        await runTransition(nextState);
+    };
+
+    /** Transition to a specific state (e.g. reopen COMPLETED -> LIVE). */
+    const transitionTo = async (targetState: TournamentLifecycleState): Promise<void> => {
+        await runTransition(targetState);
     };
 
     /**
@@ -75,5 +83,6 @@ export const useTournamentStateAdvance = (tournamentId: ComputedRef<string>) => 
         transitionTo,
         getNextState,
         nextState,
+        transitioning,
     };
 };

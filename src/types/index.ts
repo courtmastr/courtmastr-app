@@ -58,6 +58,8 @@ export interface TournamentVolunteerAccessEntry {
 export interface TournamentVolunteerAccess {
   checkin?: TournamentVolunteerAccessEntry;
   scorekeeper?: TournamentVolunteerAccessEntry;
+  /** 6-character tournament code volunteers type on the mobile PIN screen (shown as "SGP-4K7"). */
+  joinCode?: string | null;
 }
 
 export interface User {
@@ -72,7 +74,13 @@ export interface User {
   createdAt: Date;
   updatedAt: Date;
   activeOrgId?: string | null;
+  /** Highest access from memberships; listed by the platform user directory only. */
+  accessRole?: UserAccessRole;
+  /** Orgs the access comes from; listed by the platform user directory only. */
+  orgIds?: string[];
 }
+
+export type UserAccessRole = 'platform_admin' | 'club_admin' | 'organizer' | 'scorekeeper' | 'checkin' | 'player';
 
 // Tournament Types
 export type TournamentStatus = 'draft' | 'registration' | 'active' | 'completed' | 'cancelled';
@@ -230,6 +238,7 @@ export interface TournamentSettings {
   autoReadyLeadMinutes?: number;
   emergencyScheduleBufferMinutes?: number;
   autoAssignDueWindowMinutes?: number;
+  autoAssignHeldMatchIds?: string[]; // Matches on hold: auto-assign skips them until resumed
   // Scoring settings
   gamesPerMatch: number; // Best of 1, 3, or 5
   pointsToWin: number; // Points needed to win a game
@@ -511,6 +520,8 @@ export interface Match {
   // Score correction tracking
   corrected?: boolean; // Whether this match has been corrected
   correctionCount?: number; // How many times the score has been corrected
+  /** How a match with status walkover ended: no play (walkover) or a side stopped during play (retired). */
+  outcome?: 'walkover' | 'retired';
   categoryName?: string;
   courtName?: string;
   score?: string;
@@ -614,6 +625,7 @@ export type AuditAction =
   | 'court_release'
   | 'tournament_state_change'
   | 'tournament_state_unlock'
+  | 'tournament_reopen'
   | 'registration_approve'
   | 'registration_reject'
   | 'bracket_generate'
@@ -797,6 +809,10 @@ export interface OrganizationMember {
   uid: string;
   role: OrgMemberRole;
   joinedAt: Date;
+  displayName?: string;
+  /** Org admins and platform admins only. */
+  email?: string;
+  isPlatformAdmin?: boolean;
 }
 
 // ============================================

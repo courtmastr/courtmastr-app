@@ -6,8 +6,11 @@ import {
   completeCurrentGame,
   currentGame,
   finalizeGameScores,
+  formatScoreLine,
   gamesWon,
+  hasPlayStarted,
   isGameCompletable,
+  type EarlyEndOutcome,
   type GameScore,
   type GameScoreInput,
   type ScoringConfig,
@@ -27,6 +30,7 @@ import { syncMatchStates } from './bracket-sync';
 import { autoAssignAfterRelease, claimCourt, commitMatchWrites, putMatchState, releaseCourtItem } from './courts';
 import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, stampScoreEvent, type MatchStateRecord } from './match-state';
 import { actorOf, activityItem, commandAudit, loadMatchState, resolveMatchRef, scoringConfigFor } from './support';
+import { matchParticipantNames } from '../workspace/stats';
 
 type MatchScoreResult = Schema<'MatchScoreResult'>;
 
@@ -148,6 +152,7 @@ interface Decision {
   readonly winnerId: string;
   readonly scores: GameScore[];
   readonly walkoverReason?: string;
+  readonly earlyEnd?: EarlyEndOutcome;
   readonly gameCompleted: boolean;
 }
 
@@ -160,12 +165,12 @@ const completeInScope = async (
   ctx: RequestContext,
   target: MatchTarget,
   decide: (ms: MatchStateRecord, config: ScoringConfig) => Decision,
-  audit: { action: string; describe: (ms: MatchStateRecord, decision: Decision) => string },
+  audit: { action: string; describe: (ms: MatchStateRecord, decision: Decision, labels: ResultLabels) => string },
 ): Promise<ApiResponse> => {
   const now = ctx.now.toISOString();
   const { tournamentId, matchId } = target;
   const ref = await resolveMatchRef(ctx.deps.table, tournamentId, matchId);
-  const cache: { scoring?: ScoringContext } = {};
+  const cache: { scoring?: ScoringContext; names?: Map<string, string> } = {};
   const outcome = await withScopeRetry(async () => {
     const session = await BracketSession.loadForWrite(ctx.deps.table, tournamentId, ref.scope, now);
     session.assertReady(now);
@@ -175,6 +180,9 @@ const completeInScope = async (
     assertPlayable(ms);
     cache.scoring ??= await scoringContext(ctx, tournamentId, ms.categoryId);
     const scoring = cache.scoring;
+    // Activity and audit text name the event and the players, never registration ids (#296).
+    cache.names ??= await matchParticipantNames(ctx, tournamentId, [ms]);
+    const labels: ResultLabels = { categoryName: scoring.category?.name ?? null, names: cache.names };
     const config = scoringConfigFor(scoring.tournament, scoring.category, ms.stageId);
     const decision = decide(ms, config);
     const p1 = ms.participant1Id as string;
@@ -209,6 +217,7 @@ const completeInScope = async (
         completedAt: now,
         updatedAt: now,
         ...(decision.walkoverReason ? { walkoverReason: decision.walkoverReason } : {}),
+        ...(decision.earlyEnd ? { earlyEnd: decision.earlyEnd } : {}),
       },
       now,
     ));
@@ -238,11 +247,11 @@ const completeInScope = async (
             action: audit.action,
             entityType: 'match',
             entityId: matchId,
-            description: audit.describe(ms, decision),
+            description: audit.describe(ms, decision, labels),
             metadata: { winnerId: decision.winnerId, scores: decision.scores, advancedMatchIds: sync.advancedMatchIds },
           }),
         );
-        tx.put(activityItem(ctx, tournamentId, decision.status === 'walkover' ? 'match_walkover' : 'match_completed', audit.describe(ms, decision), matchId));
+        tx.put(activityItem(ctx, tournamentId, decision.earlyEnd === 'retired' ? 'match_retired' : decision.status === 'walkover' ? 'match_walkover' : 'match_completed', audit.describe(ms, decision, labels), matchId));
         withIdempotency(ctx, response)(tx);
       },
     });
@@ -254,8 +263,39 @@ const completeInScope = async (
   return outcome.response;
 };
 
-const describeResult = (ms: MatchStateRecord, decision: Decision): string =>
-  `Match ${ms.round}.${ms.matchNumber} ${decision.status === 'walkover' ? 'walkover' : 'completed'}: winner ${decision.winnerId}.`;
+interface ResultLabels {
+  readonly categoryName: string | null;
+  /** registrationId -> display name (team name, else the players' names). */
+  readonly names: ReadonlyMap<string, string>;
+}
+
+/** "Men's Singles R1 M3": the event and the match, never an id. */
+const matchLabel = (ms: MatchStateRecord, labels: ResultLabels): string =>
+  `${labels.categoryName ? `${labels.categoryName} ` : 'Match '}R${ms.round} M${ms.matchNumber}`;
+
+const nameOf = (labels: ResultLabels, registrationId: string | null | undefined): string =>
+  (registrationId ? labels.names.get(registrationId) : undefined) ?? 'TBD';
+
+/** "Men's Singles R1 M3 finished. Liam Novak beat Anders Lee 15-21, 21-14, 21-18." (scores from the winner's side). */
+const describeResult = (ms: MatchStateRecord, decision: Decision, labels: ResultLabels): string => {
+  const winnerIsP1 = decision.winnerId === ms.participant1Id;
+  const loserId = winnerIsP1 ? ms.participant2Id : ms.participant1Id;
+  if (decision.status === 'walkover') return describeWalkover(ms, decision, labels);
+  const games = decision.scores
+    .filter((g) => g.score1 > 0 || g.score2 > 0)
+    .map((g) => (winnerIsP1 ? `${g.score1}-${g.score2}` : `${g.score2}-${g.score1}`))
+    .join(', ');
+  return `${matchLabel(ms, labels)} finished. ${nameOf(labels, decision.winnerId)} beat ${nameOf(labels, loserId)}${games ? ` ${games}` : ''}.`;
+};
+
+const describeWalkover = (ms: MatchStateRecord, decision: Decision, labels: ResultLabels): string => {
+  const loserId = decision.winnerId === ms.participant1Id ? ms.participant2Id : ms.participant1Id;
+  const reason = decision.walkoverReason ? ` (${decision.walkoverReason})` : '';
+  if (decision.earlyEnd === 'retired') {
+    return `${matchLabel(ms, labels)} ended by retirement${reason} at ${formatScoreLine(decision.scores)}. ${nameOf(labels, decision.winnerId)} beat ${nameOf(labels, loserId)}.`;
+  }
+  return `${matchLabel(ms, labels)} walkover${reason}. ${nameOf(labels, decision.winnerId)} advances over ${nameOf(labels, loserId)}.`;
+};
 
 const finalized = (inputs: readonly GameScoreInput[], ms: MatchStateRecord, config: ScoringConfig, allowTrailingIncomplete: boolean): { games: GameScore[]; winnerId?: string } => {
   const out = finalizeGameScores(inputs, ms.participant1Id as string, ms.participant2Id as string, config, { allowTrailingIncomplete });
@@ -305,8 +345,13 @@ export const completeGame = async (ctx: RequestContext, target: MatchTarget, req
 
 // ------------------------------------------------------------------ POST /complete
 
-export const completeMatch = async (ctx: RequestContext, target: MatchTarget, request: Schema<'CompleteMatchRequest'>): Promise<ApiResponse> =>
-  completeInScope(
+export const completeMatch = async (ctx: RequestContext, target: MatchTarget, request: Schema<'CompleteMatchRequest'>): Promise<ApiResponse> => {
+  // A shared-PIN scorer scores rally by rally (PD-7): ending the match from the live score is fine, sending a score
+  // sheet is manual entry, which stays with account scorekeepers and organizers.
+  if (ctx.principal.kind === 'volunteer' && request.scores && request.scores.length > 0) {
+    throw errors.forbidden('PIN_RALLY_ONLY', 'A shared PIN can score rally by rally only. Ask the organizer to enter or fix a result.');
+  }
+  return completeInScope(
     ctx,
     target,
     (ms, config) => {
@@ -330,6 +375,7 @@ export const completeMatch = async (ctx: RequestContext, target: MatchTarget, re
     },
     { action: 'match.completed', describe: describeResult },
   );
+};
 
 // ------------------------------------------------------------------ POST /walkover
 
@@ -337,8 +383,16 @@ export const recordWalkover = async (ctx: RequestContext, target: MatchTarget, r
   completeInScope(
     ctx,
     target,
-    (ms) => ({ status: 'walkover', winnerId: request.winnerId, scores: ms.scores.filter((g) => g.isComplete), walkoverReason: request.reason, gameCompleted: false }),
-    { action: 'match.walkover', describe: (ms, d) => `Walkover in match ${ms.round}.${ms.matchNumber} (${d.walkoverReason}): winner ${d.winnerId}.` },
+    (ms) => {
+      const outcome: EarlyEndOutcome = request.outcome ?? 'walkover';
+      // Every game with play is kept, including the game in play (#281): a retirement shows "21-18, 11-9 ret.".
+      const played = ms.scores.filter((g) => g.isComplete || g.score1 > 0 || g.score2 > 0);
+      if (outcome === 'retired' && !hasPlayStarted(played)) {
+        throw errors.unprocessable('RETIREMENT_BEFORE_PLAY', 'No point has been scored yet, so this is a walkover, not a retirement.');
+      }
+      return { status: 'walkover', winnerId: request.winnerId, scores: played, walkoverReason: request.reason, earlyEnd: outcome, gameCompleted: false };
+    },
+    { action: 'match.walkover', describe: describeWalkover },
   );
 
 // ------------------------------------------------------------------ PUT /scores

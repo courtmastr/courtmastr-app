@@ -7056,8 +7056,78 @@ buildPoolStandingsEntries(members, finishedPool.filter((ms) => ms.groupId === gr
 
 **Rule:** A `groupId` is not a pool unless its match belongs to the pool stage (`stageId === category.poolStageId`, or any match of a `round_robin`); elimination stages have groups too (winners, losers, final, third place). Derive pool membership and pool tables from pool-stage matches only, rank a pool by pool results, and build the row totals over every finished match of the scope with all participants present (`buildPoolStandingsEntries` counts a match only when both sides are in the participant list). `phase=pool` stays pool-only. Also filter by `categoryId` inside the standings function: some callers pass a whole tournament of matches.
 
+**Public pool tables (R-02, 2026-11-28):** the no-phase totals are the staff record (migration parity). A spectator's pool table must show pool games only ("P 5" in a pool of four is wrong), so the projector publishes a `pool_to_elimination` category with `phase: 'pool'` (`toPlayerStandings`); the knockout is published as the bracket.
+
 **Detection:**
 ```bash
 grep -rnE "\.map\(\(?\w+\)? => \w+\.groupId\)|groupOf\.set\(" services/api/src services/projector/src services/realtime/src packages/domain/src src --include=*.ts --include=*.vue
 # every hit must iterate pool-stage matches (poolMatches), never the whole scope
+grep -n "phase:" services/projector/src/serializers.ts   # toPlayerStandings must pass 'pool' for pool_to_elimination
+```
+
+---
+
+### CP-157: Public Pages Format ISO Times at Render Time and Never Re-rank the Snapshot
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | UI round 2 (#283, #285): `/t/<slug>` printed raw ISO strings because `ScheduleTab` split the snapshot time on "," (it expected "Apr 15, 10:00 AM"); `PoolsTab` re-sorted pool rows by wins then point difference and disagreed with the Standings tab |
+| **Severity** | High (spectator-facing, wrong order shown as fact) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+const extractTime = (time?: string) => time?.split(',')[1]?.trim() ?? time; // ISO in, ISO out
+return [...map.values()].sort((a, b) => b.w - a.w || b.pd - a.pd);          // a second ranking rule
+```
+
+**Correct Pattern (✅):**
+```typescript
+import { formatMatchDay, formatMatchTime } from '@/utils/dateTime'; // rule R1, viewer's time zone
+const rows = rankRows(poolRows(snapshot.standings, pool.label));   // server order, "=" for true ties
+```
+
+**Rule:** Read models carry ISO times; format them only when rendering, with `src/utils/dateTime.ts`, inside `<time datetime>`. Public tabs show the ranked rows the server computed (`computeStandings`) and never sort them again.
+
+**Detection:**
+```bash
+grep -rnE "time\??\.split\(','\)|\{\{ *[a-z.]*\.(time|startTime|endTime) *\}\}" src/features/public --include=*.vue
+grep -rnE "\.sort\(\(a, b\) => b\.(w|wins)" src/features/public --include=*.vue
+```
+
+---
+
+### CP-158: A Loading State That Waits on Store Data Must Also Request It
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | PR #306 E2E (`p0-seeding-management`): Manage Seeds opened from a directly loaded Categories page showed its "Loading..." skeleton forever, because the dialog waited for `registrationStore.players` and nothing on that page fetched them |
+| **Severity** | High (seeding unusable from the Categories page) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Waits for data some other page may (or may not) have loaded.
+const namesLoading = computed(() => isOpen.value && registrationStore.players.length === 0 && hasSinglesEntries.value);
+```
+
+**Correct Pattern (✅):**
+```typescript
+const fetchingNames = ref(false);
+const needsPlayerNames = computed(() => isOpen.value && registrationStore.players.length === 0 && hasSinglesEntries.value);
+const namesLoading = computed(() => needsPlayerNames.value && fetchingNames.value);
+watch(needsPlayerNames, async (needed) => {
+  if (!needed || fetchingNames.value) return;
+  fetchingNames.value = true;
+  try { await registrationStore.fetchPlayers(props.tournamentId); } finally { fetchingNames.value = false; }
+}, { immediate: true });
+```
+
+**Rule:** A skeleton shown "until the store has X" ends when the component's own request for X settles (success, empty or refused), never only when X happens to arrive from elsewhere.
+
+**Detection:**
+```bash
+grep -rnE "Loading = computed\(\(\) =>[^;]*\.length === 0" src --include=*.vue
 ```

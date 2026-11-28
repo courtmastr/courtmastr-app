@@ -1,5 +1,8 @@
 <script setup lang="ts">
+// Manual score entry (#279): every filled game must be a real badminton score (rule R2 in @courtmastr/domain, the
+// same rule the API applies), shown under the row on blur; Save stays disabled while any row is invalid.
 import { ref, computed, watch } from 'vue';
+import { useDisplay } from 'vuetify';
 import { useNotificationStore } from '@/stores/notifications';
 import { useScoringStore } from '@/stores/scoring';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
@@ -8,17 +11,20 @@ import BaseDialog from '@/components/common/BaseDialog.vue';
 import WalkoverDialog from '@/features/tournaments/components/WalkoverDialog.vue';
 import {
   resolveMatchScoringConfig,
-  validateCompletedGameScore,
+  validateMatchEntry,
+  type EarlyEndOutcome,
 } from '@courtmastr/domain';
 import type { Match, Tournament, Category, ScoringConfig } from '@/types';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: boolean;
   match: Match | null;
   tournamentId: string;
   tournament: Tournament;
   categories: Category[];
-}>();
+  /** Shows "End match early" (walkover or retirement). Off for shared-PIN scorers (PD-7). */
+  canEndEarly?: boolean;
+}>(), { canEndEarly: true });
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
@@ -29,91 +35,80 @@ const scoringStore = useScoringStore();
 const notificationStore = useNotificationStore();
 const { getMatchDisplayName } = useMatchDisplay();
 const { getParticipantName } = useParticipantResolver();
+const { xs } = useDisplay();
+
+type ScoreCell = number | string | null;
+interface ScoreRow { score1: ScoreCell; score2: ScoreCell }
 
 const loading = ref(false);
-const manualScores = ref<Array<{ score1: number; score2: number }>>([]);
+const manualScores = ref<ScoreRow[]>([]);
+const touched = ref<boolean[]>([]);
 const showWalkoverDialog = ref(false);
-
-// Per-game inline validation — only validates games where at least one score > 0
-const gameValidations = computed(() => {
-  const config = scoringConfig.value;
-  return manualScores.value.map((g) => {
-    if (g.score1 === 0 && g.score2 === 0) return { isValid: true, message: undefined, winner: null };
-    const result = validateCompletedGameScore(g.score1, g.score2, config);
-    const winner = result.isValid
-      ? (g.score1 > g.score2 ? 'p1' : 'p2')
-      : null;
-    return { ...result, winner };
-  });
-});
-
-const hasInvalidScores = computed(() =>
-  gameValidations.value.some((v) => !v.isValid)
-);
 
 const scoringConfig = computed<ScoringConfig>(() => {
   const category = props.categories.find(c => c.id === props.match?.categoryId);
   return resolveMatchScoringConfig(props.tournament.settings, category, props.match?.stageId);
 });
 
-function createScoreRows(count: number) {
-  return Array.from({ length: count }, () => ({ score1: 0, score2: 0 }));
-}
+const name1 = computed(() => props.match?.participant1Name || getParticipantName(props.match?.participant1Id));
+const name2 = computed(() => props.match?.participant2Name || getParticipantName(props.match?.participant2Id));
+
+const toScore = (value: ScoreCell): number | null => {
+  if (value === null || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
+const validation = computed(() => validateMatchEntry(
+  manualScores.value.map((row) => ({ score1: toScore(row.score1), score2: toScore(row.score2) })),
+  scoringConfig.value,
+));
+
+const rowError = (index: number): string | undefined =>
+  (touched.value[index] ? validation.value.rowErrors[index] : null) ?? undefined;
+const showMatchError = computed(() => touched.value.some(Boolean) && validation.value.matchError !== null);
 
 watch(() => props.modelValue, (isOpen) => {
   if (!isOpen) {
     showWalkoverDialog.value = false;
     return;
   }
-
   if (!props.match) return;
 
-  const config = scoringConfig.value;
-  const rows = createScoreRows(config.gamesPerMatch);
-
-  // Pre-fill existing scores
-  if (props.match.scores?.length) {
-    props.match.scores.slice(0, config.gamesPerMatch).forEach((game, index) => {
-      rows[index] = {
-        score1: game.score1 || 0,
-        score2: game.score2 || 0,
-      };
-    });
-  }
-
+  const count = scoringConfig.value.gamesPerMatch;
+  const rows: ScoreRow[] = Array.from({ length: count }, () => ({ score1: null, score2: null }));
+  props.match.scores?.slice(0, count).forEach((game, index) => {
+    if (game.score1 > 0 || game.score2 > 0) rows[index] = { score1: game.score1, score2: game.score2 };
+  });
   manualScores.value = rows;
+  // Pre-filled rows are checked straight away so a bad stored score is visible.
+  touched.value = rows.map((row) => row.score1 !== null || row.score2 !== null);
 });
 
-const getErrorMessage = (error: unknown): string => (
-  error instanceof Error && error.message
-    ? error.message
-    : 'Failed to save scores'
+const markTouched = (index: number): void => {
+  touched.value = touched.value.map((value, i) => (i === index ? true : value));
+};
+
+const reasonOf = (error: unknown, fallback: string): string => (
+  error instanceof Error && error.message ? error.message : fallback
 );
 
-async function submitScores() {
+async function submitScores(): Promise<void> {
   if (!props.match) return;
+  touched.value = touched.value.map(() => true);
+  const result = validation.value;
+  if (!result.isValid) return;
 
   loading.value = true;
   try {
     const match = props.match;
-    const config = scoringConfig.value;
-
-    const games = manualScores.value
-      .filter(g => g.score1 > 0 || g.score2 > 0)
-      .map((g, index) => {
-        const validation = validateCompletedGameScore(g.score1, g.score2, config);
-        if (!validation.isValid) {
-          throw new Error(`Game ${index + 1}: ${validation.message}`);
-        }
-
-        return {
-          gameNumber: index + 1,
-          score1: g.score1,
-          score2: g.score2,
-          isComplete: true,
-          winnerId: g.score1 > g.score2 ? match.participant1Id : match.participant2Id
-        };
-      });
+    const games = result.games.map((g) => ({
+      gameNumber: g.gameNumber,
+      score1: g.score1,
+      score2: g.score2,
+      isComplete: true,
+      winnerId: g.winner === 1 ? match.participant1Id : match.participant2Id,
+    }));
 
     await scoringStore.submitManualScores(
       props.tournamentId,
@@ -127,13 +122,14 @@ async function submitScores() {
     emit('saved');
     emit('update:modelValue', false);
   } catch (error: unknown) {
-    notificationStore.showToast('error', getErrorMessage(error));
+    console.error('Error saving manual scores:', error);
+    notificationStore.showToast('error', `Score not saved. ${reasonOf(error, 'Please try again.')}`);
   } finally {
     loading.value = false;
   }
 }
 
-async function submitWalkover(winnerId: string): Promise<void> {
+async function submitWalkover(winnerId: string, outcome: EarlyEndOutcome): Promise<void> {
   if (!props.match) return;
 
   loading.value = true;
@@ -143,15 +139,20 @@ async function submitWalkover(winnerId: string): Promise<void> {
       props.match.id,
       winnerId,
       props.match.categoryId,
-      props.match.levelId
+      props.match.levelId,
+      outcome === 'retired' ? 'withdrawal' : 'no_show',
+      undefined,
+      outcome,
     );
 
+    const winner = winnerId === props.match.participant1Id ? name1.value : name2.value;
     showWalkoverDialog.value = false;
-    notificationStore.showToast('success', 'Walkover recorded');
+    notificationStore.showToast('success', outcome === 'retired' ? `Retirement recorded. ${winner} wins.` : `Walkover recorded. ${winner} wins.`);
     emit('saved');
     emit('update:modelValue', false);
   } catch (error: unknown) {
-    notificationStore.showToast('error', getErrorMessage(error));
+    console.error('Error ending the match early:', error);
+    notificationStore.showToast('error', `Could not record the result. ${reasonOf(error, 'Please try again.')}`);
   } finally {
     loading.value = false;
   }
@@ -167,14 +168,21 @@ async function submitWalkover(winnerId: string): Promise<void> {
   >
     <div
       v-if="match"
-      class="mb-4"
+      class="mb-2"
     >
       <div class="text-subtitle-1 font-weight-bold mb-1">
         {{ getMatchDisplayName(match) }}
       </div>
-      <div class="d-flex justify-space-between text-caption text-grey mt-2 px-4">
-        <span>{{ getParticipantName(match.participant1Id) }}</span>
-        <span>{{ getParticipantName(match.participant2Id) }}</span>
+      <p class="text-body-2 text-medium-emphasis mb-3">
+        Enter each finished game. Leave game {{ manualScores.length }} empty if it was not played.
+      </p>
+      <div class="manual-grid manual-grid--head text-caption font-weight-medium">
+        <span
+          v-if="!xs"
+          class="manual-grid__label"
+        />
+        <span class="manual-grid__name">{{ name1 }}</span>
+        <span class="manual-grid__name">{{ name2 }}</span>
       </div>
     </div>
 
@@ -183,71 +191,73 @@ async function submitWalkover(winnerId: string): Promise<void> {
         v-for="(game, index) in manualScores"
         :key="index"
         class="mb-3"
+        :data-testid="`manual-row-${index + 1}`"
       >
-        <div class="d-flex align-center gap-4">
+        <span
+          v-if="xs"
+          class="text-caption text-medium-emphasis d-block mb-1"
+        >Game {{ index + 1 }}</span>
+        <div class="manual-grid">
           <span
-            class="text-caption text-medium-emphasis"
-            style="width: 60px; flex-shrink: 0"
+            v-if="!xs"
+            class="manual-grid__label text-caption text-medium-emphasis"
           >Game {{ index + 1 }}</span>
           <v-text-field
             v-model.number="game.score1"
             type="number"
+            inputmode="numeric"
             min="0"
+            :max="scoringConfig.maxPoints ?? undefined"
             variant="outlined"
             density="compact"
             hide-details
-            :aria-label="`Game ${index + 1} score for ${match ? getParticipantName(match.participant1Id) : 'Player 1'}`"
+            :error="Boolean(rowError(index))"
+            :aria-label="`Game ${index + 1}, ${name1}`"
             class="centered-input"
+            @blur="markTouched(index)"
           />
-          <span class="text-h6 text-medium-emphasis">–</span>
           <v-text-field
             v-model.number="game.score2"
             type="number"
+            inputmode="numeric"
             min="0"
+            :max="scoringConfig.maxPoints ?? undefined"
             variant="outlined"
             density="compact"
             hide-details
-            :aria-label="`Game ${index + 1} score for ${match ? getParticipantName(match.participant2Id) : 'Player 2'}`"
+            :error="Boolean(rowError(index))"
+            :aria-label="`Game ${index + 1}, ${name2}`"
             class="centered-input"
+            @blur="markTouched(index)"
           />
         </div>
-        <!-- Validation feedback row -->
         <div
-          v-if="game.score1 > 0 || game.score2 > 0"
-          class="d-flex align-center mt-1 ml-16 gap-2"
+          v-if="rowError(index)"
+          class="text-caption text-error mt-1"
+          role="alert"
         >
-          <v-chip
-            v-if="gameValidations[index]?.isValid && gameValidations[index]?.winner"
-            size="x-small"
-            :color="gameValidations[index].winner === 'p1' ? 'primary' : 'secondary'"
-            variant="tonal"
-            prepend-icon="mdi-trophy-outline"
-          >
-            {{ gameValidations[index].winner === 'p1'
-              ? (match ? getParticipantName(match.participant1Id) : 'Player 1')
-              : (match ? getParticipantName(match.participant2Id) : 'Player 2') }} wins
-          </v-chip>
-          <span
-            v-else-if="!gameValidations[index]?.isValid"
-            class="text-caption text-error"
-          >
-            <v-icon
-              size="14"
-              class="mr-1"
-            >mdi-alert-circle-outline</v-icon>{{ gameValidations[index]?.message }}
-          </span>
+          {{ rowError(index) }}
         </div>
+      </div>
+      <div
+        v-if="showMatchError"
+        class="text-caption text-error"
+        role="alert"
+      >
+        {{ validation.matchError }}
       </div>
     </v-form>
 
     <template #actions>
       <v-btn
+        v-if="canEndEarly"
         color="warning"
         variant="text"
+        prepend-icon="mdi-flag"
         :disabled="loading || !match"
         @click="showWalkoverDialog = true"
       >
-        Walkover
+        End match early
       </v-btn>
       <v-spacer />
       <v-btn
@@ -261,7 +271,7 @@ async function submitWalkover(winnerId: string): Promise<void> {
         color="primary"
         variant="flat"
         :loading="loading"
-        :disabled="loading || hasInvalidScores"
+        :disabled="loading || !validation.isValid"
         @click="submitScores"
       >
         Save Scores
@@ -270,8 +280,10 @@ async function submitWalkover(winnerId: string): Promise<void> {
   </BaseDialog>
 
   <WalkoverDialog
+    v-if="canEndEarly"
     v-model="showWalkoverDialog"
     :match="match"
+    :loading="loading"
     @confirm="submitWalkover"
   />
 </template>
@@ -279,5 +291,23 @@ async function submitWalkover(winnerId: string): Promise<void> {
 <style scoped>
 .centered-input :deep(input) {
   text-align: center;
+}
+
+.manual-grid {
+  display: grid;
+  grid-template-columns: 64px 1fr 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.manual-grid__name {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599px) {
+  .manual-grid {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 </style>

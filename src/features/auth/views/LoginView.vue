@@ -41,9 +41,9 @@ async function handleLogin() {
   try {
     await authStore.signIn(email.value, password.value);
 
-    // Redirect to intended page or tournaments
+    // Redirect to the intended page, else staff to their tournaments and players to their dashboard
     const redirect = route.query.redirect as string;
-    router.push(redirect || '/tournaments');
+    router.push(redirect || authStore.landingPath);
   } catch (err) {
     // Error is handled by the store
   } finally {
@@ -64,7 +64,7 @@ async function handleGoogleLogin() {
   try {
     await authStore.signInWithGoogle();
     const redirect = route.query.redirect as string;
-    router.push(redirect || '/tournaments');
+    router.push(redirect || authStore.landingPath);
   } catch (err) {
     // Error is handled by the store
   } finally {

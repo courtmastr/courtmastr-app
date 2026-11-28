@@ -1,6 +1,7 @@
 import { computed } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
+import { ApiError } from '@/services/api';
 
 const mockStores = vi.hoisted(() => ({
   tournamentStore: {
@@ -25,6 +26,7 @@ describe('useTournamentStateAdvance', () => {
     mockStores.tournamentStore.currentTournament = { state: 'REG_OPEN' };
     mockStores.tournamentStore.updateTournament.mockReset().mockResolvedValue(undefined);
     mockStores.notificationStore.showToast.mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
   it('computes next state and supports default first transition when state is missing', () => {
@@ -38,17 +40,20 @@ describe('useTournamentStateAdvance', () => {
   it('advances state and keeps status synchronized', async () => {
     mockStores.tournamentStore.currentTournament = { state: 'BRACKET_GENERATED' };
     const tournamentId = computed(() => 't1');
-    const { advanceState } = useTournamentStateAdvance(tournamentId);
+    const { advanceState, transitioning } = useTournamentStateAdvance(tournamentId);
 
-    await advanceState();
+    const pending = advanceState();
+    expect(transitioning.value).toBe(true);
+    await pending;
 
+    expect(transitioning.value).toBe(false);
     expect(mockStores.tournamentStore.updateTournament).toHaveBeenCalledWith('t1', {
       state: 'BRACKET_LOCKED',
       status: 'active',
     });
     expect(mockStores.notificationStore.showToast).toHaveBeenCalledWith(
       'success',
-      'Tournament moved to Bracket Locked'
+      'Tournament is now Bracket Locked.'
     );
   });
 
@@ -63,23 +68,32 @@ describe('useTournamentStateAdvance', () => {
     expect(mockStores.notificationStore.showToast).not.toHaveBeenCalled();
   });
 
-  it('shows error toast when advance transition fails', async () => {
-    mockStores.tournamentStore.currentTournament = { state: 'REG_OPEN' };
-    mockStores.tournamentStore.updateTournament.mockRejectedValueOnce(
-      new Error('update failed')
+  it('shows an error toast when a non-API failure stops the transition', async () => {
+    mockStores.tournamentStore.updateTournament.mockRejectedValueOnce(new Error('update failed'));
+    const tournamentId = computed(() => 't1');
+    const { advanceState, transitioning } = useTournamentStateAdvance(tournamentId);
+
+    await advanceState();
+
+    expect(transitioning.value).toBe(false);
+    expect(mockStores.notificationStore.showToast).toHaveBeenCalledWith(
+      'error',
+      'Could not change the tournament state.'
     );
+  });
+
+  it('does not toast twice for an API failure (the store already showed the server reason)', async () => {
+    mockStores.tournamentStore.updateTournament.mockRejectedValueOnce(new ApiError(409, null));
     const tournamentId = computed(() => 't1');
     const { advanceState } = useTournamentStateAdvance(tournamentId);
 
     await advanceState();
 
-    expect(mockStores.notificationStore.showToast).toHaveBeenCalledWith(
-      'error',
-      'Failed to advance tournament state'
-    );
+    expect(mockStores.notificationStore.showToast).not.toHaveBeenCalled();
   });
 
-  it('transitions directly to target state and synchronizes status', async () => {
+  it('reopens a completed tournament with its own toast', async () => {
+    mockStores.tournamentStore.currentTournament = { state: 'COMPLETED' };
     const tournamentId = computed(() => 't1');
     const { transitionTo } = useTournamentStateAdvance(tournamentId);
 
@@ -91,22 +105,20 @@ describe('useTournamentStateAdvance', () => {
     });
     expect(mockStores.notificationStore.showToast).toHaveBeenCalledWith(
       'success',
-      'Tournament reverted to Live'
+      'Tournament reopened. It is Live again.'
     );
   });
 
-  it('shows error toast when direct transition fails', async () => {
-    mockStores.tournamentStore.updateTournament.mockRejectedValueOnce(
-      new Error('transition failed')
-    );
+  it('transitions directly to a target state', async () => {
+    mockStores.tournamentStore.currentTournament = { state: 'LIVE' };
     const tournamentId = computed(() => 't1');
     const { transitionTo } = useTournamentStateAdvance(tournamentId);
 
     await transitionTo('COMPLETED');
 
     expect(mockStores.notificationStore.showToast).toHaveBeenCalledWith(
-      'error',
-      'Failed to update tournament state'
+      'success',
+      'Tournament is now Completed.'
     );
   });
 });

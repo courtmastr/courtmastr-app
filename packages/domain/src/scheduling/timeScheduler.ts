@@ -7,6 +7,8 @@
  *                Modelled as N "virtual slots", each with its own next-available time.
  * bufferMinutes = gap added after a match ends before the same virtual slot is reused.
  * lockedTime   = if true on a match_scores doc, the scheduler skips that match.
+ * feederIds    = matches whose result decides this match's players (earlier knockout rounds). The match is never
+ *                planned before the planned end of every feeder plus the rest time (T-09).
  */
 
 export interface UnscheduledMatch {
@@ -22,6 +24,11 @@ export interface TimeScheduleConfig {
   bufferMinutes: number;
   concurrency: number;
   minRestTimeMinutes: number;
+  /**
+   * End times of feeder matches that are not being planned in this run (on court now: now plus the remaining
+   * estimate; finished: when they finished; locked: their planned end).
+   */
+  knownEndTimes?: ReadonlyMap<string, Date>;
 }
 
 export interface PlannedMatch {
@@ -39,6 +46,8 @@ export interface TimeScheduleResult {
     plannedCount: number;
     unscheduledCount: number;
     estimatedEndTime: Date | null;
+    /** Planned matches that start later than they could have because they wait for their feeder matches. */
+    waitedForFeeders: number;
   };
 }
 
@@ -60,7 +69,37 @@ export interface SchedulableMatch {
   lockedTime?: boolean;
   plannedStartAt?: Date;  // existing planned time (skipped if lockedTime)
   schedulingEpoch?: number;
+  /** Matches whose results feed this one (see the file header). Unknown ids are ignored. */
+  feederIds?: string[];
 }
+
+/**
+ * Orders matches so every feeder comes before the matches it feeds, keeping `ordered` (the scheduler's priority
+ * order) everywhere else: a stable topological sort. Feeder cycles cannot occur in a bracket; if one did, the rest
+ * is appended in priority order rather than dropped.
+ */
+const feedersFirst = (ordered: SchedulableMatch[]): SchedulableMatch[] => {
+  const present = new Set(ordered.map((m) => m.id));
+  const pending = new Map(ordered.map((m) => [m.id, new Set((m.feederIds ?? []).filter((f) => present.has(f) && f !== m.id))]));
+  const out: SchedulableMatch[] = [];
+  const placed = new Set<string>();
+  let progress = true;
+  while (out.length < ordered.length && progress) {
+    progress = false;
+    for (const match of ordered) {
+      if (placed.has(match.id)) continue;
+      const waiting = pending.get(match.id) as Set<string>;
+      if ([...waiting].some((f) => !placed.has(f))) continue;
+      out.push(match);
+      placed.add(match.id);
+      progress = true;
+      // Restart from the top so a freed high-priority match is not overtaken by lower-priority ones.
+      break;
+    }
+  }
+  for (const match of ordered) if (!placed.has(match.id)) out.push(match);
+  return out;
+};
 
 /**
  * Annotate each match with a `schedulingEpoch` using greedy player-conflict
@@ -112,6 +151,7 @@ export function scheduleTimes(
   config: TimeScheduleConfig
 ): TimeScheduleResult {
   const { startTime, matchDurationMinutes, bufferMinutes, concurrency, minRestTimeMinutes } = config;
+  const knownEndTimes = config.knownEndTimes ?? new Map<string, Date>();
   const endTime = config.endTime;
   const matchDurationMs = matchDurationMinutes * 60_000;
   const restMs = minRestTimeMinutes * 60_000;
@@ -123,12 +163,17 @@ export function scheduleTimes(
 
   const planned: PlannedMatch[] = [];
   const unscheduled: UnscheduledMatch[] = [];
+  // matchId -> planned (or known) end, for the feeder rule; ids that could not be placed.
+  const endById = new Map<string, number>();
+  for (const [matchId, end] of knownEndTimes) endById.set(matchId, end.getTime());
+  const unplaced = new Set<string>();
+  let waitedForFeeders = 0;
 
   // Sort: epoch-first so all pool round-1 matches across all groups compete for courts
   // simultaneously before any round-2 match is considered.  When schedulingEpoch is absent
   // (undefined), the match sorts last within the epoch dimension and falls through to the
   // group-first stable tie-break — preserving existing behaviour for un-annotated callers.
-  const sorted = [...matches].sort((a, b) => {
+  const prioritized = [...matches].sort((a, b) => {
     const aEpoch = a.schedulingEpoch ?? Infinity;
     const bEpoch = b.schedulingEpoch ?? Infinity;
     if (aEpoch !== bEpoch) return aEpoch - bEpoch;
@@ -142,15 +187,40 @@ export function scheduleTimes(
     if (aGroup !== bGroup) return aGroup < bGroup ? -1 : 1;
     return a.matchNumber - b.matchNumber;
   });
+  // Later knockout rounds come after the matches that feed them (a TBD final has no players yet, so the rest rule
+  // alone would plan it at the start time).
+  const sorted = feedersFirst(prioritized);
+
+  // Locked matches keep their times; their end still counts for the matches they feed.
+  for (const match of sorted) {
+    if (match.lockedTime && match.plannedStartAt) endById.set(match.id, match.plannedStartAt.getTime() + matchDurationMs);
+  }
 
   for (const match of sorted) {
     // Skip matches with lockedTime — preserve their existing planned times
     if (match.lockedTime) continue;
 
+    // 0. Feeder matches: never before their planned end plus the rest time.
+    const blockedBy = (match.feederIds ?? []).find((f) => unplaced.has(f));
+    if (blockedBy) {
+      unplaced.add(match.id);
+      unscheduled.push({
+        matchId: match.id,
+        reason: 'A match that feeds this one could not be placed',
+        details: { feederId: blockedBy },
+      });
+      continue;
+    }
+    let feederReady = startTime.getTime();
+    for (const feederId of match.feederIds ?? []) {
+      const end = endById.get(feederId);
+      if (end !== undefined && end + restMs > feederReady) feederReady = end + restMs;
+    }
+
     const pids = [match.participant1Id, match.participant2Id].filter(Boolean) as string[];
 
-    // 1. Earliest start from participant rest constraints
-    let earliestStart = startTime.getTime();
+    // 1. Earliest start from participant rest constraints (and the feeders above)
+    let earliestStart = feederReady;
     for (const pid of pids) {
       const lastEnd = teamRestMap.get(pid);
       if (lastEnd !== undefined) {
@@ -175,6 +245,7 @@ export function scheduleTimes(
 
     // 3. End-time boundary check
     if (endTime && plannedEnd > endTime.getTime()) {
+      unplaced.add(match.id);
       unscheduled.push({
         matchId: match.id,
         reason: `No available time slot before end of day (match would end at ${new Date(plannedEnd).toLocaleTimeString()})`,
@@ -184,8 +255,19 @@ export function scheduleTimes(
     }
 
     // 4. Commit
+    if (feederReady > startTime.getTime()) {
+      // Would a free slot have taken it earlier without the feeder rule?
+      let withoutFeeders = startTime.getTime();
+      for (const pid of pids) {
+        const lastEnd = teamRestMap.get(pid);
+        if (lastEnd !== undefined && lastEnd + restMs > withoutFeeders) withoutFeeders = lastEnd + restMs;
+      }
+      const freeSlot = Math.min(...virtualSlots);
+      if (Math.max(freeSlot, withoutFeeders) < plannedStart) waitedForFeeders += 1;
+    }
     virtualSlots[bestSlotIdx] = plannedEnd + bufferMinutes * 60_000;
     for (const pid of pids) teamRestMap.set(pid, plannedEnd);
+    endById.set(match.id, plannedEnd);
     planned.push({
       matchId: match.id,
       plannedStartAt: new Date(plannedStart),
@@ -208,6 +290,7 @@ export function scheduleTimes(
       plannedCount: planned.length,
       unscheduledCount: unscheduled.length,
       estimatedEndTime,
+      waitedForFeeders,
     },
   };
 }

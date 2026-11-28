@@ -30,9 +30,10 @@ const makeMatch = (overrides: Partial<Match> = {}): Match => ({
   ...overrides,
 });
 
-const mountQueue = (match: Match, canAssign: boolean) =>
+const mountQueue = (match: Match, canAssign: boolean, extra: { heldMatchIds?: Set<string>; allBlockedByPublish?: boolean } = {}) =>
   mount(ReadyQueue, {
       props: {
+        ...extra,
         matches: [match],
         categories: [
           {
@@ -53,7 +54,7 @@ const mountQueue = (match: Match, canAssign: boolean) =>
         getCategoryName: () => "Men's Doubles",
         enableAssign: true,
         canAssignMatch: () => canAssign,
-        getAssignBlockedReason: () => 'Waiting for check-in • Publish schedule first',
+        getAssignBlockedReason: () => 'Waiting for check-in • Needs a published time',
       },
       global: {
         stubs: {
@@ -75,14 +76,33 @@ describe('ReadyQueue blocked reason messaging', () => {
     const wrapper = mountQueue(makeMatch(), false);
 
     expect(wrapper.text()).toContain('Waiting for check-in');
-    expect(wrapper.text()).toContain('Publish schedule first');
+    expect(wrapper.text()).toContain('Needs a published time');
     expect(wrapper.text()).not.toContain('Assign');
   });
 
   // On the API a queued match is `scheduled` until it is on a court (court assignment makes it `ready`).
   it('treats a scheduled match without a court as queued: blocker shown, or Assign when eligible', () => {
-    expect(mountQueue(makeMatch({ status: 'scheduled' }), false).text()).toContain('Publish schedule first');
+    expect(mountQueue(makeMatch({ status: 'scheduled' }), false).text()).toContain('Needs a published time');
     expect(mountQueue(makeMatch({ status: 'scheduled' }), true).text()).toContain('Assign');
     expect(mountQueue(makeMatch({ status: 'ready', courtId: 'court-1' }), true).text()).not.toContain('Assign');
+  });
+
+  it('shows a held match with "On hold" and a Resume button instead of Assign (T-18)', async () => {
+    const wrapper = mountQueue(makeMatch({ status: 'scheduled' }), true, { heldMatchIds: new Set(['match-1']) });
+
+    expect(wrapper.text()).toContain('On hold');
+    expect(wrapper.text()).not.toContain('Assign');
+    const resume = wrapper.findAll('button').find((button) => button.text() === 'Resume');
+    await resume?.trigger('click');
+    expect(wrapper.emitted('resume')?.[0]?.[0]).toMatchObject({ matchId: 'match-1', categoryId: 'cat-1' });
+  });
+
+  it('offers "Publish schedule" in the header when every waiting match needs a published time (T-10)', async () => {
+    const wrapper = mountQueue(makeMatch({ status: 'scheduled' }), false, { allBlockedByPublish: true });
+    const publish = wrapper.findAll('button').find((button) => button.text() === 'Publish schedule');
+
+    expect(publish).toBeDefined();
+    await publish?.trigger('click');
+    expect(wrapper.emitted('publishSchedule')).toHaveLength(1);
   });
 });

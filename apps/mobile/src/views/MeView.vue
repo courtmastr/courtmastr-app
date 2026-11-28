@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { IonButton, IonContent, IonHeader, IonItem, IonLabel, IonList, IonListHeader, IonNote, IonPage, IonTitle, IonToggle, IonToolbar } from '@ionic/vue';
 import { usePlayerStore } from '../stores/player';
@@ -13,7 +13,14 @@ const session = useSessionStore();
 const player = usePlayerStore();
 
 onMounted(() => {
-  if (session.isPlayer) void Promise.all([player.loadPreferences(), player.loadNotifications()]);
+  if (session.isPlayer) void Promise.all([player.loadPreferences(), player.loadNotifications(), player.loaded ? Promise.resolve() : player.loadMatches()]);
+});
+
+/** "Linked to your entry in Summit Grand Prix" or null when the account has no linked entry. */
+const linkedTo = computed(() => {
+  const names = [...new Set(player.entries.map((e) => e.tournamentName))];
+  if (names.length === 0) return player.matches.length > 0 ? 'Linked to your player entry' : null;
+  return `Linked to your ${names.length === 1 ? 'entry' : 'entries'} in ${names.join(', ')}`;
 });
 
 const toggle = async (type: AlertType, event: CustomEvent<{ checked: boolean }>): Promise<void> => {
@@ -65,6 +72,28 @@ const endPin = async (tournamentId: string): Promise<void> => {
       </div>
 
       <template v-if="session.isPlayer">
+        <ion-list data-testid="me-player-profile">
+          <ion-list-header><ion-label>Player profile</ion-label></ion-list-header>
+          <ion-item lines="none">
+            <ion-label class="ion-text-wrap">
+              <h3>{{ linkedTo ?? 'Not linked' }}</h3>
+              <p v-if="!linkedTo">
+                Your club may have entered you with a different email. Enter the player code from your check-in slip.
+              </p>
+            </ion-label>
+          </ion-item>
+          <ion-item lines="none">
+            <ion-button
+              expand="block"
+              :fill="linkedTo ? 'outline' : 'solid'"
+              class="tall"
+              router-link="/link"
+            >
+              Enter player code
+            </ion-button>
+          </ion-item>
+        </ion-list>
+
         <ion-list>
           <ion-list-header><ion-label>Alerts</ion-label></ion-list-header>
           <ion-item
@@ -164,5 +193,9 @@ const endPin = async (tournamentId: string): Promise<void> => {
 <style scoped>
 .unread {
   font-weight: 700;
+}
+.tall {
+  min-height: 48px;
+  width: 100%;
 }
 </style>

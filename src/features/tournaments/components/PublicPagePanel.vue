@@ -5,6 +5,8 @@ import { usePublishSnapshot } from '@/composables/usePublishSnapshot';
 import { useTbdSchedule } from '@/composables/useTbdSchedule';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
+import { fetchPublicSnapshot } from '@/services/publicReadModels';
+import { logger } from '@/utils/logger';
 import type { Category } from '@/types';
 
 interface Props {
@@ -12,9 +14,38 @@ interface Props {
   categories: Category[];
   slug?: string;
   lastPushedAt?: Date | null;
+  /** Tournament status: the panel tells whether the public page is live (design review item 6). */
+  status?: string | null;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { slug: undefined, lastPushedAt: null, status: null });
+
+/**
+ * What the public page is right now. Draft and cancelled tournaments have no public page (the projector writes
+ * none), so there is nothing to update; registration and live tournaments update automatically on every change.
+ */
+const visibility = computed((): 'private' | 'public' | 'final' => {
+  if (props.status === 'completed') return 'final';
+  if (props.status === 'registration' || props.status === 'active') return 'public';
+  return 'private';
+});
+const isPublic = computed(() => visibility.value !== 'private');
+
+/** When the public snapshot was last rebuilt (its meta.pushedAt), read from the public page itself. */
+const snapshotUpdatedAt = ref<Date | null>(null);
+async function loadSnapshotTime(): Promise<void> {
+  if (!props.slug || !isPublic.value) {
+    snapshotUpdatedAt.value = null;
+    return;
+  }
+  try {
+    const result = await fetchPublicSnapshot(props.slug);
+    snapshotUpdatedAt.value = result.kind === 'fresh' ? new Date(result.data.meta.pushedAt) : null;
+  } catch (err) {
+    // The panel falls back to the last manual update; the public page itself is unaffected.
+    logger.warn('Could not read the public snapshot time:', err);
+  }
+}
 
 const notificationStore = useNotificationStore();
 const tournamentStore = useTournamentStore();
@@ -81,23 +112,30 @@ const publicUrl = computed(() => {
   return `${origin}/t/${props.slug}`;
 });
 
+const lastUpdatedAt = computed((): Date | null => snapshotUpdatedAt.value ?? props.lastPushedAt ?? null);
+
 const lastPushedLabel = computed(() => {
-  if (!props.lastPushedAt) return 'Never';
-  const diff = Date.now() - new Date(props.lastPushedAt).getTime();
+  if (!lastUpdatedAt.value) return 'not yet';
+  const diff = Date.now() - lastUpdatedAt.value.getTime();
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return 'Just now';
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
-  return new Date(props.lastPushedAt).toLocaleDateString();
+  return lastUpdatedAt.value.toLocaleDateString();
 });
 
 async function handlePush() {
+  // A draft has no public page: there is nothing to update, and no success toast may claim otherwise.
+  if (!isPublic.value) return;
   try {
     await publishSnapshot(props.tournamentId);
-    notificationStore.showToast('success', 'Public page updated');
-  } catch {
-    notificationStore.showToast('error', 'Failed to publish. Please try again.');
+    notificationStore.showToast('success', 'Public page updated.');
+    void loadSnapshotTime();
+  } catch (err) {
+    console.error('Error updating the public page:', err);
+    const reason = err instanceof Error && err.message ? err.message : 'Please try again.';
+    notificationStore.showToast('error', `Public page not updated. ${reason}`);
   }
 }
 
@@ -153,8 +191,11 @@ async function handleRemoveTbd(entryId: string) {
 }
 
 onMounted(async () => {
+  void loadSnapshotTime();
   await loadTbdEntries(props.tournamentId);
 });
+
+watch(() => [props.slug, props.status], () => { void loadSnapshotTime(); });
 
 watch(() => props.tournamentId, async (newId) => {
   if (newId) await loadTbdEntries(newId);
@@ -176,18 +217,12 @@ watch(() => props.tournamentId, async (newId) => {
           Public Page
         </span>
         <v-chip
-          v-if="slug"
-          size="x-small"
-          color="success"
-          variant="flat"
+          size="small"
+          :color="visibility === 'public' ? 'success' : undefined"
+          :variant="visibility === 'public' ? 'flat' : 'tonal'"
+          data-testid="public-page-visibility"
         >
-          <v-icon
-            start
-            size="10"
-          >
-            mdi-circle
-          </v-icon>
-          {{ lastPushedAt ? 'Live' : 'Not published' }}
+          {{ visibility === 'public' ? 'Public' : visibility === 'final' ? 'Final' : 'Private' }}
         </v-chip>
       </div>
     </v-card-title>
@@ -227,6 +262,7 @@ watch(() => props.tournamentId, async (newId) => {
       <div
         v-else
         class="pub-panel__url"
+        :class="{ 'pub-panel__url--private': !isPublic }"
       >
         <v-icon
           size="14"
@@ -246,27 +282,44 @@ watch(() => props.tournamentId, async (newId) => {
         />
       </div>
       <div
-        v-if="lastPushedAt"
         class="pub-panel__meta"
+        data-testid="public-page-status-line"
       >
-        Last updated: {{ lastPushedLabel }}
+        <template v-if="!isPublic">
+          This tournament is {{ status === 'cancelled' ? 'cancelled' : 'a draft' }}. The public page goes live when you open registration.
+        </template>
+        <template v-else>
+          Updates automatically. Last update {{ lastPushedLabel }}.
+        </template>
       </div>
 
       <!-- Actions -->
       <div class="d-flex gap-2 mt-3">
         <v-btn
+          v-if="isPublic"
           color="primary"
-          variant="flat"
-          size="small"
+          variant="outlined"
+          min-height="44"
           :loading="publishing"
           class="flex-grow-1"
-          prepend-icon="mdi-upload"
+          prepend-icon="mdi-refresh"
+          data-testid="public-page-update-now"
           @click="handlePush"
         >
-          Push Update
+          Update now
         </v-btn>
         <v-btn
-          v-if="publicUrl"
+          v-else
+          variant="tonal"
+          min-height="44"
+          class="flex-grow-1"
+          disabled
+          data-testid="public-page-not-public"
+        >
+          Not public yet
+        </v-btn>
+        <v-btn
+          v-if="publicUrl && isPublic"
           variant="outlined"
           size="small"
           icon="mdi-qrcode"
@@ -274,7 +327,7 @@ watch(() => props.tournamentId, async (newId) => {
           @click="openQr"
         />
         <v-btn
-          v-if="publicUrl"
+          v-if="publicUrl && isPublic"
           variant="outlined"
           size="small"
           icon="mdi-content-copy"
@@ -481,6 +534,9 @@ watch(() => props.tournamentId, async (newId) => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.pub-panel__url--private .pub-panel__url-text {
+  color: rgba(var(--v-theme-on-surface), 0.6);
 }
 .pub-panel__url-edit {
   flex-shrink: 0;

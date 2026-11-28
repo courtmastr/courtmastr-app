@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import { gsap } from 'gsap';
+import { hasResults, hasSharedRank, rankRows } from '@/features/public/utils/standingsDisplay';
 import type { PlayerStanding } from '@/types';
 
 interface Props {
   standings: PlayerStanding[];
+  /** Pool labels ('' for a division without pools) that still have matches to play: ranks are provisional. */
+  provisional?: string[];
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { provisional: () => [] });
 
 const search = ref('');
 const tabRef = ref<HTMLElement | null>(null);
@@ -26,8 +29,28 @@ const groups = computed(() => {
     const key = entry.poolLabel ?? '';
     map.set(key, [...(map.get(key) ?? []), entry]);
   }
-  return [...map.entries()].map(([label, rows]) => ({ label, rows }));
+  return [...map.entries()].map(([label, rows]) => {
+    const ranked = rankRows(rows);
+    const inPlay = props.provisional.includes(label);
+    return {
+      label,
+      ranked,
+      inPlay,
+      shared: hasSharedRank(ranked),
+      // The top-row highlight only for an unshared, final first place (CP-024).
+      topHighlight: !inPlay && ranked[0]?.rankLabel === '1',
+    };
+  });
 });
+const anyShared = computed(() => groups.value.some((g) => g.shared));
+const showEmpty = computed(() => !hasResults(props.standings));
+
+/** Gold, silver and bronze only once the table is final (CP-024); colours are decoration only. */
+const medalClass = (rankLabel: string, inPlay: boolean): string | undefined => {
+  if (inPlay) return undefined;
+  return ({ '1': 's-col--gold', '2': 's-col--silver', '3': 's-col--bronze' } as Record<string, string>)[rankLabel.replace('=', '')];
+};
+const signed = (n: number): string => (n >= 0 ? `+${n}` : String(n));
 const showPoolHeadings = computed(() => groups.value.some((g) => g.label !== ''));
 
 function animateRows() {
@@ -39,7 +62,7 @@ function animateRows() {
       mm.add({ reduce: '(prefers-reduced-motion: reduce)' }, (context) => {
         const { reduce } = (context as unknown as { conditions: { reduce: boolean } }).conditions;
         if (reduce) return;
-        gsap.from('.s-row:not(.s-row--head)', {
+        gsap.from('tbody .s-row', {
           x: -14, autoAlpha: 0,
           duration: 0.32,
           ease: 'power2.out',
@@ -61,8 +84,9 @@ onUnmounted(() => { ctx?.revert(); });
     class="standings-tab"
   >
     <div
-      v-if="standings.length === 0"
+      v-if="showEmpty"
       class="standings-tab__empty"
+      data-testid="standings-empty"
     >
       <v-icon
         size="32"
@@ -70,7 +94,7 @@ onUnmounted(() => { ctx?.revert(); });
       >
         mdi-podium
       </v-icon>
-      <p>No standings yet</p>
+      <p>Standings appear after the first results.</p>
     </div>
 
     <template v-else>
@@ -119,104 +143,130 @@ onUnmounted(() => { ctx?.revert(); });
           data-testid="standings-pool-heading"
         >
           {{ group.label || 'Other' }}
+          <span
+            v-if="group.inPlay"
+            class="standings-chip"
+            data-testid="standings-in-play"
+          >In play</span>
         </h3>
-        <div
+        <table
           class="standings-table"
-          role="table"
           :aria-label="group.label ? `Standings, ${group.label}` : 'Standings'"
         >
-          <!-- Header -->
-          <div
-            class="s-row s-row--head"
-            role="row"
-          >
-            <span
-              role="columnheader"
-              aria-label="Rank"
-              class="s-col s-col--rank"
-            >#</span>
-            <span
-              role="columnheader"
-              class="s-col s-col--name"
-            >Participant</span>
-            <span
-              role="columnheader"
-              aria-label="Matches played"
-              class="s-col s-col--num"
-            >MP</span>
-            <span
-              role="columnheader"
-              aria-label="Wins and losses"
-              class="s-col s-col--wl"
-            >W–L</span>
-            <span
-              role="columnheader"
-              aria-label="Set wins and losses"
-              class="s-col s-col--setwl s-col--desktop"
-            >Set W–L</span>
-            <span
-              role="columnheader"
-              aria-label="Points for and against"
-              class="s-col s-col--pts s-col--desktop"
-            >Pts</span>
-            <span
-              role="columnheader"
-              aria-label="Point difference"
-              class="s-col s-col--diff"
-            >+/−</span>
-          </div>
-
-          <!-- Rows -->
-          <div
-            v-for="entry in group.rows"
-            :key="`${group.label}-${entry.rank}-${entry.name}`"
-            class="s-row"
-            role="row"
-            :class="{ 's-row--top': entry.rank === 1, 's-row--alt': entry.rank % 2 === 0 }"
-          >
-            <span
-              role="cell"
-              class="s-col s-col--rank"
-              :class="{ 's-col--gold': entry.rank === 1, 's-col--silver': entry.rank === 2, 's-col--bronze': entry.rank === 3 }"
+          <thead>
+            <tr class="s-row s-row--head">
+              <th
+                scope="col"
+                aria-label="Rank"
+                class="s-col s-col--rank"
+              >
+                #
+              </th>
+              <th
+                scope="col"
+                class="s-col s-col--name"
+              >
+                Participant
+              </th>
+              <th
+                scope="col"
+                aria-label="Played"
+                class="s-col s-col--num s-col--desktop"
+              >
+                P
+              </th>
+              <th
+                scope="col"
+                aria-label="Wins and losses"
+                class="s-col s-col--wl"
+              >
+                W–L
+              </th>
+              <th
+                scope="col"
+                aria-label="Games won and lost"
+                class="s-col s-col--setwl s-col--desktop"
+              >
+                Games
+              </th>
+              <th
+                scope="col"
+                aria-label="Points for and against"
+                class="s-col s-col--pts s-col--desktop"
+              >
+                PF/PA
+              </th>
+              <th
+                scope="col"
+                aria-label="Point difference"
+                class="s-col s-col--diff"
+              >
+                +/−
+              </th>
+              <th
+                scope="col"
+                aria-label="Match points"
+                class="s-col s-col--num s-col--desktop"
+              >
+                Pts
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="(item, ri) in group.ranked"
+              :key="`${group.label}-${item.row.rank}-${item.row.name}`"
+              class="s-row"
+              :class="{ 's-row--top': ri === 0 && group.topHighlight, 's-row--alt': ri % 2 === 1 }"
             >
-              {{ entry.rank }}
-            </span>
-            <span
-              role="cell"
-              class="s-col s-col--name s-col--name-val"
-            >{{ entry.name }}</span>
-            <span
-              role="cell"
-              class="s-col s-col--num s-col--val"
-            >{{ entry.mp }}</span>
-            <span
-              role="cell"
-              class="s-col s-col--wl s-col--val"
-            >
-              <span class="s-wl-w">{{ entry.wins }}</span>
-              <span class="s-wl-sep">–</span>
-              <span class="s-wl-l">{{ entry.losses }}</span>
-            </span>
-            <span
-              role="cell"
-              class="s-col s-col--setwl s-col--val s-col--desktop"
-            >
-              <span class="s-wl-w">{{ entry.setWins }}</span>
-              <span class="s-wl-sep">/</span>
-              <span class="s-wl-l">{{ entry.setLosses }}</span>
-            </span>
-            <span
-              role="cell"
-              class="s-col s-col--pts s-col--val s-col--desktop"
-            >{{ entry.ptsFor }}/{{ entry.ptsAgainst }}</span>
-            <span
-              role="cell"
-              class="s-col s-col--diff s-col--val"
-              :class="entry.pointsDiff >= 0 ? 's-pos' : 's-neg'"
-            >{{ entry.pointsDiff >= 0 ? `+${entry.pointsDiff}` : entry.pointsDiff }}</span>
-          </div>
-        </div>
+              <td
+                class="s-col s-col--rank"
+                :class="medalClass(item.rankLabel, group.inPlay)"
+              >
+                {{ item.rankLabel }}
+              </td>
+              <td class="s-col s-col--name s-col--name-val">
+                {{ item.row.name }}
+              </td>
+              <td class="s-col s-col--num s-col--val s-col--desktop">
+                {{ item.row.wins + item.row.losses }}
+              </td>
+              <td class="s-col s-col--wl s-col--val">
+                <span class="s-wl-w">{{ item.row.wins }}</span>
+                <span class="s-wl-sep">–</span>
+                <span class="s-wl-l">{{ item.row.losses }}</span>
+              </td>
+              <td class="s-col s-col--setwl s-col--val s-col--desktop">
+                <span class="s-wl-w">{{ item.row.setWins }}</span>
+                <span class="s-wl-sep">/</span>
+                <span class="s-wl-l">{{ item.row.setLosses }}</span>
+              </td>
+              <td class="s-col s-col--pts s-col--val s-col--desktop">
+                {{ item.row.ptsFor }}/{{ item.row.ptsAgainst }}
+              </td>
+              <td
+                class="s-col s-col--diff s-col--val"
+                :class="item.row.pointsDiff >= 0 ? 's-pos' : 's-neg'"
+              >
+                {{ signed(item.row.pointsDiff) }}
+              </td>
+              <td class="s-col s-col--num s-col--val s-col--desktop">
+                {{ item.row.mp }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </template>
+
+      <p
+        class="standings-footnote"
+        data-testid="standings-footnote"
+      >
+        Pts: 2 for a win, 1 for a loss played.
+        <template v-if="anyShared">
+          <br>= Level on all tie-breaks.
+        </template>
+      </p>
     </template>
   </div>
 </template>
@@ -290,85 +340,92 @@ onUnmounted(() => { ctx?.revert(); });
   color: rgba(255, 255, 255, 0.82);
 }
 
+.standings-chip {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.6);
+  color: #fcd34d;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  vertical-align: middle;
+}
+
 .standings-table {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 2px;
+  table-layout: auto;
 }
 
-/* Row — mobile-first: 5 columns */
-.s-row {
-  display: grid;
-  grid-template-columns: 24px 1fr 28px 52px 40px;
-  align-items: center;
-  gap: 4px;
-  padding: 10px 8px;
-  border-radius: 6px;
+.s-row td {
+  padding: 10px 6px;
   background: #161b22;
-  min-height: 44px;
+  height: 44px;
 }
-.s-row--head {
-  background: transparent;
-  padding: 4px 8px 6px;
-  min-height: auto;
-  animation: none;
-}
-.s-row--alt {
-  background: #172033;
-}
-.s-row--top {
-  background: rgba(240,192,64,0.07);
-}
-
-/* Header labels */
-.s-row--head .s-col {
+.s-row td:first-child { border-radius: 6px 0 0 6px; padding-left: 8px; }
+.s-row td:last-child { border-radius: 0 6px 6px 0; padding-right: 8px; }
+.s-row--head th {
+  padding: 4px 6px 6px;
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: rgba(255,255,255,0.7);
   text-align: right;
+  white-space: nowrap;
 }
 .s-row--head .s-col--rank,
 .s-row--head .s-col--name { text-align: left; }
+.s-row--alt td {
+  background: #172033;
+}
+.s-row--top td {
+  background: rgba(240,192,64,0.07);
+}
 
 /* Columns */
-.s-col { font-size: 12px; color: rgba(255,255,255,0.7); text-align: right; }
-.s-col--rank { text-align: left; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.7); }
+.s-col { font-size: 12px; color: rgba(255,255,255,0.7); text-align: right; white-space: nowrap; }
+.s-col--rank { width: 32px; text-align: left; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.7); font-variant-numeric: tabular-nums; }
 .s-col--gold  { color: #f0c040; }
 .s-col--silver { color: #b0bec5; }
 .s-col--bronze { color: #cd7f32; }
-.s-col--name  { text-align: left; }
+.s-col--name  { text-align: left; width: 100%; }
 .s-col--name-val {
   font-size: 12px;
   color: #e6edf3;
   font-weight: 500;
+  max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.s-col--val { color: rgba(255,255,255,0.75); }
+.s-col--val { color: rgba(255,255,255,0.75); font-variant-numeric: tabular-nums; }
 
 /* W–L inline */
 .s-col--wl, .s-col--setwl {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  justify-content: flex-end;
+  text-align: right;
 }
 .s-wl-w { color: #4caf50; font-weight: 600; }
 .s-wl-l { color: #ef5350; font-weight: 600; }
-.s-wl-sep { color: rgba(255,255,255,0.7); font-size: 10px; }
+.s-wl-sep { color: rgba(255,255,255,0.7); font-size: 10px; margin: 0 2px; }
 
 /* Pts diff */
 .s-pos { color: #4caf50; font-weight: 600; }
 .s-neg { color: #ef5350; font-weight: 600; }
 
+.standings-footnote {
+  margin: 10px 4px 0;
+  font-size: 11px;
+  color: rgba(255,255,255,0.7);
+}
+
 /* Extra columns: hidden on mobile, shown from 540px. Must stay last (same specificity as .s-col--setwl). */
 .s-col--desktop { display: none; }
 @media (min-width: 540px) {
-  .s-row { grid-template-columns: 24px 1fr 28px 52px 52px 56px 40px; }
-  .s-col--desktop { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+  .s-col--desktop { display: table-cell; }
 }
 
 /* reduced-motion handled by gsap.matchMedia() in script */

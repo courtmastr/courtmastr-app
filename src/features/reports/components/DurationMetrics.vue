@@ -99,8 +99,14 @@ const formatMinutes = (value: number | null): string => {
       <div
         class="text-caption text-medium-emphasis mt-2"
         aria-live="polite"
+        data-testid="duration-coverage"
       >
-        Observed matches: {{ observedMatchCount }} · Excluded: {{ excludedMatchCount }}
+        <template v-if="excludedMatchCount > 0">
+          Durations need matches scored live. {{ observedMatchCount }} of {{ observedMatchCount + excludedMatchCount }} matches have timing.
+        </template>
+        <template v-else>
+          Observed matches: {{ observedMatchCount }} · Excluded: {{ excludedMatchCount }}
+        </template>
       </div>
     </v-card-text>
   </v-card>

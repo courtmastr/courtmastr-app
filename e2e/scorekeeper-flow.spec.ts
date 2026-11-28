@@ -72,6 +72,7 @@ test.describe('Scorekeeper Flow', () => {
     await openScoreDialog(page, participantOneTeamName);
     await expect(page.getByRole('button', { name: /save scores/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /cancel/i })).toBeVisible();
-    await expect(page.locator('input[aria-label^="Game 1 score"]').first()).toBeVisible();
+    // Round 2: one score field per side, labelled "Game 1, <team>".
+    await expect(page.getByRole('spinbutton', { name: `Game 1, ${participantOneTeamName}` })).toBeVisible();
   });
 });

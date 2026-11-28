@@ -2,8 +2,8 @@
 // it writes, taken from the spec's Public* schemas (additionalProperties: false); nothing is ever spread from a raw
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
-import { formatScoreLine } from '@courtmastr/domain';
-import { computeStandings, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
+import { formatResultLine } from '@courtmastr/domain';
+import { computeStandings, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
 type PublicMatch = Schema<'PublicMatch'>;
@@ -90,7 +90,8 @@ export const toPublicMatch = (index: ProjectionIndex, ms: MatchStateRecord): Pub
   const courtId = ms.courtId ?? slot.courtId ?? null;
   const court = courtId ? index.courts.get(courtId) : undefined;
   const category = index.categories.get(ms.categoryId);
-  const score = formatScoreLine(ms.scores);
+  // "21-18, 11-9 ret." for a retirement and "W/O" for a walkover (Item 5); the plain score line otherwise.
+  const score = formatResultLine(ms.scores, outcomeOf(ms));
   const pool = ms.groupId !== null ? index.poolLabels.get(`${ms.scope}|${ms.groupId}`) : undefined;
   return {
     id: ms.apiMatchId,
@@ -176,6 +177,7 @@ export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTourna
         status: c.status,
       })),
     lastPublishedAt: t.publicSnapshot?.pushedAt ? isoDateTime(t.publicSnapshot.pushedAt) : null,
+    registrationDeadline: t.registrationDeadline ? isoDateTime(t.registrationDeadline) : null,
   };
 };
 
@@ -355,13 +357,15 @@ export const toPublicBracket = (index: ProjectionIndex, scope: Scope): Schema<'P
 
 /**
  * PlayerStanding rows: the staff standings without registration ids. Only this category's matches go in:
- * computeStandings ranks everyone who plays in the matches it is given (#251).
+ * computeStandings ranks everyone who plays in the matches it is given (#251). A pool_to_elimination category
+ * publishes its pool tables (R-02): pool-stage matches only, so "P" in a four-team pool is at most 3 and the knockout
+ * results never change the pool order. The knockout is published as the bracket.
  */
 export const toPlayerStandings = (index: ProjectionIndex, scope: Scope): Schema<'PlayerStanding'>[] =>
   computeStandings({
     category: scope.category,
     levelId: scope.levelId,
-    phase: null,
+    phase: scope.category.format === 'pool_to_elimination' ? 'pool' : null,
     matches: index.source.matches.filter((ms) => ms.categoryId === scope.category.id),
     registrations: index.source.registrations,
     players: index.players,
@@ -424,9 +428,10 @@ export const toChampions = (index: ProjectionIndex): Schema<'PublicChampions'> =
   };
 };
 
-// ------------------------------------------------------------------ snapshot (the explicit "push to public")
+// ------------------------------------------------------------------ snapshot (rebuilt on every change, #282)
 
-export const toSnapshot = (index: ProjectionIndex): Schema<'TournamentSnapshot'> => {
+/** `builtAt` is when this rebuild ran: the public page's "Updated" time is when the snapshot last changed. */
+export const toSnapshot = (index: ProjectionIndex, builtAt: string): Schema<'TournamentSnapshot'> => {
   const t = index.source.tournament;
   const logoUrl = isUri(t.tournamentLogo?.url) ? t.tournamentLogo?.url : undefined;
   return {
@@ -439,7 +444,7 @@ export const toSnapshot = (index: ProjectionIndex): Schema<'TournamentSnapshot'>
       endDate: t.endDate,
       ...optional('location', t.location),
       ...optional('logoUrl', logoUrl),
-      pushedAt: t.publicSnapshot?.pushedAt ?? t.updatedAt,
+      pushedAt: builtAt,
     },
     categories: [...index.source.categories]
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name))

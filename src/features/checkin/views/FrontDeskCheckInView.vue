@@ -45,6 +45,9 @@ const selectedIds = ref<string[]>([]);
 const pendingQuickCheckInIds = ref<string[]>([]);
 const bibStartFrom = ref(101);
 
+/** After one player of a pair checks in: offer the partner (item 26). Stays until the next check-in or a dismiss. */
+const partnerPrompt = ref<{ playerName: string; partnerId: string; partnerName: string } | null>(null);
+
 const scanOverlay = ref<{
   type: 'success' | 'error';
   title: string;
@@ -121,12 +124,26 @@ const toggleSelectRow = (registrationId: string): void => {
   }
 };
 
+// Only players who still need check-in can be selected (a checked-in row has no checkbox).
 const toggleSelectAll = (): void => {
-  if (selectedIds.value.length === bulkRows.value.length) {
+  const selectable = bulkRows.value.filter((row) => row.status === 'approved').map((row) => row.id);
+  if (selectable.length > 0 && selectable.every((id) => selectedIds.value.includes(id))) {
     selectedIds.value = [];
   } else {
-    selectedIds.value = bulkRows.value.map((row) => row.id);
+    selectedIds.value = selectable;
   }
+};
+
+/** The toast after a check-in; for one player of a pair it names the partner who is not here yet. */
+const announceCheckIn = (result: { name: string; bibNumber?: number | null; partnerNotHere?: { playerId: string; name: string } | null }): void => {
+  const bib = result.bibNumber ? ` (Bib ${result.bibNumber})` : '';
+  if (result.partnerNotHere) {
+    partnerPrompt.value = { playerName: result.name, partnerId: result.partnerNotHere.playerId, partnerName: result.partnerNotHere.name };
+    notificationStore.showToast('success', `${result.name} checked in${bib}. Partner ${result.partnerNotHere.name} is not here yet.`);
+    return;
+  }
+  partnerPrompt.value = null;
+  notificationStore.showToast('success', `${result.name} checked in${bib}`);
 };
 
 const handleScanSubmit = async (raw: string): Promise<void> => {
@@ -138,10 +155,7 @@ const handleScanSubmit = async (raw: string): Promise<void> => {
       title: `✓ ${result.name} Checked In`,
       subtitle: result.bibNumber ? `Bib #${result.bibNumber} assigned` : undefined,
     });
-    notificationStore.showToast(
-      'success',
-      result.bibNumber ? `${result.name} checked in (Bib ${result.bibNumber})` : `${result.name} checked in`
-    );
+    announceCheckIn(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to process scan';
     showScanOverlay({
@@ -161,13 +175,20 @@ const handleQuickCheckIn = async (registrationId: string): Promise<void> => {
   pendingQuickCheckInIds.value = [...pendingQuickCheckInIds.value, registrationId];
   try {
     const result = await workflow.checkInOne(registrationId, bibStartFrom.value);
-    notificationStore.showToast('success', `${result.name} checked in`);
+    announceCheckIn(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to check in participant';
     notificationStore.showToast('error', message);
   } finally {
     pendingQuickCheckInIds.value = pendingQuickCheckInIds.value.filter((id) => id !== registrationId);
   }
+};
+
+const checkInPartnerToo = async (): Promise<void> => {
+  const prompt = partnerPrompt.value;
+  if (!prompt) return;
+  partnerPrompt.value = null;
+  await handleQuickCheckIn(prompt.partnerId);
 };
 
 const handleUndoItem = async (registrationId: string): Promise<void> => {
@@ -265,24 +286,29 @@ onUnmounted(() => {
       density="comfortable"
       elevation="0"
     >
+      <!-- A front-desk PIN session has no tournament dashboard to go back to (item 26). -->
       <v-btn
+        v-if="!isVolunteerDesk"
         icon="mdi-arrow-left"
         variant="text"
         class="frontdesk-checkin__back-btn"
         aria-label="Back to tournament dashboard"
         @click="router.push(`/tournaments/${tournamentId}`)"
       />
-      <BrandLogo
-        variant="mark"
-        :width="28"
-        :height="28"
-        alt="CourtMastr"
-        class-name="frontdesk-checkin__app-logo"
-      />
+      <!-- No logo on a phone, so the title is never truncated. -->
+      <div class="d-none d-sm-flex">
+        <BrandLogo
+          variant="mark"
+          :width="28"
+          :height="28"
+          alt="CourtMastr"
+          class-name="frontdesk-checkin__app-logo"
+        />
+      </div>
       <v-toolbar-title class="frontdesk-checkin__toolbar-title">
-        <span class="frontdesk-checkin__toolbar-heading">
+        <h1 class="frontdesk-checkin__toolbar-heading">
           Check-in
-        </span>
+        </h1>
         <span class="frontdesk-checkin__toolbar-subheading">
           {{ tournament?.name }}
         </span>
@@ -320,7 +346,7 @@ onUnmounted(() => {
             variant="tonal"
             data-testid="checkin-rate"
           >
-            {{ stats.checkedIn }}/{{ stats.approvedTotal }} checked in · {{ stats.ratePercent }}%
+            {{ stats.checkedIn }} of {{ stats.approvedTotal }} players checked in · {{ stats.ratePercent }}%
           </v-chip>
           <v-chip
             size="small"
@@ -393,6 +419,35 @@ onUnmounted(() => {
               @click="handleBulkUndo"
             >
               Undo Bulk
+            </v-btn>
+          </div>
+        </v-alert>
+
+        <v-alert
+          v-if="partnerPrompt"
+          type="info"
+          variant="tonal"
+          class="mb-4 frontdesk-checkin__undo-alert"
+          data-testid="partner-prompt"
+        >
+          <div class="d-flex flex-wrap align-center ga-2">
+            <span>{{ partnerPrompt.playerName }} checked in. Partner {{ partnerPrompt.partnerName }} is not here yet.</span>
+            <v-spacer />
+            <v-btn
+              variant="tonal"
+              color="primary"
+              class="frontdesk-checkin__touch"
+              data-testid="partner-check-in-btn"
+              @click="checkInPartnerToo"
+            >
+              Check in partner too
+            </v-btn>
+            <v-btn
+              variant="text"
+              class="frontdesk-checkin__touch"
+              @click="partnerPrompt = null"
+            >
+              Dismiss
             </v-btn>
           </div>
         </v-alert>
@@ -483,6 +538,8 @@ onUnmounted(() => {
 }
 
 .frontdesk-checkin__toolbar-heading {
+  margin: 0;
+  white-space: nowrap;
   font-family: 'Barlow Condensed', 'Inter', sans-serif;
   font-size: 1.05rem;
   font-weight: 700;
@@ -520,6 +577,10 @@ onUnmounted(() => {
 
 .frontdesk-checkin__bib-input {
   width: 136px;
+}
+
+.frontdesk-checkin__touch {
+  min-height: 44px;
 }
 
 

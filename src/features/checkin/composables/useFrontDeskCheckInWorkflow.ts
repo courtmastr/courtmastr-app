@@ -2,10 +2,14 @@ import { computed, onMounted, onUnmounted, ref, type ComputedRef, type Ref } fro
 import type { Match, Registration } from '@/types';
 import {
   isCheckInSearchableStatus,
+  isFullyCheckedInOn,
+  participantIdsOf,
+  presentCountOn,
   type CheckInSearchRow,
   type CheckInStatus,
 } from '@/features/checkin/composables/checkInTypes';
 import { formatCheckInDateKey } from '@courtmastr/domain';
+import { formatMatchTime } from '@/utils/dateTime';
 
 export type ScanInput =
   | { kind: 'registration'; value: string }
@@ -171,6 +175,8 @@ export interface FrontDeskUrgentItem {
   startsInLabel?: string;
   canCheckIn: boolean;
   disabledReason?: string;
+  /** "Checked in" (every player here) or "1 of 2 here" (a pair with one player here). */
+  statusLabel?: string;
 }
 
 export interface FrontDeskRecentItem {
@@ -201,6 +207,8 @@ export interface ProcessScanResult {
   registrationId: string;
   name: string;
   bibNumber?: number | null;
+  /** Doubles: the partner who is not here yet, so the desk can offer "Check in partner too". */
+  partnerNotHere?: { playerId: string; name: string } | null;
 }
 
 export interface BulkCheckInResult extends BatchRunResult {
@@ -230,7 +238,11 @@ export type TypedQueryMatchResult =
   | { type: 'ambiguous'; registrationIds: string[] }
   | { type: 'not_found' };
 
-const formatTime = (date: Date): string => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** Rule R1: the viewer's local time from the stored instant, the same on every tab. */
+const formatTime = (date: Date): string => formatMatchTime(date);
+
+/** Recent Check-ins keeps this many rows, loaded from today's check-ins on page load (survives a reload). */
+const RECENT_LIMIT = 10;
 
 const formatMinutesLabel = (minutes: number): string => {
   if (minutes <= 1) return 'Plays now';
@@ -243,7 +255,7 @@ const getCheckInBlockedReason = (registration: Registration | undefined, todayKe
   if (registration.status === 'withdrawn') return 'Registration withdrawn';
   if (registration.status === 'rejected') return 'Registration not approved';
   if (registration.status === 'pending') return 'Pending approval';
-  if (registration.dailyCheckIns?.[todayKey]?.checkedInAt) return 'Already checked in today';
+  if (isFullyCheckedInOn(registration, todayKey)) return 'Already checked in today';
   return 'Not eligible for check-in';
 };
 
@@ -346,7 +358,16 @@ export const useFrontDeskCheckInWorkflow = (
     /** Per-player status: 'checked_in' if this player is physically present */
     status: CheckInStatus;
     isDoubles: boolean;
+    /** "1 of 2 here" while only one player of a pair is here. */
+    pairLabel: string | null;
   }
+
+  const pairLabelOf = (reg: Registration, todayKey: string): string | null => {
+    const total = participantIdsOf(reg).length;
+    if (total < 2 || isFullyCheckedInOn(reg, todayKey)) return null;
+    const present = presentCountOn(reg, todayKey);
+    return present > 0 ? `${present} of ${total} here` : null;
+  };
 
   const resolvePlayerName = (playerId: string, registrationId: string): string => {
     if (options.getPlayerName) return options.getPlayerName(playerId);
@@ -368,8 +389,8 @@ export const useFrontDeskCheckInWorkflow = (
     if (reg.status === 'no_show') return 'no_show';
 
     const todayEntry = reg.dailyCheckIns?.[todayKey];
-    // Fully checked in today (checkedInAt stamp = all participants present)
-    if (todayEntry?.checkedInAt) return 'checked_in';
+    // Every player of the registration is here. checkedInAt alone is the first arrival, not the pair (T-42).
+    if (isFullyCheckedInOn(reg, todayKey)) return 'checked_in';
     // Doubles: this player arrived today but partner hasn't yet
     if (reg.partnerPlayerId && todayEntry?.presence?.[playerId]) return 'checked_in';
     // No entry for today → needs check-in, regardless of yesterday's status
@@ -392,6 +413,7 @@ export const useFrontDeskCheckInWorkflow = (
           bibNumber: reg.bibNumber,
           status: getPlayerDailyStatus(reg, pid, todayKey),
           isDoubles: false,
+          pairLabel: null,
         });
       } else {
         const participantIds = [reg.playerId, reg.partnerPlayerId].filter(
@@ -412,6 +434,7 @@ export const useFrontDeskCheckInWorkflow = (
             bibNumber: reg.bibNumber,
             status: getPlayerDailyStatus(reg, pid, todayKey),
             isDoubles: true,
+            pairLabel: pairLabelOf(reg, todayKey),
           });
         }
       }
@@ -419,15 +442,12 @@ export const useFrontDeskCheckInWorkflow = (
     return result;
   });
 
+  // Counted in people, not entries (item 26): the header, Bulk and History show the same number.
   const stats = computed(() => {
-    const todayKey = formatCheckInDateKey(new Date());
-    const noShow = eligibleRegistrations.value.filter((r) => r.status === 'no_show').length;
-    const checkedIn = eligibleRegistrations.value.filter(
-      (r) => r.status !== 'no_show' && !!r.dailyCheckIns?.[todayKey]?.checkedInAt,
-    ).length;
-    const approved = eligibleRegistrations.value.filter(
-      (r) => r.status !== 'no_show' && !r.dailyCheckIns?.[todayKey]?.checkedInAt,
-    ).length;
+    const people = eligibleParticipants.value;
+    const noShow = people.filter((p) => p.status === 'no_show').length;
+    const checkedIn = people.filter((p) => p.status === 'checked_in').length;
+    const approved = people.filter((p) => p.status === 'approved').length;
     return computeFrontDeskStats({ approved, checkedIn, noShow });
   });
 
@@ -482,7 +502,7 @@ export const useFrontDeskCheckInWorkflow = (
     return [...byRegistration.entries()]
       .map(([registrationId, data]) => {
         const registration = options.registrations.value.find((item) => item.id === registrationId);
-        const checkedInToday = !!registration?.dailyCheckIns?.[todayKey]?.checkedInAt;
+        const checkedInToday = !!registration && isFullyCheckedInOn(registration, todayKey);
         const canCheckIn =
           !!registration &&
           registration.status !== 'no_show' &&
@@ -498,7 +518,8 @@ export const useFrontDeskCheckInWorkflow = (
           subtitle: `${formatTime(new Date(data.startAtMs))} • ${options.getCategoryName(data.categoryId)}`,
           startsInLabel: formatMinutesLabel(minutesAway),
           canCheckIn,
-          disabledReason,
+          disabledReason: checkedInToday ? undefined : disabledReason,
+          statusLabel: checkedInToday ? 'Checked in' : (registration ? pairLabelOf(registration, todayKey) ?? undefined : undefined),
           startAtMs: data.startAtMs,
         };
       })
@@ -510,20 +531,43 @@ export const useFrontDeskCheckInWorkflow = (
       .map(({ startAtMs, ...item }) => item);
   });
 
-  const recentItems = computed<FrontDeskRecentItem[]>(() =>
-    recentRecords.value.map((record) => {
-      const remaining = Math.max(0, record.undoExpiresAtMs - nowMs.value);
-      const timeLabel = new Date(record.checkedInAtMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  /** Today's earlier check-ins, so Recent Check-ins survives a reload (item 26). They cannot be undone from here. */
+  const recordsFromToday = computed<FrontDeskRecentRecord[]>(() => {
+    const todayKey = formatCheckInDateKey(new Date());
+    const records: FrontDeskRecentRecord[] = [];
+    for (const reg of eligibleRegistrations.value) {
+      const at = reg.dailyCheckIns?.[todayKey]?.checkedInAt;
+      if (!at || presentCountOn(reg, todayKey) === 0) continue;
+      const names = eligibleParticipants.value
+        .filter((e) => e.registrationId === reg.id && e.status === 'checked_in')
+        .map((e) => e.name);
+      records.push({
+        id: reg.id,
+        name: names.join(' / ') || options.getParticipantName(reg.id),
+        bibNumber: reg.bibNumber,
+        checkedInAtMs: at.getTime(),
+        undoExpiresAtMs: 0,
+      });
+    }
+    return records.sort((a, b) => b.checkedInAtMs - a.checkedInAtMs);
+  });
+
+  // Undo stays available for the latest check-in of this session until the next one (no time limit).
+  const recentItems = computed<FrontDeskRecentItem[]>(() => {
+    const sessionIds = new Set(recentRecords.value.map((record) => record.id));
+    const all = [...recentRecords.value, ...recordsFromToday.value.filter((record) => !sessionIds.has(record.id))];
+    return all.slice(0, RECENT_LIMIT).map((record, index) => {
+      const timeLabel = formatTime(new Date(record.checkedInAtMs));
       const bibLabel = record.bibNumber ? `Bib ${record.bibNumber}` : 'No bib';
       return {
         id: record.id,
         name: record.name,
         detail: `${bibLabel} • ${timeLabel}`,
-        canUndo: remaining > 0,
-        undoRemainingMs: remaining,
+        canUndo: index === 0 && sessionIds.has(record.id) && record.undoExpiresAtMs > 0,
+        undoRemainingMs: 0,
       };
-    })
-  );
+    });
+  });
 
   const bulkRows = computed<FrontDeskBulkRow[]>(() =>
     eligibleParticipants.value
@@ -535,6 +579,7 @@ export const useFrontDeskCheckInWorkflow = (
         bibNumber: entry.bibNumber,
         status: entry.status,
         playerId: entry.playerId,
+        pairLabel: entry.pairLabel,
       }))
       .sort((a, b) => a.name.localeCompare(b.name))
   );
@@ -556,8 +601,9 @@ const assignBibIfNeeded = async (
   };
 
   const pushRecentCheckIn = (entry: ParticipantEntry, bibNumber: number | null): void => {
-    // Undo still operates at registration level (reverts the whole registration)
-    const token = undoState.startItemUndo(entry.registrationId, 5000);
+    // Undo still operates at registration level (reverts the whole registration). It has no time limit: the next
+    // check-in replaces it.
+    const token = undoState.startItemUndo(entry.registrationId, Number.POSITIVE_INFINITY);
     const nextRecord: FrontDeskRecentRecord = {
       id: entry.registrationId,
       name: entry.name,
@@ -566,7 +612,7 @@ const assignBibIfNeeded = async (
       undoExpiresAtMs: token.expiresAtMs,
     };
 
-    recentRecords.value = [nextRecord, ...recentRecords.value.filter((record) => record.id !== entry.registrationId)].slice(0, 5);
+    recentRecords.value = [nextRecord, ...recentRecords.value.filter((record) => record.id !== entry.registrationId)].slice(0, RECENT_LIMIT);
     const minTimestamp = token.createdAtMs - THROUGHPUT_WINDOW_MS;
     checkInTimestamps.value = [
       ...checkInTimestamps.value.filter((timestamp) => timestamp >= minTimestamp),
@@ -616,10 +662,18 @@ const assignBibIfNeeded = async (
 
     pushRecentCheckIn(entry, bibNumber);
 
+    // Doubles checked in per player: name the partner who is not here yet.
+    const checkedIn = entry;
+    const partner = isPlayerLevel && checkedIn.isDoubles
+      ? eligibleParticipants.value.find((e) => e.registrationId === checkedIn.registrationId && e.playerId !== checkedIn.playerId)
+      : undefined;
+    const partnerNotHere = partner && partner.status === 'approved' ? { playerId: partner.playerId, name: partner.name } : null;
+
     return {
       registrationId: entry.registrationId,
       name: entry.name,
       bibNumber,
+      partnerNotHere,
     };
   };
 
@@ -688,7 +742,7 @@ const assignBibIfNeeded = async (
   const undoItem = async (registrationId: string): Promise<void> => {
     const recent = recentItems.value.find((item) => item.id === registrationId);
     if (!recent) throw new Error('Undo target not found');
-    if (!recent.canUndo) throw new Error('Undo window expired');
+    if (!recent.canUndo) throw new Error('Only the latest check-in can be undone');
 
     await options.undoCheckInRegistration(registrationId);
     recentRecords.value = recentRecords.value.filter((record) => record.id !== registrationId);

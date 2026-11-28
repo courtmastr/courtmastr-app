@@ -1,19 +1,42 @@
-// GET /admin/overview (platform:admin): the PLATFORM/COUNTERS item (maintained with ADD by the stream consumer, E7;
-// zeros until then) plus up to 50 active tournaments from GSI2 TSTATUS#active. No Scan.
+// GET /admin/overview (platform:admin): counters taken from the same indexes the admin lists read (GSI2 ORGS, USERS and
+// TSTATUS#<status>), so the dashboard tiles always equal the list totals below them (T-30). No stream consumer keeps the
+// PLATFORM/COUNTERS item up to date, so it is not read here. Queries only, no Scan.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
-import { keys } from '../../data/keys';
+import { gsiKeys } from '../../data/keys';
 import { json } from '../../handler-support';
 
-const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+const TOURNAMENT_STATUSES: readonly Schema<'TournamentStatus'>[] = ['draft', 'registration', 'active', 'completed', 'cancelled'];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export default defineHandler('getPlatformOverview', async (ctx) => {
-  const [counters, active] = await Promise.all([ctx.deps.table.get(keys.platformCounters), ctx.deps.repos.tournaments.listByStatus('active')]);
+  const { table, repos, clock } = ctx.deps;
+  const countIndex = (pk: string): Promise<number> =>
+    table
+      .queryAll({ IndexName: 'GSI2', KeyConditionExpression: 'GSI2PK = :pk', ExpressionAttributeValues: { ':pk': pk } })
+      .then((items) => items.length);
+  const createdSince = new Date(clock.now().getTime() - 30 * DAY_MS).toISOString();
+  const createdLast30d = (status: string): Promise<number> =>
+    table
+      .queryAll({
+        IndexName: 'GSI2',
+        KeyConditionExpression: 'GSI2PK = :pk',
+        FilterExpression: 'createdAt >= :since',
+        ExpressionAttributeValues: { ':pk': gsiKeys.tournamentStatusPartition(status), ':since': createdSince },
+      })
+      .then((items) => items.length);
+
+  const [orgs, users, recent, active] = await Promise.all([
+    countIndex('ORGS'),
+    countIndex('USERS'),
+    Promise.all(TOURNAMENT_STATUSES.map(createdLast30d)).then((counts) => counts.reduce((sum, n) => sum + n, 0)),
+    repos.tournaments.listByStatus('active'),
+  ]);
   const result: Schema<'PlatformOverview'> = {
-    orgs: count(counters?.orgs),
+    orgs,
     activeTournaments: active.length,
-    users: count(counters?.users),
-    tournamentsCreatedLast30d: count(counters?.tournamentsCreatedLast30d),
+    users,
+    tournamentsCreatedLast30d: recent,
     activeTournamentList: active.slice(0, 50).map((t) => ({
       id: t.id,
       slug: t.slug,

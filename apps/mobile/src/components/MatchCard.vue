@@ -2,14 +2,15 @@
 import { computed } from 'vue';
 import { IonBadge } from '@ionic/vue';
 import type { MyMatch } from '../services/mobileEndpoints';
-import { formatWait } from '../logic/wait';
+import { matchWait } from '../logic/wait';
 import { STATUS_LABEL } from '../logic/myMatches';
 
 const props = defineProps<{ match: MyMatch; accent?: boolean }>();
 
-const wait = computed(() => (props.match.status === 'scheduled' || props.match.status === 'ready' ? formatWait(props.match.estimatedStartAt, Date.now(), props.match.queuePosition) : null));
+const wait = computed(() => matchWait(props.match, Date.now()));
+// Only a published time is a planned time (R-05); the queue estimate never stands in for one.
 const when = computed(() => {
-  const iso = props.match.plannedStartAt ?? props.match.estimatedStartAt;
+  const iso = props.match.plannedStartAt;
   return iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : null;
 });
 const headline = computed(() => {

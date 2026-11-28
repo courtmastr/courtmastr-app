@@ -429,6 +429,92 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /me/player-links:
+    post:
+      operationId: redeemPlayerCode
+      summary: Link the caller's account to a roster entry with a player code
+      tags:
+      - Me
+      description: The fallback when the organizer entered the player with a different email (PD-2). The code comes from the desk or the organizer
+        (POST /tournaments/{tournamentId}/players/{playerId}/link-code). Links that one roster entry, so its matches show in the app. A player is
+        never linked by name. 404 PLAYER_CODE_NOT_FOUND for an unknown code; 409 PLAYER_ALREADY_LINKED when another account holds the entry.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        notes: self = the caller's own account; no path ID.
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 10
+        windowSeconds: 60
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCodeRedeemRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerLinkResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/check-in:
+    get:
+      operationId: getMyCheckIn
+      summary: The caller's entries in one tournament with their check-in state (web self check-in)
+      tags:
+      - Me
+      description: Every non-withdrawn registration of a roster entry linked to the caller in this tournament, with the category, the partner name,
+        whether check-in is open, and whether the caller is checked in today. `selfCheckInEnabled` mirrors the tournament setting `allowSelfCheckIn`
+        (default on). An empty `entries` list means the caller has no entry here. Linking by verified email runs first.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        notes: self = the caller's own linked players; no path ID.
+      parameters:
+      - name: tournamentId
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyCheckIn'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /me/devices/{deviceId}:
     put:
       operationId: putMyDevice
@@ -4099,6 +4185,51 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/players/{playerId}/link-code:
+    post:
+      operationId: createPlayerLinkCode
+      summary: Get the player code that links a roster entry to a player's account
+      tags:
+      - Players
+      description: Returns the roster entry's 8-character player code, created on first request and the same afterwards. The desk hands it to a
+        player whose account email differs from the roster email; the player enters it in the app (POST /me/player-links).
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:checkin
+        resource: tournament:{tournamentId}
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 60
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerLinkCode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /players:
     get:
       operationId: searchPlayers
@@ -5523,11 +5654,11 @@ paths:
   /tournaments/{tournamentId}/registrations/{registrationId}/self-check-in:
     post:
       operationId: selfCheckIn
-      summary: 'Mobile: a signed-in player checks themselves in with the venue QR code'
+      summary: 'A signed-in player checks themselves in (web or app)'
       tags:
       - Check-in
       description: |-
-        The caller must be a player of the registration (the registrant or the partner, through the linked roster entry) and must hold a current venue code from the QR poster at the desk (POST /venue-check-in-codes). That proves the player is at the venue. Only approved registrations in categories with check-in open (`checkInOpen`). Only the caller's own player is marked present; a doubles partner checks in on their own phone or at the desk. Source recorded as `self`. Replaying the same check-in returns the same result.
+        The caller must be a player of the registration (the registrant or the partner, through the linked roster entry). While the tournament allows self check-in (`settings.allowSelfCheckIn`, default on) no venue code is needed (web and app); otherwise the caller must hold a current venue code from the QR poster at the desk (POST /venue-check-in-codes). A given venue code is always verified. Only approved registrations in categories with check-in open (`checkInOpen`). Only the caller's own player is marked present; a doubles partner checks in on their own phone or at the desk. Source recorded as `self`. Replaying the same check-in returns the same result.
       security:
       - cognitoJwt: []
       x-courtmastr-authz:
@@ -6861,11 +6992,12 @@ paths:
     put:
       operationId: replaceMatchScores
       summary: Enter game scores manually
+      description: Manual entry is for account scorekeepers and organizers; a shared-PIN volunteer scores rally by rally only (PD-7), so a volunteer
+        session is not accepted here.
       tags:
       - Match commands
       security:
       - cognitoJwt: []
-      - volunteerSession: []
       - partnerKey: []
       x-courtmastr-authz:
         anyOf:
@@ -6873,7 +7005,6 @@ paths:
         - org:admin
         - tournament:organizer
         - tournament:scorekeeper
-        - volunteer:scorekeeper
         - partner:manage
         resource: tournament:{tournamentId}
         audit: true
@@ -9024,13 +9155,13 @@ paths:
         - public
       x-courtmastr-cache:
         cdn: cloudfront
-        maxAgeSeconds: 60
+        maxAgeSeconds: 30
         staleWhileRevalidateSeconds: 300
         origin: s3-readmodel
         objectKey: public/t/{slug}/snapshot.json
         varyBy:
         - path
-        notes: Written only by the projector Lambda when an organizer publishes (SEC-11). No Lambda or DynamoDB call on read.
+        notes: Written only by the projector Lambda (SEC-11), rebuilt on every change of a public tournament (scores, results, courts, schedule publish, state) and on an organizer's "Update now". No Lambda or DynamoDB call on read.
       parameters:
       - $ref: '#/components/parameters/Slug'
       - $ref: '#/components/parameters/IfNoneMatch'
@@ -10687,7 +10818,27 @@ components:
           anyOf:
           - $ref: '#/components/schemas/Id'
           - type: 'null'
+        accessRole:
+          $ref: '#/components/schemas/UserAccessRole'
+        orgIds:
+          type: array
+          readOnly: true
+          description: Organizations the user is a member of, or volunteers in a tournament of. Listed by GET /users only.
+          items:
+            $ref: '#/components/schemas/Id'
       additionalProperties: false
+    UserAccessRole:
+      type: string
+      readOnly: true
+      enum:
+      - platform_admin
+      - club_admin
+      - organizer
+      - scorekeeper
+      - checkin
+      - player
+      description: The user's highest access from the server-owned memberships (platform admin group, org memberships, tournament
+        memberships). Informational only, it grants nothing. Listed by GET /users only.
     UserProfileCreate:
       type: object
       description: First-login profile creation. There is deliberately no `role` field (SEC-01); email comes from the verified Cognito token.
@@ -11122,6 +11273,15 @@ components:
         displayName:
           type: string
           readOnly: true
+        email:
+          type: string
+          readOnly: true
+          description: The member's account email. Returned to org admins and platform admins only.
+        isPlatformAdmin:
+          type: boolean
+          readOnly: true
+          description: True when the member is also a platform admin. The organization page lists such members apart from the club's own
+            staff. Absent when the identity directory cannot be read.
       additionalProperties: false
     OrgMemberAdd:
       type: object
@@ -11360,6 +11520,9 @@ components:
           type: boolean
         requireApproval:
           type: boolean
+        allowSelfCheckIn:
+          type: boolean
+          description: Signed-in players may check themselves in while their category's check-in is open. Absent means on.
         autoAssignEnabled:
           type: boolean
         autoStartEnabled:
@@ -11373,6 +11536,12 @@ components:
         autoAssignDueWindowMinutes:
           type: integer
           minimum: 0
+        autoAssignHeldMatchIds:
+          type: array
+          description: Matches the organizer put on hold; auto-assign (client and server) skips them until resumed.
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/Id'
         gamesPerMatch:
           type: integer
           enum:
@@ -11417,6 +11586,9 @@ components:
           type: boolean
         requireApproval:
           type: boolean
+        allowSelfCheckIn:
+          type: boolean
+          description: Signed-in players may check themselves in while their category's check-in is open. Absent means on.
         autoAssignEnabled:
           type: boolean
         autoStartEnabled:
@@ -11430,6 +11602,12 @@ components:
         autoAssignDueWindowMinutes:
           type: integer
           minimum: 0
+        autoAssignHeldMatchIds:
+          type: array
+          description: Matches the organizer put on hold; auto-assign (client and server) skips them until resumed.
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/Id'
         gamesPerMatch:
           type: integer
           enum:
@@ -11681,7 +11859,7 @@ components:
         unlock:
           type: boolean
           default: false
-          description: Allow a backwards transition (e.g. BRACKET_LOCKED -> BRACKET_GENERATED). Audited as tournament_state_unlock.
+          description: Allow a backwards transition (BRACKET_LOCKED -> BRACKET_GENERATED, audited as tournament_state_unlock; or COMPLETED -> LIVE to reopen a completed tournament, audited as tournament_reopen, after which the next completion recalculates player stats).
         reason:
           type: string
           maxLength: 500
@@ -11780,6 +11958,13 @@ components:
     TournamentVolunteerAccess:
       type: object
       properties:
+        joinCode:
+          type:
+          - string
+          - 'null'
+          pattern: ^[A-HJKMNP-Z2-9]{6}$
+          description: The 6-character tournament code volunteers type on the mobile PIN screen (shown as "SGP-4K7"). Null only if no code could
+            be claimed.
         checkin:
           $ref: '#/components/schemas/TournamentVolunteerAccessEntry'
         scorekeeper:
@@ -11826,6 +12011,7 @@ components:
       properties:
         tournamentId:
           $ref: '#/components/schemas/Id'
+          description: The tournament ID, its 6-character join code (any case, hyphen optional) or its slug. The session names the resolved ID.
         role:
           $ref: '#/components/schemas/VolunteerRole'
         pin:
@@ -13956,13 +14142,123 @@ components:
           type: string
           format: date-time
       additionalProperties: false
-    PlayerSelfCheckInRequest:
+    PlayerCode:
+      type: string
+      minLength: 8
+      maxLength: 12
+      pattern: ^[A-Za-z0-9 -]+$
+      description: 8-character player code (letters and digits without 0, O, 1, I, L), shown as "ABCD-EFGH". Case, spaces and hyphens are ignored.
+    PlayerCodeRedeemRequest:
       type: object
       required:
-      - venueCode
+      - code
+      properties:
+        code:
+          $ref: '#/components/schemas/PlayerCode'
+      additionalProperties: false
+    PlayerLinkCode:
+      type: object
+      required:
+      - tournamentId
+      - playerId
+      - code
+      - displayCode
+      properties:
+        tournamentId:
+          $ref: '#/components/schemas/Id'
+        playerId:
+          $ref: '#/components/schemas/Id'
+        code:
+          type: string
+          pattern: ^[A-HJKMNP-Z2-9]{8}$
+        displayCode:
+          type: string
+          description: The code with a hyphen in the middle ("ABCD-EFGH").
+      additionalProperties: false
+    PlayerLinkResult:
+      type: object
+      required:
+      - tournamentId
+      - playerId
+      - tournamentName
+      - playerName
+      properties:
+        tournamentId:
+          $ref: '#/components/schemas/Id'
+        playerId:
+          $ref: '#/components/schemas/Id'
+        tournamentName:
+          type: string
+        playerName:
+          type: string
+      additionalProperties: false
+    MyCheckIn:
+      type: object
+      required:
+      - tournament
+      - selfCheckInEnabled
+      - dateKey
+      - entries
+      properties:
+        tournament:
+          $ref: '#/components/schemas/MyMatchTournament'
+        selfCheckInEnabled:
+          type: boolean
+        dateKey:
+          $ref: '#/components/schemas/DateKey'
+        entries:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/MyCheckInEntry'
+      additionalProperties: false
+    MyCheckInEntry:
+      type: object
+      required:
+      - registrationId
+      - categoryId
+      - categoryName
+      - partnerName
+      - status
+      - checkInOpen
+      - checkedIn
+      - checkedInAt
+      - bibNumber
+      properties:
+        registrationId:
+          $ref: '#/components/schemas/Id'
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        categoryName:
+          type: string
+        partnerName:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/RegistrationStatus'
+        checkInOpen:
+          type: boolean
+        checkedIn:
+          type: boolean
+          description: The caller's own presence today (a doubles partner checks in separately).
+        checkedInAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        bibNumber:
+          type:
+          - integer
+          - 'null'
+      additionalProperties: false
+    PlayerSelfCheckInRequest:
+      type: object
       properties:
         venueCode:
           $ref: '#/components/schemas/AppLinkCode'
+          description: The venue QR code. Optional while the tournament allows self check-in (`allowSelfCheckIn`, default on); required when
+            the organizer turned it off.
         dateKey:
           $ref: '#/components/schemas/DateKey'
           description: Must be today in the tournament timezone when given (the app may send it to guard against a stale screen).
@@ -14275,7 +14571,17 @@ components:
           type: string
         score:
           type: string
-          description: Display string, e.g. '21-15, 19-21, 21-18'.
+          description: Display string, e.g. '21-15, 19-21, 21-18'; '21-18, 11-9 ret.' for a retirement and 'W/O' for a walkover.
+        outcome:
+          type:
+          - string
+          - 'null'
+          enum:
+          - walkover
+          - retired
+          - null
+          readOnly: true
+          description: How a match with status walkover ended (null for every other match and for a BYE).
         version:
           type: integer
           minimum: 1
@@ -14464,6 +14770,13 @@ components:
           - withdrawal
           - disqualification
           - other
+        outcome:
+          type: string
+          enum:
+          - walkover
+          - retired
+          description: 'Defaults to walkover. walkover: one side did not play (no score is recorded). retired: one side stopped during play; every finished game
+            and the game in play are kept (422 RETIREMENT_BEFORE_PLAY when no point was scored).'
         note:
           type: string
           maxLength: 500
@@ -15040,6 +15353,56 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Id'
+        ties:
+          type: array
+          description: Teams level on every tie-break (wins, games, points, head-to-head) across the qualifying cut, in every cut mode (complete pools only). A pool tie names its pool; a global cut can also report a tie across pools at the cut line, with poolId `cut`. The elimination stage cannot be generated until each is settled with a tieResolution (PD-3, R-03).
+          items:
+            $ref: '#/components/schemas/PoolQualifierTie'
+      additionalProperties: false
+    PoolQualifierTie:
+      type: object
+      required:
+      - poolId
+      - label
+      - places
+      - registrationIds
+      properties:
+        poolId:
+          $ref: '#/components/schemas/Id'
+        label:
+          type: string
+        places:
+          type: integer
+          minimum: 1
+          description: How many of the tied teams advance.
+        registrationIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    PoolTieResolution:
+      type: object
+      required:
+      - poolId
+      - advancingRegistrationIds
+      - method
+      properties:
+        poolId:
+          $ref: '#/components/schemas/Id'
+        advancingRegistrationIds:
+          type: array
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
+          description: The tied teams that advance, in the order they take the tied places.
+        method:
+          type: string
+          enum:
+          - organizer
+          - lots
+          description: Chosen by the organizer, or drawn by lot. Recorded in the audit trail.
       additionalProperties: false
     EliminationFromPoolRequest:
       type: object
@@ -15070,6 +15433,12 @@ components:
         allowIncompletePools:
           type: boolean
           default: false
+        tieResolutions:
+          type: array
+          maxItems: 64
+          description: How each unbreakable qualifier tie of the pool-cut preview is settled. Without them a tie answers 409 UNRESOLVED_POOL_TIE.
+          items:
+            $ref: '#/components/schemas/PoolTieResolution'
       additionalProperties: false
     ScheduleGenerationRequest:
       type: object
@@ -15144,6 +15513,14 @@ components:
               reason:
                 type: string
             additionalProperties: false
+        waitedForFeeders:
+          type: integer
+          minimum: 0
+          description: Planned matches that start later than a free court allowed because they wait for their feeder matches (a later knockout round after the round that feeds it, plus the rest time).
+        minRestTimeMinutes:
+          type: integer
+          minimum: 0
+          description: The rest time used between a feeder match's end and the match it feeds.
       additionalProperties: false
     SchedulePublishRequest:
       type: object
@@ -15640,6 +16017,12 @@ components:
           - string
           - 'null'
           format: date-time
+        registrationDeadline:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: When entries close, if the organizer set a deadline.
       additionalProperties: false
     PublicTournamentSummary:
       type: object
@@ -16575,6 +16958,7 @@ components:
       - court_release
       - tournament_state_change
       - tournament_state_unlock
+      - tournament_reopen
       - registration_approve
       - registration_reject
       - bracket_generate

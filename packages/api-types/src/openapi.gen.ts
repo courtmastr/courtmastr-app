@@ -139,6 +139,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/player-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link the caller's account to a roster entry with a player code
+         * @description The fallback when the organizer entered the player with a different email (PD-2). The code comes from the desk or the organizer (POST /tournaments/{tournamentId}/players/{playerId}/link-code). Links that one roster entry, so its matches show in the app. A player is never linked by name. 404 PLAYER_CODE_NOT_FOUND for an unknown code; 409 PLAYER_ALREADY_LINKED when another account holds the entry.
+         */
+        post: operations["redeemPlayerCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's entries in one tournament with their check-in state (web self check-in)
+         * @description Every non-withdrawn registration of a roster entry linked to the caller in this tournament, with the category, the partner name, whether check-in is open, and whether the caller is checked in today. `selfCheckInEnabled` mirrors the tournament setting `allowSelfCheckIn` (default on). An empty `entries` list means the caller has no entry here. Linking by verified email runs first.
+         */
+        get: operations["getMyCheckIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/devices/{deviceId}": {
         parameters: {
             query?: never;
@@ -1221,6 +1261,26 @@ export interface paths {
         patch: operations["updateTournamentPlayer"];
         trace?: never;
     };
+    "/tournaments/{tournamentId}/players/{playerId}/link-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the player code that links a roster entry to a player's account
+         * @description Returns the roster entry's 8-character player code, created on first request and the same afterwards. The desk hands it to a player whose account email differs from the roster email; the player enters it in the app (POST /me/player-links).
+         */
+        post: operations["createPlayerLinkCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/players": {
         parameters: {
             query?: never;
@@ -1645,8 +1705,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mobile: a signed-in player checks themselves in with the venue QR code
-         * @description The caller must be a player of the registration (the registrant or the partner, through the linked roster entry) and must hold a current venue code from the QR poster at the desk (POST /venue-check-in-codes). That proves the player is at the venue. Only approved registrations in categories with check-in open (`checkInOpen`). Only the caller's own player is marked present; a doubles partner checks in on their own phone or at the desk. Source recorded as `self`. Replaying the same check-in returns the same result.
+         * A signed-in player checks themselves in (web or app)
+         * @description The caller must be a player of the registration (the registrant or the partner, through the linked roster entry). While the tournament allows self check-in (`settings.allowSelfCheckIn`, default on) no venue code is needed (web and app); otherwise the caller must hold a current venue code from the QR poster at the desk (POST /venue-check-in-codes). A given venue code is always verified. Only approved registrations in categories with check-in open (`checkInOpen`). Only the caller's own player is marked present; a doubles partner checks in on their own phone or at the desk. Source recorded as `self`. Replaying the same check-in returns the same result.
          */
         post: operations["selfCheckIn"];
         delete?: never;
@@ -2013,7 +2073,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Enter game scores manually */
+        /**
+         * Enter game scores manually
+         * @description Manual entry is for account scorekeepers and organizers; a shared-PIN volunteer scores rally by rally only (PD-7), so a volunteer session is not accepted here.
+         */
         put: operations["replaceMatchScores"];
         post?: never;
         delete?: never;
@@ -3192,7 +3255,15 @@ export interface components {
             /** Format: date-time */
             readonly updatedAt: string;
             activeOrgId?: components["schemas"]["Id"] | null;
+            accessRole?: components["schemas"]["UserAccessRole"];
+            /** @description Organizations the user is a member of, or volunteers in a tournament of. Listed by GET /users only. */
+            readonly orgIds?: components["schemas"]["Id"][];
         };
+        /**
+         * @description The user's highest access from the server-owned memberships (platform admin group, org memberships, tournament memberships). Informational only, it grants nothing. Listed by GET /users only.
+         * @enum {string}
+         */
+        UserAccessRole: "platform_admin" | "club_admin" | "organizer" | "scorekeeper" | "checkin" | "player";
         /** @description First-login profile creation. There is deliberately no `role` field (SEC-01); email comes from the verified Cognito token. */
         UserProfileCreate: {
             displayName: string;
@@ -3346,6 +3417,10 @@ export interface components {
             /** Format: date-time */
             readonly joinedAt: string;
             readonly displayName?: string;
+            /** @description The member's account email. Returned to org admins and platform admins only. */
+            readonly email?: string;
+            /** @description True when the member is also a platform admin. The organization page lists such members apart from the club's own staff. Absent when the identity directory cannot be read. */
+            readonly isPlatformAdmin?: boolean;
         };
         OrgMemberAdd: {
             /**
@@ -3437,11 +3512,15 @@ export interface components {
             bufferMinutes?: number;
             allowSelfRegistration: boolean;
             requireApproval: boolean;
+            /** @description Signed-in players may check themselves in while their category's check-in is open. Absent means on. */
+            allowSelfCheckIn?: boolean;
             autoAssignEnabled?: boolean;
             autoStartEnabled?: boolean;
             autoReadyLeadMinutes?: number;
             emergencyScheduleBufferMinutes?: number;
             autoAssignDueWindowMinutes?: number;
+            /** @description Matches the organizer put on hold; auto-assign (client and server) skips them until resumed. */
+            autoAssignHeldMatchIds?: components["schemas"]["Id"][];
             /** @enum {integer} */
             gamesPerMatch: 1 | 3 | 5;
             pointsToWin: number;
@@ -3457,11 +3536,15 @@ export interface components {
             bufferMinutes?: number;
             allowSelfRegistration?: boolean;
             requireApproval?: boolean;
+            /** @description Signed-in players may check themselves in while their category's check-in is open. Absent means on. */
+            allowSelfCheckIn?: boolean;
             autoAssignEnabled?: boolean;
             autoStartEnabled?: boolean;
             autoReadyLeadMinutes?: number;
             emergencyScheduleBufferMinutes?: number;
             autoAssignDueWindowMinutes?: number;
+            /** @description Matches the organizer put on hold; auto-assign (client and server) skips them until resumed. */
+            autoAssignHeldMatchIds?: components["schemas"]["Id"][];
             /** @enum {integer} */
             gamesPerMatch?: 1 | 3 | 5;
             pointsToWin?: number;
@@ -3554,7 +3637,7 @@ export interface components {
             /** @description Legacy coarse status; derived from `to` when omitted. */
             status?: components["schemas"]["TournamentStatus"];
             /**
-             * @description Allow a backwards transition (e.g. BRACKET_LOCKED -> BRACKET_GENERATED). Audited as tournament_state_unlock.
+             * @description Allow a backwards transition (BRACKET_LOCKED -> BRACKET_GENERATED, audited as tournament_state_unlock; or COMPLETED -> LIVE to reopen a completed tournament, audited as tournament_reopen, after which the next completion recalculates player stats).
              * @default false
              */
             unlock: boolean;
@@ -3602,6 +3685,8 @@ export interface components {
             readonly lockedUntil?: string | null;
         };
         TournamentVolunteerAccess: {
+            /** @description The 6-character tournament code volunteers type on the mobile PIN screen (shown as "SGP-4K7"). Null only if no code could be claimed. */
+            joinCode?: string | null;
             checkin?: components["schemas"]["TournamentVolunteerAccessEntry"];
             scorekeeper?: components["schemas"]["TournamentVolunteerAccessEntry"];
         };
@@ -3620,6 +3705,7 @@ export interface components {
             pin?: string;
         };
         VolunteerSessionRequest: {
+            /** @description The tournament ID, its 6-character join code (any case, hyphen optional) or its slug. The session names the resolved ID. */
             tournamentId: components["schemas"]["Id"];
             role: components["schemas"]["VolunteerRole"];
             pin: string;
@@ -4392,8 +4478,46 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        /** @description 8-character player code (letters and digits without 0, O, 1, I, L), shown as "ABCD-EFGH". Case, spaces and hyphens are ignored. */
+        PlayerCode: string;
+        PlayerCodeRedeemRequest: {
+            code: components["schemas"]["PlayerCode"];
+        };
+        PlayerLinkCode: {
+            tournamentId: components["schemas"]["Id"];
+            playerId: components["schemas"]["Id"];
+            code: string;
+            /** @description The code with a hyphen in the middle ("ABCD-EFGH"). */
+            displayCode: string;
+        };
+        PlayerLinkResult: {
+            tournamentId: components["schemas"]["Id"];
+            playerId: components["schemas"]["Id"];
+            tournamentName: string;
+            playerName: string;
+        };
+        MyCheckIn: {
+            tournament: components["schemas"]["MyMatchTournament"];
+            selfCheckInEnabled: boolean;
+            dateKey: components["schemas"]["DateKey"];
+            entries: components["schemas"]["MyCheckInEntry"][];
+        };
+        MyCheckInEntry: {
+            registrationId: components["schemas"]["Id"];
+            categoryId: components["schemas"]["Id"];
+            categoryName: string;
+            partnerName: string | null;
+            status: components["schemas"]["RegistrationStatus"];
+            checkInOpen: boolean;
+            /** @description The caller's own presence today (a doubles partner checks in separately). */
+            checkedIn: boolean;
+            /** Format: date-time */
+            checkedInAt: string | null;
+            bibNumber: number | null;
+        };
         PlayerSelfCheckInRequest: {
-            venueCode: components["schemas"]["AppLinkCode"];
+            /** @description The venue QR code. Optional while the tournament allows self check-in (`allowSelfCheckIn`, default on); required when the organizer turned it off. */
+            venueCode?: components["schemas"]["AppLinkCode"];
             /** @description Must be today in the tournament timezone when given (the app may send it to guard against a stale screen). */
             dateKey?: components["schemas"]["DateKey"];
         };
@@ -4490,8 +4614,13 @@ export interface components {
             corrected?: boolean;
             correctionCount?: number;
             categoryName?: string;
-            /** @description Display string, e.g. '21-15, 19-21, 21-18'. */
+            /** @description Display string, e.g. '21-15, 19-21, 21-18'; '21-18, 11-9 ret.' for a retirement and 'W/O' for a walkover. */
             score?: string;
+            /**
+             * @description How a match with status walkover ended (null for every other match and for a BYE).
+             * @enum {string|null}
+             */
+            readonly outcome?: "walkover" | "retired" | null;
             /** @description Optimistic-concurrency version; also sent as the ETag header ("<version>"). */
             readonly version: number;
             /** @description Sequence number of the last applied scoring event. The next scorePoint must send seq = lastSeq + 1. */
@@ -4573,6 +4702,11 @@ export interface components {
             winnerId: components["schemas"]["Id"];
             /** @enum {string} */
             reason: "no_show" | "injury" | "withdrawal" | "disqualification" | "other";
+            /**
+             * @description Defaults to walkover. walkover: one side did not play (no score is recorded). retired: one side stopped during play; every finished game and the game in play are kept (422 RETIREMENT_BEFORE_PLAY when no point was scored).
+             * @enum {string}
+             */
+            outcome?: "walkover" | "retired";
             note?: string;
         };
         /** @description Correction reverses only this match's own advancement (scoped by levelId), writes the audit entry in the same transaction and refreshes downstream matches (COR-01, COR-08). */
@@ -4788,6 +4922,25 @@ export interface components {
                 standings: components["schemas"]["PoolStandingRow"][];
             }[];
             qualifiedRegistrationIds: components["schemas"]["Id"][];
+            /** @description Teams level on every tie-break (wins, games, points, head-to-head) across the qualifying cut, in every cut mode (complete pools only). A pool tie names its pool; a global cut can also report a tie across pools at the cut line, with poolId `cut`. The elimination stage cannot be generated until each is settled with a tieResolution (PD-3, R-03). */
+            ties?: components["schemas"]["PoolQualifierTie"][];
+        };
+        PoolQualifierTie: {
+            poolId: components["schemas"]["Id"];
+            label: string;
+            /** @description How many of the tied teams advance. */
+            places: number;
+            registrationIds: components["schemas"]["Id"][];
+        };
+        PoolTieResolution: {
+            poolId: components["schemas"]["Id"];
+            /** @description The tied teams that advance, in the order they take the tied places. */
+            advancingRegistrationIds: components["schemas"]["Id"][];
+            /**
+             * @description Chosen by the organizer, or drawn by lot. Recorded in the audit trail.
+             * @enum {string}
+             */
+            method: "organizer" | "lots";
         };
         EliminationFromPoolRequest: {
             qualifierCutMode: components["schemas"]["QualifierCutMode"];
@@ -4799,6 +4952,8 @@ export interface components {
             excludeRegistrationIds?: components["schemas"]["Id"][];
             /** @default false */
             allowIncompletePools: boolean;
+            /** @description How each unbreakable qualifier tie of the pool-cut preview is settled. Without them a tie answers 409 UNRESOLVED_POOL_TIE. */
+            tieResolutions?: components["schemas"]["PoolTieResolution"][];
         };
         /** @description Scheduling runs server-side and writes draft times only (ARCH-05). */
         ScheduleGenerationRequest: {
@@ -4822,6 +4977,10 @@ export interface components {
                 matchId: components["schemas"]["Id"];
                 reason: string;
             }[];
+            /** @description Planned matches that start later than a free court allowed because they wait for their feeder matches (a later knockout round after the round that feeds it, plus the rest time). */
+            waitedForFeeders?: number;
+            /** @description The rest time used between a feeder match's end and the match it feeds. */
+            minRestTimeMinutes?: number;
         };
         SchedulePublishRequest: {
             categoryIds?: components["schemas"]["Id"][];
@@ -5003,6 +5162,11 @@ export interface components {
             }[];
             /** Format: date-time */
             lastPublishedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When entries close, if the organizer set a deadline.
+             */
+            registrationDeadline?: string | null;
         };
         PublicTournamentSummary: {
             id: components["schemas"]["Id"];
@@ -5350,7 +5514,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.generated";
+        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "tournament_reopen" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.generated";
         /** @enum {string} */
         AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access" | "category" | "level" | "level_assignment" | "player" | "merge_request" | "org" | "partner_credential" | "review" | "snapshot" | "schedule";
         /** @description Written only by the server as a side effect of commands; there is no client write path. */
@@ -6157,6 +6321,65 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    redeemPlayerCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerCodeRedeemRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerLinkResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getMyCheckIn: {
+        parameters: {
+            query: {
+                tournamentId: components["schemas"]["Id"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCheckIn"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
@@ -8859,6 +9082,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Player"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createPlayerLinkCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                playerId: components["parameters"]["PlayerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerLinkCode"];
                 };
             };
             400: components["responses"]["BadRequest"];

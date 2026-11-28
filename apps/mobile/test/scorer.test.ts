@@ -168,4 +168,18 @@ describe('scorer store', () => {
     expect(scorer.pending).toBe(1);
     expect(scorer.chip.tone).toBe('auth');
   });
+
+  it('#280: shows who serves from which court once the server is chosen', async () => {
+    const { scorer } = await loadStores();
+    await scorer.open('t1', 'm1');
+    expect(scorer.serve).toBeNull();
+    scorer.setServer('participant1');
+    expect(scorer.serve).toMatchObject({ servingSide: 'participant1', court: 'right' });
+    await scorer.tap('participant1');
+    await flush();
+    expect(scorer.serve).toMatchObject({ servingSide: 'participant1', court: 'left' });
+    await scorer.tap('participant2');
+    await flush();
+    expect(scorer.serve).toMatchObject({ servingSide: 'participant2', court: 'left' });
+  });
 });

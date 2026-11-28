@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useDisplay } from 'vuetify';
 import type { Court, Match } from '@/types';
 import CourtCard from './CourtCard.vue';
 
@@ -9,9 +10,15 @@ interface Props {
   matchDurations?: Map<string, number>; // matchId -> duration in minutes
   getCategoryName: (id: string) => string;
   readOnly?: boolean; // Pass-through to CourtCard: hides action buttons
+  /** Below 600px free courts become one compact row each inside a single card (default true). */
+  compactFreeOnPhone?: boolean;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  compactFreeOnPhone: true,
+});
+
+const { xs } = useDisplay();
 
 const emit = defineEmits<{
   assign: [courtId: string];
@@ -35,6 +42,20 @@ const sortedCourts = computed(() => {
 // Filter out maintenance courts for display (optional - can be toggled)
 const displayCourts = computed(() => sortedCourts.value);
 
+function isFreeCourt(court: Court): boolean {
+  return (court.status === 'available' || !court.status) && !getMatchForCourt(court.id);
+}
+
+const compactPhoneLayout = computed(() => xs.value && props.compactFreeOnPhone && !props.readOnly);
+
+/** On a phone only courts with a match (or blocked) use the full card. */
+const cardCourts = computed(() =>
+  compactPhoneLayout.value ? displayCourts.value.filter((court) => !isFreeCourt(court)) : displayCourts.value
+);
+const freeCourtRows = computed(() =>
+  compactPhoneLayout.value ? displayCourts.value.filter(isFreeCourt) : []
+);
+
 const gridColumns = computed(() => {
   const count = displayCourts.value.length;
   if (count <= 2) return 1;
@@ -51,7 +72,7 @@ const gridColumns = computed(() => {
       :style="{ gridTemplateColumns: `repeat(${gridColumns}, 1fr)` }"
     >
       <court-card
-        v-for="court in displayCourts"
+        v-for="court in cardCourts"
         :key="court.id"
         :court="court"
         :match="getMatchForCourt(court.id)"
@@ -63,6 +84,39 @@ const gridColumns = computed(() => {
         @release="emit('release', $event)"
       />
     </div>
+
+    <!-- Phone: content placed between busy courts and the free-court list (Match Control puts the Ready Queue here) -->
+    <slot
+      v-if="compactPhoneLayout"
+      name="before-free"
+    />
+
+    <v-card
+      v-if="freeCourtRows.length > 0"
+      variant="outlined"
+      class="court-grid__free mx-3 mb-3"
+    >
+      <template
+        v-for="(court, index) in freeCourtRows"
+        :key="court.id"
+      >
+        <div class="court-grid__free-row">
+          <span class="text-body-2 font-weight-bold">{{ court.name }}</span>
+          <span class="text-body-2 text-medium-emphasis ml-1">· Free</span>
+          <v-spacer />
+          <v-btn
+            variant="outlined"
+            color="success"
+            min-height="44"
+            prepend-icon="mdi-plus"
+            @click="emit('assign', court.id)"
+          >
+            Assign
+          </v-btn>
+        </div>
+        <v-divider v-if="index < freeCourtRows.length - 1" />
+      </template>
+    </v-card>
     
     <!-- Empty State -->
     <div
@@ -96,6 +150,13 @@ const gridColumns = computed(() => {
   display: grid;
   gap: 12px;
   padding: 12px;
+}
+
+.court-grid__free-row {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 2px 12px;
 }
 
 .court-grid__empty {

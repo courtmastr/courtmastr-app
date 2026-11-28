@@ -15,7 +15,7 @@ import { operationDimensions, requestMetrics } from './metrics';
 import { ApiError, errors, internalErrorResponse, isApiError, problemResponse } from './http/problem';
 import type { ApiGatewayProxyEventV2, ApiGatewayProxyResultV2, ApiResponse } from './http/types';
 import { authenticate } from './middleware/authenticate';
-import { AuthzContext, authorize, resolveResource } from './middleware/authorize';
+import { AuthzContext, authorize, partnerMayReach, resolveResource } from './middleware/authorize';
 import { parseIfMatch } from './middleware/conditional';
 import { beginIdempotency } from './middleware/idempotency';
 import { effectiveRateLimit, enforcePartnerQuota, enforceRateLimit } from './middleware/rate-limit';
@@ -64,8 +64,9 @@ export const createApp = (deps: AppDeps, routes: RouteLoaders): App => {
     const { operationId, operation, request } = ctx;
     // 1. principal (401 before anything reads the table)
     ctx.principal = await authenticate(operation, request, deps, ctx.logger);
-    // 2. path IDs, 3. query/headers/body
+    // 2. path IDs, 3. query/headers/body (a partner key whose scope cannot reach the route is refused first)
     await validatePath(operationId, request);
+    if (ctx.principal.kind === 'partner' && !partnerMayReach(operation, ctx.principal, request.routeKey)) throw errors.forbidden();
     await validateRequest(operationId, request);
     // 4. resource, 5. authz (default deny)
     ctx.authz = new AuthzContext(ctx.principal, resolveResource(operation.authz.resource, request), deps, request, operation.authz.resource);

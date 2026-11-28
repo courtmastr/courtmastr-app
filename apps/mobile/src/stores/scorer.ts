@@ -19,6 +19,7 @@ import {
 import { useSessionStore } from './session';
 import { api, ApiError, call, getAccessToken, ifMatch, isApiError, newIdempotencyKey, type Schema } from '../services/api';
 import { wsUrl } from '../services/config';
+import { nextGameAnchor, reconcileRallies, serveState, type EarlyEndOutcome, type ServeAnchor, type ServeState } from '@courtmastr/domain';
 import { buildPadView, checkTap, reachedDecidingInterval, type PadView, type Side } from '../logic/scorePad';
 import { syncChip, type SyncChip } from '../logic/syncState';
 import { buzz, tick } from '../native/device';
@@ -56,6 +57,8 @@ export const useScorerStore = defineStore('scorer', () => {
   const swapped = ref<Record<string, boolean>>({});
   /** Sides scored on this device, newest last, for one-tap undo. */
   const history = ref<Record<string, Side[]>>({});
+  /** Where serving is known from, per match: the game and its anchor (first server, or a server chosen mid-game). */
+  const serveAnchors = ref<Record<string, { gameNumber: number; anchor: ServeAnchor }>>({});
   const queueVersion = ref(0);
   const authPaused = ref(false);
   const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -248,6 +251,28 @@ export const useScorerStore = defineStore('scorer', () => {
 
   const view = computed<PadView | null>(() => (displayMatch.value ? buildPadView(displayMatch.value, swapped.value[displayMatch.value.id] ?? false) : null));
 
+  /** Who serves from which court (#280), from the anchor and this phone's rallies; null when not known. */
+  const serve = computed<ServeState | null>(() => {
+    const match = displayMatch.value;
+    if (!match || match.status !== 'in_progress') return null;
+    const game = match.scores.find((g) => !g.isComplete);
+    const entry = serveAnchors.value[match.id];
+    if (!game || !entry || entry.gameNumber !== game.gameNumber) return null;
+    const rallies = reconcileRallies(entry.anchor, history.value[match.id] ?? [], game.score1, game.score2);
+    return rallies ? serveState(entry.anchor, rallies) : null;
+  });
+
+  /** Records who serves now (before the first serve, or when this phone joined mid-game). */
+  const setServer = (server: Side, serverPlayer: 0 | 1 = 0): void => {
+    const match = displayMatch.value;
+    if (!match) return;
+    const game = match.scores.find((g) => !g.isComplete);
+    const score1 = game?.score1 ?? 0;
+    const score2 = game?.score2 ?? 0;
+    serveAnchors.value = { ...serveAnchors.value, [match.id]: { gameNumber: game?.gameNumber ?? 1, anchor: { score1, score2, server, serverPlayer } } };
+    history.value = { ...history.value, [match.id]: [] };
+  };
+
   const pending = computed(() => {
     void queueVersion.value;
     return activeMatchId.value ? outbox.pendingCount(activeMatchId.value) : 0;
@@ -327,7 +352,7 @@ export const useScorerStore = defineStore('scorer', () => {
     }
   };
 
-  const start = async (): Promise<void> => {
+  const start = async (firstServer?: { side: Side; player: 0 | 1 }): Promise<void> => {
     const tournamentId = activeTournamentId.value;
     const matchId = activeMatchId.value;
     if (!tournamentId || !matchId) return;
@@ -341,6 +366,7 @@ export const useScorerStore = defineStore('scorer', () => {
       ),
     );
     putServer(match);
+    if (firstServer) setServer(firstServer.side, firstServer.player);
   };
 
   /** Closes the current game (the server re-validates it). Returns whether that also completed the match. */
@@ -349,6 +375,8 @@ export const useScorerStore = defineStore('scorer', () => {
     const matchId = activeMatchId.value;
     const game = displayMatch.value?.scores.find((g) => !g.isComplete);
     if (!tournamentId || !matchId || !game) return { matchCompleted: false };
+    const finalServe = serve.value;
+    const gameWinner: Side = game.score1 > game.score2 ? 'participant1' : 'participant2';
     const result = await versioned((version, h) =>
       call(
         api.POST('/tournaments/{tournamentId}/matches/{matchId}/games/complete', {
@@ -360,10 +388,15 @@ export const useScorerStore = defineStore('scorer', () => {
     );
     putServer(result.match);
     history.value = { ...history.value, [matchId]: [] };
+    // The game winner serves first in the next game, from the right court.
+    if (finalServe && !result.matchCompleted) {
+      serveAnchors.value = { ...serveAnchors.value, [matchId]: { gameNumber: game.gameNumber + 1, anchor: nextGameAnchor(finalServe, gameWinner) } };
+    }
     return { matchCompleted: result.matchCompleted };
   };
 
-  const walkover = async (winner: Side, reason: WalkoverReason): Promise<void> => {
+  /** Ends the match early (#281): a walkover before play, a retirement (scores kept) once a point was scored. */
+  const walkover = async (winner: Side, reason: WalkoverReason, outcome: EarlyEndOutcome = 'walkover'): Promise<void> => {
     const tournamentId = activeTournamentId.value;
     const matchId = activeMatchId.value;
     const match = displayMatch.value;
@@ -374,7 +407,7 @@ export const useScorerStore = defineStore('scorer', () => {
         api.POST('/tournaments/{tournamentId}/matches/{matchId}/walkover', {
           params: { path: { tournamentId, matchId }, header: { 'If-Match': ifMatch(version), 'Idempotency-Key': newIdempotencyKey() } },
           headers: h,
-          body: { winnerId, reason },
+          body: { winnerId, reason, outcome },
         }),
       ),
     );
@@ -405,6 +438,8 @@ export const useScorerStore = defineStore('scorer', () => {
     pending,
     chip,
     canUndo,
+    serve,
+    setServer,
     loadCourts,
     loadMatch,
     matchForCourt,

@@ -60,21 +60,27 @@ test('anonymous spectator: public pages, and no PII in any network response', as
     await page.goto(`/t/${slug}`);
     await expect(page.getByText(`Spectator Journey ${family}`).first()).toBeVisible({ timeout: 30_000 });
 
+    // The legacy spectator links open the matching tab of the one public page, /t/<slug> (round 2, #277–#304).
+    const sections = page.getByRole('navigation', { name: 'Tournament sections' });
     await page.goto(`/tournaments/${t.tournamentId}/schedule`);
-    await expect(page.getByText('Live Tournament Schedule')).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`/t/${slug}(\\?(?!.*\\btab=)[^#]*)?$`), { timeout: 30_000 });
+    await expect(sections.getByRole('button', { name: 'Schedule' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('Sasha').first()).toBeVisible({ timeout: 30_000 });
 
     await page.goto(`/tournaments/${t.tournamentId}/bracket`);
-    await expect(page.getByText('Live Tournament Bracket')).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`/t/${slug}\\?(.*&)?tab=bracket(&|$)`), { timeout: 30_000 });
+    await expect(sections.getByRole('button', { name: 'Bracket' })).toHaveAttribute('aria-current', 'page');
 
     await page.goto(`/tournaments/${t.tournamentId}/player`);
     await page.getByRole('textbox', { name: 'Search your name' }).fill('Uma');
     await expect(page.getByText('Your Schedule')).toBeVisible({ timeout: 30_000 });
 
     await page.goto(`/tournaments/${t.tournamentId}/score`);
+    await expect(page).toHaveURL(new RegExp(`/t/${slug}(\\?(?!.*\\btab=)[^#]*)?$`), { timeout: 30_000 });
     // The live match is listed on its court, marked live.
-    const liveCard = page.locator('.public-scoring__surface-card', { hasText: 'LIVE' });
+    const liveCard = page.locator('.match-card--live');
     await expect(liveCard).toHaveCount(1, { timeout: 30_000 });
+    await expect(liveCard).toContainText('LIVE');
     await expect(liveCard).toContainText('Court 1');
 
     await Promise.all(pending);

@@ -9,6 +9,7 @@ const mockDeps = vi.hoisted(() => ({
   showToast: vi.fn(),
   push: vi.fn(),
   back: vi.fn(),
+  refreshMe: vi.fn(),
 }));
 
 vi.mock('@/stores/tournaments', () => ({
@@ -22,6 +23,7 @@ vi.mock('@/stores/tournaments', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     currentUser: { id: 'user-1', role: 'admin' },
+    refreshMe: mockDeps.refreshMe,
   }),
 }));
 
@@ -94,6 +96,7 @@ describe('TournamentCreateView', () => {
     mockDeps.showToast.mockReset();
     mockDeps.push.mockReset().mockResolvedValue(undefined);
     mockDeps.back.mockReset();
+    mockDeps.refreshMe.mockReset().mockResolvedValue(undefined);
   });
 
   it('parses startDate as local midnight and endDate as local end-of-day', async () => {
@@ -186,8 +189,12 @@ describe('TournamentCreateView', () => {
     expect(mockDeps.addCourt).toHaveBeenCalledTimes(2);
     expect(mockDeps.showToast).toHaveBeenCalledWith(
       'success',
-      'Tournament created successfully!'
+      'Tournament created.'
     );
+    expect(mockDeps.showToast).toHaveBeenCalledTimes(1);
+    // Memberships are re-read before navigating so the guard lets the creator in (T-11).
+    expect(mockDeps.refreshMe).toHaveBeenCalledTimes(1);
+    expect(mockDeps.refreshMe.mock.invocationCallOrder[0]).toBeLessThan(mockDeps.push.mock.invocationCallOrder[0]);
     expect(mockDeps.push).toHaveBeenCalledWith('/tournaments/tournament-1');
   });
 

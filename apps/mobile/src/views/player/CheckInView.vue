@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Self check-in, allowed inside the organizer's check-in window with the venue QR code (owner decision
-// 2026-11-27). The venue code proves the player is at the venue; the server checks in the caller's linked player(s).
+// Self check-in inside the organizer's check-in window (PD-4): allowed without the venue QR while the tournament's
+// "Self check-in" setting is on (default); with it off the venue QR is needed. The server checks in only the caller's
+// own linked player; a doubles partner checks in separately.
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonInput, IonItem, IonPage, IonSpinner, IonTitle, IonToolbar } from '@ionic/vue';
@@ -61,16 +62,18 @@ const checkInError = (err: ApiError): string => {
       return 'That venue code is for a different day.';
     case 'NOT_YOUR_REGISTRATION':
       return 'This registration is not linked to your account.';
+    case 'VENUE_CODE_REQUIRED':
+      return 'This tournament needs the venue QR. Scan it at the desk or entrance.';
     default:
       return err.userMessage;
   }
 };
 
 const checkIn = async (): Promise<void> => {
-  if (!match.value || !venueCode.value) return;
+  if (!match.value) return;
   busy.value = true;
   try {
-    await player.checkIn(match.value, venueCode.value);
+    await player.checkIn(match.value, venueCode.value || undefined);
     void buzz('success');
     await toast('You are checked in.', 'success');
     await router.replace(`/tabs/matches/${match.value.tournamentId}/${match.value.matchId}`);
@@ -122,14 +125,30 @@ const checkIn = async (): Promise<void> => {
             v-if="!venueCode"
             class="cm-card cm-stack"
           >
-            <strong>Scan the venue code</strong>
+            <strong>At the venue?</strong>
             <p class="cm-muted">
-              The QR code is at the desk and the entrance. It shows you are here.
+              This checks in you only. Your partner checks in separately.
+            </p>
+            <ion-button
+              expand="block"
+              size="large"
+              color="dark"
+              :disabled="busy"
+              @click="checkIn"
+            >
+              <ion-spinner
+                v-if="busy"
+                name="dots"
+              />
+              <span v-else>I am here</span>
+            </ion-button>
+            <p class="cm-muted">
+              If the tournament asks for it, scan the QR code at the desk or the entrance.
             </p>
             <ion-button
               v-if="canScan()"
               expand="block"
-              size="large"
+              fill="outline"
               @click="scan"
             >
               Scan venue QR

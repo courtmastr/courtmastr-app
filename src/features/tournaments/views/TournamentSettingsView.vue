@@ -48,7 +48,7 @@ const tournamentId = computed(() => route.params.tournamentId as string);
 const isAdmin = computed(() => authStore.isAdmin);
 const showUnlockDialog = ref(false);
 
-const { advanceState, getNextState, transitionTo } = useTournamentStateAdvance(tournamentId);
+const { advanceState, getNextState, transitionTo, transitioning } = useTournamentStateAdvance(tournamentId);
 
 const tournament = computed(() => tournamentStore.currentTournament);
 const categories = computed(() => tournamentStore.categories);
@@ -1027,6 +1027,12 @@ const getVolunteerAccessUrl = (role: VolunteerRole): string => {
   return `${origin}/tournaments/${tournamentId.value}/${suffix}`;
 };
 
+/** "SGP4K7" -> "SGP-4K7" (the API returns the code without the hyphen). */
+const tournamentJoinCode = computed<string | null>(() => {
+  const code = tournament.value?.volunteerAccess?.joinCode;
+  return code ? `${code.slice(0, 3)}-${code.slice(3)}` : null;
+});
+
 async function copyVolunteerAccessValue(value: string, successMessage: string): Promise<void> {
   try {
     if (!navigator.clipboard) {
@@ -1166,6 +1172,8 @@ async function confirmDelete() {
           :state="tournament.state || 'DRAFT'"
           :next-state="getNextState(tournament.state || 'DRAFT')"
           :is-admin="isAdmin"
+          :tournament-id="tournamentId"
+          :transition-loading="transitioning"
           @advance="advanceState"
           @unlock="showUnlockDialog = true"
           @revert="transitionTo('LIVE')"
@@ -1894,6 +1902,31 @@ async function confirmDelete() {
               Create restricted PIN access for front-desk check-in and scorekeeper stations. These links open volunteer mode without the full staff navigation.
             </v-alert>
 
+            <div
+              v-if="tournamentJoinCode"
+              class="d-flex flex-wrap align-center ga-3 mb-4"
+              data-testid="tournament-join-code"
+            >
+              <div>
+                <div class="text-caption text-medium-emphasis">
+                  Tournament code
+                </div>
+                <div class="volunteer-join-code">
+                  {{ tournamentJoinCode }}
+                </div>
+                <div class="text-caption text-medium-emphasis">
+                  Volunteers type this code and the scorer PIN in the CourtMastr app.
+                </div>
+              </div>
+              <v-btn
+                variant="tonal"
+                prepend-icon="mdi-content-copy"
+                @click="copyVolunteerAccessValue(tournamentJoinCode, 'Tournament code copied')"
+              >
+                Copy code
+              </v-btn>
+            </div>
+
             <v-row>
               <v-col
                 v-for="role in volunteerRoles"
@@ -2161,3 +2194,12 @@ async function confirmDelete() {
     </v-dialog>
   </v-container>
 </template>
+
+<style scoped>
+.volunteer-join-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+</style>

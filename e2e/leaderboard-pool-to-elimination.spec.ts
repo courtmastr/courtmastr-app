@@ -11,10 +11,12 @@ test.describe('Leaderboard UI - pool to elimination category', () => {
 
     await page.goto(`/tournaments/${tournamentId}/categories/${categoryId}/leaderboard`);
 
-    await expect(page.getByRole('heading', { name: /category leaderboard/i })).toBeVisible({ timeout: 15000 });
+    // Round 2 (#295): one "Leaderboard" title on both the tournament and the category page.
+    await expect(page.getByRole('heading', { level: 1, name: 'Leaderboard', exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('.v-skeleton-loader')).not.toBeVisible({ timeout: 15000 });
 
-    const matchesPlayedCard = page.locator('.v-card').filter({ hasText: 'Matches Played' }).first();
+    // The summary is one row of figures; read the Matches Played figure itself.
+    const matchesPlayedCard = page.locator('.leaderboard-summary__figure').filter({ hasText: 'Matches Played' });
     const poolScopeButton = page.getByRole('button', { name: 'Pool', exact: true });
     if ((await poolScopeButton.count()) > 0) {
       await poolScopeButton.click();

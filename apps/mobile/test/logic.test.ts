@@ -1,10 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { buildPadView, checkTap, reachedDecidingInterval, scoreLine, type PadMatch } from '../src/logic/scorePad';
+import { buildPadView, checkTap, courtLabel, partnersOf, reachedDecidingInterval, resultLine, scoreLine, type PadMatch } from '../src/logic/scorePad';
 import { syncChip } from '../src/logic/syncState';
-import { formatWait } from '../src/logic/wait';
+import { formatWait, matchWait } from '../src/logic/wait';
 import { parseScannedCode } from '../src/logic/appLink';
 import { groupByDay, nextMatch } from '../src/logic/myMatches';
 import { routeForPush } from '../src/logic/alerts';
+import { formatPlayerCode, formatTournamentCode, greetingName, isCompletePlayerCode, pinFormProblem } from '../src/logic/codes';
+
+describe('typed codes and greeting', () => {
+  it('formats the tournament join code and leaves slugs and IDs alone', () => {
+    expect(formatTournamentCode('sgp4k7')).toBe('SGP-4K7');
+    expect(formatTournamentCode(' SGP-4K7 ')).toBe('SGP-4K7');
+    expect(formatTournamentCode('summit-grand-prix')).toBe('summit-grand-prix');
+    expect(formatTournamentCode('01M8H91EN0F2KWY9ZN1B4TQBYQ')).toBe('01M8H91EN0F2KWY9ZN1B4TQBYQ');
+  });
+
+  it('formats player codes and says which PIN field is wrong', () => {
+    expect(formatPlayerCode('abcd2345')).toBe('ABCD-2345');
+    expect(formatPlayerCode('ab0')).toBe('AB');
+    expect(isCompletePlayerCode('ABCD-2345')).toBe(true);
+    expect(isCompletePlayerCode('ABCD-234')).toBe(false);
+    expect(pinFormProblem('', '', true)).toBe('both');
+    expect(pinFormProblem('', '123456', true)).toBe('code');
+    expect(pinFormProblem('SGP-4K7', '', true)).toBe('pin');
+    expect(pinFormProblem('SGP-4K7', '12', true)).toBe('pinFormat');
+    expect(pinFormProblem('', '123456', false)).toBeNull();
+  });
+
+  it('greets by first name, never by a piece of the email', () => {
+    expect(greetingName('Liam Novak', 'liam.novak.su1070@example.com')).toBe('Liam');
+    expect(greetingName('liam.novak.su1070', 'liam.novak.su1070@example.com')).toBeNull();
+    expect(greetingName('liam.novak.su1070@example.com', 'liam.novak.su1070@example.com')).toBeNull();
+    expect(greetingName('', null)).toBeNull();
+  });
+});
 import type { MyMatch } from '../src/services/mobileEndpoints';
 
 const base = (scores: PadMatch['scores'], status = 'in_progress'): PadMatch => ({
@@ -91,6 +120,17 @@ describe('tap rules (same as the server)', () => {
       { gameNumber: 2, score1: 0, score2: 0, isComplete: false },
     ])).toBe('21-18');
   });
+
+  it('reads the final line from the winner and marks a retirement (R-09, Item 5)', () => {
+    const games = [
+      { gameNumber: 1, score1: 29, score2: 30, isComplete: true },
+      { gameNumber: 2, score1: 21, score2: 0, isComplete: true },
+      { gameNumber: 3, score1: 3, score2: 21, isComplete: true },
+    ];
+    expect(resultLine(games, 'participant2')).toBe('30-29, 0-21, 21-3');
+    expect(resultLine(games, 'participant1')).toBe('29-30, 21-0, 3-21');
+    expect(resultLine(games.slice(0, 2), 'participant2', 'retired')).toBe('30-29, 0-21 ret.');
+  });
 });
 
 describe('sync chip', () => {
@@ -111,6 +151,14 @@ describe('wait estimate', () => {
     expect(formatWait(null, now, 1)).toBe('next in line');
     expect(formatWait(null, now, 3)).toBe('3 matches ahead');
     expect(formatWait(null, now)).toBeNull();
+  });
+
+  it('R-05: no "starts any minute now" for a match with no published time unless it is on a court', () => {
+    const queued = { status: 'scheduled', plannedStartAt: null, estimatedStartAt: '2026-11-27T10:00:00Z', queuePosition: 1 };
+    expect(matchWait(queued, now)).toBeNull();
+    expect(matchWait({ ...queued, plannedStartAt: '2026-11-27T10:30:00Z', estimatedStartAt: '2026-11-27T10:30:00Z' }, now)).toBe('about 30 min');
+    expect(matchWait({ ...queued, status: 'ready', courtName: 'Court 2' }, now)).toBe('any minute now');
+    expect(matchWait({ ...queued, status: 'completed' }, now)).toBeNull();
   });
 });
 
@@ -154,5 +202,14 @@ describe('my matches', () => {
   it('opens the exact match card from a push', () => {
     expect(routeForPush({ tournamentId: 't1', matchId: 'm1' })).toBe('/tabs/matches/t1/m1');
     expect(routeForPush(undefined)).toBe('/tabs/today');
+  });
+});
+
+describe('serving labels (#280)', () => {
+  it('splits a doubles pair and names the service court', () => {
+    expect(partnersOf('A. Lee / B. Tan')).toEqual(['A. Lee', 'B. Tan']);
+    expect(partnersOf('Rohan Lim')).toBeNull();
+    expect(courtLabel('right')).toBe('Right court');
+    expect(courtLabel('left')).toBe('Left court');
   });
 });

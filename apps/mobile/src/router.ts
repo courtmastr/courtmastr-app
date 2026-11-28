@@ -9,6 +9,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/sign-in', component: () => import('./views/SignInView.vue'), meta: { public: true } },
   { path: '/scorer/pin', component: () => import('./views/scorer/PinEntryView.vue'), meta: { public: true } },
   { path: '/link/:code', component: () => import('./views/LinkView.vue'), meta: { public: true } },
+  // A signed-in player enters the player code from the desk (PD-2).
+  { path: '/link', component: () => import('./views/LinkView.vue'), meta: { player: true } },
   // The score pad has no chrome: outside the tab shell.
   { path: '/score/:tournamentId/:matchId', component: () => import('./views/scorer/ScorePadView.vue') },
   {

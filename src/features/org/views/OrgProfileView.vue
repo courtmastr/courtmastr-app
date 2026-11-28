@@ -5,14 +5,18 @@ import { useAuthStore } from '@/stores/auth';
 import { useUserStore } from '@/stores/users';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { useNotificationStore } from '@/stores/notifications';
+import { useSuperAdminStore } from '@/stores/superAdmin';
+import { api, call } from '@/services/api';
 import type { Organization, OrganizationMember, OrgSponsor } from '@/types';
 import { validateBrandingFile } from '@/services/uploads';
-import { tournamentStatusLabel } from '@/constants/statusLabels';
+import { orgMemberRoleLabel, sportLabel, tournamentStatusLabel } from '@/constants/statusLabels';
+import PartnerKeysPanel from '@/features/org/components/PartnerKeysPanel.vue';
 
 const orgStore = useOrganizationsStore();
 const authStore = useAuthStore();
 const userStore = useUserStore();
 const notificationStore = useNotificationStore();
+const superAdminStore = useSuperAdminStore();
 
 const tab = ref('profile');
 const org = ref<Organization | null>(null);
@@ -23,17 +27,70 @@ const newMemberUserId = ref<string | null>(null);
 const newMemberRole = ref('organizer');
 const addingMember = ref(false);
 
+// T-34: platform admins are not club staff, so they are not listed as members.
 const enrichedMembers = computed(() => {
-  return members.value.map(m => {
-    const u = userStore.users.find(user => user.id === m.uid);
-    const listedName = (m as OrganizationMember & { displayName?: string }).displayName;
-    return {
-      ...m,
-      displayName: listedName || u?.displayName || 'Unknown User',
-      email: u?.email || 'No email',
-    }
-  });
+  return members.value
+    .filter(m => !m.isPlatformAdmin)
+    .map(m => {
+      const u = userStore.users.find(user => user.id === m.uid);
+      return {
+        ...m,
+        displayName: m.displayName || u?.displayName || 'Unknown User',
+        email: m.email || u?.email || '',
+      };
+    });
 });
+
+// Scorekeeper and check-in accounts of the club's tournaments (T-34). Org admins and platform admins only.
+interface VolunteerRow {
+  key: string;
+  displayName: string;
+  role: 'scorekeeper' | 'checkin';
+  tournamentName: string;
+}
+const volunteers = ref<VolunteerRow[]>([]);
+const volunteersLoading = ref(false);
+const VOLUNTEER_ROLE_LABEL: Record<VolunteerRow['role'], string> = { scorekeeper: 'Scorekeeper', checkin: 'Check-in' };
+
+async function loadVolunteers(): Promise<void> {
+  volunteers.value = [];
+  if (!currentUserIsAdmin.value) return;
+  volunteersLoading.value = true;
+  try {
+    const lists = await Promise.all(
+      orgStore.orgTournaments.map(async (t) => {
+        try {
+          const page = await call(
+            api.GET('/tournaments/{tournamentId}/members', { params: { path: { tournamentId: t.id }, query: { limit: 100 } } }),
+            { toast: false },
+          );
+          return page.items
+            .filter((m): m is typeof m & { role: VolunteerRow['role'] } => m.role === 'scorekeeper' || m.role === 'checkin')
+            .map((m) => ({ key: `${t.id}:${m.userId}`, displayName: m.displayName || 'Unknown User', role: m.role, tournamentName: t.name }));
+        } catch (err) {
+          console.error(`Error loading volunteers of tournament ${t.id}:`, err);
+          return [];
+        }
+      }),
+    );
+    volunteers.value = lists.flat().sort((a, b) => a.displayName.localeCompare(b.displayName));
+  } finally {
+    volunteersLoading.value = false;
+  }
+}
+
+// Only org admins manage partner keys (the API grants org:admin only), so platform admins do not get the tab.
+const canManagePartnerKeys = computed(() => Boolean(org.value && authStore.orgRole(org.value.id) === 'admin'));
+
+// T-32: a platform admin picks the club to view.
+const viewingOrgId = ref<string | null>(null);
+const clubOptions = computed(() => superAdminStore.allOrgs.map((o) => ({ title: o.name, value: o.id })));
+function selectClub(orgId: string | null): void {
+  if (!orgId || orgId === org.value?.id) return;
+  viewingOrgId.value = orgId;
+  if (tab.value === 'integrations') tab.value = 'profile';
+  void loadOrg();
+}
 
 const currentUserIsAdmin = computed(() => {
   if (authStore.isSuperAdmin) return true;
@@ -181,8 +238,16 @@ const { execute, loading } = useAsyncOperation();
 
 function loadOrg() {
   return execute(async () => {
-    const activeOrgId = authStore.currentUser?.activeOrgId ?? orgStore.currentOrg?.id ?? authStore.orgMemberships[0]?.orgId;
+    if (authStore.isSuperAdmin && superAdminStore.allOrgs.length === 0) {
+      await superAdminStore.fetchAllOrgs().catch((err: unknown) => console.error('Error loading clubs:', err));
+    }
+    const activeOrgId = viewingOrgId.value
+      ?? authStore.currentUser?.activeOrgId
+      ?? orgStore.currentOrg?.id
+      ?? authStore.orgMemberships[0]?.orgId
+      ?? (authStore.isSuperAdmin ? superAdminStore.allOrgs[0]?.id : undefined);
     if (!activeOrgId) return;
+    viewingOrgId.value = activeOrgId;
     org.value = await orgStore.fetchOrgById(activeOrgId);
     if (org.value) {
       form.value = {
@@ -204,6 +269,7 @@ function loadOrg() {
         authStore.isSuperAdmin ? userStore.fetchUsers() : Promise.resolve(),
       ]);
       members.value = await orgStore.fetchOrgMembers(activeOrgId);
+      await loadVolunteers();
     }
   });
 }
@@ -250,14 +316,16 @@ async function handleAddMember() {
   }
 }
 
-const statusColor = (status: string): string => {
+/** Tinted chip with 700-shade text (R5): one status chip per tournament row (T-34). */
+const statusChipClass = (status: string): string => {
   const map: Record<string, string> = {
-    active: 'success',
-    registration: 'primary',
-    completed: 'default',
-    draft: 'default',
+    active: 'org-status--live',
+    registration: 'org-status--open',
+    completed: 'org-status--neutral',
+    draft: 'org-status--neutral',
+    cancelled: 'org-status--neutral',
   };
-  return map[status] ?? 'default';
+  return map[status] ?? 'org-status--neutral';
 };
 
 onMounted(loadOrg);
@@ -291,6 +359,30 @@ onMounted(loadOrg);
   </v-container>
 
   <template v-else>
+    <!-- Platform admin: which club is shown (T-32) -->
+    <div
+      v-if="authStore.isSuperAdmin"
+      class="pa-4 pb-0"
+    >
+      <v-select
+        :model-value="org.id"
+        :items="clubOptions"
+        label="Viewing club"
+        hide-details
+        class="org-club-picker mb-3"
+        data-testid="org-club-picker"
+        @update:model-value="selectClub"
+      />
+      <v-alert
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mb-4"
+      >
+        You are viewing {{ org.name }} as platform admin.
+      </v-alert>
+    </div>
+
     <!-- Dark sports-scoreboard header -->
     <div style="background: #0F172A; padding: 24px 24px 0;">
       <div class="d-flex align-center ga-4 mb-4">
@@ -327,6 +419,13 @@ onMounted(loadOrg);
         </v-tab>
         <v-tab value="sponsors">
           Sponsors
+        </v-tab>
+        <v-tab
+          v-if="canManagePartnerKeys"
+          value="integrations"
+          data-testid="org-tab-integrations"
+        >
+          Integrations
         </v-tab>
       </v-tabs>
     </div>
@@ -624,25 +723,28 @@ onMounted(loadOrg);
           <div
             v-for="t in orgStore.orgTournaments"
             :key="t.id"
-            style="background:white;border-left:3px solid #1D4ED8;border-radius:0 8px 8px 0;
+            style="background:white;border:1px solid #e2e8f0;border-radius:8px;
                    padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
-                   justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);"
+                   justify-content:space-between;"
           >
             <div>
               <div style="font-size:14px;font-weight:600;color:#0F172A;">
                 {{ t.name }}
               </div>
-              <div style="font-size:12px;color:#64748b;">
-                {{ t.sport ?? '—' }} · {{ tournamentStatusLabel(t.status) }}
+              <div
+                v-if="t.sport"
+                style="font-size:12px;color:#64748b;"
+              >
+                {{ sportLabel(t.sport) }}
               </div>
             </div>
             <div class="d-flex align-center ga-2">
               <v-chip
-                :color="statusColor(t.status)"
+                :class="statusChipClass(t.status)"
                 size="small"
                 label
               >
-                {{ t.status.toUpperCase() }}
+                {{ tournamentStatusLabel(t.status) }}
               </v-chip>
               <v-btn
                 variant="text"
@@ -691,8 +793,14 @@ onMounted(loadOrg);
               <div style="font-size:14px;font-weight:600;color:#0F172A;">
                 {{ m.displayName }}
               </div>
+              <div
+                v-if="m.email"
+                style="font-size:12px;color:#475569;"
+              >
+                {{ m.email }}
+              </div>
               <div style="font-size:12px;color:#64748b;">
-                {{ m.email }} &bull; Joined {{ m.joinedAt?.toLocaleDateString?.() ?? '—' }}
+                Joined {{ m.joinedAt?.toLocaleDateString?.() ?? '—' }}
               </div>
             </div>
             <v-chip
@@ -700,10 +808,53 @@ onMounted(loadOrg);
               :color="m.role === 'admin' ? 'primary' : 'default'"
               label
             >
-              {{ m.role }}
+              {{ orgMemberRoleLabel(m.role) }}
             </v-chip>
           </div>
         </div>
+
+        <template v-if="currentUserIsAdmin">
+          <h3 class="text-h6 mb-3 mt-6 px-1">
+            Tournament volunteers
+          </h3>
+          <v-skeleton-loader
+            v-if="volunteersLoading"
+            type="list-item-two-line@2"
+          />
+          <v-card
+            v-else-if="volunteers.length === 0"
+            class="text-center pa-6"
+          >
+            <p class="text-medium-emphasis mb-0">
+              No volunteers have accounts. Volunteers can also use a PIN.
+            </p>
+          </v-card>
+          <div v-else>
+            <div
+              v-for="v in volunteers"
+              :key="v.key"
+              data-testid="org-volunteer-row"
+              style="background:white;border:1px solid #e2e8f0;border-radius:8px;
+                     padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
+                     justify-content:space-between;"
+            >
+              <div>
+                <div style="font-size:14px;font-weight:600;color:#0F172A;">
+                  {{ v.displayName }}
+                </div>
+                <div style="font-size:12px;color:#64748b;">
+                  {{ v.tournamentName }}
+                </div>
+              </div>
+              <v-chip
+                size="small"
+                label
+              >
+                {{ VOLUNTEER_ROLE_LABEL[v.role] }}
+              </v-chip>
+            </div>
+          </div>
+        </template>
 
         <v-dialog
           v-model="showAddMemberDialog"
@@ -726,7 +877,7 @@ onMounted(loadOrg);
               />
               <v-select
                 v-model="newMemberRole"
-                :items="['organizer', 'admin']"
+                :items="[{ title: 'Organizer', value: 'organizer' }, { title: 'Club admin', value: 'admin' }]"
                 label="Role"
                 variant="outlined"
               />
@@ -868,6 +1019,35 @@ onMounted(loadOrg);
           </v-card-text>
         </v-card>
       </v-window-item>
+
+      <!-- Integrations tab (org admins only, #290) -->
+      <v-window-item
+        v-if="canManagePartnerKeys"
+        value="integrations"
+      >
+        <PartnerKeysPanel :org-id="org.id" />
+      </v-window-item>
     </v-window>
   </template>
 </template>
+
+<style scoped>
+.org-club-picker {
+  max-width: 360px;
+}
+
+.org-status--live {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.org-status--open {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.org-status--neutral {
+  background: #e2e8f0;
+  color: #475569;
+}
+</style>

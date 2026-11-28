@@ -12,6 +12,10 @@ interface Props {
   enableAssign?: boolean;
   canAssignMatch?: (match: Match) => boolean;
   getAssignBlockedReason?: (match: Match) => string;
+  /** Matches on hold: shown with an "On hold" chip and a Resume button instead of Assign. */
+  heldMatchIds?: Set<string>;
+  /** Every waiting match only needs a published time: the header offers "Publish schedule". */
+  allBlockedByPublish?: boolean;
 }
 
 const { formatMatchNumber } = useMatchIdentification();
@@ -27,6 +31,8 @@ interface QueueMatchRef {
 const emit = defineEmits<{
   select: [ref: QueueMatchRef];
   assign: [ref: QueueMatchRef];
+  resume: [ref: QueueMatchRef];
+  publishSchedule: [];
 }>();
 
 // Sort queue by planned time first so released matches return to planned slot.
@@ -74,8 +80,13 @@ function isQueuedForCourt(match: Match): boolean {
   return (match.status === 'ready' || match.status === 'scheduled') && !match.courtId;
 }
 
+function isHeld(match: Match): boolean {
+  return Boolean(props.heldMatchIds?.has(match.id)) && isQueuedForCourt(match);
+}
+
 function showAssignButton(match: Match): boolean {
   if (!isQueuedForCourt(match) || props.enableAssign === false) return false;
+  if (isHeld(match)) return false;
   if (!props.canAssignMatch) return true;
   return props.canAssignMatch(match);
 }
@@ -118,6 +129,16 @@ function getBlockedReason(match: Match): string {
       >
         {{ scheduledCount }} scheduled
       </v-chip>
+      <v-btn
+        v-if="allBlockedByPublish"
+        variant="text"
+        color="primary"
+        size="small"
+        class="ml-1"
+        @click="emit('publishSchedule')"
+      >
+        Publish schedule
+      </v-btn>
     </div>
 
     <!-- Queue List -->
@@ -149,19 +170,19 @@ function getBlockedReason(match: Match): string {
             </div>
           </template>
 
-          <v-list-item-title class="text-body-2 font-weight-medium d-flex align-center">
+          <v-list-item-title class="text-body-2 font-weight-medium d-flex align-start ready-queue__names">
             <v-chip
               size="x-small"
               variant="outlined"
               color="primary"
-              class="mr-2"
+              class="mr-2 ready-queue__code"
             >
               {{ formatMatchNumber(match, categories) }}
             </v-chip>
-            {{ getParticipantName(match.participant1Id) }}
+            <span class="ready-queue__name">{{ getParticipantName(match.participant1Id) }}</span>
           </v-list-item-title>
-          
-          <v-list-item-subtitle class="text-caption">
+
+          <v-list-item-subtitle class="text-caption ready-queue__name">
             vs {{ getParticipantName(match.participant2Id) }}
           </v-list-item-subtitle>
           
@@ -181,6 +202,25 @@ function getBlockedReason(match: Match): string {
               >
                 Assign
               </v-btn>
+              <template v-else-if="isHeld(match)">
+                <v-chip
+                  size="x-small"
+                  variant="tonal"
+                  color="warning"
+                  label
+                  class="mt-1 ready-queue__code"
+                >
+                  On hold
+                </v-chip>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  color="primary"
+                  @click.stop="emit('resume', { matchId: match.id, categoryId: match.categoryId, levelId: match.levelId })"
+                >
+                  Resume
+                </v-btn>
+              </template>
               <span
                 v-else-if="isQueuedForCourt(match) && getBlockedReason(match)"
                 class="text-caption text-warning mt-1 ready-queue__blocked-reason"
@@ -254,6 +294,25 @@ function getBlockedReason(match: Match): string {
   max-width: 160px;
   text-align: right;
   line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Doubles names wrap to two lines instead of being cut mid-pair. */
+.ready-queue__name {
+  white-space: normal;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.ready-queue__names {
+  white-space: normal;
+}
+
+.ready-queue__code {
+  flex-shrink: 0;
 }
 
 .ready-queue__empty {

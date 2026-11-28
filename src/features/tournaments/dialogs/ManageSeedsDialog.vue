@@ -28,10 +28,42 @@ const isOpen = computed({
   set: (val) => emit('update:modelValue', val),
 });
 
-// Watch for dialog open to populate local state
+/**
+ * Names come from the player list, which can arrive after the dialog opens (T-49): until it does, show a
+ * skeleton instead of "Unknown", and rebuild the list when the players land. A page that has not loaded the
+ * players (the Categories page opened directly) gets them here, so the skeleton never waits forever.
+ */
+const fetchingNames = ref(false);
+const needsPlayerNames = computed(() =>
+  isOpen.value && registrationStore.players.length === 0 && registrationStore.registrations.some(
+    (registration) =>
+      registration.categoryId === props.categoryId &&
+      !registration.teamName &&
+      (registration.status === 'approved' || registration.status === 'checked_in'),
+  ),
+);
+const namesLoading = computed(() => needsPlayerNames.value && fetchingNames.value);
+
 watch(
-  () => isOpen.value && props.categoryId,
-  (shouldFetch) => {
+  needsPlayerNames,
+  async (needed) => {
+    if (!needed || fetchingNames.value || !props.tournamentId) return;
+    fetchingNames.value = true;
+    try {
+      await registrationStore.fetchPlayers(props.tournamentId);
+    } catch (err) {
+      logger.error('Error loading player names for seeding:', err);
+    } finally {
+      fetchingNames.value = false;
+    }
+  },
+  { immediate: true },
+);
+
+// Watch for dialog open (and for the player names) to populate local state
+watch(
+  () => [isOpen.value && props.categoryId, registrationStore.players.length] as const,
+  ([shouldFetch]) => {
     if (shouldFetch && props.categoryId) {
       const categoryRegistrations = registrationStore.registrations.filter(
         (registration) =>
@@ -320,7 +352,13 @@ async function clearAllSeeds(): Promise<void> {
           </v-card-text>
         </v-card>
 
+        <v-skeleton-loader
+          v-if="namesLoading"
+          type="list-item@5"
+          data-testid="seeds-loading"
+        />
         <v-card
+          v-else
           variant="outlined"
           class="bg-surface overflow-hidden"
         >

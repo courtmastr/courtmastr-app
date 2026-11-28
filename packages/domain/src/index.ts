@@ -11,6 +11,7 @@ export * from './scoring/types';
 export * from './scoring/validation';
 export * from './scoring/matchResult';
 export * from './scoring/commands';
+export * from './scoring/serving';
 
 // Match operations
 export * from './matches/assignmentGate';
@@ -34,10 +35,12 @@ export * from './pools/poolAssignmentTypes';
 export * from './pools/poolAssignment';
 export * from './pools/leveling';
 export * from './pools/elimination';
+export * from './pools/knockoutDraw';
 
 // Scheduling
 export * from './scheduling/rules';
 export * from './scheduling/timeScheduler';
+export * from './scheduling/feeders';
 
 // Check-in
 export * from './checkin/dayKey';

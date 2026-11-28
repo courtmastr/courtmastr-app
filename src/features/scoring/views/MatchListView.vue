@@ -7,6 +7,7 @@ import { useTournamentStore } from '@/stores/tournaments';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useNotificationStore } from '@/stores/notifications';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
+import { useAuthStore } from '@/stores/auth';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import FilterBar from '@/components/common/FilterBar.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
@@ -21,7 +22,17 @@ const tournamentStore = useTournamentStore();
 const registrationStore = useRegistrationStore();
 const notificationStore = useNotificationStore();
 const volunteerAccessStore = useVolunteerAccessStore();
+const authStore = useAuthStore();
 const { getParticipantName } = useParticipantResolver();
+
+// Names come with every match in the list (all roles); the roster is only a fallback for organizers, who may read
+// it. Scorekeepers and PIN volunteers never request /players or /registrations (#301, T-39).
+const participantName = (match: Match, slot: 1 | 2): string => {
+  const name = slot === 1 ? match.participant1Name : match.participant2Name;
+  return name || getParticipantName(slot === 1 ? match.participant1Id : match.participant2Id);
+};
+// Corrections of finished matches stay with organizers and club admins (PD-7); the API enforces the same.
+const canCorrect = computed(() => authStore.isOrganizer && !isVolunteerScorekeeperMode.value);
 
 // Search and filter state
 const searchQuery = ref('');
@@ -63,8 +74,10 @@ onMounted(async () => {
   }
   tournamentStore.subscribeTournament(tournamentId.value);
   matchStore.subscribeMatches(tournamentId.value);
-  await registrationStore.fetchRegistrations(tournamentId.value);
-  await registrationStore.fetchPlayers(tournamentId.value);
+  if (authStore.isOrganizer) {
+    await registrationStore.fetchRegistrations(tournamentId.value);
+    await registrationStore.fetchPlayers(tournamentId.value);
+  }
 });
 
 onUnmounted(() => {
@@ -81,11 +94,7 @@ function getCourtName(courtId: string | undefined): string {
 function getCategoryName(categoryId: string | undefined): string {
   if (!categoryId) return 'General';
   const category = tournamentStore.categories.find((c) => c.id === categoryId);
-  return category?.name || categoryId.slice(0, 8);
-}
-
-function truncateId(id: string): string {
-  return id.slice(0, 8) + '...';
+  return category?.name || 'Event';
 }
 
 function openScoreDialog(match: Match): void {
@@ -97,7 +106,7 @@ function openScoreDialog(match: Match): void {
   selectedMatch.value = match;
 
   if (match.status === 'completed' || match.status === 'walkover') {
-    showCorrectionDialog.value = true;
+    if (canCorrect.value) showCorrectionDialog.value = true;
     return;
   }
 
@@ -193,8 +202,8 @@ const filteredMatches = computed(() => {
     if (query) {
       const matchIdMatch = match.id.toLowerCase().includes(query);
       const matchNumberMatch = match.matchNumber.toString().includes(query);
-      const participant1Match = getParticipantName(match.participant1Id).toLowerCase().includes(query);
-      const participant2Match = getParticipantName(match.participant2Id).toLowerCase().includes(query);
+      const participant1Match = participantName(match, 1).toLowerCase().includes(query);
+      const participant2Match = participantName(match, 2).toLowerCase().includes(query);
       if (!matchIdMatch && !matchNumberMatch && !participant1Match && !participant2Match) {
         return false;
       }
@@ -418,9 +427,9 @@ function clearFilters() {
             </template>
 
             <v-list-item-title>
-              {{ getParticipantName(match.participant1Id) }}
+              {{ participantName(match, 1) }}
               <span class="text-grey mx-2">vs</span>
-              {{ getParticipantName(match.participant2Id) }}
+              {{ participantName(match, 2) }}
             </v-list-item-title>
 
             <v-list-item-subtitle>
@@ -486,9 +495,9 @@ function clearFilters() {
             </template>
 
             <v-list-item-title>
-              {{ getParticipantName(match.participant1Id) }}
+              {{ participantName(match, 1) }}
               <span class="text-grey mx-2">vs</span>
-              {{ getParticipantName(match.participant2Id) }}
+              {{ participantName(match, 2) }}
             </v-list-item-title>
 
             <v-list-item-subtitle>
@@ -547,9 +556,9 @@ function clearFilters() {
             </template>
 
             <v-list-item-title>
-              {{ getParticipantName(match.participant1Id) }}
+              {{ participantName(match, 1) }}
               <span class="text-grey mx-2">vs</span>
-              {{ getParticipantName(match.participant2Id) }}
+              {{ participantName(match, 2) }}
             </v-list-item-title>
 
             <v-list-item-subtitle>
@@ -584,7 +593,7 @@ function clearFilters() {
                 v-for="match in notReadyMatches"
                 :key="match.id"
                 :title="`Match ${match.matchNumber} · Round ${match.round}`"
-                :subtitle="`${getParticipantName(match.participant1Id)} vs ${getParticipantName(match.participant2Id)}`"
+                :subtitle="`${participantName(match, 1)} vs ${participantName(match, 2)}`"
               />
             </v-list>
           </v-expansion-panel-text>
@@ -619,6 +628,13 @@ function clearFilters() {
             (filtered from {{ totalCompletedMatches.length }})
           </span>
         </v-card-title>
+        <p
+          v-if="isVolunteerScorekeeperMode"
+          class="text-body-2 text-medium-emphasis px-4 mb-0"
+          data-testid="pin-ask-organizer"
+        >
+          Need to fix a result or record a walkover? Ask the organizer.
+        </p>
         <v-list class="scorer-section__list">
           <v-list-item
             v-for="match in filteredCompletedMatches"
@@ -636,20 +652,13 @@ function clearFilters() {
             </template>
 
             <v-list-item-title class="d-flex align-center flex-wrap gap-2">
-              <span>{{ getParticipantName(match.participant1Id) }}</span>
+              <span>{{ participantName(match, 1) }}</span>
               <span class="text-grey">vs</span>
-              <span>{{ getParticipantName(match.participant2Id) }}</span>
+              <span>{{ participantName(match, 2) }}</span>
             </v-list-item-title>
 
             <v-list-item-subtitle class="mt-1">
               <div class="d-flex align-center flex-wrap gap-2">
-                <v-chip
-                  size="x-small"
-                  color="primary"
-                  variant="tonal"
-                >
-                  ID: {{ truncateId(match.id) }}
-                </v-chip>
                 <v-chip
                   size="x-small"
                   color="info"
@@ -667,22 +676,25 @@ function clearFilters() {
               </div>
               <div class="mt-1 d-flex align-center">
                 <span class="text-success font-weight-medium">
-                  Winner: {{ match.winnerId === match.participant1Id ? getParticipantName(match.participant1Id) : getParticipantName(match.participant2Id) }}
+                  Winner: {{ match.winnerId === match.participant1Id ? participantName(match, 1) : participantName(match, 2) }}
                 </span>
                 <span
-                  v-if="match.scores.length > 0"
+                  v-if="match.score || match.scores.length > 0"
                   class="ml-3 text-grey"
                 >
-                  Score: {{ match.scores.map((s: any) => `${s.score1}-${s.score2}`).join(', ') }}
+                  Score: {{ match.score || match.scores.map((s: any) => `${s.score1}-${s.score2}`).join(', ') }}
                 </span>
               </div>
             </v-list-item-subtitle>
 
-            <template #append>
+            <template
+              v-if="canCorrect"
+              #append
+            >
               <v-btn
                 color="warning"
                 variant="tonal"
-                size="small"
+                min-height="44"
                 prepend-icon="mdi-pencil"
                 @click.stop="openScoreDialog(match)"
               >
@@ -751,6 +763,7 @@ function clearFilters() {
       />
 
       <ScoreCorrectionDialog
+        v-if="canCorrect"
         v-model="showCorrectionDialog"
         :match="selectedMatch"
         :tournament-id="tournamentId"

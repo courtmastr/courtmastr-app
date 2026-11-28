@@ -11,6 +11,8 @@ export interface UrgentCheckInItem {
   startsInLabel?: string;
   canCheckIn: boolean;
   disabledReason?: string;
+  /** "Checked in" or "1 of 2 here". */
+  statusLabel?: string;
 }
 
 export interface RecentCheckInItem {
@@ -57,15 +59,29 @@ const {
   moveActiveIndex,
 } = useActiveIndexNavigation();
 
+// From 2 characters, up to 8 matches; players already checked in come last (item 26).
 const searchSuggestions = computed<CheckInSearchRow[]>(() => {
   if (scanValue.value.trim().length < 2) return [];
-  return rankItemsByQuery({
+  const ranked = rankItemsByQuery({
     items: props.searchRows,
     query: scanValue.value,
     getSearchText: (row) => row.name,
-    limit: 8,
   });
+  const open = ranked.filter((row) => row.status === 'approved');
+  const rest = ranked.filter((row) => row.status !== 'approved');
+  return [...open, ...rest].slice(0, 8);
 });
+
+/** Shown when the typed text matches nobody (and is not a bib number or a registration code). */
+const noMatchText = computed(() => {
+  const text = scanValue.value.trim();
+  if (text.length < 2 || searchSuggestions.value.length > 0) return '';
+  if (/^\d+$/.test(text) || text.startsWith('reg:')) return '';
+  return text;
+});
+
+/** Undo stays enabled until the next check-in (item 26). */
+const canUndoLatest = computed(() => props.recentItems.some((item) => item.canUndo));
 
 watch(scanValue, (value) => {
   emit('queryChange', value.trim());
@@ -82,10 +98,6 @@ watch(searchSuggestions, (rows) => {
     setActiveIndex(0, rows.length);
   }
 });
-
-const hasMultipleMatches = computed(
-  () => scanValue.value.trim().length >= 2 && searchSuggestions.value.length > 1
-);
 
 const isPendingRow = (registrationId: string): boolean => props.pendingIds.includes(registrationId);
 
@@ -114,7 +126,7 @@ const handleUndo = (registrationId: string): void => {
 };
 
 const getStatusLabel = (status: CheckInStatus): string => {
-  if (status === 'checked_in') return 'Checked In';
+  if (status === 'checked_in') return 'Checked in';
   if (status === 'no_show') return 'No Show';
   if (status === 'approved') return 'Approved';
   return status;
@@ -125,11 +137,6 @@ const getStatusColor = (status: CheckInStatus): string => {
   if (status === 'no_show') return 'error';
   if (status === 'approved') return 'primary';
   return 'default';
-};
-
-const formatUndoCountdown = (remainingMs?: number): string => {
-  if (!remainingMs || remainingMs <= 0) return '';
-  return `${Math.ceil(remainingMs / 1000)}s`;
 };
 
 const focusSuggestion = (index: number): void => {
@@ -182,11 +189,13 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
     event.preventDefault();
     if (hasSuggestions && activeSuggestionIndex.value >= 0) {
       const row = searchSuggestions.value[activeSuggestionIndex.value];
+      // A checked-in player is listed but not selectable.
       if (row) {
         emitQuickCheckIn(row);
       }
       return;
     }
+    if (noMatchText.value) return;
     submitScan();
   }
 };
@@ -213,11 +222,12 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
         @keydown="handleInputKeydown"
       />
       <div
-        v-if="hasMultipleMatches"
-        data-testid="rapid-search-collision-hint"
-        class="text-caption text-medium-emphasis mb-2"
+        v-if="noMatchText"
+        data-testid="rapid-search-no-match"
+        class="text-body-2 text-medium-emphasis mb-3"
+        role="status"
       >
-        Multiple matches found. Use ↑/↓ then Enter to check in the correct participant.
+        No player matches "{{ noMatchText }}".
       </div>
       <v-list
         v-if="searchSuggestions.length > 0"
@@ -229,7 +239,10 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
           v-for="(row, index) in searchSuggestions"
           :key="row.id"
           :active="index === activeSuggestionIndex"
-          :class="{ 'rapid-checkin-panel__suggestion--active': index === activeSuggestionIndex }"
+          :class="{
+            'rapid-checkin-panel__suggestion--active': index === activeSuggestionIndex,
+            'rapid-checkin-panel__suggestion--done': row.status !== 'approved',
+          }"
           class="suggestion-item"
           @mouseenter="focusSuggestion(index)"
           @click="focusSuggestion(index)"
@@ -240,17 +253,21 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
                 {{ row.name }}
               </div>
               <div class="text-caption text-medium-emphasis">
-                {{ row.category }} • Bib: {{ row.bibNumber ?? '---' }}
-              </div>
-              <div
-                v-if="row.partnerName"
-                class="text-caption"
-                style="color: rgba(var(--v-theme-on-surface), 0.5)"
-              >
-                Partner: {{ row.partnerName }}
+                {{ row.category }}<template v-if="row.partnerName">
+                  · with {{ row.partnerName }}
+                </template> · Bib {{ row.bibNumber ?? '---' }}
               </div>
             </div>
             <div class="suggestion-actions">
+              <v-chip
+                v-if="row.pairLabel"
+                color="warning"
+                size="x-small"
+                variant="tonal"
+                class="mb-1"
+              >
+                {{ row.pairLabel }}
+              </v-chip>
               <v-chip
                 :color="getStatusColor(row.status)"
                 size="x-small"
@@ -260,10 +277,12 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
                 {{ getStatusLabel(row.status) }}
               </v-chip>
               <v-btn
+                v-if="row.status === 'approved'"
                 data-testid="search-suggestion-checkin-btn"
                 size="small"
                 color="primary"
                 variant="text"
+                class="rapid-checkin-panel__touch"
                 :loading="isPendingRow(String(row.id))"
                 :disabled="!canCheckInRow(row)"
                 @click="handleSuggestionCheckIn(row, index)"
@@ -274,21 +293,19 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
           </template>
         </v-list-item>
       </v-list>
-      <!-- Touch devices have no keyboard shortcut: they get an Undo button (#254). -->
+      <!-- Undo stays enabled until the next check-in (item 26). -->
       <v-btn
-        v-if="isTouch"
         data-testid="undo-latest-btn"
         variant="text"
-        size="small"
         prepend-icon="mdi-undo"
-        class="mb-2"
-        :disabled="props.recentItems.length === 0"
+        class="mb-2 rapid-checkin-panel__touch"
+        :disabled="!canUndoLatest"
         @click="emit('undoLatestShortcut')"
       >
         Undo last check-in
       </v-btn>
       <div
-        v-else
+        v-if="!isTouch"
         class="text-caption text-medium-emphasis mb-3"
       >
         Tip: Press <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>Z</kbd> to undo latest check-in.
@@ -297,6 +314,7 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
         data-testid="scan-submit-btn"
         color="primary"
         block
+        class="rapid-checkin-panel__touch"
         :disabled="!scanValue.trim() || loading"
         @click="submitScan"
       >
@@ -310,7 +328,7 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
         variant="outlined"
       >
         <div class="text-subtitle-2 mb-2">
-          Now Playing (Next 30 mins)
+          Next 30 minutes
         </div>
         <v-list
           density="compact"
@@ -334,8 +352,19 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
                   >
                     {{ item.startsInLabel }}
                   </v-chip>
-                  <v-btn
+                  <v-chip
+                    v-if="item.statusLabel"
+                    :color="item.statusLabel === 'Checked in' ? 'success' : 'warning'"
                     size="small"
+                    variant="tonal"
+                    class="mr-2"
+                  >
+                    {{ item.statusLabel }}
+                  </v-chip>
+                  <v-btn
+                    v-if="item.statusLabel !== 'Checked in'"
+                    size="small"
+                    class="rapid-checkin-panel__touch"
                     :color="item.canCheckIn ? 'error' : 'default'"
                     :variant="item.canCheckIn ? 'elevated' : 'tonal'"
                     :disabled="!item.canCheckIn"
@@ -383,10 +412,11 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
                 v-if="item.canUndo"
                 size="small"
                 variant="text"
+                class="rapid-checkin-panel__touch"
                 data-testid="recent-undo-btn"
                 @click="handleUndo(item.id)"
               >
-                Undo ({{ formatUndoCountdown(item.undoRemainingMs) }})
+                Undo
               </v-btn>
             </template>
           </v-list-item>
@@ -429,6 +459,14 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
 
 .rapid-checkin-panel__suggestion--active {
   background: rgba(var(--v-theme-primary), 0.08);
+}
+
+.rapid-checkin-panel__suggestion--done {
+  opacity: 0.72;
+}
+
+.rapid-checkin-panel__touch {
+  min-height: 44px;
 }
 
 .suggestion-item {

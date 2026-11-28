@@ -5,6 +5,7 @@ import { PLAYER_IDENTITY_V2 } from '@/config/featureFlags';
 import { usePlayersStore } from '@/stores/players';
 import { useOrganizationsStore } from '@/stores/organizations';
 import { useAuthStore } from '@/stores/auth';
+import { useSuperAdminStore } from '@/stores/superAdmin';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import type { GlobalPlayer } from '@/types';
 
@@ -12,13 +13,29 @@ const router = useRouter();
 const playersStore = usePlayersStore();
 const orgStore = useOrganizationsStore();
 const authStore = useAuthStore();
+const superAdminStore = useSuperAdminStore();
 
 const search = ref('');
+/** Platform admins only (T-32): every club's roster, or one club. */
+const ALL_CLUBS = 'all';
+const clubFilter = ref<string>(ALL_CLUBS);
+const clubOptions = computed(() => [
+  { title: 'All clubs', value: ALL_CLUBS },
+  ...superAdminStore.allOrgs.map((o) => ({ title: o.name, value: o.id })),
+]);
+const orgNames = computed(() => new Map(superAdminStore.allOrgs.map((o) => [o.id, o.name])));
+const clubOf = (playerId: string): string =>
+  (playersStore.playerOrgIds[playerId] ?? []).map((id) => orgNames.value.get(id)).filter(Boolean).join(', ');
 
 const { execute, loading } = useAsyncOperation();
 
 function load() {
   return execute(async () => {
+    if (authStore.isSuperAdmin) {
+      if (superAdminStore.allOrgs.length === 0) await superAdminStore.fetchAllOrgs();
+      await playersStore.fetchPlayersOfOrgs(superAdminStore.allOrgs.map((o) => o.id));
+      return;
+    }
     const activeOrgId = orgStore.currentOrg?.id ?? authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId;
     // The platform directory (GET /players) needs a search term, so browse the org in scope when there is one
     // (platform admins included: they can read any org's players).
@@ -32,8 +49,11 @@ function load() {
 
 const filteredPlayers = computed((): GlobalPlayer[] => {
   const q = search.value.toLowerCase();
-  if (!q) return playersStore.players;
-  return playersStore.players.filter(
+  const inClub = clubFilter.value === ALL_CLUBS
+    ? playersStore.players
+    : playersStore.players.filter((p) => (playersStore.playerOrgIds[p.id] ?? []).includes(clubFilter.value));
+  if (!q) return inClub;
+  return inClub.filter(
     (p) =>
       p.firstName.toLowerCase().includes(q) ||
       p.lastName.toLowerCase().includes(q) ||
@@ -44,8 +64,8 @@ const filteredPlayers = computed((): GlobalPlayer[] => {
 const winRate = (p: GlobalPlayer): string => {
   const { wins, losses } = p.stats?.overall ?? { wins: 0, losses: 0 };
   const total = wins + losses;
-  if (total === 0) return '—';
-  return `${Math.round((wins / total) * 100)}%`;
+  if (total === 0) return 'No matches';
+  return `${Math.round((wins / total) * 100)}% win rate`;
 };
 
 const getPlayerStatusLabel = (player: GlobalPlayer): string | null => {
@@ -140,13 +160,26 @@ onMounted(load);
   </div>
 
   <v-container class="pa-4">
-    <v-text-field
-      v-model="search"
-      prepend-inner-icon="mdi-magnify"
-      placeholder="Search by name or email..."
-      clearable
-      class="mb-4"
-    />
+    <div class="d-flex flex-wrap ga-3 mb-4">
+      <v-text-field
+        v-model="search"
+        prepend-inner-icon="mdi-magnify"
+        label="Search players"
+        placeholder="Search by name or email..."
+        clearable
+        hide-details
+        class="players-search"
+      />
+      <v-select
+        v-if="authStore.isSuperAdmin"
+        v-model="clubFilter"
+        :items="clubOptions"
+        label="Club"
+        hide-details
+        class="players-club-filter"
+        data-testid="players-club-filter"
+      />
+    </div>
 
     <v-progress-circular
       v-if="loading"
@@ -170,7 +203,7 @@ onMounted(load);
         role="link"
         tabindex="0"
         :aria-label="`Open profile of ${player.firstName} ${player.lastName}`"
-        style="background:white;border-left:3px solid #1D4ED8;border-radius:0 8px 8px 0;
+        style="background:white;border:1px solid #e2e8f0;border-radius:8px;
                padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
                justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);cursor:pointer;"
         @click="openProfile(player.id)"
@@ -208,6 +241,13 @@ onMounted(load);
               {{ player.email }}
             </div>
             <div
+              v-if="authStore.isSuperAdmin && clubOf(player.id)"
+              data-testid="player-club"
+              style="font-size:12px;color:#475569;"
+            >
+              {{ clubOf(player.id) }}
+            </div>
+            <div
               v-if="player.skillLevel"
               style="font-size:11px;color:#64748b;"
             >
@@ -229,9 +269,6 @@ onMounted(load);
             <div style="font-size:13px;font-weight:700;color:#0F172A;">
               {{ winRate(player) }}
             </div>
-            <div style="font-size:10px;color:#64748b;">
-              win rate
-            </div>
           </div>
           <v-icon
             color="grey-lighten-1"
@@ -244,3 +281,13 @@ onMounted(load);
     </template>
   </v-container>
 </template>
+
+<style scoped>
+.players-search {
+  flex: 1 1 280px;
+}
+
+.players-club-filter {
+  flex: 0 1 240px;
+}
+</style>
