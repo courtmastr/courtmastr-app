@@ -170,7 +170,9 @@ const killed = async (c: BulkCase, f: FaultSession, rule: Parameters<FaultSessio
 
 // The tests build 32-player tournaments over HTTP (and play out pool stages); on DynamoDB Local one boundary of the
 // slowest case takes a few seconds, so each boundary is its own test with room to spare under a loaded CI run.
-vi.setConfig({ testTimeout: 60_000 });
+// On a loaded runner one boundary against DynamoDB Local has taken 33 s and then passed 60 s twice in a row (run
+// 46315248969), so that job gets a wider budget; the in-process table keeps the tight one.
+vi.setConfig({ testTimeout: process.env.DDB_ENDPOINT ? 180_000 : 60_000 });
 
 /**
  * Every boundary on the in-process table. On DynamoDB Local (DDB_ENDPOINT, the CI integration job) a representative
