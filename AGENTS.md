@@ -15,7 +15,10 @@ This document is **authoritative** for agents working in this repo.
 - Frontend: Vue 3 + TypeScript + Vite
 - UI: Vuetify 3 (Material Design only)
 - State: Pinia (no Vuex)
-- Backend: Firebase (Firestore, Auth, Cloud Functions, Hosting)
+- Backend: AWS serverless. API Gateway + Lambda (`services/api`), DynamoDB single table, Cognito, S3 + CloudFront.
+- API-first: `api/openapi.yaml` is the contract. Types and clients are generated from it.
+- Infra: Terraform in `infra/terraform/aws` (staging and prod).
+- Mobile: `apps/mobile` (Capacitor + Vue 3 + Ionic Vue) for players and scorers.
 - PWA: Vite PWA Plugin
 - Test: Vitest + @vue/test-utils + happy-dom
 - Package Manager: npm
@@ -23,8 +26,11 @@ This document is **authoritative** for agents working in this repo.
 **Repository Layout**
 - Source: `src/` — Vue components, stores, composables, services
 - Types: `src/types/index.ts` — central type definitions
-- Tests: `tests/**/*.test.ts`
-- Firebase: `functions/` — Cloud Functions
+- API contract: `api/openapi.yaml`; generated packages `packages/api-types`, `packages/api-schema`, `packages/api-client`
+- Domain logic shared by API and clients: `packages/domain/src/` (brackets, pools, scheduling, scoring, standings, check-in)
+- Services: `services/api`, `services/realtime`, `services/projector`, `services/cognito-triggers`, `services/migrate`
+- Tests: `tests/**/*.test.ts`, `services/*/test`
+- Legacy Firebase: `functions/`, `firebase.json`, `firestore.rules`. The SPA no longer imports Firebase. Do not extend these.
 - Debug KB: `docs/debug-kb/` — error documentation
 
 ---
@@ -33,24 +39,27 @@ This document is **authoritative** for agents working in this repo.
 
 ```bash
 # Development
-npm run dev              # Start dev server (port 3000)
-npm run emulators        # Start Firebase emulators
-npm run seed:simple      # Seed emulator with test data
+npm run dev              # Start the SPA dev server (port 3000). VITE_BACKEND=local is the dev default.
+npm run api:dev          # Start the local API (in-process DynamoDB fake, dev token issuer)
+npm run api:seed         # Seed the local API
+npm run mobile:dev       # Start the mobile app dev server
 
 # Build & Deploy
 npm run hooks:enable      # One-time: enable repo git hooks (includes post-checkout env check)
-npm run check:firebase-env # Validate required Firebase web env before production build/deploy
-npm run release:plan      # Dry-run next semantic release metadata only; useful for CI/release debugging
-npm run release:deploy    # CI-owned release command; do not run manually for production rollout
 npm run build            # Type-check + build for production
 npm run preview          # Preview production build locally
-npm run deploy           # Underlying deploy command used by CI; not a manual production path
+npm run bundle:lambdas   # Bundle the Lambda sources for Terraform
+# Deploys run in GitHub Actions only: staging after CI passes on master, production by manual
+# "AWS production" workflow. See docs/process/CI_CD.md and docs/process/AWS_PROD_DEPLOY.md.
+# Legacy Firebase scripts (emulators, deploy*, release:deploy, check:firebase-env) are not a deploy path.
 
 # Testing
 npm run test             # Run tests in watch mode
 npm run test -- tests/unit/scoring.test.ts   # Run single test file
 npm run test -- --run    # Run tests once (CI mode)
 npm run test:coverage    # Run tests with coverage report
+npm run test:integration # API and integration suites (in-process DynamoDB fake)
+npm run test:authz       # Authorization matrix
 
 # E2E Testing (Playwright)
 npx playwright test                    # Run all E2E tests
@@ -58,7 +67,7 @@ npx playwright test --ui               # Run with UI mode
 npx playwright test --headed           # Run in headed mode (see browser)
 npx playwright show-report             # View test report
 
-# E2E Testing (Agent-Browser for OpenCode)
+# E2E Testing (Agent-Browser)
 ./scripts/agent-browser.sh setup       # Setup agent-browser
 ./scripts/agent-browser.sh open        # Open app in agent-browser
 ./scripts/agent-browser.sh snapshot    # Get page snapshot
@@ -77,21 +86,21 @@ npm run dev:log
 npm run build:log
 npm run test:log
 npm run lint:log
-npm run emulators:log
-npm run deploy:log
 ```
 
 ### 2.1 Process Guides (Required)
 
 - Branching workflow: `docs/process/BRANCHING_STRATEGY.md`
 - Verification workflow: `docs/process/TEST_STRATEGY.md`
+- CI/CD stages and the draft-first PR rule: `docs/process/CI_CD.md`
+- Production deploy: `docs/process/AWS_PROD_DEPLOY.md`
 - Deployment record: `docs/deployment/LAST_DEPLOY.md`
 
 ### 2.2 Build Verification Trigger (Required)
 
 Run build verification whenever a change can affect build output.
 
-- Trigger paths: `src/**`, `functions/**`, `public/**`, `index.html`, `vite.config.*`, `vitest.config.*`, `tsconfig*.json`, `package.json`, `package-lock.json`, `firebase.json`, `.firebaserc`
+- Trigger paths: `src/**`, `api/**`, `packages/**`, `services/**`, `functions/**`, `public/**`, `index.html`, `vite.config.*`, `vitest.config.*`, `tsconfig*.json`, `package.json`, `package-lock.json`, `firebase.json`, `.firebaserc`
 - Required commands:
   - `npm run build`
   - `npm run build:log`
@@ -147,13 +156,14 @@ Run build verification whenever a change can affect build output.
 - Search codebase before creating files.
 - Run build verification for any build-affecting change (see §2.2): `npm run build` then `npm run build:log`.
 - Run relevant `:log` commands after changes.
-- Run `npm run check:firebase-env` before production deploys (especially in new checkouts/worktrees).
+- Change the API contract first: edit `api/openapi.yaml`, run `npm run api:lint` and `npm run api:gen`, commit the generated output.
+- Open PRs as drafts while iterating and mark them ready once (`docs/process/CI_CD.md`).
 - **Run `npm run pre-pr` before creating any PR.** This mirrors CI exactly: lint → tests → build. Fix all failures before pushing. CI gate will block the merge otherwise.
 - Merge production-bound changes through a PR into `master`; do not treat direct local deploy as the default path.
 - Treat `master` CI/CD as the primary production release path after merge.
 - Treat Terraform IaC as the source of truth for production infrastructure; do not bypass it with ad hoc manual infra changes.
 - Use `npm run release:plan` only to inspect the upcoming release or debug CI release behavior.
-- Do not run `npm run release:deploy` or `npm run deploy` manually for production rollout unless the deployment strategy is explicitly changed and documented first.
+- Do not deploy from a local machine. Production goes through the manual "AWS production" workflow only. The legacy `npm run deploy` and `npm run release:deploy` scripts are not a deploy path.
 - Enable repo hooks once per clone/worktree set: `npm run hooks:enable`.
 - Update `docs/deployment/LAST_DEPLOY.md` only through the CI-owned release flow or by documented post-incident follow-up on already completed deploys.
 - Follow Debug KB Protocol on failures.
@@ -164,6 +174,7 @@ Run build verification whenever a change can affect build output.
 - Change linting/formatting rules
 - Switch package manager
 - Change Firestore rules unless instructed
+- Let a client read or write DynamoDB directly. Every data access goes through an API route with an `x-courtmastr-authz` rule.
 - Weaken security to "make it work"
 - Use `any` or suppress TypeScript errors
 
@@ -177,26 +188,24 @@ When a `:log` command fails it prints a fingerprint. Load the `debug-kb` skill a
 
 ## 6. Data Model Rules
 
-**Collection Usage:**
-- `/match` = Bracket structure (brackets-manager, READ ONLY)
-- `/match_scores` = Operational data (scores, courts, status)
-- `/matches` = REMOVED (never reference)
+**Source of truth:** `docs/architecture/aws/DYNAMODB_DESIGN.md` and `api/openapi.yaml`.
 
-**ID & Status:**
-- All IDs stored as strings
-- `/match_scores.status` (string) authoritative for UI
-- `/match.status` (numeric 0-4) brackets-manager internal only
+- One DynamoDB table per environment. Clients never talk to it; only Lambda handlers do.
+- All IDs are strings and are validated before they become keys.
+- Existing IDs are preserved exactly, including registration IDs and bracket `id` values.
+- Public pages read precomputed JSON from S3 through CloudFront, not the table.
+- PII never shares a key prefix with public-safe data.
 
 **Participant ID Pattern (CRITICAL):**
 ```typescript
 // ✅ ALWAYS use participant.name for registration ID:
-const registrationId = participant.name;  // Firestore doc ID
+const registrationId = participant.name;
 
 // ❌ NEVER use participant.id for registration lookups:
 const registrationId = participant.id;    // Numeric brackets-manager ID only
 ```
 
-Full rules: `docs/migration/DATA_MODEL_MIGRATION_RULES.md`
+**Legacy Firestore (`functions/` only):** `/match` is bracket structure (read only), `/match_scores` is operational data, `/matches` is removed. Rules: `docs/migration/DATA_MODEL_MIGRATION_RULES.md`.
 
 ---
 
@@ -211,7 +220,10 @@ Full rules: `docs/migration/DATA_MODEL_MIGRATION_RULES.md`
 | Add types | `src/types/index.ts` | Central type definitions |
 | Add service | `src/services/<name>.ts` | External integrations |
 | Add test | `tests/unit/<name>.test.ts` | Follow existing patterns |
-| Add Cloud Function | `functions/src/<name>.ts` | Export from index.ts |
+| Add or change an API route | `api/openapi.yaml`, then `services/api/src/handlers/` | Run `npm run api:lint` and `npm run api:gen` |
+| Add domain logic | `packages/domain/src/<area>/` | Shared by API, web and mobile |
+| Change infrastructure | `infra/terraform/aws/` | Terraform only |
+| Mobile app | `apps/mobile/` | Players and scorers |
 
 ---
 
@@ -229,7 +241,7 @@ After completing a task, report:
 
 ## 9. Uncertainty Rule
 
-If unsure about data shape, auth flow, Firestore rules, deployment behavior, or existing conventions: **STOP and ask one clarifying question.** Do NOT guess or invent behavior.
+If unsure about data shape, auth flow, authorization rules, deployment behavior, or existing conventions: **STOP and ask one clarifying question.** Do NOT guess or invent behavior.
 
 ---
 
@@ -237,7 +249,7 @@ If unsure about data shape, auth flow, Firestore rules, deployment behavior, or 
 
 | Directory | Guide |
 |-----------|-------|
-| `src/stores/` | Setup Store pattern, Firebase listeners |
+| `src/stores/` | Setup Store pattern, typed API client calls |
 | `src/features/` | Feature-based organization |
 | `src/composables/` | Reusable logic with `use` prefix |
 
@@ -267,7 +279,7 @@ Skills load by their own descriptions. Do not preload a set.
 
 - New or unclear work: `brainstorming`, then `writing-plans`, then `executing-plans`.
 - Bug or regression: `systematic-debugging` first.
-- Any UI task: `ui-ux-pro-max` first. Add one domain skill for the code area (Vue, Pinia, Firebase).
+- Any UI task: `ui-ux-pro-max` first. Add one domain skill for the code area (Vue, Pinia).
 - External SDK, library or version-specific docs: `context7`.
 - Polish skills only on explicit ask. Motion: `emil-design-eng`. Layout, spacing, type: `impeccable`. "Looks AI-made": `taste`, then `impeccable`.
 - End meaningful work with `verification-before-completion`. For a build-affecting change (§2.2) that includes `npm run build` and `npm run build:log`.
