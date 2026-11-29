@@ -8,10 +8,10 @@ Four merged PRs were re-reviewed two ways, blind to later history, all on the sa
 | PR | Known later fix | Panel caught it | Single caught it | Panel distinct findings | Single findings (confirmed) | Panel tokens | Single + verifier tokens |
 |---|---|---|---|---|---|---|---|
 | #77 | #80 singles reassign crash | 3 of 4 personas | yes | 7 | 7 (5) | 472k | 233k |
-| #94 | #96 stats read from wrong store | 3 of 4 personas | yes | about 12 | 5 (5) | 559k | about 263k |
+| #94 | #96 stats read from wrong store | 3 of 4 personas | yes | about 12 | 5 (5) | 559k | 275k |
 | #314 | none known | n/a | n/a | about 8 | 4 (4) | 547k | 254k |
 | #315 | none known | n/a | n/a | 6 | 2 (2) | 512k | 235k |
-| Total | | | | about 33 | 18 (16) | 2.09M | about 0.99M |
+| Total | | | | about 33 | 18 (16) | 2.09M | 1.00M |
 
 ## What it shows
 
