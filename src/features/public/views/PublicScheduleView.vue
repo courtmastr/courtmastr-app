@@ -111,8 +111,11 @@ function getQueryValue(value: unknown): string | null {
 
 const selectedCategoryId = computed(() => getQueryValue(route.query.category) || 'all');
 const displayMode = computed(() => getQueryValue(route.query.view) === 'display');
+// Embeds for partner sites (#231): ?embed=true is the schedule embed, with view=display the live-score embed
+// (/tournaments/:id/live?embed=true). No links to other pages: inside a frame the router opens embeds only.
+const embedMode = computed(() => getQueryValue(route.query.embed) === 'true');
 const { canInstall, installApp, dismiss } = usePwaInstallPrompt();
-const showInstallPrompt = computed(() => canInstall.value && displayMode.value === false);
+const showInstallPrompt = computed(() => canInstall.value && displayMode.value === false && !embedMode.value);
 
 watch(
   [tournament, canonicalPath],
@@ -144,7 +147,7 @@ function setDisplayMode(enabled: boolean): void {
 }
 
 function handleDisplayKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && displayMode.value) {
+  if (event.key === 'Escape' && displayMode.value && !embedMode.value) {
     setDisplayMode(false);
   }
 }
@@ -717,7 +720,18 @@ onUnmounted(() => {
         >
           {{ lastUpdatedLabel }}
         </v-chip>
+        <a
+          v-if="embedMode"
+          href="https://courtmastr.com"
+          target="_blank"
+          rel="noopener"
+          class="display-mode__watermark"
+          data-testid="embed-watermark"
+        >
+          Powered by CourtMastr
+        </a>
         <v-btn
+          v-else
           size="small"
           variant="outlined"
           color="white"
@@ -851,7 +865,7 @@ onUnmounted(() => {
               </v-list-item-title>
             </v-list-item>
           </v-list>
-          <v-card-actions>
+          <v-card-actions v-if="!embedMode">
             <v-btn
               size="small"
               variant="outlined"
@@ -886,8 +900,12 @@ onUnmounted(() => {
     page-subtitle="Scrollable public schedule browsing with search, live progress, and one-tap access to display mode."
     fallback-icon="mdi-calendar-clock"
     :max-width="1180"
+    :show-reviews="!embedMode"
   >
-    <template #actions>
+    <template
+      v-if="!embedMode"
+      #actions
+    >
       <LiveBadge v-if="hasLiveMatches" />
       <v-btn
         class="schedule-header__btn"
@@ -1823,6 +1841,19 @@ onUnmounted(() => {
   gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+.display-mode__watermark {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.7);
+  text-decoration: none;
+}
+
+.display-mode__watermark:hover {
+  color: #fff;
 }
 
 .display-mode__body {

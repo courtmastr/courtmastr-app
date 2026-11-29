@@ -18,12 +18,24 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 }
 
 locals {
+  # The frame-ancestors directive of each response headers policy. Kept apart from the rest of the CSP (which holds
+  # host names known only after apply) so the module test can assert on it at plan time.
+  frame_ancestors = {
+    security    = "frame-ancestors 'none'"
+    public_read = "frame-ancestors 'none'"
+    embeddable  = "frame-ancestors *"
+  }
   spa_origin     = "spa"
   public_origin  = "public-read-models"
   uploads_origin = "uploads"
   api_origin     = "api"
 
   readmodel_paths = ["/v1/public/tournaments/*", "/v1/public/orgs/*", "/v1/public/tid/*"]
+
+  # SPA pages a partner site may frame (issue #231): the bracket, schedule and live-score embeds (?embed=true; the
+  # SPA renders the bare embed and refuses to navigate elsewhere inside a frame). Every other path, the whole
+  # authenticated app included, keeps frame-ancestors 'none'.
+  embed_paths = ["/tournaments/*/bracket", "/tournaments/*/schedule", "/tournaments/*/live"]
 
   custom_domain = var.certificate_arn != null && length(var.aliases) > 0
 }
@@ -119,7 +131,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
       override                   = true
     }
     content_security_policy {
-      content_security_policy = "${var.content_security_policy}; frame-ancestors 'none'"
+      content_security_policy = "${var.content_security_policy}; ${local.frame_ancestors.security}"
       override                = true
     }
     content_type_options {
@@ -144,11 +156,31 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   }
 }
 
-# The embeddable bracket page (/tournaments/<id>/bracket?embed=true, OverlayLinksView "iframe embed code") may be
-# framed by any site; everything else stays frame-ancestors 'none'.
-resource "aws_cloudfront_response_headers_policy" "embeddable" {
-  name    = "${var.name}-embeddable"
-  comment = "Security headers without frame restrictions, for the bracket embed."
+# Public read models (issue #231): the security headers plus CORS for any origin, read-only and without credentials,
+# so a facility's own page can fetch the schedule and live scores from the browser. The readmodel_rewrite function
+# answers the preflight itself; this policy adds the CORS headers to the S3 answers.
+resource "aws_cloudfront_response_headers_policy" "public_read" {
+  name    = "${var.name}-public-read"
+  comment = "Security headers and read-only CORS for any origin, for the public read models."
+
+  cors_config {
+    access_control_allow_credentials = false
+    origin_override                  = true
+    access_control_max_age_sec       = 86400
+
+    access_control_allow_origins {
+      items = ["*"]
+    }
+    access_control_allow_methods {
+      items = ["GET", "HEAD", "OPTIONS"]
+    }
+    access_control_allow_headers {
+      items = ["*"]
+    }
+    access_control_expose_headers {
+      items = ["ETag"]
+    }
+  }
 
   security_headers_config {
     strict_transport_security {
@@ -158,7 +190,40 @@ resource "aws_cloudfront_response_headers_policy" "embeddable" {
       override                   = true
     }
     content_security_policy {
-      content_security_policy = "${var.content_security_policy}; frame-ancestors *"
+      content_security_policy = "${var.content_security_policy}; ${local.frame_ancestors.public_read}"
+      override                = true
+    }
+    content_type_options {
+      override = true
+    }
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+    referrer_policy {
+      referrer_policy = "strict-origin-when-cross-origin"
+      override        = true
+    }
+  }
+}
+
+# The embeddable pages (local.embed_paths, OverlayLinksView "iframe embed code") may be framed by any site, the same
+# policy the bracket embed has always had; everything else stays frame-ancestors 'none'. A per-org frame-ancestors
+# allowlist cannot be expressed in a static policy: it needs the embed document's headers chosen per tournament at
+# the edge or at an origin that knows the org (a follow-up of issue #231).
+resource "aws_cloudfront_response_headers_policy" "embeddable" {
+  name    = "${var.name}-embeddable"
+  comment = "Security headers without frame restrictions, for the bracket, schedule and live-score embeds."
+
+  security_headers_config {
+    strict_transport_security {
+      access_control_max_age_sec = 63072000
+      include_subdomains         = true
+      preload                    = false
+      override                   = true
+    }
+    content_security_policy {
+      content_security_policy = "${var.content_security_policy}; ${local.frame_ancestors.embeddable}"
       override                = true
     }
     content_type_options {
@@ -244,11 +309,11 @@ resource "aws_cloudfront_distribution" "this" {
       path_pattern               = ordered_cache_behavior.value
       target_origin_id           = local.public_origin
       viewer_protocol_policy     = "https-only"
-      allowed_methods            = ["GET", "HEAD"]
+      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
       cached_methods             = ["GET", "HEAD"]
       compress                   = true
       cache_policy_id            = aws_cloudfront_cache_policy.readmodel.id
-      response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.public_read.id
 
       function_association {
         event_type   = "viewer-request"
@@ -297,19 +362,22 @@ resource "aws_cloudfront_distribution" "this" {
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
   }
 
-  ordered_cache_behavior {
-    path_pattern               = "/tournaments/*/bracket"
-    target_origin_id           = local.spa_origin
-    viewer_protocol_policy     = "redirect-to-https"
-    allowed_methods            = ["GET", "HEAD"]
-    cached_methods             = ["GET", "HEAD"]
-    compress                   = true
-    cache_policy_id            = aws_cloudfront_cache_policy.spa.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.embeddable.id
+  dynamic "ordered_cache_behavior" {
+    for_each = local.embed_paths
+    content {
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = local.spa_origin
+      viewer_protocol_policy     = "redirect-to-https"
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = true
+      cache_policy_id            = aws_cloudfront_cache_policy.spa.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.embeddable.id
 
-    function_association {
-      event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.spa_fallback.arn
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.spa_fallback.arn
+      }
     }
   }
 

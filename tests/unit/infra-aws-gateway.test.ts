@@ -30,14 +30,20 @@ interface CfRequest {
 }
 interface CfResponse {
   statusCode: number;
+  headers: Record<string, { value: string }>;
+}
+interface CfRequestWithHeaders extends CfRequest {
+  headers: Record<string, { value: string }>;
 }
 
 const gateway = JSON.parse(readFileSync(path.join(MODULES, 'http-api', 'routes.gen.json'), 'utf8')) as GatewayDoc;
 const rewriteSource = readFileSync(path.join(MODULES, 'cdn', 'readmodel-rewrite.gen.js'), 'utf8');
 const spaFallbackSource = readFileSync(path.join(MODULES, 'cdn', 'spa-fallback.js'), 'utf8');
+const viewerIpSource = readFileSync(path.join(MODULES, 'cdn', 'viewer-ip.js'), 'utf8');
+const cdnMain = readFileSync(path.join(MODULES, 'cdn', 'main.tf'), 'utf8');
 
-const runFunction = (source: string, request: CfRequest): CfRequest | CfResponse => {
-  const sandbox: { event: { request: CfRequest }; result?: CfRequest | CfResponse } = { event: { request } };
+const runFunction = <R extends CfRequest>(source: string, request: R): R | CfResponse => {
+  const sandbox: { event: { request: R; viewer: { ip: string } }; result?: R | CfResponse } = { event: { request, viewer: { ip: '198.51.100.7' } } };
   runInNewContext(`${source}\nresult = handler(event);`, sandbox);
   if (!sandbox.result) throw new Error('handler returned nothing');
   return sandbox.result;
@@ -149,5 +155,60 @@ describe('CloudFront SPA fallback (modules/cdn/spa-fallback.js)', () => {
     expect(uriFor('/developers')).toBe('/developers/index.html');
     expect(uriFor('/developers/')).toBe('/developers/index.html');
     expect(uriFor('/developers/openapi.yaml')).toBe('/developers/openapi.yaml');
+  });
+});
+
+// Issue #231: partner sites read public data cross-origin and frame only the embed pages.
+describe('CloudFront cross-site access (modules/cdn)', () => {
+  const PREFLIGHT_HEADERS = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+  };
+  const headerValues = (response: CfResponse): Record<string, string> =>
+    Object.fromEntries(Object.entries(response.headers).map(([name, h]) => [name, h.value]));
+  const request = (method: string, uri: string, asks?: string): CfRequestWithHeaders => ({
+    method,
+    uri,
+    querystring: {},
+    headers: asks ? { 'access-control-request-method': { value: asks } } : {},
+  });
+
+  it('answers the read-model preflight with read-only CORS and lets 404s be read cross-origin', () => {
+    const preflight = rewrite('OPTIONS', '/v1/public/tournaments/tnf-2026/schedule') as CfResponse;
+    expect(preflight.statusCode).toBe(204);
+    expect(headerValues(preflight)).toMatchObject(PREFLIGHT_HEADERS);
+    expect(headerValues(preflight)).not.toHaveProperty('access-control-allow-credentials');
+    const missing = rewrite('GET', '/v1/public/tournaments/s/unknown') as CfResponse;
+    expect(headerValues(missing)['access-control-allow-origin']).toBe('*');
+  });
+
+  it('answers the preflight of API-served public paths only; other OPTIONS reach the API untouched', () => {
+    const publicPreflight = runFunction(viewerIpSource, request('OPTIONS', '/v1/public/players', 'GET')) as CfResponse;
+    expect(publicPreflight.statusCode).toBe(204);
+    expect(headerValues(publicPreflight)).toMatchObject(PREFLIGHT_HEADERS);
+    expect(headerValues(publicPreflight)['access-control-allow-headers']).not.toMatch(/\*|content-type/i);
+    for (const uri of ['/v1/me', '/v1/tournaments/t1', '/v1/orgs/o1/partner-credentials']) {
+      const forwarded = runFunction(viewerIpSource, request('OPTIONS', uri)) as CfRequestWithHeaders;
+      expect(forwarded.uri, uri).toBe(uri);
+      expect(forwarded.headers['x-viewer-ip'].value).toBe('198.51.100.7');
+    }
+    const get = runFunction(viewerIpSource, request('GET', '/v1/public/players')) as CfRequestWithHeaders;
+    expect(get.headers['x-viewer-ip'].value).toBe('198.51.100.7');
+  });
+
+  it('never answers the preflight of a public write, so a browser will not send one cross-origin', () => {
+    for (const asks of ['POST', 'PUT', 'PATCH', 'DELETE', undefined]) {
+      const forwarded = runFunction(viewerIpSource, request('OPTIONS', '/v1/public/volunteer-sessions', asks)) as CfRequestWithHeaders;
+      expect(forwarded.uri, String(asks)).toBe('/v1/public/volunteer-sessions');
+      expect(forwarded.headers['x-viewer-ip'].value).toBe('198.51.100.7');
+    }
+  });
+
+  it('frames only the bracket, schedule and live-score embeds; the default behavior refuses framing', () => {
+    const embedPaths = /embed_paths\s*=\s*\[([^\]]*)\]/.exec(cdnMain)?.[1] ?? '';
+    expect(embedPaths.match(/"[^"]+"/g)).toEqual(['"/tournaments/*/bracket"', '"/tournaments/*/schedule"', '"/tournaments/*/live"']);
+    const defaultBehavior = /default_cache_behavior \{[\s\S]*?response_headers_policy_id\s*=\s*([\w.]+)/.exec(cdnMain)?.[1];
+    expect(defaultBehavior).toBe('aws_cloudfront_response_headers_policy.security.id');
+    expect(cdnMain).toContain("frame-ancestors 'none'");
   });
 });

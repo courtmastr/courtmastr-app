@@ -9,6 +9,7 @@ import type { AppDeps, HandlerDefinition, RequestContext, RouteLoaders } from '.
 import { KeyPartError } from './data/keys';
 import { TransactionConflictError } from './data/transaction';
 import { toApiRequest, toProxyResult } from './http/adapter';
+import { withPublicReadCors } from './http/cors';
 import { IdentityDirectoryUnavailable } from './identity/directory';
 import { IntegrationUnavailable } from './integrations';
 import { operationDimensions, requestMetrics } from './metrics';
@@ -134,6 +135,8 @@ export const createApp = (deps: AppDeps, routes: RouteLoaders): App => {
     } catch (err) {
       response = mapError(err, requestId, logger);
     }
+    // Public GETs may be read cross-origin (#231), errors included, so a partner page sees the status.
+    response = withPublicReadCors(operationId ? operations[operationId] : undefined, response);
     logger.info('request completed', { status: response.status, outcome: requestOutcome(response), latencyMs: Date.now() - started, principalKind });
     deps.metrics.count(requestMetrics(operationId ? operations[operationId] : undefined, response), operationDimensions(operationId));
     return toProxyResult(response, requestId);
