@@ -300,3 +300,5 @@ Spawn a subagent only when one of these is true:
 Never split across a shared invariant. Draw, schedule, score and standings logic in the competition core stay in one loop.
 
 Brief every subagent with the goal, what is already ruled out, the files to read and the exact output shape. Require `file:line` evidence in the result.
+
+**Review.** One general reviewer covers correctness, SPA and tests, and integration in a single pass. Add one security reviewer when the change touches auth, identity, migration, stats or infra. Then one fresh-context verifier tries to refute each finding; only confirmed findings are reported. Basis: `docs/process/REVIEW_REPLAY_2026-11-29.md`.
