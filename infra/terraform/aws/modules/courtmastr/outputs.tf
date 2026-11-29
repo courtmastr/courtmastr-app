@@ -82,7 +82,6 @@ output "spa_build_env" {
     VITE_COGNITO_USER_POOL_ID = module.cognito.user_pool_id
     VITE_COGNITO_CLIENT_ID    = module.cognito.client_id
     VITE_COGNITO_DOMAIN       = module.cognito.domain_url
-    VITE_COGNITO_REDIRECT_URI = "${local.app_url}/login"
     VITE_PUBLIC_WS_ENABLED    = var.public_ws_enabled ? "true" : "false"
   }
 }

@@ -64,7 +64,7 @@ variable "certificate_validated" {
 variable "extra_app_origins" {
   description = "More https origins for OAuth redirects and uploads CORS."
   type        = list(string)
-  default     = ["https://d30pali5gvctps.cloudfront.net"]
+  default     = ["https://www.courtmastr.com", "https://d30pali5gvctps.cloudfront.net"]
 }
 
 variable "cognito_domain_prefix" {
