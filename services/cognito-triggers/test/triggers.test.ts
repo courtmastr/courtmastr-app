@@ -50,6 +50,13 @@ describe('Pre Sign-up: Google auto-link', () => {
     expect(await identity.groupsOf('native-sub')).toEqual([]);
   });
 
+  it('links when Cognito sends the provider prefix in lower case (case-insensitive pool usernames)', async () => {
+    identity.upsert({ sub: 'native-sub', username: 'native-user', email: 'ana@example.test' });
+    identity.upsert({ sub: 'fed-sub', username: 'google_999', email: 'ana@example.test' });
+    expect(await linkExternalUser(preSignUp('google_1234567890', { email: 'ana@example.test', email_verified: 'true' }), deps())).toBe('linked');
+    expect(identity.linkedProviders()).toEqual([{ destinationUsername: 'native-user', providerName: 'Google', providerUserId: '1234567890' }]);
+  });
+
   it('does not link unverified emails, unknown emails, ambiguous matches, disabled or unverified natives, or other providers', async () => {
     identity.upsert({ sub: 's1', username: 'u1', email: 'one@example.test' });
     expect(await linkExternalUser(preSignUp('Google_1', { email: 'one@example.test', email_verified: 'false' }), deps())).toBe('unverified_email');

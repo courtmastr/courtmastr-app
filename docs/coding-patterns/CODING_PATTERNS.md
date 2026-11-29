@@ -7402,3 +7402,37 @@ const record = { userId: link.userId ?? null, isVerified: data.isVerified === tr
 # Access-granting legacy fields read straight from document data in the ETL (review each hit)
 git grep -nE "data\.(userId|isVerified|role|organizerIds|adminIds)\b" -- services/migrate/src/transform
 ```
+
+---
+
+### CP-166: Compare Cognito federated username prefixes without case; do not bake one sign-in redirect origin
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Prod cutover: the first Google sign-in made a duplicate empty account and returned to the wrong site. The user pool has case-insensitive usernames, so Cognito sent `google_<id>` and the Pre Sign-up trigger compared the prefix to `Google` exactly. The SPA build also carried `VITE_COGNITO_REDIRECT_URI` for the apex domain while the app was still served from the CloudFront name. |
+| **Severity** | High (migrated users lose their account link; sign-in cannot complete) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+if (providerName !== 'Google') return 'not_external';
+```
+```hcl
+VITE_COGNITO_REDIRECT_URI = "${local.app_url}/login" # one origin for every host the SPA is served from
+```
+
+**Correct Pattern (✅):**
+```typescript
+if (providerName.toLowerCase() !== GOOGLE_PROVIDER.toLowerCase()) return 'not_external';
+await identity.linkProvider({ destinationUsername, providerName: GOOGLE_PROVIDER, providerUserId });
+```
+The SPA leaves the redirect URI unset, so it returns to `<current origin>/login`. Every served origin is listed in the app client's callback URLs.
+
+**Rule:** Treat the `<Provider>_<id>` username of a federated Cognito user as case-insensitive, and pass the provider's configured name to the link call. The OAuth redirect returns to the origin that started the sign-in, because the PKCE verifier lives in that origin's session storage.
+
+**Detection:**
+```bash
+git grep -nE "providerName (!==|===) |startsWith\(.Google_" -- services
+git grep -n "VITE_COGNITO_REDIRECT_URI" -- infra .github
+```
