@@ -166,7 +166,12 @@ describe('CloudFront cross-site access (modules/cdn)', () => {
   };
   const headerValues = (response: CfResponse): Record<string, string> =>
     Object.fromEntries(Object.entries(response.headers).map(([name, h]) => [name, h.value]));
-  const request = (method: string, uri: string): CfRequestWithHeaders => ({ method, uri, querystring: {}, headers: {} });
+  const request = (method: string, uri: string, asks?: string): CfRequestWithHeaders => ({
+    method,
+    uri,
+    querystring: {},
+    headers: asks ? { 'access-control-request-method': { value: asks } } : {},
+  });
 
   it('answers the read-model preflight with read-only CORS and lets 404s be read cross-origin', () => {
     const preflight = rewrite('OPTIONS', '/v1/public/tournaments/tnf-2026/schedule') as CfResponse;
@@ -178,9 +183,10 @@ describe('CloudFront cross-site access (modules/cdn)', () => {
   });
 
   it('answers the preflight of API-served public paths only; other OPTIONS reach the API untouched', () => {
-    const publicPreflight = runFunction(viewerIpSource, request('OPTIONS', '/v1/public/players')) as CfResponse;
+    const publicPreflight = runFunction(viewerIpSource, request('OPTIONS', '/v1/public/players', 'GET')) as CfResponse;
     expect(publicPreflight.statusCode).toBe(204);
     expect(headerValues(publicPreflight)).toMatchObject(PREFLIGHT_HEADERS);
+    expect(headerValues(publicPreflight)['access-control-allow-headers']).not.toMatch(/\*|content-type/i);
     for (const uri of ['/v1/me', '/v1/tournaments/t1', '/v1/orgs/o1/partner-credentials']) {
       const forwarded = runFunction(viewerIpSource, request('OPTIONS', uri)) as CfRequestWithHeaders;
       expect(forwarded.uri, uri).toBe(uri);
@@ -188,6 +194,14 @@ describe('CloudFront cross-site access (modules/cdn)', () => {
     }
     const get = runFunction(viewerIpSource, request('GET', '/v1/public/players')) as CfRequestWithHeaders;
     expect(get.headers['x-viewer-ip'].value).toBe('198.51.100.7');
+  });
+
+  it('never answers the preflight of a public write, so a browser will not send one cross-origin', () => {
+    for (const asks of ['POST', 'PUT', 'PATCH', 'DELETE', undefined]) {
+      const forwarded = runFunction(viewerIpSource, request('OPTIONS', '/v1/public/volunteer-sessions', asks)) as CfRequestWithHeaders;
+      expect(forwarded.uri, String(asks)).toBe('/v1/public/volunteer-sessions');
+      expect(forwarded.headers['x-viewer-ip'].value).toBe('198.51.100.7');
+    }
   });
 
   it('frames only the bracket, schedule and live-score embeds; the default behavior refuses framing', () => {

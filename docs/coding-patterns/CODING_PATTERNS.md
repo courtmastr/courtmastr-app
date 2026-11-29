@@ -7436,3 +7436,43 @@ The SPA leaves the redirect URI unset, so it returns to `<current origin>/login`
 git grep -nE "providerName (!==|===) |startsWith\(.Google_" -- services
 git grep -n "VITE_COGNITO_REDIRECT_URI" -- infra .github
 ```
+
+---
+
+### CP-167: A CORS Preflight Is Answered Per Requested Method, Never With `Allow-Headers: *`
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-29 |
+| **Source Bug** | Security review of #231 before merge: the CloudFront function answered every `OPTIONS /v1/public/*` with `Access-Control-Allow-Methods: GET, HEAD, OPTIONS` and `Access-Control-Allow-Headers: *`. POST is a CORS-safelisted method, so a browser does not check it against `Allow-Methods`; with `Content-Type` allowed, any site could make a visitor's browser send JSON to the public write routes from the visitor's address |
+| **Severity** | High (cross-site blind writes; per-IP limits and PIN failure counters sidestepped) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```javascript
+if (request.method === 'OPTIONS' && request.uri.indexOf('/v1/public/') === 0) {
+  return { statusCode: 204, headers: {
+    'access-control-allow-methods': { value: 'GET, HEAD, OPTIONS' },   // not enforced for POST
+    'access-control-allow-headers': { value: '*' } } };                // lets Content-Type: application/json through
+}
+```
+
+**Correct Pattern (✅):**
+```javascript
+var asked = request.headers['access-control-request-method'];
+var read = asked && (asked.value === 'GET' || asked.value === 'HEAD');
+if (request.method === 'OPTIONS' && read && request.uri.indexOf('/v1/public/') === 0) {
+  return { statusCode: 204, headers: {
+    'access-control-allow-methods': { value: 'GET, HEAD, OPTIONS' },
+    'access-control-allow-headers': { value: 'accept, accept-language, cache-control, if-none-match' } } };
+}
+// every other OPTIONS goes to the API, which has no OPTIONS route: the preflight fails
+```
+
+**Rule:** `Access-Control-Allow-Methods` does not stop GET, HEAD or POST. What stops a cross-site JSON POST is a failed preflight, so answer a preflight only when `Access-Control-Request-Method` is a read, and list allowed request headers explicitly without `Content-Type`. Keep the API rejecting non-JSON bodies, so a write can never be a "simple" request.
+
+**Detection:**
+```bash
+git grep -nE "access-control-allow-headers'?: \{ value: '\*'" -- infra scripts services
+# a hit is acceptable only on a behavior whose allowed methods are GET, HEAD, OPTIONS (the S3 read models)
+```

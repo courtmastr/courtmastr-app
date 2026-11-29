@@ -2,7 +2,7 @@
 // operations from the browser. Only GET operations under /public/* with no security get these headers, so no
 // authenticated route and no public write ever answers a cross-origin caller. No credentials: the origin is `*`.
 // The read models under /v1/public/* never reach the Lambda; CloudFront adds the same headers there (cdn module), and
-// it also answers the preflight for every /v1/public/* path, since API Gateway has no OPTIONS routes.
+// it also answers the read (GET, HEAD) preflight of /v1/public/* paths, since API Gateway has no OPTIONS routes.
 import type { OperationAuthz } from '@courtmastr/api-schema';
 import type { ApiResponse } from './types';
 
