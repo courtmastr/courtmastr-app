@@ -12,12 +12,12 @@ import { buildCognitoExport } from '../src/cognito';
 import { readAuthExport } from '../src/extract';
 import { rewriteAssetUrl, storagePathOfUrl, type UrlRewrite } from '../src/storage';
 import { normalizedName, type PlayerMerge } from '../src/transform/identity';
-import type { SourceData, SourceDoc } from '../src/snapshot';
+import type { AuthAccount, SourceData, SourceDoc } from '../src/snapshot';
 import { doc, fixtureSnapshot, mergeFixtureDocs, OPTIONS, RUN_AT } from './fixtures';
 
-const runWith = (extra: readonly SourceDoc[], options = OPTIONS): ReturnType<typeof transform> => {
+const runWith = (extra: readonly SourceDoc[], options = OPTIONS, auth: readonly AuthAccount[] = []): ReturnType<typeof transform> => {
   const snap = fixtureSnapshot();
-  return transform({ ...snap, docs: [...snap.docs, ...extra] }, options);
+  return transform({ ...snap, docs: [...snap.docs, ...extra], auth: [...snap.auth, ...auth] }, options);
 };
 const find = (items: readonly Item[], k: { PK: string; SK: string }): Item | undefined => items.find((i) => i.PK === k.PK && i.SK === k.SK);
 
@@ -29,10 +29,15 @@ describe('duplicate global players sharing an email (merge)', () => {
     doc('mergeRequests/mr3', { sourcePlayerId: 'gpB', targetPlayerId: 'gp2', requestedBy: 'uOrganizer', status: 'pending' }),
     doc('players/gpOld', { firstName: 'Zoe', lastName: 'Quinn', identityStatus: 'merged', mergedIntoPlayerId: 'gpB' }),
     // Same email and name, but linked to two different users: stays a blocking collision.
-    doc('players/gpU1', { firstName: 'Uma', lastName: 'Lin', email: 'uma@example.test', userId: 'uAdmin' }),
-    doc('players/gpU2', { firstName: 'Uma', lastName: 'Lin', email: 'uma@example.test', userId: 'uOrganizer' }),
+    // Both links are trusted: one user owns the address by verified email, the other by a Google identity.
+    doc('players/gpU1', { firstName: 'Uma', lastName: 'Lin', email: 'uma@example.test', userId: 'uUma1' }),
+    doc('players/gpU2', { firstName: 'Uma', lastName: 'Lin', email: 'uma@example.test', userId: 'uUma2' }),
   ];
-  const r = runWith(extra);
+  const umaAuth: AuthAccount[] = [
+    { localId: 'uUma1', email: 'uma@example.test', emailVerified: true, providerUserInfo: [{ providerId: 'password' }] },
+    { localId: 'uUma2', email: 'uma.other@example.test', emailVerified: true, providerUserInfo: [{ providerId: 'google.com', email: 'Uma@example.test' }] },
+  ];
+  const r = runWith(extra, OPTIONS, umaAuth);
   const docs = [...fixtureSnapshot().docs, ...extra];
   const merges = r.sections.mergedPlayers as PlayerMerge[];
 
@@ -214,5 +219,94 @@ describe('password accounts without provider info (O16)', () => {
     const plan = (include: boolean): string[] => buildCognitoExport(accounts, { includePasswordUsers: include, now: RUN_AT }).plan.map((p) => `${p.uid}:${p.plan}`);
     expect(plan(false)).toEqual(['uHash:lazy_password', 'uHashOff:skip_disabled', 'uNone:skip_unsupported_provider']);
     expect(plan(true)[0]).toBe('uHash:import_password_straggler');
+  });
+});
+
+describe('forged legacy player links (SEC-10 / AUD-010, AUD-033)', () => {
+  // Legacy rules let any signed-in user create players/{id} with any email, their own uid and isVerified: true.
+  const victim = 'vic@example.test';
+  const auth: AuthAccount[] = [
+    { localId: 'uAttacker', email: 'mallory@example.test', emailVerified: true, providerUserInfo: [{ providerId: 'password' }] },
+    // Signed up on legacy with the victim's address and never verified it.
+    { localId: 'uSquatter', email: victim, emailVerified: false, providerUserInfo: [{ providerId: 'password' }] },
+    { localId: 'uVictim', email: 'Vic@Example.test', emailVerified: true, providerUserInfo: [{ providerId: 'password' }] },
+    { localId: 'uGoogle', email: 'g.alias@example.test', providerUserInfo: [{ providerId: 'google.com', email: 'gia@example.test' }] },
+  ];
+  const links = (r: ReturnType<typeof transform>): string[] => r.items.filter((i) => i.type === 'UserPlayerLink').map((i) => `${String(i.userId)}>${String(i.playerId)}`);
+  const untrusted = (r: ReturnType<typeof transform>): unknown => r.sections.untrustedPlayerLinks;
+
+  it('imports a player unlinked and unverified when the linked account does not own its email', () => {
+    const r = runWith([doc('players/gpForged', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uAttacker', isVerified: true })], OPTIONS, auth);
+    expect(find(r.items, keys.globalPlayer('gpForged'))).toMatchObject({ userId: null, isVerified: false, identityStatus: 'active' });
+    expect(links(r)).not.toContain('uAttacker>gpForged');
+    // The email claim stays with the player, so the real owner can claim it on AWS with a verified address.
+    expect(find(r.items, keys.emailClaim(victim))).toMatchObject({ playerId: 'gpForged' });
+    expect(untrusted(r)).toEqual([{ playerId: 'gpForged', userId: 'uAttacker', reason: 'email_mismatch' }]);
+    expect(r.warnings.find((w) => w.code === 'player_link_untrusted')?.detail).not.toContain('@');
+  });
+
+  it('drops a link to an account with the same but unverified email, and to an account that does not exist', () => {
+    const r = runWith(
+      [
+        doc('players/gpSquat', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uSquatter', isVerified: true }),
+        doc('players/gpGhost', { firstName: 'Gus', lastName: 'Host', email: 'gus@example.test', userId: 'uNobody' }),
+      ],
+      OPTIONS,
+      auth,
+    );
+    expect(find(r.items, keys.globalPlayer('gpSquat'))).toMatchObject({ userId: null, isVerified: false });
+    expect(find(r.items, keys.globalPlayer('gpGhost'))).toMatchObject({ userId: null });
+    expect(links(r).filter((l) => l.endsWith('gpSquat') || l.endsWith('gpGhost'))).toEqual([]);
+    expect(untrusted(r)).toEqual([
+      { playerId: 'gpGhost', userId: 'uNobody', reason: 'no_auth_account' },
+      { playerId: 'gpSquat', userId: 'uSquatter', reason: 'email_unverified' },
+    ]);
+  });
+
+  it('keeps a link proven by a verified account email or by a Google identity, and a link of a player without email', () => {
+    const r = runWith(
+      [
+        doc('players/gpReal', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uVictim', isVerified: true }),
+        doc('players/gpGia', { firstName: 'Gia', lastName: 'Ro', email: 'GIA@example.test', userId: 'uGoogle', isVerified: true }),
+        doc('players/gpNoMail', { firstName: 'No', lastName: 'Mail', userId: 'uAttacker', isVerified: true }),
+      ],
+      OPTIONS,
+      auth,
+    );
+    expect(find(r.items, keys.globalPlayer('gpReal'))).toMatchObject({ userId: 'uVictim', isVerified: true });
+    expect(find(r.items, keys.globalPlayer('gpGia'))).toMatchObject({ userId: 'uGoogle', isVerified: true });
+    expect(find(r.items, keys.globalPlayer('gpNoMail'))).toMatchObject({ userId: 'uAttacker', isVerified: true });
+    expect(links(r)).toEqual(expect.arrayContaining(['uVictim>gpReal', 'uGoogle>gpGia', 'uAttacker>gpNoMail']));
+    expect(untrusted(r)).toBeUndefined();
+  });
+
+  it('a forged duplicate does not win the merge: the real owner survives and keeps the claim and the link', () => {
+    const r = runWith(
+      [
+        // The forged doc is older, is the email-index target and copies the name, so only the link decides.
+        doc('players/gpForged', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uAttacker', isVerified: true, createdAt: '2026-01-01T00:00:00.000Z' }),
+        doc('players/gpReal', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uVictim', isVerified: true, createdAt: '2026-03-01T00:00:00.000Z' }),
+        doc(`playerEmailIndex/${encodeURIComponent(victim)}`, { playerId: 'gpForged' }),
+      ],
+      OPTIONS,
+      auth,
+    );
+    expect(find(r.items, keys.emailClaim(victim))).toMatchObject({ playerId: 'gpReal' });
+    expect(find(r.items, keys.globalPlayer('gpReal'))).toMatchObject({ userId: 'uVictim', isVerified: true, identityStatus: 'active' });
+    expect(find(r.items, keys.globalPlayer('gpForged'))).toMatchObject({ userId: null, isVerified: false, identityStatus: 'merged', mergedIntoPlayerId: 'gpReal' });
+    expect(links(r).filter((l) => l.endsWith('gpForged') || l.endsWith('gpReal'))).toEqual(['uVictim>gpReal']);
+  });
+
+  it('a forged duplicate of an unlinked player gains nothing: whichever doc survives, the attacker holds no link', () => {
+    const r = runWith(
+      [
+        doc('players/gpForged', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uAttacker', isVerified: true, createdAt: '2026-01-01T00:00:00.000Z' }),
+        doc('players/gpPlain', { firstName: 'Vic', lastName: 'Tim', email: victim, createdAt: '2026-03-01T00:00:00.000Z' }),
+      ],
+      OPTIONS,
+      auth,
+    );
+    expect(links(r).some((l) => l.startsWith('uAttacker>'))).toBe(false);
+    for (const id of ['gpForged', 'gpPlain']) expect(find(r.items, keys.globalPlayer(id))).toMatchObject({ userId: null, isVerified: false });
   });
 });

@@ -40,14 +40,6 @@
 - Technical focus → `technical-domain.md`
 - Decision context → `decisions-log.md`
 
-## Integration
-
-This folder is referenced from:
-- `.opencode/context/core/standards/project-intelligence.md` (standards and patterns)
-- `.opencode/context/core/system/context-guide.md` (context loading)
-
-See `.opencode/context/core/context-system.md` for the broader context architecture.
-
 ## Maintenance
 
 Keep this folder current:
@@ -55,12 +47,3 @@ Keep this folder current:
 - Document decisions as they're made
 - Review `living-notes.md` regularly
 - Archive resolved items from decisions-log.md
-
-**Management Guide**: See `.opencode/context/core/standards/project-intelligence-management.md` for complete lifecycle management including:
-- How to update, add, and remove files
-- How to create new subfolders
-- Version tracking and frontmatter standards
-- Quality checklists and anti-patterns
-- Governance and ownership
-
-See `.opencode/context/core/standards/project-intelligence.md` for the standard itself.

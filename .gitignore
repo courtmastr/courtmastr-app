@@ -73,7 +73,8 @@ uv.lock
 
 # Development tool directories
 .agent/
-.claude/
+.claude/*
+!.claude/skills/
 .playwright-mcp/
 .sisyphus/
 .superpowers/
@@ -88,6 +89,7 @@ AUTOMATED-TEST-RESULTS.json
 coverage
 output
 skills
+!.claude/skills/
 screenshots
 !public/help/screenshots/
 !public/help/screenshots/**

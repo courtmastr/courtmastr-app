@@ -2,7 +2,7 @@ READ ~/Projects/agent-scripts/AGENTS.MD BEFORE ANYTHING (skip if missing).
 
 # AGENTS.md — Agent Authority Contract
 
-This document is **authoritative**. All agents MUST follow it. Violations constitute task failure.
+This document is **authoritative** for agents working in this repo.
 
 ---
 
@@ -15,7 +15,10 @@ This document is **authoritative**. All agents MUST follow it. Violations consti
 - Frontend: Vue 3 + TypeScript + Vite
 - UI: Vuetify 3 (Material Design only)
 - State: Pinia (no Vuex)
-- Backend: Firebase (Firestore, Auth, Cloud Functions, Hosting)
+- Backend: AWS serverless. API Gateway + Lambda (`services/api`), DynamoDB single table, Cognito, S3 + CloudFront.
+- API-first: `api/openapi.yaml` is the contract. Types and clients are generated from it.
+- Infra: Terraform in `infra/terraform/aws` (staging and prod).
+- Mobile: `apps/mobile` (Capacitor + Vue 3 + Ionic Vue) for players and scorers.
 - PWA: Vite PWA Plugin
 - Test: Vitest + @vue/test-utils + happy-dom
 - Package Manager: npm
@@ -23,8 +26,11 @@ This document is **authoritative**. All agents MUST follow it. Violations consti
 **Repository Layout**
 - Source: `src/` — Vue components, stores, composables, services
 - Types: `src/types/index.ts` — central type definitions
-- Tests: `tests/**/*.test.ts`
-- Firebase: `functions/` — Cloud Functions
+- API contract: `api/openapi.yaml`; generated packages `packages/api-types`, `packages/api-schema`, `packages/api-client`
+- Domain logic shared by API and clients: `packages/domain/src/` (brackets, pools, scheduling, scoring, standings, check-in)
+- Services: `services/api`, `services/realtime`, `services/projector`, `services/cognito-triggers`, `services/migrate`
+- Tests: `tests/**/*.test.ts`, `services/*/test`
+- Legacy Firebase: `functions/`, `firebase.json`, `firestore.rules`. The SPA no longer imports Firebase. Do not extend these.
 - Debug KB: `docs/debug-kb/` — error documentation
 
 ---
@@ -33,24 +39,27 @@ This document is **authoritative**. All agents MUST follow it. Violations consti
 
 ```bash
 # Development
-npm run dev              # Start dev server (port 3000)
-npm run emulators        # Start Firebase emulators
-npm run seed:simple      # Seed emulator with test data
+npm run dev              # Start the SPA dev server (port 3000). VITE_BACKEND=local is the dev default.
+npm run api:dev          # Start the local API (in-process DynamoDB fake, dev token issuer)
+npm run api:seed         # Seed the local API
+npm run mobile:dev       # Start the mobile app dev server
 
 # Build & Deploy
 npm run hooks:enable      # One-time: enable repo git hooks (includes post-checkout env check)
-npm run check:firebase-env # Validate required Firebase web env before production build/deploy
-npm run release:plan      # Dry-run next semantic release metadata only; useful for CI/release debugging
-npm run release:deploy    # CI-owned release command; do not run manually for production rollout
 npm run build            # Type-check + build for production
 npm run preview          # Preview production build locally
-npm run deploy           # Underlying deploy command used by CI; not a manual production path
+npm run bundle:lambdas   # Bundle the Lambda sources for Terraform
+# Deploys run in GitHub Actions only: staging after CI passes on master, production by manual
+# "AWS production" workflow. See docs/process/CI_CD.md and docs/process/AWS_PROD_DEPLOY.md.
+# Legacy Firebase scripts (emulators, deploy*, release:deploy, check:firebase-env) are not a deploy path.
 
 # Testing
 npm run test             # Run tests in watch mode
 npm run test -- tests/unit/scoring.test.ts   # Run single test file
 npm run test -- --run    # Run tests once (CI mode)
 npm run test:coverage    # Run tests with coverage report
+npm run test:integration # API and integration suites (in-process DynamoDB fake)
+npm run test:authz       # Authorization matrix
 
 # E2E Testing (Playwright)
 npx playwright test                    # Run all E2E tests
@@ -58,7 +67,7 @@ npx playwright test --ui               # Run with UI mode
 npx playwright test --headed           # Run in headed mode (see browser)
 npx playwright show-report             # View test report
 
-# E2E Testing (Agent-Browser for OpenCode)
+# E2E Testing (Agent-Browser)
 ./scripts/agent-browser.sh setup       # Setup agent-browser
 ./scripts/agent-browser.sh open        # Open app in agent-browser
 ./scripts/agent-browser.sh snapshot    # Get page snapshot
@@ -77,21 +86,21 @@ npm run dev:log
 npm run build:log
 npm run test:log
 npm run lint:log
-npm run emulators:log
-npm run deploy:log
 ```
 
 ### 2.1 Process Guides (Required)
 
 - Branching workflow: `docs/process/BRANCHING_STRATEGY.md`
 - Verification workflow: `docs/process/TEST_STRATEGY.md`
+- CI/CD stages and the draft-first PR rule: `docs/process/CI_CD.md`
+- Production deploy: `docs/process/AWS_PROD_DEPLOY.md`
 - Deployment record: `docs/deployment/LAST_DEPLOY.md`
 
 ### 2.2 Build Verification Trigger (Required)
 
 Run build verification whenever a change can affect build output.
 
-- Trigger paths: `src/**`, `functions/**`, `public/**`, `index.html`, `vite.config.*`, `vitest.config.*`, `tsconfig*.json`, `package.json`, `package-lock.json`, `firebase.json`, `.firebaserc`
+- Trigger paths: `src/**`, `api/**`, `packages/**`, `services/**`, `functions/**`, `public/**`, `index.html`, `vite.config.*`, `vitest.config.*`, `tsconfig*.json`, `package.json`, `package-lock.json`, `firebase.json`, `.firebaserc`
 - Required commands:
   - `npm run build`
   - `npm run build:log`
@@ -147,13 +156,14 @@ Run build verification whenever a change can affect build output.
 - Search codebase before creating files.
 - Run build verification for any build-affecting change (see §2.2): `npm run build` then `npm run build:log`.
 - Run relevant `:log` commands after changes.
-- Run `npm run check:firebase-env` before production deploys (especially in new checkouts/worktrees).
+- Change the API contract first: edit `api/openapi.yaml`, run `npm run api:lint` and `npm run api:gen`, commit the generated output.
+- Open PRs as drafts while iterating and mark them ready once (`docs/process/CI_CD.md`).
 - **Run `npm run pre-pr` before creating any PR.** This mirrors CI exactly: lint → tests → build. Fix all failures before pushing. CI gate will block the merge otherwise.
 - Merge production-bound changes through a PR into `master`; do not treat direct local deploy as the default path.
 - Treat `master` CI/CD as the primary production release path after merge.
 - Treat Terraform IaC as the source of truth for production infrastructure; do not bypass it with ad hoc manual infra changes.
 - Use `npm run release:plan` only to inspect the upcoming release or debug CI release behavior.
-- Do not run `npm run release:deploy` or `npm run deploy` manually for production rollout unless the deployment strategy is explicitly changed and documented first.
+- Do not deploy from a local machine. Production goes through the manual "AWS production" workflow only. The legacy `npm run deploy` and `npm run release:deploy` scripts are not a deploy path.
 - Enable repo hooks once per clone/worktree set: `npm run hooks:enable`.
 - Update `docs/deployment/LAST_DEPLOY.md` only through the CI-owned release flow or by documented post-incident follow-up on already completed deploys.
 - Follow Debug KB Protocol on failures.
@@ -164,6 +174,7 @@ Run build verification whenever a change can affect build output.
 - Change linting/formatting rules
 - Switch package manager
 - Change Firestore rules unless instructed
+- Let a client read or write DynamoDB directly. Every data access goes through an API route with an `x-courtmastr-authz` rule.
 - Weaken security to "make it work"
 - Use `any` or suppress TypeScript errors
 
@@ -171,49 +182,30 @@ Run build verification whenever a change can affect build output.
 
 ## 5. Debug KB Protocol
 
-When a `:log` command fails, output shows:
-```
-Fingerprint: <8-char-id>
-Log saved: docs/debug-kb/_artifacts/<file>.log
-```
-
-**On Failure:**
-1. Capture the fingerprint
-2. Search KB: `docs/debug-kb/<fingerprint>.md`, `docs/debug-kb/index.yml`
-3. If entry exists: try Fix(final) first
-4. If not: create from TEMPLATE.md
-5. Record ONE attempt per change
-
-**On Success:**
-- Write Root cause (ONE sentence)
-- Write Fix (final) with exact steps
-- Write Verification with runnable commands
-- Set status to ✅ fixed or 🟡 workaround
+When a `:log` command fails it prints a fingerprint. Load the `debug-kb` skill and follow it.
 
 ---
 
 ## 6. Data Model Rules
 
-**Collection Usage:**
-- `/match` = Bracket structure (brackets-manager, READ ONLY)
-- `/match_scores` = Operational data (scores, courts, status)
-- `/matches` = REMOVED (never reference)
+**Source of truth:** `docs/architecture/aws/DYNAMODB_DESIGN.md` and `api/openapi.yaml`.
 
-**ID & Status:**
-- All IDs stored as strings
-- `/match_scores.status` (string) authoritative for UI
-- `/match.status` (numeric 0-4) brackets-manager internal only
+- One DynamoDB table per environment. Clients never talk to it; only Lambda handlers do.
+- All IDs are strings and are validated before they become keys.
+- Existing IDs are preserved exactly, including registration IDs and bracket `id` values.
+- Public pages read precomputed JSON from S3 through CloudFront, not the table.
+- PII never shares a key prefix with public-safe data.
 
 **Participant ID Pattern (CRITICAL):**
 ```typescript
 // ✅ ALWAYS use participant.name for registration ID:
-const registrationId = participant.name;  // Firestore doc ID
+const registrationId = participant.name;
 
 // ❌ NEVER use participant.id for registration lookups:
 const registrationId = participant.id;    // Numeric brackets-manager ID only
 ```
 
-Full rules: `docs/migration/DATA_MODEL_MIGRATION_RULES.md`
+**Legacy Firestore (`functions/` only):** `/match` is bracket structure (read only), `/match_scores` is operational data, `/matches` is removed. Rules: `docs/migration/DATA_MODEL_MIGRATION_RULES.md`.
 
 ---
 
@@ -228,7 +220,10 @@ Full rules: `docs/migration/DATA_MODEL_MIGRATION_RULES.md`
 | Add types | `src/types/index.ts` | Central type definitions |
 | Add service | `src/services/<name>.ts` | External integrations |
 | Add test | `tests/unit/<name>.test.ts` | Follow existing patterns |
-| Add Cloud Function | `functions/src/<name>.ts` | Export from index.ts |
+| Add or change an API route | `api/openapi.yaml`, then `services/api/src/handlers/` | Run `npm run api:lint` and `npm run api:gen` |
+| Add domain logic | `packages/domain/src/<area>/` | Shared by API, web and mobile |
+| Change infrastructure | `infra/terraform/aws/` | Terraform only |
+| Mobile app | `apps/mobile/` | Players and scorers |
 
 ---
 
@@ -246,7 +241,7 @@ After completing a task, report:
 
 ## 9. Uncertainty Rule
 
-If unsure about data shape, auth flow, Firestore rules, deployment behavior, or existing conventions: **STOP and ask one clarifying question.** Do NOT guess or invent behavior.
+If unsure about data shape, auth flow, authorization rules, deployment behavior, or existing conventions: **STOP and ask one clarifying question.** Do NOT guess or invent behavior.
 
 ---
 
@@ -254,141 +249,17 @@ If unsure about data shape, auth flow, Firestore rules, deployment behavior, or 
 
 | Directory | Guide |
 |-----------|-------|
-| `src/stores/` | Setup Store pattern, Firebase listeners |
+| `src/stores/` | Setup Store pattern, typed API client calls |
 | `src/features/` | Feature-based organization |
 | `src/composables/` | Reusable logic with `use` prefix |
 
-### 10.1 Composable Patterns
-
-**MANDATORY: Use Centralized Composables**
-
-Before implementing any logic in a component, check if a composable already exists:
-
-| Composable | Purpose | Use When |
-|------------|---------|----------|
-| `useParticipantResolver()` | Resolve participant names from registration IDs | Displaying player/team names anywhere |
-| `useMatchScheduler()` | Schedule matches to courts | Match scheduling operations |
-| `useMatchDuration()` | Calculate match duration with color coding | Displaying match duration |
-| `useNavigationState()` | Role-based navigation items | Building navigation menus |
-| `useNotification()` | Toast notifications | User feedback |
-
-**Pattern: Two-Step Participant Resolution**
-```typescript
-// CORRECT: Use composable
-const { getParticipantName } = useParticipantResolver();
-const name = getParticipantName(match.participant1Id); // "John Smith"
-
-// WRONG: Inline lookup (duplicated 15+ times across codebase)
-const player = players.value.find(p => p.id === id);
-const name = player ? `${player.firstName} ${player.lastName}` : 'Unknown';
-```
-
-**Why:** `participant1Id`/`participant2Id` are **registration IDs**, not player IDs. The resolution requires:
-1. Find registration by ID
-2. If team → return `teamName`
-3. If singles → find player by `playerId` → return `firstName + lastName`
-
-**Detection:**
-```bash
-# Find components that should use composables
-grep -rn "function getParticipantName" src/features/ --include="*.vue" | grep -v "useParticipantResolver"
-```
-
-### 10.2 Match Navigation Pattern
-
-**MANDATORY: Pass `categoryId` When Navigating to Match Scoring**
-
-Matches are stored at category-scoped paths: `tournaments/{id}/categories/{categoryId}/match/{matchId}`
-
-```typescript
-// CORRECT: Pass categoryId as query parameter
-function goToScoring(matchId: string, categoryId?: string) {
-  router.push({
-    path: `/tournaments/${tournamentId}/matches/${matchId}/score`,
-    query: categoryId ? { category: categoryId } : undefined
-  });
-}
-
-// In template:
-@click="goToScoring(match.id, match.categoryId)"
-
-// CORRECT: Using router-link with query
-:to="{ 
-  path: `/tournaments/${tournamentId}/matches/${match.id}/score`, 
-  query: match.categoryId ? { category: match.categoryId } : undefined 
-}"
-```
-
-**Why:** Without `categoryId`, `fetchMatch()` cannot determine the correct Firestore path and returns "Match not found". The `ScoringInterfaceView` reads `route.query.category` to build the correct collection path.
-
-**See:** CP-012 in `docs/coding-patterns/CODING_PATTERNS.md`
+Participant IDs on matches are **registration IDs**, not player IDs: resolve names with `useParticipantResolver()`. Pass `categoryId` when navigating to match scoring (CP-012). Details: `coding-patterns` skill.
 
 ---
 
-## 11. Testing with Agent-Browser (For OpenCode)
+## 11. Testing with Agent-Browser
 
-**Overview**
-Agent-browser is a headless browser automation CLI optimized for AI agents. It provides accessibility tree snapshots with deterministic refs (@e1, @e2) that reduce token usage by 93% compared to standard DOM dumps.
-
-**Quick Start**
-```bash
-# Setup (one-time)
-./scripts/agent-browser.sh setup
-
-# Open app and get snapshot
-./scripts/agent-browser.sh open http://localhost:3000
-./scripts/agent-browser.sh snapshot
-
-# Login as admin
-./scripts/agent-browser.sh login
-
-# Interactive debug mode
-./scripts/agent-browser.sh debug
-```
-
-**Agent-Browser Commands**
-```bash
-agent-browser open <url>              # Navigate to URL
-agent-browser snapshot -i -c          # Get interactive snapshot (compact)
-agent-browser click @e5               # Click element by ref
-agent-browser fill @e3 "text"         # Fill input by ref
-agent-browser screenshot [path]       # Take screenshot
-agent-browser close                   # Close browser
-```
-
-**Using in Code**
-```typescript
-import { AgentBrowser } from './e2e/utils/agent-browser';
-
-const browser = new AgentBrowser();
-await browser.open('http://localhost:3000');
-const snapshot = await browser.snapshot();
-// snapshot.data.refs contains @e1, @e2, etc.
-await browser.click('@e5');
-await browser.fill('@e3', 'admin@courtmastr.local');
-```
-
-**Integration with Playwright**
-```typescript
-import { test, expect } from './e2e/fixtures/agent-browser-fixtures';
-
-test('example', async ({ page, agentBrowser }) => {
-  // Use Playwright for structured testing
-  await page.goto('/tournaments');
-  
-  // Use agent-browser for debugging
-  await debugWithAgentBrowser(page, agentBrowser, 'Check tournament list');
-});
-```
-
-**When to Use What**
-| Task | Tool | Reason |
-|------|------|--------|
-| CI/CD automated testing | Playwright | Structured, reports, parallelization |
-| Interactive debugging | Agent-browser | Real-time, snapshots, AI-optimized |
-| Mobile testing | Agent-browser | iOS Simulator support |
-| Quick smoke tests | Agent-browser | Fast CLI commands |
-| Complex user flows | Both | Playwright structure + agent-browser debugging |
+Load the `agent-browser-testing` skill. Playwright remains the tool for CI.
 
 ---
 
@@ -396,239 +267,50 @@ test('example', async ({ page, agentBrowser }) => {
 
 **Location:** `docs/coding-patterns/CODING_PATTERNS.md`
 
-This is a **living document** of anti-patterns and correct patterns learned from bug fixes. All agents MUST:
-
-1. **Read BEFORE PLANNING** — Before creating any implementation plan, scan relevant pattern categories. Patterns contain detection commands and known pitfalls that will change your approach.
-2. **Apply during coding** — Follow the correct patterns and avoid documented anti-patterns.
-3. **Update after fixing bugs** — Run `/capture-pattern` workflow (see `.agent/workflows/capture-pattern.md`).
-
-### Post-Fix Protocol (Mandatory)
-
-After fixing **any** bug, before closing the task:
-
-1. Add or update a pattern in `docs/coding-patterns/CODING_PATTERNS.md`
-2. Include: anti-pattern code, correct pattern code, and a detection command
-3. Run the detection command and report violations found
-4. If a fix guide is needed (like `docs/fix/replace-native-dialogs.md`), create one in `docs/fix/`
-
-### Quick Reference — Active Patterns
-
-| ID | Category | Rule |
-|----|----------|------|
-| CP-001 | UI | No native `confirm()`/`alert()`/`prompt()` — use `v-dialog` |
-| CP-002 | Data | Cross-collection refs need reverse lookup fallbacks |
-| CP-003 | Data | Update both sides of relationships atomically (`writeBatch`) |
-| CP-004 | Quality | No duplicate function declarations in same scope |
-| CP-005 | Quality | Always show user feedback via `notificationStore.showToast` |
-| CP-006 | Firestore | Use `serverTimestamp()`, never `new Date()` |
-
-Full details and detection commands: `docs/coding-patterns/CODING_PATTERNS.md`
+- Read the relevant categories before planning.
+- After fixing any bug, add or update a pattern (CP-NNN) and run its detection command.
+- Load the `coding-patterns` skill for the protocol and quick reference.
 
 ---
 
-## 13. Skill Usage Matrix (Required)
+## 13. Skills
 
-Use a small default path plus trigger-based add-ons. Do not load a large skill set by default.
+Skills load by their own descriptions. Do not preload a set.
 
-### 13.1 Default Skill Flow
-
-| Situation | Skill(s) |
-|---|---|
-| New work / unclear task | `brainstorming` → `writing-plans` |
-| Approved work | `executing-plans` |
-| Something is broken | `systematic-debugging` |
-| Before claiming done | `verification-before-completion` |
-
-### 13.2 Add One Domain Skill Only When Needed
-
-| If the task touches… | Add |
-|---|---|
-| UI/UX quality, visual consistency, “not professional enough” feedback, usability feedback, pre-launch polish, cross-platform alignment, or design-system work | `ui-ux-pro-max` (first) |
-| Vue / `.vue` / router | `vue-best-practices` |
-| Pinia store | `pinia`, `vue-pinia-best-practices` |
-| Firebase setup / hosting | Relevant Firebase skill (`firebase-local-env-setup`, `firebase-basics`, `firebase-hosting-basics`) |
-| Firestore | `firebase-firestore-standard` |
-| Firebase Auth | `firebase-auth-basics` |
-| External SDK / library / migration / version-specific docs | `context7` |
-| Architecture fit / extending existing app | `architecture-blueprint-generator` |
-| New system design / ADR | `architecture-designer` |
-| Adding motion / entrance animations / micro-interactions | `emil-design-eng` |
-| Typography, spacing, color, or layout feels off / pre-ship tightening | `impeccable` |
-| Output looks "AI-generated" / generic gradients / over-used Inter / lacks design taste | `taste` (tasteskill.dev) |
-
-### 13.3 Optional Polish Skills (Not Default)
-
-Only load these when the task explicitly asks for them:
-
-| Need | Add |
-|---|---|
-| UI polish | `ui-ux-pro-max` → `frontend-design`, `web-design-guidelines` |
-| Motion / animations feel flat or lifeless | `emil-design-eng` |
-| Pre-ship design tightening (typography, color, spacing, layout) | `impeccable` → run `/polish` |
-| UI looks generic / AI-like — needs design taste reset | `taste` |
-| Accessibility pass | `fixing-accessibility` |
-| Perf / animation jank | `fixing-motion-performance` |
-| SEO / metadata | `fixing-metadata` |
-| Tests first | `test-driven-development` |
-
-### 13.4 Agent Skill Rules
-
-1. For any UI-related task, run `ui-ux-pro-max` first.
-2. Default to: `brainstorming` → `writing-plans` → `executing-plans` → `verification-before-completion`
-3. If task is a bug/regression: run `systematic-debugging` first, then continue flow.
-4. Add only one domain skill group based on the code area.
-5. Do not load polish skills unless explicitly requested.
-6. Do not use more than 3 skill groups in one run unless scope is truly broad.
-7. Use `context7` only for external dependencies, SDKs, framework docs, migrations, or version-sensitive APIs.
-8. Always end meaningful work with `verification-before-completion`.
-9. For any build-affecting change (see §2.2), verification MUST include `npm run build` and `npm run build:log`.
-
-### 13.5 Practical Defaults
-
-**Core defaults**
-- `brainstorming`
-- `writing-plans`
-- `executing-plans`
-- `systematic-debugging`
-- `verification-before-completion`
-
-**Domain add-ons (load by trigger)**
-- `ui-ux-pro-max` (first for UI/UX work)
-- `vue-best-practices`
-- `pinia`
-- `vue-pinia-best-practices`
-- `context7`
-- `architecture-blueprint-generator`
-- `architecture-designer`
-- Firebase skills
-
-**Rare add-ons (explicit ask only)**
-- `frontend-design`
-- `web-design-guidelines`
-- `fixing-accessibility`
-- `fixing-motion-performance`
-- `fixing-metadata`
-- `test-driven-development`
-- `emil-design-eng` (motion)
-- `impeccable` (design polish)
-- `taste` (design taste reset)
+- New or unclear work: `brainstorming`, then `writing-plans`, then `executing-plans`.
+- Bug or regression: `systematic-debugging` first.
+- Any UI task: `ui-ux-pro-max` first. Add one domain skill for the code area (Vue, Pinia).
+- External SDK, library or version-specific docs: `context7`.
+- Polish skills only on explicit ask. Motion: `emil-design-eng`. Layout, spacing, type: `impeccable`. "Looks AI-made": `taste`, then `impeccable`.
+- End meaningful work with `verification-before-completion`. For a build-affecting change (§2.2) that includes `npm run build` and `npm run build:log`.
 
 ---
-
-### 13.6 Design Skills Reference
-
-Three specialist skills for UI quality. Load only when the task explicitly targets design/UI output.
-
-| Skill | Source | When to invoke | Key command |
-|-------|--------|---------------|-------------|
-| `emil-design-eng` | emilkowal.ski/skill | UI feels static/lifeless; adding entrance animations, hover effects, or micro-interactions | Run the skill — it adds real motion vocabulary |
-| `impeccable` | impeccable.style | Pre-ship polish pass; typography looks off; spacing/color/layout needs tightening | `/polish` — runs a full design audit |
-| `taste` | tasteskill.dev | Output looks AI-generated; generic gradients; over-used Inter; visual identity feels bland | Run the skill — resets Claude's design judgment |
-
-**Decision guide:**
-- Motion problem → `emil-design-eng`
-- Layout/spacing/type problem → `impeccable`
-- "It just looks like AI made it" → `taste` first, then `impeccable`
-- Full pre-launch UI pass → `taste` → `impeccable` → `/polish`
-
----
-
-## MCP Tool Usage
-- Always use `mcp2cli` instead of native MCP JSON schema injection for all external 
-  API and MCP server calls.
-- Start with `mcp2cli --list` to discover available tools before executing any command.
-- Use `mcp2cli --help <tool-name>` to fetch only the specific tool's schema when needed.
-- Never inject full MCP tool schemas upfront in multi-turn sessions.
-
-## Agent Behavior — Token Efficiency
-- Prefer CLI-based tool invocation (mcp2cli) over native MCP in all multi-turn sessions.
-- Only load a tool's full schema when you are about to use that specific tool.
-- In agentic subagent workflows (bracket generation, scoring, overlays), use mcp2cli 
-  to keep each subagent context lean.
 
 ## Secrets Management
-- Never expose API keys or tokens as raw CLI arguments.
-- Use `env:VARIABLE_NAME` prefix to reference environment variables.
-- Use `file:.secrets` prefix to reference secrets from a local file.
-- This prevents API keys from appearing in shell history or process lists.
+- Never pass API keys or tokens as raw CLI arguments. Read them from environment variables or a local secrets file.
+- This keeps them out of shell history and process lists.
 
 ---
 
-## 14. Impeccable Design Skills — Public Tournament Page (`/t/:slug`)
+## 14. Public Tournament Page (`/t/:slug`)
 
-The `pbakaus/impeccable` skill package (24 skills) is installed and governs all UI polish work on the public page. These skills are **mandatory** for any work touching `src/features/public/`.
-
-### 14.1 One-Time Setup (Required Before First Polish Pass)
-
-```bash
-# Run once per project to create .impeccable.md design context
-/impeccable teach
-```
-
-Without `.impeccable.md`, impeccable works blind on brand voice, audience intent, and aesthetic direction. Run this first.
-
-### 14.2 Running a Full Critique on `/t/tnf`
-
-```bash
-# Start dev server (must be running)
-npm run dev
-
-# Run automated scanner on public feature files
-npx impeccable --json src/features/public/
-
-# Start live visual overlay server
-npx impeccable live &
-# Note the port printed (e.g., http://localhost:8400)
-```
-
-Then in Claude Code, use Playwright to inject the overlay:
-```javascript
-// Navigate to the page, then inject:
-const s = document.createElement('script');
-s.src = 'http://localhost:PORT/detect.js';
-document.head.appendChild(s);
-// Read console for [impeccable] prefixed findings
-```
-
-Invoke the critique skill: `/critique` (loads impeccable automatically, runs two independent assessments, synthesizes findings).
-
-### 14.3 Known Active Issues on `/t/tnf` (as of 2026-11-27)
-
-Issues confirmed by: `npx impeccable --json` + live detector + LLM review. Rows already fixed in the code have been removed.
-
-| Issue | File | Severity | Skill to Fix |
-|-------|------|----------|-------------|
-| Inter font — 99% of text (banned for premium contexts) | `src/features/public/**/*.vue` | P2 | `/typeset` |
-| Date group headers (11px) same size as match timestamps | `src/features/public/components/snapshot/ScheduleTab.vue` | P2 | `/layout` |
-| Match cards show 4–6 badges — cognitive overload | `src/features/public/components/snapshot/ScheduleTab.vue` | P3 | `/distill` |
-
-### 14.4 Skill Command Reference for This Page
-
-| Command | When to Use on `/t/tnf` |
-|---------|------------------------|
-| `/impeccable teach` | One-time setup — creates `.impeccable.md` |
-| `/critique` | Full design health check (runs scanner + LLM review) |
-| `/polish` | Full pass after context exists — fixes everything in priority order |
-| `/colorize` | Rethink the header gradient; derive tournament-specific color |
-| `/typeset` | Replace Inter; fix title size; tighten type scale |
-| `/shape` | Fix side-stripe on StandingsTab leader row; audit glow effects |
-| `/layout` | Date group headers; card spacing; mobile density |
-| `/distill` | Reduce badge count per match card; remove decorative animations |
-| `/access` | Fix contrast failures; verify WCAG AA across dark theme |
-| `/bolder` | Make tournament name and date more impactful on mobile |
-| `/delight` | Add purposeful micro-interactions after core polish is done |
-| `/overdrive` | Full aesthetic rethink if gradient header is replaced entirely |
-
-### 14.5 Hard Rules for Public Page Work
-
-**MUST NOT (impeccable BAN 1):** No `border-left` or `border-right` wider than 1px as a colored accent stripe on any card, list item, or callout. Replace with background tints, full borders, or status dots.
-
-**MUST NOT (impeccable BAN 2):** No `background-clip: text` with a gradient fill on any text element.
-
-**MUST NOT:** Use the purple-to-blue gradient (`#1d4ed8 → #7c3aed`) as a decorative background — it is the canonical AI design tell. Any redesign of the header must use a non-default palette.
-
-**MUST NOT:** Use Inter as the only font for a premium public-facing page. Either push Barlow Condensed (already declared) into active use, or use `/typeset` to select a replacement.
+Any work under `src/features/public/` loads the `public-page-polish` skill first. Its hard rules are mandatory there.
 
 ---
 
-**Enforcement**: Any violation constitutes task failure.
+## 15. Delegation Policy (single loop by default)
+
+Default: do the work in the main loop and load a skill for procedure. Do not spawn a subagent because a task has a role name (planner, coder, reviewer, tester).
+
+Spawn a subagent only when one of these is true:
+
+1. **Fan-out:** three or more independent units with no shared state, each returning a compact result (per-directory audit, per-persona Playwright run, per-format test sweep).
+2. **Verification:** a fresh-context check of finished work by an agent that did not write it.
+3. **Bulk reading:** the answer needs many files but only the conclusion is kept.
+4. **Isolation:** the step needs different permissions or a throwaway worktree.
+
+Never split across a shared invariant. Draw, schedule, score and standings logic in the competition core stay in one loop.
+
+Brief every subagent with the goal, what is already ruled out, the files to read and the exact output shape. Require `file:line` evidence in the result.
+
+**Review.** One general reviewer covers correctness, SPA and tests, and integration in a single pass. Add one security reviewer when the change touches auth, identity, migration, stats or infra. Then one fresh-context verifier tries to refute each finding; only confirmed findings are reported. Basis: `docs/process/REVIEW_REPLAY_2026-11-29.md`.

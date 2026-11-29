@@ -7367,3 +7367,72 @@ for f in $(git grep -l "show-expand" -- 'src/*.vue'); do grep -q "item.data-tabl
 # Toggle/icon buttons whose only text is hidden on phones (check each has an aria-label)
 git grep -n -B4 'class="hidden-sm-and-down"' -- 'src/*.vue' | grep "<v-btn"
 ```
+
+---
+
+### CP-165: A Migration Re-Proves Every Ownership Link It Copies From a System Whose Writes Were Not Trusted
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Security re-check M1 (issues #111, #134): legacy Firestore rules let any signed-in user create `players/{id}` with any `email`, their own `userId` and `isVerified: true`. The ETL copied `userId`, `isVerified` and the `UserPlayerLink` as they were, and the duplicate-email merge preferred the doc that had a `userId`. A forged doc would have carried a victim's email claim and player link into AWS. |
+| **Severity** | High (account takeover of a player identity through migrated data) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// Trusts a field that any legacy client could write.
+const userId = isValidId(data.userId) ? data.userId : undefined;
+const record = { userId: userId ?? null, isVerified: data.isVerified === true };
+group.sort((a, b) => Number(Boolean(b.userId)) - Number(Boolean(a.userId)));
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Keep the link only when the identity provider proves the user owns the player's email.
+const link = trustedLink(legacyUserId, normalizedEmail, accounts); // verified account email, or a Google identity
+if (legacyUserId && link.reason) untrustedLinks(state).push({ playerId: id, userId: legacyUserId, reason: link.reason });
+const record = { userId: link.userId ?? null, isVerified: data.isVerified === true && link.userId !== undefined };
+```
+
+**Rule:** In `services/migrate`, a field that grants access (a user link, a role, a membership, a verified flag) is copied only when a source the legacy client could not write confirms it: Firebase Auth, the owner-approved list, or server-only data. Otherwise import the record without the grant and list it in the report. Tie-breaks between duplicates must not prefer an unproven grant. Each such rule has a test with a forged document.
+
+**Detection:**
+```bash
+# Access-granting legacy fields read straight from document data in the ETL (review each hit)
+git grep -nE "data\.(userId|isVerified|role|organizerIds|adminIds)\b" -- services/migrate/src/transform
+```
+
+---
+
+### CP-166: Compare Cognito federated username prefixes without case; do not bake one sign-in redirect origin
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-28 |
+| **Source Bug** | Prod cutover: the first Google sign-in made a duplicate empty account and returned to the wrong site. The user pool has case-insensitive usernames, so Cognito sent `google_<id>` and the Pre Sign-up trigger compared the prefix to `Google` exactly. The SPA build also carried `VITE_COGNITO_REDIRECT_URI` for the apex domain while the app was still served from the CloudFront name. |
+| **Severity** | High (migrated users lose their account link; sign-in cannot complete) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+if (providerName !== 'Google') return 'not_external';
+```
+```hcl
+VITE_COGNITO_REDIRECT_URI = "${local.app_url}/login" # one origin for every host the SPA is served from
+```
+
+**Correct Pattern (✅):**
+```typescript
+if (providerName.toLowerCase() !== GOOGLE_PROVIDER.toLowerCase()) return 'not_external';
+await identity.linkProvider({ destinationUsername, providerName: GOOGLE_PROVIDER, providerUserId });
+```
+The SPA leaves the redirect URI unset, so it returns to `<current origin>/login`. Every served origin is listed in the app client's callback URLs.
+
+**Rule:** Treat the `<Provider>_<id>` username of a federated Cognito user as case-insensitive, and pass the provider's configured name to the link call. The OAuth redirect returns to the origin that started the sign-in, because the PKCE verifier lives in that origin's session storage.
+
+**Detection:**
+```bash
+git grep -nE "providerName (!==|===) |startsWith\(.Google_" -- services
+git grep -n "VITE_COGNITO_REDIRECT_URI" -- infra .github
+```

@@ -28,7 +28,8 @@ export const linkExternalUser = async (event: PreSignUpEvent, deps: PreSignUpDep
   const separator = event.userName.indexOf('_');
   const providerName = separator > 0 ? event.userName.slice(0, separator) : '';
   const providerUserId = separator > 0 ? event.userName.slice(separator + 1) : '';
-  if (providerName !== GOOGLE_PROVIDER || !providerUserId) return 'not_external';
+  // The pool's usernames are case-insensitive, so Cognito sends the prefix in lower case (`google_<id>`).
+  if (providerName.toLowerCase() !== GOOGLE_PROVIDER.toLowerCase() || !providerUserId) return 'not_external';
 
   const email = event.request.userAttributes.email;
   if (!email || !isTrue(event.request.userAttributes.email_verified)) return 'unverified_email';
@@ -36,7 +37,7 @@ export const linkExternalUser = async (event: PreSignUpEvent, deps: PreSignUpDep
   let candidates;
   try {
     candidates = (await deps.identity.findByEmail(normalizeEmail(email))).filter(
-      (u) => u.enabled && u.emailVerified && u.username !== event.userName && !u.providers.includes(GOOGLE_PROVIDER) && !u.username.startsWith(`${GOOGLE_PROVIDER}_`),
+      (u) => u.enabled && u.emailVerified && u.username.toLowerCase() !== event.userName.toLowerCase() && !u.providers.includes(GOOGLE_PROVIDER) && !u.username.toLowerCase().startsWith(`${GOOGLE_PROVIDER.toLowerCase()}_`),
     );
   } catch (err) {
     // Without a directory client (AWS until the Cognito SDK is approved) sign-up must not be blocked: the user gets a
@@ -46,7 +47,7 @@ export const linkExternalUser = async (event: PreSignUpEvent, deps: PreSignUpDep
   }
   if (candidates.length === 0) return 'no_match';
   if (candidates.length > 1) return 'ambiguous';
-  await deps.identity.linkProvider({ destinationUsername: candidates[0].username, providerName, providerUserId });
+  await deps.identity.linkProvider({ destinationUsername: candidates[0].username, providerName: GOOGLE_PROVIDER, providerUserId });
   return 'linked';
 };
 
