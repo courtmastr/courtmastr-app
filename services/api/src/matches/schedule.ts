@@ -14,7 +14,6 @@ import { listMatchStates } from './match-list';
 import { isFinal, matchToApi, type MatchStateRecord } from './match-state';
 import { actorOf, commandAudit, loadCategory, loadMatchState, loadTournament } from './support';
 import { offsetPage } from '../views/workspace';
-import { listCatalogCourts, type CatalogCourtRecord } from '../workspace/catalog-courts';
 
 /** Leave room in each transaction for the audit and idempotency items. */
 const CHUNK = 95;
@@ -78,26 +77,20 @@ const DEFAULT_MATCH_MINUTES = 30;
  * day) holds every court of the tournament. What a facility calendar holds, not per-match reservations.
  */
 export const listCourtBlocks = async (ctx: RequestContext, tournamentId: string, options: { padMinutes: number; mergeGapMinutes: number }): Promise<ApiResponse> => {
-  const tournament = await loadTournament(ctx, tournamentId);
+  await loadTournament(ctx, tournamentId);
   const planned = (await listMatchStates(ctx, tournamentId, {}))
     .filter((ms) => isPlanned(ms) && ms.scheduleStatus === 'published')
     .sort(byPlannedStart);
   const courts = new Map((await ctx.deps.repos.courts.list(tournamentId)).map((c) => [c.id, c]));
-  // A court without its own external IDs carries those of the catalogue court it references (#230), so a facility
-  // maps its resource IDs once on the catalogue.
-  const catalogue = tournament.orgId && [...courts.values()].some((c) => c.catalogCourtId) ? new Map((await listCatalogCourts(ctx, tournament.orgId)).map((c) => [c.id, c])) : new Map<string, CatalogCourtRecord>();
   const minute = 60_000;
   const blocks: Schema<'CourtBlock'>[] = [];
   const open = new Map<string, { courtId: string; first: string; start: number; end: number; count: number }>();
   const close = (b: { courtId: string; first: string; start: number; end: number; count: number }): void => {
-    const court = courts.get(b.courtId);
-    const own = court?.externalRefs;
-    const refs = own && own.length > 0 ? own : court?.catalogCourtId ? catalogue.get(court.catalogCourtId)?.externalRefs : undefined;
+    const refs = courts.get(b.courtId)?.externalRefs;
     blocks.push({
       blockKey: `${b.courtId}@${b.first}`,
       courtId: b.courtId,
       ...(refs && refs.length > 0 ? { courtExternalRefs: refs.map((r) => ({ system: r.system, externalId: r.externalId })) } : {}),
-      ...(court?.catalogCourtId ? { catalogCourtId: court.catalogCourtId } : {}),
       startAt: new Date(b.start - options.padMinutes * minute).toISOString(),
       endAt: new Date(b.end + options.padMinutes * minute).toISOString(),
       matchCount: b.count,

@@ -176,4 +176,4 @@ rules:
       function: courtmastrCache
       functionOptions:
         origins: [s3-readmodel, lambda]
-        queryKeys: [levelId, when, courtId]
+        queryKeys: [levelId, when]

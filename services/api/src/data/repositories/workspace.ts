@@ -183,8 +183,6 @@ export interface CourtRecord {
   readonly maintenanceReason?: string | null;
   /** Partner IDs (INT-03), set at create. Each has an ExternalRefClaim item. */
   readonly externalRefs?: readonly ExternalRefRecord[];
-  /** The org catalogue court this court is (#230); kept when that catalogue court is deleted. */
-  readonly catalogCourtId?: string;
   readonly ver: number;
   readonly createdAt: string;
   readonly updatedAt: string;

@@ -29,7 +29,6 @@ export const courtToApi = (court: CourtRecord): Schema<'Court'> =>
     currentMatchId: court.currentMatch?.matchId ?? null,
     maintenanceReason: court.maintenanceReason ?? null,
     externalRefs: court.externalRefs?.length ? [...court.externalRefs] : undefined,
-    catalogCourtId: court.catalogCourtId,
     version: court.ver,
     createdAt: court.createdAt,
     updatedAt: court.updatedAt,

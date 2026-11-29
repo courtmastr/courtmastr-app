@@ -28,7 +28,7 @@
     },
     "courts": {
       "tag": "Courts",
-      "operations": 10,
+      "operations": 9,
       "volunteerSession": true
     },
     "feeds": {
@@ -68,7 +68,7 @@
     },
     "organizations": {
       "tag": "Organizations",
-      "operations": 34,
+      "operations": 29,
       "volunteerSession": false
     },
     "platform-admin": {
@@ -158,12 +158,6 @@
       "operationId": "deleteNotification",
       "function": "me",
       "authorizer": "jwt",
-      "publicWrite": false
-    },
-    "DELETE /orgs/{orgId}/courts/{catalogCourtId}": {
-      "operationId": "deleteCatalogCourt",
-      "function": "organizations",
-      "authorizer": "lambda",
       "publicWrite": false
     },
     "DELETE /orgs/{orgId}/members/{userId}": {
@@ -396,18 +390,6 @@
     },
     "GET /orgs/{orgId}": {
       "operationId": "getOrganization",
-      "function": "organizations",
-      "authorizer": "lambda",
-      "publicWrite": false
-    },
-    "GET /orgs/{orgId}/courts": {
-      "operationId": "listCatalogCourts",
-      "function": "organizations",
-      "authorizer": "lambda",
-      "publicWrite": false
-    },
-    "GET /orgs/{orgId}/courts/{catalogCourtId}": {
-      "operationId": "getCatalogCourt",
       "function": "organizations",
       "authorizer": "lambda",
       "publicWrite": false
@@ -778,12 +760,6 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
-    "PATCH /orgs/{orgId}/courts/{catalogCourtId}": {
-      "operationId": "updateCatalogCourt",
-      "function": "organizations",
-      "authorizer": "lambda",
-      "publicWrite": false
-    },
     "PATCH /orgs/{orgId}/members/{userId}": {
       "operationId": "updateOrgMember",
       "function": "organizations",
@@ -946,12 +922,6 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
-    "POST /orgs/{orgId}/courts": {
-      "operationId": "createCatalogCourt",
-      "function": "organizations",
-      "authorizer": "lambda",
-      "publicWrite": false
-    },
     "POST /orgs/{orgId}/members": {
       "operationId": "addOrgMember",
       "function": "organizations",
@@ -1086,12 +1056,6 @@
     },
     "POST /tournaments/{tournamentId}/courts": {
       "operationId": "createCourt",
-      "function": "courts",
-      "authorizer": "lambda",
-      "publicWrite": false
-    },
-    "POST /tournaments/{tournamentId}/courts/from-catalog": {
-      "operationId": "importCatalogCourts",
       "function": "courts",
       "authorizer": "lambda",
       "publicWrite": false

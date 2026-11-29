@@ -1,6 +1,5 @@
 // External IDs (INT-03): a partner system's own ID for a CourtMastr record, unique per (org, entity type, system,
 // external id); a court's is unique per tournament instead, since a club's events reuse the same physical courts. Each ref is an ExternalRefClaim item `ORG#o#XREF / <type>#<system>#<externalId>` naming the record.
-// A facility maps its resource IDs once on the org court catalogue (`catalog_court`, unique per org, #230).
 // Claims are written in the record's own create transaction. A claim whose record was deleted is stale: lookups
 // answer 404 for it and a new record may take it over (the overwrite is conditioned on the stale target).
 import type { Schema } from '@courtmastr/api-types';
@@ -53,11 +52,9 @@ const readClaim = async (ctx: RequestContext, orgId: string, entityType: Externa
   return item ? (item as unknown as ClaimItem) : null;
 };
 
-/** True while the record a claim of `orgId` names still exists. */
-const targetExists = async (ctx: RequestContext, orgId: string, claim: ExternalRefTargetRecord): Promise<boolean> => {
+/** True while the record a claim names still exists. */
+const targetExists = async (ctx: RequestContext, claim: ExternalRefTargetRecord): Promise<boolean> => {
   switch (claim.entityType) {
-    case 'catalog_court':
-      return (await ctx.deps.table.get(keys.catalogCourt(orgId, claim.entityId), { consistent: true })) !== undefined;
     case 'tournament':
       return (await ctx.deps.repos.tournaments.get(claim.entityId, { consistent: true })) !== null;
     case 'court':
@@ -81,7 +78,7 @@ export const liveClaim = async (
 ): Promise<ExternalRefTargetRecord | null> => {
   const claim = await readClaim(ctx, orgId, entityType, ref, tournamentId);
   if (!claim) return null;
-  return (await targetExists(ctx, orgId, claim)) ? { entityType: claim.entityType, entityId: claim.entityId, ...(claim.tournamentId ? { tournamentId: claim.tournamentId } : {}) } : null;
+  return (await targetExists(ctx, claim)) ? { entityType: claim.entityType, entityId: claim.entityId, ...(claim.tournamentId ? { tournamentId: claim.tournamentId } : {}) } : null;
 };
 
 /** The live member record of a player ref (member sync, ARCH-07): the player id, or null when there is none. */
@@ -108,7 +105,7 @@ export const prepareClaims = async (
   const puts: { previous: string | null; ref: ExternalRef }[] = [];
   for (const ref of refs) {
     const existing = await readClaim(ctx, orgId, target.entityType, ref, target.tournamentId);
-    if (existing && existing.entityId !== target.entityId && (await targetExists(ctx, orgId, existing))) throw refTaken(ref);
+    if (existing && existing.entityId !== target.entityId && (await targetExists(ctx, existing))) throw refTaken(ref);
     puts.push({ ref, previous: existing ? existing.entityId : null });
   }
   return (tx) => {
@@ -163,11 +160,9 @@ export const addClaimPut = (
   );
 };
 
-/** API path of a record of `orgId`; none for a player (`/players` is not a partner route, ARCH-08). */
-export const hrefOf = (target: ExternalRefTargetRecord, orgId: string): string | undefined => {
+/** API path of a record; none for a player (`/players` is not a partner route, ARCH-08). */
+export const hrefOf = (target: ExternalRefTargetRecord): string | undefined => {
   switch (target.entityType) {
-    case 'catalog_court':
-      return `/v1/orgs/${orgId}/courts/${target.entityId}`;
     case 'tournament':
       return `/v1/tournaments/${target.entityId}`;
     case 'court':
@@ -186,6 +181,6 @@ export const refTargetToApi = (item: Item): Schema<'ExternalRefTarget'> => {
     entityId: String(item.entityId),
     ...(typeof item.tournamentId === 'string' ? { tournamentId: item.tournamentId } : {}),
   };
-  const href = hrefOf(target, String(item.orgId));
+  const href = hrefOf(target);
   return { entityType: target.entityType, system: String(item.system), externalId: String(item.externalId), entityId: target.entityId, ...(target.tournamentId ? { tournamentId: target.tournamentId } : {}), ...(href ? { href } : {}) };
 };

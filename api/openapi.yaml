@@ -36,7 +36,7 @@ info:
       - `tournament:organizer`, `tournament:scorekeeper`, `tournament:checkin`: server-owned TournamentMembership item (PK TOURN#id, SK MEMBER#<internal userId>; the Cognito sub is mapped to the internal userId first). organizer implies the other two. An organizer membership may carry `isOwner`; only owners (or org:admin / platform:admin) can add, change or remove other organizers.
       - `volunteer:scorekeeper`, `volunteer:checkin`: volunteerSession in `staff` mode whose tournament claim equals the path tournamentId and whose pinRevision is current.
       - `volunteer:kiosk`: a check-in volunteerSession started in `kiosk` mode. It is accepted only by the `/kiosk/*` routes, so an unattended kiosk device cannot use staff check-in or undo routes (SEC-08).
-      - `partner:read`, `partner:sync`, `partner:manage`: a `partnerKey` credential whose organization owns the resource (the org itself, or the tournament's org). Scopes are ordered read < sync < manage, and a term is met by its scope and every wider one. `partner:read` (GET operations) is met by every scope. `partner:sync` covers what a facility sync needs (member upsert, roster import, creating and updating tournaments, categories, courts, catalogue courts, players and registrations, registration status including withdrawal, court maintenance). `partner:manage` is organizer-equivalent inside that organization (deletes, brackets, scheduling, score corrections) and is opt-in. A partner key satisfies no other term, so an operation that does not list a partner term refuses it (default deny). No partner term may appear on membership, partner-credential, volunteer-access, kiosk, platform or caller-owned (`/me`, `/users`, `/players`, `/uploads`, ...) routes.
+      - `partner:read`, `partner:sync`, `partner:manage`: a `partnerKey` credential whose organization owns the resource (the org itself, or the tournament's org). Scopes are ordered read < sync < manage, and a term is met by its scope and every wider one. `partner:read` (GET operations) is met by every scope. `partner:sync` covers what a facility sync needs (member upsert, roster import, creating and updating tournaments, categories, courts, players and registrations, registration status including withdrawal, court maintenance). `partner:manage` is organizer-equivalent inside that organization (deletes, brackets, scheduling, score corrections) and is opt-in. A partner key satisfies no other term, so an operation that does not list a partner term refuses it (default deny). No partner term may appear on membership, partner-credential, volunteer-access, kiosk, platform or caller-owned (`/me`, `/users`, `/players`, `/uploads`, ...) routes.
       - `audit: true` means the command writes an AuditLog entry in the same transaction.
     - `x-courtmastr-rate-limit` declares per-key throttles enforced with a DynamoDB TTL counter, on top of API Gateway stage and route throttling. No WAF by default (fixed monthly cost; optional owner decision). `counts: failures` means only failed attempts count (the handler keeps the counters, for example the PIN exchange lockout buckets); the default counts every request.
     - `x-courtmastr-cache` declares CloudFront caching for public read models. `origin: s3-readmodel` means CloudFront serves the projector-written S3 object named in `objectKey` (a CloudFront Function rewrites the path) and no Lambda or DynamoDB call happens; query strings are not part of the cache key and filtering happens in the client. `origin: lambda` is used only where the handler does not read tournament partitions (health, global player search and profile).
@@ -2043,228 +2043,6 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
-  /orgs/{orgId}/courts:
-    get:
-      operationId: listCatalogCourts
-      summary: List the organization's court catalogue
-      description: The facility's own courts (#230), which exist before any tournament. A tournament court can reference one with
-        `catalogCourtId`. Sorted by number, then name. Deactivated courts are listed only with `includeInactive=true`.
-      tags:
-      - Organizations
-      security:
-      - cognitoJwt: []
-      - partnerKey: []
-      x-courtmastr-authz:
-        anyOf:
-        - platform:admin
-        - org:admin
-        - org:organizer
-        - partner:read
-        resource: org:{orgId}
-      parameters:
-      - $ref: '#/components/parameters/OrgId'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
-      - name: includeInactive
-        in: query
-        description: Also list deactivated courts.
-        schema:
-          type: boolean
-          default: false
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CatalogCourtPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-    post:
-      operationId: createCatalogCourt
-      summary: Add a court to the organization's catalogue
-      description: External IDs are set at create (INT-03) and are unique per organization and system, so a facility's
-        resource ID names one catalogue court (409 EXTERNAL_REF_TAKEN otherwise).
-      tags:
-      - Organizations
-      security:
-      - cognitoJwt: []
-      - partnerKey: []
-      x-courtmastr-authz:
-        anyOf:
-        - platform:admin
-        - org:admin
-        - partner:sync
-        resource: org:{orgId}
-      parameters:
-      - $ref: '#/components/parameters/OrgId'
-      - $ref: '#/components/parameters/IdempotencyKeyOptional'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CatalogCourtCreate'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CatalogCourt'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /orgs/{orgId}/courts/{catalogCourtId}:
-    get:
-      operationId: getCatalogCourt
-      summary: Get a catalogue court
-      tags:
-      - Organizations
-      security:
-      - cognitoJwt: []
-      - partnerKey: []
-      x-courtmastr-authz:
-        anyOf:
-        - platform:admin
-        - org:admin
-        - org:organizer
-        - partner:read
-        resource: org:{orgId}
-      parameters:
-      - $ref: '#/components/parameters/OrgId'
-      - $ref: '#/components/parameters/CatalogCourtId'
-      responses:
-        '200':
-          description: OK
-          headers:
-            ETag:
-              $ref: '#/components/headers/ETag'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CatalogCourt'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-    patch:
-      operationId: updateCatalogCourt
-      summary: Rename, renumber, deactivate or reactivate a catalogue court
-      description: A deactivated court cannot be linked to new tournament courts; tournament courts that already reference it
-        keep working.
-      tags:
-      - Organizations
-      security:
-      - cognitoJwt: []
-      - partnerKey: []
-      x-courtmastr-authz:
-        anyOf:
-        - platform:admin
-        - org:admin
-        - partner:sync
-        resource: org:{orgId}
-      parameters:
-      - $ref: '#/components/parameters/OrgId'
-      - $ref: '#/components/parameters/CatalogCourtId'
-      - $ref: '#/components/parameters/IfMatchOptional'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CatalogCourtUpdate'
-      responses:
-        '200':
-          description: OK
-          headers:
-            ETag:
-              $ref: '#/components/headers/ETag'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CatalogCourt'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '412':
-          $ref: '#/components/responses/PreconditionFailed'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-    delete:
-      operationId: deleteCatalogCourt
-      summary: Delete a catalogue court
-      description: Tournament courts that reference it keep their own name, number and state; their `catalogCourtId` then names
-        no catalogue court. Its external IDs are freed.
-      tags:
-      - Organizations
-      security:
-      - cognitoJwt: []
-      - partnerKey: []
-      x-courtmastr-authz:
-        anyOf:
-        - platform:admin
-        - org:admin
-        - partner:manage
-        resource: org:{orgId}
-      parameters:
-      - $ref: '#/components/parameters/OrgId'
-      - $ref: '#/components/parameters/CatalogCourtId'
-      responses:
-        '204':
-          $ref: '#/components/responses/NoContent'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
   /orgs/{orgId}/dashboard:
     get:
       operationId: getOrgDashboard
@@ -3859,58 +3637,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Court'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableContent'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /tournaments/{tournamentId}/courts/from-catalog:
-    post:
-      operationId: importCatalogCourts
-      summary: Add the organization's catalogue courts to a tournament
-      description: Creates one tournament court per active catalogue court (all of them, or the listed ones), with the catalogue
-        court's name, its number when free (the next free number otherwise) and `catalogCourtId`. A catalogue court already
-        linked to a court of this tournament is skipped, so running it twice adds nothing. The tournament must belong to an
-        organization (422 ORG_REQUIRED).
-      tags:
-      - Courts
-      security:
-      - cognitoJwt: []
-      - partnerKey: []
-      x-courtmastr-authz:
-        anyOf:
-        - platform:admin
-        - org:admin
-        - tournament:organizer
-        - partner:sync
-        resource: tournament:{tournamentId}
-      parameters:
-      - $ref: '#/components/parameters/TournamentId'
-      - $ref: '#/components/parameters/IdempotencyKeyOptional'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CatalogCourtImportRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CatalogCourtImportResult'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -9504,105 +9230,6 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
-  /public/tournaments/{slug}/schedule.ics:
-    get:
-      operationId: getPublicScheduleCalendar
-      summary: Published schedule as an iCalendar feed
-      tags:
-      - Public
-      description: The published schedule as an RFC 5545 calendar (#230), for calendar apps to subscribe to. They cannot send
-        credentials, so the feed is public and carries only what the public schedule shows. One VEVENT per published match
-        with a planned start, in UTC; the UID is the match ID, so a moved match updates in place. With `courtId`, the
-        matches of one court.
-      security: []
-      x-courtmastr-authz:
-        anyOf:
-        - public
-      x-courtmastr-cache:
-        cdn: cloudfront
-        maxAgeSeconds: 60
-        staleWhileRevalidateSeconds: 300
-        origin: s3-readmodel
-        objectKey: public/t/{slug}/schedule[-{courtId}].ics
-        varyBy:
-        - path
-        - query:courtId
-        notes: Written only by the projector Lambda (SEC-11) from the same published matches as schedule.json, one file for the
-          tournament and one per court. No Lambda or DynamoDB call on read.
-      parameters:
-      - $ref: '#/components/parameters/Slug'
-      - name: courtId
-        in: query
-        description: Only the matches of this court.
-        schema:
-          $ref: '#/components/schemas/Id'
-      responses:
-        '200':
-          description: OK
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/CacheControl'
-          content:
-            text/calendar:
-              schema:
-                type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /public/tournaments/{slug}/schedule.csv:
-    get:
-      operationId: getPublicScheduleCsv
-      summary: Published schedule as CSV
-      tags:
-      - Public
-      description: The published schedule as RFC 4180 CSV (#230) with the header `court,start,end,match` and one row per published match
-        with a planned start, times in UTC (RFC 3339). A cell that a spreadsheet would read as a formula is prefixed with an
-        apostrophe. With `courtId`, the matches of one court.
-      security: []
-      x-courtmastr-authz:
-        anyOf:
-        - public
-      x-courtmastr-cache:
-        cdn: cloudfront
-        maxAgeSeconds: 60
-        staleWhileRevalidateSeconds: 300
-        origin: s3-readmodel
-        objectKey: public/t/{slug}/schedule[-{courtId}].csv
-        varyBy:
-        - path
-        - query:courtId
-        notes: Written only by the projector Lambda (SEC-11) from the same published matches as schedule.json, one file for the
-          tournament and one per court. No Lambda or DynamoDB call on read.
-      parameters:
-      - $ref: '#/components/parameters/Slug'
-      - name: courtId
-        in: query
-        description: Only the matches of this court.
-        schema:
-          $ref: '#/components/schemas/Id'
-      responses:
-        '200':
-          description: OK
-          headers:
-            Cache-Control:
-              $ref: '#/components/headers/CacheControl'
-          content:
-            text/csv:
-              schema:
-                type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
   /public/tournaments/{slug}/categories/{categoryId}/bracket:
     get:
       operationId: getPublicBracket
@@ -10489,12 +10116,6 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Id'
-    CatalogCourtId:
-      name: catalogCourtId
-      in: path
-      required: true
-      schema:
-        $ref: '#/components/schemas/Id'
     SponsorId:
       name: sponsorId
       in: path
@@ -10846,14 +10467,11 @@ components:
         $ref: '#/components/schemas/ExternalRef'
     ExternalRefEntityType:
       type: string
-      description: '`catalog_court` is a court of the organization catalogue (#230), unique per organization; `court` is a
-        tournament court, unique per tournament.'
       enum:
       - tournament
       - court
       - registration
       - player
-      - catalog_court
     ExternalRefTarget:
       type: object
       required:
@@ -10893,11 +10511,7 @@ components:
         courtId:
           $ref: '#/components/schemas/Id'
         courtExternalRefs:
-          description: The court's own external IDs or, when it has none, those of the catalogue court it references.
           $ref: '#/components/schemas/ExternalRefList'
-        catalogCourtId:
-          description: The catalogue court the court references (#230).
-          $ref: '#/components/schemas/Id'
         startAt:
           type: string
           format: date-time
@@ -13188,9 +12802,6 @@ components:
           readOnly: true
         externalRefs:
           $ref: '#/components/schemas/ExternalRefList'
-        catalogCourtId:
-          description: The organization catalogue court this court is (#230). Kept when that catalogue court is deleted.
-          $ref: '#/components/schemas/Id'
       additionalProperties: false
     CourtCreate:
       type: object
@@ -13207,10 +12818,6 @@ components:
           minimum: 0
         externalRefs:
           $ref: '#/components/schemas/ExternalRefList'
-        catalogCourtId:
-          description: An active court of the tournament's organization catalogue that no other court of this tournament
-            references (422 CATALOG_COURT_NOT_FOUND or CATALOG_COURT_INACTIVE, 409 CATALOG_COURT_LINKED).
-          $ref: '#/components/schemas/Id'
       additionalProperties: false
     CourtUpdate:
       type: object
@@ -13222,143 +12829,8 @@ components:
         number:
           type: integer
           minimum: 0
-        catalogCourtId:
-          description: Links the court to a catalogue court (same rules as on create); null unlinks it.
-          anyOf:
-          - $ref: '#/components/schemas/Id'
-          - type: 'null'
       additionalProperties: false
       minProperties: 1
-    CatalogCourt:
-      type: object
-      description: A court of the organization's own catalogue (#230). Tournament courts reference it with `catalogCourtId`.
-      required:
-      - id
-      - orgId
-      - name
-      - active
-      - createdAt
-      - updatedAt
-      properties:
-        id:
-          $ref: '#/components/schemas/Id'
-        orgId:
-          $ref: '#/components/schemas/Id'
-        name:
-          type: string
-          maxLength: 60
-        number:
-          type:
-          - integer
-          - 'null'
-          minimum: 0
-        active:
-          type: boolean
-        externalRefs:
-          $ref: '#/components/schemas/ExternalRefList'
-        version:
-          type: integer
-          readOnly: true
-        createdAt:
-          type: string
-          format: date-time
-          readOnly: true
-        updatedAt:
-          type: string
-          format: date-time
-          readOnly: true
-      additionalProperties: false
-    CatalogCourtCreate:
-      type: object
-      required:
-      - name
-      properties:
-        name:
-          type: string
-          minLength: 1
-          maxLength: 60
-        number:
-          type: integer
-          minimum: 0
-        active:
-          type: boolean
-          default: true
-        externalRefs:
-          $ref: '#/components/schemas/ExternalRefList'
-      additionalProperties: false
-    CatalogCourtUpdate:
-      type: object
-      properties:
-        name:
-          type: string
-          minLength: 1
-          maxLength: 60
-        number:
-          type:
-          - integer
-          - 'null'
-          minimum: 0
-        active:
-          type: boolean
-      additionalProperties: false
-      minProperties: 1
-    CatalogCourtPage:
-      type: object
-      description: Cursor page of CatalogCourt.
-      required:
-      - items
-      - nextCursor
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/CatalogCourt'
-        nextCursor:
-          type:
-          - string
-          - 'null'
-      additionalProperties: false
-    CatalogCourtImportRequest:
-      type: object
-      properties:
-        catalogCourtIds:
-          description: The catalogue courts to add. Omitted, every active catalogue court.
-          type: array
-          minItems: 1
-          maxItems: 40
-          uniqueItems: true
-          items:
-            $ref: '#/components/schemas/Id'
-      additionalProperties: false
-    CatalogCourtImportResult:
-      type: object
-      required:
-      - items
-      - skipped
-      properties:
-        items:
-          description: The tournament courts created.
-          type: array
-          items:
-            $ref: '#/components/schemas/Court'
-        skipped:
-          type: array
-          items:
-            type: object
-            required:
-            - catalogCourtId
-            - reason
-            properties:
-              catalogCourtId:
-                $ref: '#/components/schemas/Id'
-              reason:
-                type: string
-                enum:
-                - already_linked
-                - inactive
-                - not_found
-            additionalProperties: false
-      additionalProperties: false
     CourtMaintenanceRequest:
       type: object
       properties:

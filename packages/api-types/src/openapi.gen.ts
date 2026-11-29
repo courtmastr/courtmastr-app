@@ -673,55 +673,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/orgs/{orgId}/courts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the organization's court catalogue
-         * @description The facility's own courts (#230), which exist before any tournament. A tournament court can reference one with `catalogCourtId`. Sorted by number, then name. Deactivated courts are listed only with `includeInactive=true`.
-         */
-        get: operations["listCatalogCourts"];
-        put?: never;
-        /**
-         * Add a court to the organization's catalogue
-         * @description External IDs are set at create (INT-03) and are unique per organization and system, so a facility's resource ID names one catalogue court (409 EXTERNAL_REF_TAKEN otherwise).
-         */
-        post: operations["createCatalogCourt"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/orgs/{orgId}/courts/{catalogCourtId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a catalogue court */
-        get: operations["getCatalogCourt"];
-        put?: never;
-        post?: never;
-        /**
-         * Delete a catalogue court
-         * @description Tournament courts that reference it keep their own name, number and state; their `catalogCourtId` then names no catalogue court. Its external IDs are freed.
-         */
-        delete: operations["deleteCatalogCourt"];
-        options?: never;
-        head?: never;
-        /**
-         * Rename, renumber, deactivate or reactivate a catalogue court
-         * @description A deactivated court cannot be linked to new tournament courts; tournament courts that already reference it keep working.
-         */
-        patch: operations["updateCatalogCourt"];
-        trace?: never;
-    };
     "/orgs/{orgId}/dashboard": {
         parameters: {
             query?: never;
@@ -1168,26 +1119,6 @@ export interface paths {
         put?: never;
         /** Add a court */
         post: operations["createCourt"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/tournaments/{tournamentId}/courts/from-catalog": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Add the organization's catalogue courts to a tournament
-         * @description Creates one tournament court per active catalogue court (all of them, or the listed ones), with the catalogue court's name, its number when free (the next free number otherwise) and `catalogCourtId`. A catalogue court already linked to a court of this tournament is skipped, so running it twice adds nothing. The tournament must belong to an organization (422 ORG_REQUIRED).
-         */
-        post: operations["importCatalogCourts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2818,46 +2749,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/public/tournaments/{slug}/schedule.ics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Published schedule as an iCalendar feed
-         * @description The published schedule as an RFC 5545 calendar (#230), for calendar apps to subscribe to. They cannot send credentials, so the feed is public and carries only what the public schedule shows. One VEVENT per published match with a planned start, in UTC; the UID is the match ID, so a moved match updates in place. With `courtId`, the matches of one court.
-         */
-        get: operations["getPublicScheduleCalendar"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/public/tournaments/{slug}/schedule.csv": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Published schedule as CSV
-         * @description The published schedule as RFC 4180 CSV (#230) with the header `court,start,end,match` and one row per published match with a planned start, times in UTC (RFC 3339). A cell that a spreadsheet would read as a formula is prefixed with an apostrophe. With `courtId`, the matches of one court.
-         */
-        get: operations["getPublicScheduleCsv"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/public/tournaments/{slug}/categories/{categoryId}/bracket": {
         parameters: {
             query?: never;
@@ -3216,11 +3107,8 @@ export interface components {
             externalId: components["schemas"]["ExternalId"];
         };
         ExternalRefList: components["schemas"]["ExternalRef"][];
-        /**
-         * @description `catalog_court` is a court of the organization catalogue (#230), unique per organization; `court` is a tournament court, unique per tournament.
-         * @enum {string}
-         */
-        ExternalRefEntityType: "tournament" | "court" | "registration" | "player" | "catalog_court";
+        /** @enum {string} */
+        ExternalRefEntityType: "tournament" | "court" | "registration" | "player";
         ExternalRefTarget: {
             entityType: components["schemas"]["ExternalRefEntityType"];
             system: components["schemas"]["ExternalSystem"];
@@ -3235,10 +3123,7 @@ export interface components {
             /** @description `<courtId>@<first planned start>`. */
             blockKey: string;
             courtId: components["schemas"]["Id"];
-            /** @description The court's own external IDs or, when it has none, those of the catalogue court it references. */
             courtExternalRefs?: components["schemas"]["ExternalRefList"];
-            /** @description The catalogue court the court references (#230). */
-            catalogCourtId?: components["schemas"]["Id"];
             /** Format: date-time */
             startAt: string;
             /** Format: date-time */
@@ -4077,65 +3962,15 @@ export interface components {
             /** Format: date-time */
             readonly updatedAt: string;
             externalRefs?: components["schemas"]["ExternalRefList"];
-            /** @description The organization catalogue court this court is (#230). Kept when that catalogue court is deleted. */
-            catalogCourtId?: components["schemas"]["Id"];
         };
         CourtCreate: {
             name: string;
             number: number;
             externalRefs?: components["schemas"]["ExternalRefList"];
-            /** @description An active court of the tournament's organization catalogue that no other court of this tournament references (422 CATALOG_COURT_NOT_FOUND or CATALOG_COURT_INACTIVE, 409 CATALOG_COURT_LINKED). */
-            catalogCourtId?: components["schemas"]["Id"];
         };
         CourtUpdate: {
             name?: string;
             number?: number;
-            /** @description Links the court to a catalogue court (same rules as on create); null unlinks it. */
-            catalogCourtId?: components["schemas"]["Id"] | null;
-        };
-        /** @description A court of the organization's own catalogue (#230). Tournament courts reference it with `catalogCourtId`. */
-        CatalogCourt: {
-            id: components["schemas"]["Id"];
-            orgId: components["schemas"]["Id"];
-            name: string;
-            number?: number | null;
-            active: boolean;
-            externalRefs?: components["schemas"]["ExternalRefList"];
-            readonly version?: number;
-            /** Format: date-time */
-            readonly createdAt: string;
-            /** Format: date-time */
-            readonly updatedAt: string;
-        };
-        CatalogCourtCreate: {
-            name: string;
-            number?: number;
-            /** @default true */
-            active: boolean;
-            externalRefs?: components["schemas"]["ExternalRefList"];
-        };
-        CatalogCourtUpdate: {
-            name?: string;
-            number?: number | null;
-            active?: boolean;
-        };
-        /** @description Cursor page of CatalogCourt. */
-        CatalogCourtPage: {
-            items: components["schemas"]["CatalogCourt"][];
-            nextCursor: string | null;
-        };
-        CatalogCourtImportRequest: {
-            /** @description The catalogue courts to add. Omitted, every active catalogue court. */
-            catalogCourtIds?: components["schemas"]["Id"][];
-        };
-        CatalogCourtImportResult: {
-            /** @description The tournament courts created. */
-            items: components["schemas"]["Court"][];
-            skipped: {
-                catalogCourtId: components["schemas"]["Id"];
-                /** @enum {string} */
-                reason: "already_linked" | "inactive" | "not_found";
-            }[];
         };
         CourtMaintenanceRequest: {
             reason?: string;
@@ -6213,7 +6048,6 @@ export interface components {
         UserId: components["schemas"]["Id"];
         OrgId: components["schemas"]["Id"];
         PartnerCredentialId: components["schemas"]["Id"];
-        CatalogCourtId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
         ReviewId: components["schemas"]["Id"];
@@ -7706,166 +7540,6 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    listCatalogCourts: {
-        parameters: {
-            query?: {
-                cursor?: components["parameters"]["Cursor"];
-                limit?: components["parameters"]["Limit"];
-                /** @description Also list deactivated courts. */
-                includeInactive?: boolean;
-            };
-            header?: never;
-            path: {
-                orgId: components["parameters"]["OrgId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogCourtPage"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    createCatalogCourt: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
-            };
-            path: {
-                orgId: components["parameters"]["OrgId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CatalogCourtCreate"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogCourt"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            422: components["responses"]["UnprocessableContent"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    getCatalogCourt: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                orgId: components["parameters"]["OrgId"];
-                catalogCourtId: components["parameters"]["CatalogCourtId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogCourt"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    deleteCatalogCourt: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                orgId: components["parameters"]["OrgId"];
-                catalogCourtId: components["parameters"]["CatalogCourtId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            204: components["responses"]["NoContent"];
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    updateCatalogCourt: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional optimistic-concurrency check against the resource version. */
-                "If-Match"?: components["parameters"]["IfMatchOptional"];
-            };
-            path: {
-                orgId: components["parameters"]["OrgId"];
-                catalogCourtId: components["parameters"]["CatalogCourtId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CatalogCourtUpdate"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogCourt"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            412: components["responses"]["PreconditionFailed"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
     getOrgDashboard: {
         parameters: {
             query?: never;
@@ -9038,43 +8712,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Court"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            422: components["responses"]["UnprocessableContent"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    importCatalogCourts: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
-            };
-            path: {
-                tournamentId: components["parameters"]["TournamentId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CatalogCourtImportRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogCourtImportResult"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -13144,68 +12781,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicSchedule"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    getPublicScheduleCalendar: {
-        parameters: {
-            query?: {
-                /** @description Only the matches of this court. */
-                courtId?: components["schemas"]["Id"];
-            };
-            header?: never;
-            path: {
-                /** @description Tournament slug. Every tournament has one. Clients holding only a tournamentId (legacy public, overlay and OBS URLs) first read the CloudFront object public/tid/{tournamentId}.json = {slug}. */
-                slug: components["parameters"]["Slug"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Cache-Control": components["headers"]["CacheControl"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/calendar": string;
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    getPublicScheduleCsv: {
-        parameters: {
-            query?: {
-                /** @description Only the matches of this court. */
-                courtId?: components["schemas"]["Id"];
-            };
-            header?: never;
-            path: {
-                /** @description Tournament slug. Every tournament has one. Clients holding only a tournamentId (legacy public, overlay and OBS URLs) first read the CloudFront object public/tid/{tournamentId}.json = {slug}. */
-                slug: components["parameters"]["Slug"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Cache-Control": components["headers"]["CacheControl"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/csv": string;
                 };
             };
             400: components["responses"]["BadRequest"];

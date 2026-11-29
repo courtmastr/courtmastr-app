@@ -20,7 +20,7 @@ export default defineHandler('resolveExternalRef', async (ctx) => {
     entityId: target.entityId,
     ...(target.tournamentId ? { tournamentId: target.tournamentId } : {}),
   };
-  const href = hrefOf(target, orgId);
+  const href = hrefOf(target);
   if (href) result.href = href;
   return json(200, result);
 });

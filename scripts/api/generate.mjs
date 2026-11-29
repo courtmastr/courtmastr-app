@@ -280,9 +280,6 @@ const checkNullableEnums = (doc) => {
   if (problems.length > 0) throw new Error(`Nullable enum without null (add \`- null\` to the enum, CP-125):\n  ${problems.join('\n  ')}`);
 };
 
-/** Media types a read model may have: JSON, and the schedule feeds (iCalendar and CSV, #230). */
-const READ_MODEL_MEDIA_TYPES = ['application/json', 'text/calendar', 'text/csv'];
-
 /** Operations served from projector-written S3 objects (x-courtmastr-cache origin s3-readmodel): no Lambda (ADR-001 4.1). */
 const readModelOperations = (operations) =>
   operations
@@ -292,14 +289,8 @@ const readModelOperations = (operations) =>
       if (method !== 'get') throw new Error(`${operation.operationId}: s3-readmodel operations must be GET`);
       if (typeof cache.objectKey !== 'string' || !cache.objectKey.startsWith('public/')) throw new Error(`${operation.operationId}: s3-readmodel needs an objectKey under public/`);
       const query = (cache.varyBy ?? []).filter((v) => v.startsWith('query:')).map((v) => v.slice('query:'.length));
-      const content = operation.responses?.['200']?.content ?? {};
-      const contentType = Object.keys(content)[0];
-      const schema = content[contentType]?.schema;
-      if (!schema || Object.keys(content).length !== 1 || !READ_MODEL_MEDIA_TYPES.includes(contentType)) {
-        throw new Error(`${operation.operationId}: s3-readmodel operations need one 200 schema of ${READ_MODEL_MEDIA_TYPES.join(', ')}`);
-      }
-      // A text feed (#230) is one string body; the projector writes it as is.
-      if (contentType !== 'application/json' && schema.type !== 'string') throw new Error(`${operation.operationId}: a ${contentType} read model must have a string schema`);
+      const schema = operation.responses?.['200']?.content?.['application/json']?.schema;
+      if (!schema) throw new Error(`${operation.operationId}: s3-readmodel operations need a 200 application/json schema`);
       return {
         operationId: operation.operationId,
         path: routePath,
@@ -307,7 +298,6 @@ const readModelOperations = (operations) =>
         maxAgeSeconds: cache.maxAgeSeconds,
         staleWhileRevalidateSeconds: cache.staleWhileRevalidateSeconds ?? 0,
         query,
-        contentType,
         schema,
       };
     });
@@ -392,8 +382,6 @@ const generateReadModels = async (doc, operations) => {
     '  readonly staleWhileRevalidateSeconds: number;',
     '  /** Query parameters that select the object (varyBy query:<name>). Every other query parameter is ignored. */',
     '  readonly query: readonly string[];',
-    "  /** The object's media type: 'application/json', or 'text/calendar' and 'text/csv' for the schedule feeds. */",
-    '  readonly contentType: string;',
     '}',
     '',
     'export const READ_MODEL_ROUTES = {',

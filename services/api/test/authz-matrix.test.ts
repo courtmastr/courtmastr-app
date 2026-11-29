@@ -96,13 +96,6 @@ const matrixCourt = async (f: Fixture, h: Harness): Promise<string> => {
   return createCourt(h, f.users.tournamentOwner, f.tournamentId, courtCounter);
 };
 
-/** A fresh court of O's court catalogue (#230). */
-const matrixCatalogCourt = async (f: Fixture, h: Harness): Promise<string> => {
-  const res = await h.call<{ id: string }>('POST', `/v1/orgs/${f.orgId}/courts`, { token: f.users.orgAdmin.token, body: { name: 'Matrix catalogue court' } });
-  if (res.status !== 201) throw new Error(`fixture catalogue court: ${res.status}`);
-  return res.body.id;
-};
-
 let playerCounter = 0;
 /** A fresh global player linked to no user. */
 const globalPlayer = async (f: Fixture, h: Harness): Promise<string> => {
@@ -214,13 +207,6 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   listOrgEvents: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/events` }),
   listExternalRefs: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/external-refs?entityType=tournament` }),
   resolveExternalRef: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/external-refs/tournament/matrix/no-such-ref` }),
-  // ---- #230: org court catalogue (reads for org staff and partner:read, writes org admin and partner:sync, delete manage)
-  listCatalogCourts: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/courts` }),
-  createCatalogCourt: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/courts`, body: { name: 'Matrix catalogue court' } }),
-  getCatalogCourt: async (f, h) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/courts/${await matrixCatalogCourt(f, h)}` }),
-  updateCatalogCourt: async (f, h) => ({ method: 'PATCH', path: `/v1/orgs/${f.orgId}/courts/${await matrixCatalogCourt(f, h)}`, body: { name: 'Matrix renamed' } }),
-  deleteCatalogCourt: async (f, h) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/courts/${await matrixCatalogCourt(f, h)}` }),
-  importCatalogCourts: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/courts/from-catalog`, body: { catalogCourtIds: ['no-catalog-court'] } }),
   upsertOrgPlayers: async (f) => ({
     method: 'POST',
     path: `/v1/orgs/${f.orgId}/players/upserts`,

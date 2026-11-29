@@ -437,8 +437,6 @@ describe('the partner allow-list in the contract', () => {
     'listExternalRefs', 'resolveExternalRef',
     // ARCH-09, ARCH-10
     'listOrgEvents', 'listCourtBlocks',
-    // #230: the org court catalogue
-    'listCatalogCourts', 'getCatalogCourt',
   ];
   // ARCH-02: what a facility sync needs. Everything else a partner may write is `manage` (opt-in, organizer-equivalent).
   const SYNC: OperationId[] = [
@@ -447,8 +445,6 @@ describe('the partner allow-list in the contract', () => {
     'updateTournamentPlayer', 'withdrawRegistration',
     // INT-05
     'importRegistrations', 'upsertOrgPlayers',
-    // #230: the org court catalogue and adding it to an event
-    'createCatalogCourt', 'updateCatalogCourt', 'importCatalogCourts',
   ];
   const MANAGE: OperationId[] = [
     'announceMatch', 'assignMatchCourt', 'checkInRegistration', 'clearSchedule', 'completeGame', 'completeMatch', 'correctMatchScore', 'createTbdScheduleEntry',
@@ -458,8 +454,6 @@ describe('the partner allow-list in the contract', () => {
     'replaceMatchScores', 'resetMatch', 'resetQueue', 'scorePoint', 'setCategoryCheckInWindow', 'setCategorySeeds', 'startMatch', 'submitScoreEvents',
     'transitionTournamentState', 'unassignMatchCourt', 'undoCheckIn', 'undoNoShow', 'unscheduleMatch', 'updateMatchSchedule', 'updateTbdScheduleEntry',
     'updateTournamentSettings',
-    // #230
-    'deleteCatalogCourt',
   ];
   const WRITE: OperationId[] = [...SYNC, ...MANAGE];
 

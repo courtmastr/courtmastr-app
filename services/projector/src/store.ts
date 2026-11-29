@@ -15,8 +15,7 @@ export interface PublicObjectStore {
   put(object: PublicObject): Promise<void>;
 }
 
-/** JSON read models, plus the schedule feeds (`.ics`, `.csv`, #230). */
-const PUBLIC_KEY = /^public\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:json|ics|csv)$/;
+const PUBLIC_KEY = /^public\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.json$/;
 
 export class PublicKeyError extends Error {
   constructor(key: string) {

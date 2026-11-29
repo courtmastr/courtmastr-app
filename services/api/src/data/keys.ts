@@ -72,9 +72,9 @@ export const EXTERNAL_SYSTEM_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 export const EXTERNAL_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const externalSystem = (value: string): string => check('external system', EXTERNAL_SYSTEM_PATTERN, value);
 const externalIdPart = (value: string): string => check('external id', EXTERNAL_ID_PATTERN, value);
-export type ExternalEntityKey = 'tournament' | 'court' | 'registration' | 'player' | 'catalog_court';
+export type ExternalEntityKey = 'tournament' | 'court' | 'registration' | 'player';
 const externalEntity = (value: string): ExternalEntityKey => {
-  if (value !== 'tournament' && value !== 'court' && value !== 'registration' && value !== 'player' && value !== 'catalog_court') throw new KeyPartError('external entity', value);
+  if (value !== 'tournament' && value !== 'court' && value !== 'registration' && value !== 'player') throw new KeyPartError('external entity', value);
   return value;
 };
 
@@ -217,9 +217,6 @@ export const keys = {
   orgMember: (o: string, u: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `MEMBER#${id(u)}` }),
   orgSlug: (s: string): TableKey => ({ PK: `OSLUG#${slug(s)}`, SK: 'CLAIM' }),
   orgPartition: (o: string): string => `ORG#${id(o)}`,
-  /** CatalogCourt (#230): a court of the org's own catalogue, which tournament courts reference by `catalogCourtId`. */
-  catalogCourt: (o: string, c: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `CCOURT#${id(c)}` }),
-  catalogCourtPrefix: 'CCOURT#',
   /** Org-level audit entries (org membership changes); same shape as the tournament AuditEntry. */
   orgAuditEntry: (o: string, at: string, entryId: string): TableKey => ({ PK: `ORG#${id(o)}#LOG`, SK: `AUDIT#${time(at)}#${id(entryId)}` }),
   orgLogPartition: (o: string): string => `ORG#${id(o)}#LOG`,
