@@ -230,10 +230,11 @@ export class Floor {
     const claimItems = personIds.size > 0 ? await ctx.deps.table.batchGet([...personIds].map((p) => keys.personClaim(claimPk, p)), { consistent: true }) : [];
     const claims = claimItems.map((item) => withoutKeys(item) as unknown as PersonClaimItem);
 
-    const day = await todayKey(ctx, tournament);
     const placingPeople = [...resolved.values()].flat();
     // R2: attendance gates only where the organizer requires check-in (tournament setting, default off).
     const enforceAttendance = placingPeople.length > 0 && requiresCheckIn(tournament);
+    // The day (an org read when the tournament has no time zone) is only used by the attendance gate.
+    const day = enforceAttendance ? await todayKey(ctx, tournament) : '';
     const attendance: AttendanceBook = {};
     if (enforceAttendance) {
       const items = await ctx.deps.table.batchGet([...new Set(placingPeople)].map((p) => keys.attendance(t, day, p)), { consistent: true });
