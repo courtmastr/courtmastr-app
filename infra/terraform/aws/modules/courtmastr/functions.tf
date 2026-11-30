@@ -187,6 +187,7 @@ locals {
     API_BASE_URL                   = "${local.app_url}/v1"
     PUBLIC_BASE_URL                = "${local.app_url}/v1/public"
     PUBLIC_WS_ENABLED              = var.public_ws_enabled ? "true" : "false"
+    PUBLIC_FANOUT_CAP              = "1500"
   }
   ws_connections_arn = "${module.websocket.execution_arn}/${module.websocket.stage_name}/*/@connections/*"
 }
@@ -289,19 +290,20 @@ module "projector_stream" {
   function_arn            = module.projector.alias_arn
   role_name               = module.projector.role_name
   item_types              = local.stream_filters.projector
-  batching_window_seconds = 5
+  batching_window_seconds = 2
   tags                    = local.tags
 }
 
 module "broadcaster_stream" {
   source = "../stream-consumer"
 
-  name                    = "${local.prefix}-broadcaster"
-  stream_arn              = module.table.stream_arn
-  function_arn            = module.broadcaster.alias_arn
-  role_name               = module.broadcaster.role_name
-  item_types              = local.stream_filters.broadcaster
-  batching_window_seconds = 1
+  name         = "${local.prefix}-broadcaster"
+  stream_arn   = module.table.stream_arn
+  function_arn = module.broadcaster.alias_arn
+  role_name    = module.broadcaster.role_name
+  item_types   = local.stream_filters.broadcaster
+  # 0: deliver each score at once (spec 01, 2 s gate). Lambda stream polling is not billed, so no idle cost.
+  batching_window_seconds = 0
   tags                    = local.tags
 }
 

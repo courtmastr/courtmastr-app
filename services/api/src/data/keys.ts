@@ -163,6 +163,11 @@ export const keys = {
   bib: (t: string, n: number): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `BIB#${bibNumber(n)}` }),
   bibPrefix: 'BIB#',
   personBib: (t: string, personId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `PERSONBIB#${id(personId)}` }),
+  /** A venue display (spec 01): label, SHA-256 of its key, revocation. */
+  display: (t: string, displayId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `DISPLAY#${id(displayId)}` }),
+  displayPrefix: 'DISPLAY#',
+  /** Active display count of a tournament, conditioned against the free limit on create. */
+  displayCounter: (t: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: 'DISPLAYS' }),
   personBibPrefix: 'PERSONBIB#',
   announcement: (t: string, a: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `ANN#${id(a)}` }),
   announcementPrefix: 'ANN#',

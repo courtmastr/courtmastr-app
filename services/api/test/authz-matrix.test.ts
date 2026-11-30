@@ -317,6 +317,12 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   }),
   // ---- E7: public live tickets (flag off by default: 404 for every caller, never 401/403)
   createLiveTicket: async () => ({ method: 'POST', path: '/v1/public/tournaments/no-such-slug/live-tickets' }),
+  // ---- Spec 01: entitlements (platform admins) and venue displays (revoke names a display that does not exist)
+  setOrgEntitlements: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/entitlements`, body: { liveScores: false } }),
+  setTournamentEntitlements: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/entitlements`, body: { liveScores: null } }),
+  listDisplays: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/displays` }),
+  createDisplay: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/displays`, body: { label: 'Matrix board' } }),
+  revokeDisplay: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/displays/no-display` }),
   // ---- Me: notifications (self-scoped; the ids do not exist)
   listMyNotifications: async () => ({ method: 'GET', path: '/v1/me/notifications' }),
   markNotificationRead: async () => ({ method: 'POST', path: '/v1/me/notifications/no-notification/read' }),

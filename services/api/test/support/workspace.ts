@@ -144,3 +144,10 @@ export const uploadFile = async (
   const complete = await h.call('POST', `/v1/uploads/${ticket.body.uploadId}/complete`, { token: actor.token });
   return { uploadId: ticket.body.uploadId, complete };
 };
+
+/** Turns a tournament's live scores on or off (spec 01) through the platform-admin route. */
+export const entitle = async (h: Harness, tournamentId: string, liveScores: boolean | null = true, freeDisplayLimit?: number | null): Promise<void> => {
+  const admin = await h.user(`platform-admin-${uuid().slice(0, 8)}`, { groups: ['admin'] });
+  const body = { liveScores, ...(freeDisplayLimit !== undefined ? { freeDisplayLimit } : {}) };
+  expectStatus(await h.call('PUT', `/v1/tournaments/${tournamentId}/entitlements`, { token: admin.token, body, headers: cmd() }), 200);
+};

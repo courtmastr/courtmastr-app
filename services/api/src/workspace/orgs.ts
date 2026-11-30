@@ -8,6 +8,7 @@ import type { TournamentSponsorRecord } from '../data/repositories/tournaments';
 import type { Transaction } from '../data/transaction';
 import { errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
+import { orgEntitlementsToApi } from '../realtime/entitlements';
 import { sponsorToApi } from '../serializers';
 import { mutateItem, withoutKeys } from './common';
 
@@ -35,6 +36,8 @@ export interface OrgProfileRecord {
   readonly suspendedAt?: string;
   readonly suspendedBy?: string;
   readonly suspensionReason?: string;
+  /** Paid features (spec 01). Platform admins write it. */
+  readonly entitlements?: { readonly liveScores?: boolean; readonly freeDisplayLimit?: number };
   readonly adminCount?: number;
   readonly createdBy?: string;
   readonly ver: number;
@@ -80,6 +83,7 @@ export const orgToApi = (org: OrgProfileRecord): Schema<'Organization'> => {
     suspended: org.suspended === true,
     ...(org.suspendedAt ? { suspendedAt: org.suspendedAt } : {}),
     ...(org.suspendedBy ? { suspendedBy: org.suspendedBy } : {}),
+    entitlements: orgEntitlementsToApi(org),
     version: org.ver,
     createdAt: org.createdAt,
     updatedAt: org.updatedAt,

@@ -8,7 +8,7 @@ import { errors } from '../../http/problem';
 import { loadTournament } from '../../matches/support';
 import { bibsOfRegistrations } from '../../workspace/bibs';
 import { todayKey } from '../../workspace/common';
-import { linkedRegistrations, tournamentView } from '../../workspace/my-matches';
+import { linkedRegistrations, liveScoresOf, tournamentView } from '../../workspace/my-matches';
 import { autoLinkQuietly } from '../../workspace/player-links';
 import { getCheckIn } from '../../workspace/registrations';
 
@@ -49,7 +49,7 @@ export default defineHandler('getMyCheckIn', async (ctx) => {
     });
   }
   const result: Schema<'MyCheckIn'> = {
-    tournament: tournamentView(tournament),
+    tournament: tournamentView(tournament, await liveScoresOf(ctx, tournament)),
     selfCheckInEnabled: tournament.settings.allowSelfCheckIn !== false,
     dateKey: day,
     entries,

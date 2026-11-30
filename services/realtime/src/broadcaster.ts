@@ -5,18 +5,23 @@
 // gone (410) is removed with its topic items. A connection whose credential has expired gets no event: it gets
 // TOKEN_EXPIRED, a 4401 close and is removed (CP-126). A change that cannot be turned into an event (a poison
 // item) is logged and returned in `failed`, without holding back the other changes of the batch (CP-128).
+// Spec 01: public subscribers get events only on tournaments with live scores, or as an active venue display (cached
+// 60 s); at most `publicFanoutCap` public subscribers per event and channel; a point event may use a projection index
+// up to 30 s old (names), while standings and court events load it fresh.
 import type { Schema } from '@courtmastr/api-types';
 import {
   computeStandings,
   courtToApi,
   fromMatchStateItem,
-  matchToApi,
+  LiveAccessCache,
+  publicLiveAllowed,
   type AppDeps,
   type AppLogger,
   type CourtRecord,
   type MatchStateRecord,
 } from '@courtmastr/services-api';
 import { indexSource, loadTournamentSource, toPublicMatch, toPublicStandings, type ProjectionIndex, type TableChange } from '@courtmastr/services-projector';
+import { publicMatchUpdated, staffMatchUpdated, type MatchReason } from './events';
 import { matchChannel, tournamentChannel } from './auth';
 import type { ConnectionStore, Subscriber } from './connections';
 import { envelope, errorEnvelope, type EnvelopeType } from './envelope';
@@ -25,6 +30,10 @@ import { GoneConnection, type PostToConnection } from './post';
 /** Item types the broadcaster reacts to (the Lambda event filter uses the same list). */
 export const BROADCAST_TYPES: ReadonlySet<string> = new Set(['MatchState', 'Court']);
 const POST_CONCURRENCY = 50;
+/** Default public subscribers per event and channel (spec x-websocket limits.maxPublicFanoutPerEvent). */
+export const PUBLIC_FANOUT_CAP = 1500;
+/** How old a cached projection index a point event may use. */
+export const INDEX_CACHE_MS = 30_000;
 
 const itemKey = (change: TableChange): string => `${String(change.keys.PK)}|${String(change.keys.SK)}`;
 
@@ -45,6 +54,7 @@ export const coalesceChanges = (changes: readonly TableChange[]): TableChange[] 
         ? {
             // The first record's sequence number: a failure must make the stream retry from the earliest record.
             ...(previous.sequenceNumber ? { sequenceNumber: previous.sequenceNumber } : {}),
+            ...(previous.createdAt ? { createdAt: previous.createdAt } : {}),
             keys: change.keys,
             ...(change.newImage ? { newImage: change.newImage } : {}),
             ...(previous.oldImage ? { oldImage: previous.oldImage } : {}),
@@ -55,9 +65,7 @@ export const coalesceChanges = (changes: readonly TableChange[]): TableChange[] 
   return [...byItem.values()];
 };
 
-type Reason = NonNullable<Schema<'MatchUpdatedEvent'>['reason']>;
-
-export const reasonOf = (before: MatchStateRecord | null, after: MatchStateRecord): Reason => {
+export const reasonOf = (before: MatchStateRecord | null, after: MatchStateRecord): MatchReason => {
   if (!before) return 'other';
   if (after.status !== before.status) {
     if (after.status === 'in_progress' && before.status !== 'in_progress') return 'start';
@@ -75,6 +83,7 @@ export const reasonOf = (before: MatchStateRecord | null, after: MatchStateRecor
 const isFinalStatus = (status: string | undefined): boolean => status === 'completed' || status === 'walkover';
 
 interface Outgoing {
+  readonly tournamentId: string;
   readonly channels: string[];
   readonly type: EnvelopeType;
   /** Body for staff and volunteer connections. */
@@ -98,7 +107,14 @@ export interface BroadcasterOptions {
   readonly store: ConnectionStore;
   readonly poster: PostToConnection;
   readonly logger?: AppLogger;
+  /** Projection indexes shared by warm invocations (module scope in the Lambda). */
+  readonly indexCache?: Map<string, { index: ProjectionIndex; loadedAtMs: number }>;
+  /** Live-scores entitlement and active displays per tournament, shared by warm invocations. */
+  readonly accessCache?: LiveAccessCache;
+  readonly publicFanoutCap?: number;
 }
+
+type IndexLoader = (tournamentId: string, fresh: boolean) => Promise<ProjectionIndex | null>;
 
 const tournamentOf = (pk: string): string | null => /^TOURN#([A-Za-z0-9_-]{1,64})(?:#BRKT)?$/.exec(pk)?.[1] ?? null;
 
@@ -106,14 +122,23 @@ export class Broadcaster {
   constructor(private readonly options: BroadcasterOptions) {}
 
   async handle(changes: readonly TableChange[]): Promise<BroadcastResult> {
+    const startedMs = Date.now();
     const now = this.options.deps.clock.now();
     const nowSeconds = Math.floor(now.getTime() / 1000);
-    const indexes = new Map<string, Promise<ProjectionIndex | null>>();
-    const publicIndex = (tournamentId: string): Promise<ProjectionIndex | null> => {
-      let promise = indexes.get(tournamentId);
+    const cache = this.options.indexCache;
+    const loaded = new Map<string, Promise<ProjectionIndex | null>>();
+    // One fresh load per tournament per batch; a point event may take a cached index up to INDEX_CACHE_MS old instead.
+    const publicIndex: IndexLoader = (tournamentId, fresh) => {
+      const cached = cache?.get(tournamentId);
+      if (!fresh && cached && now.getTime() - cached.loadedAtMs < INDEX_CACHE_MS) return Promise.resolve(cached.index);
+      let promise = loaded.get(tournamentId);
       if (!promise) {
-        promise = loadTournamentSource(this.options.deps.table, tournamentId).then((s) => (s ? indexSource(s) : null));
-        indexes.set(tournamentId, promise);
+        promise = loadTournamentSource(this.options.deps.table, tournamentId).then((s) => {
+          const index = s ? indexSource(s) : null;
+          if (index) cache?.set(tournamentId, { index, loadedAtMs: now.getTime() });
+          return index;
+        });
+        loaded.set(tournamentId, promise);
       }
       return promise;
     };
@@ -128,16 +153,26 @@ export class Broadcaster {
         this.options.logger?.error('broadcast event build failed; change skipped', { pk: String(change.keys.PK), sk: String(change.keys.SK), error: (err as Error).message });
       }
     }
-    return { ...(await this.deliver(outgoing, now, nowSeconds)), failed };
+    const buildMs = Date.now() - startedMs;
+    const result = await this.deliver(outgoing, now, nowSeconds);
+    const created = changes.map((c) => (c.createdAt ? Date.parse(c.createdAt) : NaN)).filter((t) => !Number.isNaN(t));
+    this.options.logger?.info('broadcast batch', {
+      events: result.events,
+      sent: result.sent,
+      buildMs,
+      postMs: Date.now() - startedMs - buildMs,
+      ...(created.length > 0 ? { oldestRecordAgeMs: now.getTime() - Math.min(...created) } : {}),
+    });
+    return { ...result, failed };
   }
 
-  private async eventsOf(change: TableChange, outgoing: Outgoing[], publicIndex: (t: string) => Promise<ProjectionIndex | null>): Promise<void> {
+  private async eventsOf(change: TableChange, outgoing: Outgoing[], publicIndex: IndexLoader): Promise<void> {
     const tournamentId = tournamentOf(String(change.keys.PK));
     if (!tournamentId) return;
     const image = change.newImage;
     const type = String((image ?? change.oldImage)?.type);
     if (!image) {
-      outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'resync', staff: { tournamentId, hint: `${type} removed` }, publicBody: async () => ({ tournamentId, hint: 'changed' }) });
+      outgoing.push({ tournamentId, channels: [tournamentChannel(tournamentId)], type: 'resync', staff: { tournamentId, hint: `${type} removed` }, publicBody: async () => ({ tournamentId, hint: 'changed' }) });
       return;
     }
     if (type === 'MatchState') {
@@ -146,12 +181,13 @@ export class Broadcaster {
       const reason = reasonOf(before, ms);
       const channels = [tournamentChannel(tournamentId), matchChannel(tournamentId, ms.apiMatchId)];
       outgoing.push({
+        tournamentId,
         channels,
         type: 'matchUpdated',
-        staff: { tournamentId, matchId: ms.apiMatchId, version: ms.ver, match: matchToApi(ms), reason },
+        staff: staffMatchUpdated(tournamentId, ms, reason),
         publicBody: async () => {
-          const index = await publicIndex(tournamentId);
-          return index ? { tournamentId, matchId: ms.apiMatchId, version: ms.ver, match: toPublicMatch(index, ms), reason } : null;
+          const index = await publicIndex(tournamentId, false);
+          return index ? publicMatchUpdated(index, tournamentId, ms, reason) : null;
         },
       });
       if (isFinalStatus(ms.status) && !isFinalStatus(before?.status)) outgoing.push(await this.standingsEvent(tournamentId, ms, publicIndex));
@@ -160,7 +196,7 @@ export class Broadcaster {
       const court = rest as unknown as CourtRecord;
       const currentOf = async (): Promise<Schema<'PublicMatch'> | null> => {
         if (!court.currentMatch) return null;
-        const index = await publicIndex(tournamentId);
+        const index = await publicIndex(tournamentId, true);
         const ms = index?.source.matches.find((m) => m.apiMatchId === court.currentMatch?.matchId);
         return index && ms ? toPublicMatch(index, ms) : null;
       };
@@ -168,12 +204,12 @@ export class Broadcaster {
       const body = { tournamentId, courtId: court.id, court: courtToApi(court), currentMatch: current };
       // Partner IDs (INT-03) are staff data: public-ticket connections get the court without them.
       const { externalRefs: _refs, ...publicCourt } = body.court;
-      outgoing.push({ channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => ({ ...body, court: publicCourt }) });
+      outgoing.push({ tournamentId, channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => ({ ...body, court: publicCourt }) });
     }
   }
 
-  private async standingsEvent(tournamentId: string, ms: MatchStateRecord, publicIndex: (t: string) => Promise<ProjectionIndex | null>): Promise<Outgoing> {
-    const index = await publicIndex(tournamentId);
+  private async standingsEvent(tournamentId: string, ms: MatchStateRecord, publicIndex: IndexLoader): Promise<Outgoing> {
+    const index = await publicIndex(tournamentId, true);
     const category = index?.categories.get(ms.categoryId);
     const levelId = ms.levelId ?? null;
     const computedAt = this.options.deps.clock.now().toISOString();
@@ -189,6 +225,7 @@ export class Broadcaster {
           }
         : { tournamentId, categoryId: ms.categoryId, levelId, standings: [] };
     return {
+      tournamentId,
       channels: [tournamentChannel(tournamentId)],
       type: 'standingsUpdated',
       staff: { tournamentId, categoryId: ms.categoryId, levelId, standings: staffStandings },
@@ -209,10 +246,14 @@ export class Broadcaster {
     };
     const posts: { connectionId: string; channel: string; data: string }[] = [];
     const expired = new Map<string, Set<string>>();
+    const access = this.options.accessCache ?? new LiveAccessCache(this.options.deps);
+    const cap = this.options.publicFanoutCap ?? PUBLIC_FANOUT_CAP;
     for (const event of outgoing) {
       let publicBody: unknown;
       let publicLoaded = false;
       for (const channel of event.channels) {
+        let publicSent = 0;
+        let publicCut = 0;
         for (const sub of await subscribersOf(channel)) {
           if (sub.credentialExpiresAtMs !== null && sub.credentialExpiresAtMs <= now.getTime()) {
             const seen = expired.get(sub.connectionId) ?? new Set<string>();
@@ -220,6 +261,11 @@ export class Broadcaster {
             continue;
           }
           if (sub.kind === 'public') {
+            if (!publicLiveAllowed(await access.get(event.tournamentId, now.getTime()), sub.displayId)) continue;
+            if (publicSent >= cap) {
+              publicCut += 1;
+              continue;
+            }
             if (!publicLoaded) {
               publicLoaded = true;
               try {
@@ -229,11 +275,15 @@ export class Broadcaster {
                 this.options.logger?.error('public projection failed; public subscribers skipped', { type: event.type, error: (err as Error).message });
               }
             }
-            if (publicBody !== null) posts.push({ connectionId: sub.connectionId, channel, data: JSON.stringify(envelope(event.type, now, { channel, data: publicBody })) });
+            if (publicBody !== null) {
+              publicSent += 1;
+              posts.push({ connectionId: sub.connectionId, channel, data: JSON.stringify(envelope(event.type, now, { channel, data: publicBody })) });
+            }
           } else {
             posts.push({ connectionId: sub.connectionId, channel, data: JSON.stringify(envelope(event.type, now, { channel, data: event.staff })) });
           }
         }
+        if (publicCut > 0) this.options.logger?.warn('public fan-out cap reached; subscribers skipped', { channel, type: event.type, cap, skipped: publicCut });
       }
     }
     const gone = new Map<string, Set<string>>();

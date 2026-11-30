@@ -82,7 +82,7 @@ variable "github_bug_report_repository" {
 }
 
 variable "public_ws_enabled" {
-  description = "Public live tickets over WebSocket (O4: off; public viewers poll CloudFront)."
+  description = "Global switch for public live tickets over WebSocket. On, tournaments with live scores and venue displays get push; everyone else polls CloudFront."
   type        = bool
   default     = false
 }
