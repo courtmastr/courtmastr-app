@@ -3,11 +3,12 @@
 // A view opens the store with a slug, or with a legacy tournamentId (resolved through the alias object), then
 // tracks the read models it needs. Each tracked model is polled at its CDN max-age with If-None-Match, so an
 // unchanged object costs a 304 and no work. Polling pauses while the tab is hidden and catches up when it is
-// shown again. With VITE_PUBLIC_WS_ENABLED the store also takes a public live ticket and refetches the live models
-// as soon as the tournament channel reports a change (ADR-001 section 9 O4, off by default).
+// shown again. With VITE_PUBLIC_WS_ENABLED, on a tournament with live scores or on a venue display (`#dk=` key in the
+// URL), the store also takes a public live ticket and patches each pushed match into every model it holds (spec 01
+// section 6.2): no refetch per event, and a later poll never rolls a pushed score back.
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { RealtimeClient, tournamentChannel } from '@courtmastr/api-client';
+import { RealtimeClient, tournamentChannel, type RealtimeEvent } from '@courtmastr/api-client';
 import {
   createPublicLiveTicket,
   fetchPublicAnnouncements,
@@ -37,7 +38,9 @@ import {
   type PublicTournamentSnapshot,
   type ReadModelResult,
 } from '@/services/publicReadModels';
+import { ApiError } from '@/services/api';
 import { mapPublicTournament } from '@/services/apiMappers';
+import { isPublicMatch, mergeLive, patchAll, type LiveModels } from '@/stores/publicLivePatch';
 import type { Tournament } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -61,8 +64,8 @@ export type PublicResource =
 const INTERVAL_MS = {
   tournament: 30_000,
   schedule: 15_000,
-  live: 5_000,
-  courts: 5_000,
+  live: 2_000,
+  courts: 2_000,
   participants: 60_000,
   champions: 60_000,
   announcements: 30_000,
@@ -74,6 +77,23 @@ const INTERVAL_MS = {
 } as const;
 
 export const PUBLIC_WS_ENABLED: boolean = String(import.meta.env.VITE_PUBLIC_WS_ENABLED ?? '').toLowerCase() === 'true';
+
+/** A pushed match outlives the polls that do not have it yet for this long, then the poll wins again. */
+export const LIVE_HOLD_MS = 10 * 60_000;
+/** A reconnect asks the server to replay from this long before the last event it saw. */
+const SINCE_SLACK_MS = 60_000;
+/** Ticket retries after a failure: 30 s, 1 min, 2 min, then every 5 min. */
+const TICKET_RETRY_MS = [30_000, 60_000, 120_000, 300_000] as const;
+/** Codes that mean no ticket will come (the feature is off): polling only, no retry. */
+const TICKET_FINAL_CODES = new Set(['LIVE_TICKETS_DISABLED', 'LIVE_SCORES_NOT_ENABLED']);
+/** A tab hidden this long gives its live connection back; showing it again reconnects. */
+export const HIDDEN_DISCONNECT_MS = 2 * 60_000;
+
+/** The venue display key from the URL fragment (`#dk=cmdk1_…`): fragments never reach a server or a log. */
+export const displayKeyFromHash = (hash: string): string | undefined => {
+  const value = new URLSearchParams(hash.replace(/^#/, '')).get('dk');
+  return value && value.startsWith('cmdk1_') ? value : undefined;
+};
 
 /** `categoryId|levelId` key of a scoped (bracket, standings) model. */
 export const scopeKey = (categoryId: string, levelId?: string | null): string => `${categoryId}|${levelId ?? ''}`;
@@ -124,6 +144,13 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
   let openToken = 0;
   let visibilityListener: (() => void) | null = null;
   let live: { client: RealtimeClient; unsubscribe: () => void } | null = null;
+  /** Matches pushed over the live connection, kept until a poll catches up (LIVE_HOLD_MS at most). */
+  const liveById = new Map<string, { match: PublicMatch; at: number }>();
+  let lastEventAt: string | undefined;
+  let ticketRetry: { timer: ReturnType<typeof setTimeout> | null; attempt: number } = { timer: null, attempt: 0 };
+  let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+  let pausedByHiding = false;
+  let displayKey: string | undefined;
 
   // Getters
   const tournamentId = computed(() => tournament.value?.id ?? null);
@@ -159,7 +186,48 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
     }
     entry.etag = result.etag;
     onFresh(result.data);
+    if (liveById.size > 0) reapplyLive();
     lastUpdatedAt.value = new Date();
+  };
+
+  const liveModels = (): LiveModels => ({
+    schedule: schedule.value,
+    liveMatches: liveMatches.value,
+    courts: courts.value,
+    matches: matches.value,
+    participantSchedules: participantSchedules.value,
+    brackets: brackets.value,
+    snapshot: snapshot.value,
+  });
+
+  /** Assigns only the models a patch changed (a patch keeps the reference otherwise), so untouched views stay quiet. */
+  const setLiveModels = (m: LiveModels): void => {
+    if (m.schedule !== schedule.value) schedule.value = m.schedule;
+    if (m.liveMatches !== liveMatches.value) liveMatches.value = [...m.liveMatches];
+    if (m.courts !== courts.value) courts.value = [...m.courts];
+    if (m.matches !== matches.value) matches.value = m.matches;
+    if (m.participantSchedules !== participantSchedules.value) participantSchedules.value = m.participantSchedules;
+    if (m.brackets !== brackets.value) brackets.value = m.brackets;
+    if (m.snapshot !== snapshot.value) snapshot.value = m.snapshot;
+  };
+
+  /** Drops held matches a poll caught up with (same or newer version) or that are too old, then re-applies the rest. */
+  const reapplyLive = (): void => {
+    const now = Date.now();
+    // The oldest copy each model holds: a held match stays until every model caught up, not just the one we patched.
+    const oldest = new Map<string, number>();
+    const note = (m: PublicMatch | null | undefined): void => {
+      if (m) oldest.set(m.id, Math.min(oldest.get(m.id) ?? Infinity, m.version ?? -1));
+    };
+    schedule.value?.items.forEach(note);
+    courts.value.forEach((c) => { note(c.currentMatch); note(c.nextMatch); });
+    liveMatches.value.forEach(note);
+    Object.values(matches.value).forEach(note);
+    for (const [id, held] of liveById) {
+      const copy = oldest.get(id);
+      if (now - held.at > LIVE_HOLD_MS || (copy !== undefined && copy >= (held.match.version ?? -1))) liveById.delete(id);
+    }
+    if (liveById.size > 0) setLiveModels(mergeLive(liveModels(), liveById));
   };
 
   const load = async (entry: Tracked, currentSlug: string): Promise<void> => {
@@ -258,12 +326,25 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
   const onVisibility = (): void => {
     if (isHidden()) {
       stopTimers();
+      if (live && !hiddenTimer) {
+        hiddenTimer = setTimeout(() => {
+          hiddenTimer = null;
+          pausedByHiding = true;
+          stopLiveTicket();
+        }, HIDDEN_DISCONNECT_MS);
+      }
       return;
     }
+    if (hiddenTimer) clearTimeout(hiddenTimer);
+    hiddenTimer = null;
     tracked.forEach((entry) => {
       void poll(entry);
       startTimer(entry);
     });
+    if (pausedByHiding && slug.value && tournament.value) {
+      pausedByHiding = false;
+      startLiveTicket(slug.value, tournament.value.id);
+    }
   };
 
   const addEntry = (key: string, resource: PublicResource | 'tournament'): Tracked => {
@@ -322,42 +403,96 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
     participantSchedules.value = {};
     lastUpdatedAt.value = null;
     error.value = null;
+    liveById.clear();
+    lastEventAt = undefined;
   };
 
   const stopLiveTicket = (): void => {
+    if (ticketRetry.timer) clearTimeout(ticketRetry.timer);
+    ticketRetry = { timer: null, attempt: 0 };
     if (!live) return;
     live.unsubscribe();
     live.client.close();
     live = null;
   };
 
-  const startLiveTicket = (forSlug: string, forTournamentId: string): void => {
-    if (!PUBLIC_WS_ENABLED || typeof WebSocket === 'undefined') return;
+  /** Scoped models a standings event touches; the rest of the events patch in place. */
+  const trackedOf = (pick: (r: PublicResource) => boolean): PublicResource[] =>
+    [...tracked.values()].map((e) => e.resource).filter((r): r is PublicResource => r !== 'tournament' && pick(r));
+
+  /** Applies a batch of pushed events: matches patch every model, courts and standings refetch their object. */
+  const applyLiveEvents = (events: readonly RealtimeEvent[]): void => {
+    let models = liveModels();
+    let courtsChanged = false;
+    const standingsScopes = new Set<string>();
+    for (const event of events) {
+      if (event.type === 'matchUpdated') {
+        if (!isPublicMatch(event.match)) continue;
+        liveById.set(event.match.id, { match: event.match, at: Date.now() });
+        models = patchAll(models, event.match);
+        if (event.sentAt) lastEventAt = event.sentAt;
+      } else if (event.type === 'courtUpdated') {
+        courtsChanged = true;
+      } else {
+        standingsScopes.add(scopeKey(event.categoryId, event.levelId));
+      }
+    }
+    setLiveModels(models);
+    lastUpdatedAt.value = new Date();
+    const refetch = [
+      ...(courtsChanged ? (['courts'] as PublicResource[]) : []),
+      ...trackedOf((r) => typeof r !== 'string' && r.kind === 'standings' && standingsScopes.has(scopeKey(r.categoryId, r.levelId))),
+    ];
+    if (refetch.length > 0) void refresh(refetch);
+  };
+
+  /** True when this page may hold a live connection: live scores on the tournament, or a venue display key. */
+  const liveAllowed = (): boolean => PUBLIC_WS_ENABLED && typeof WebSocket !== 'undefined' && (tournament.value?.liveScores === true || Boolean(displayKey));
+
+  const scheduleTicketRetry = (forSlug: string, forTournamentId: string): void => {
+    const delay = TICKET_RETRY_MS[Math.min(ticketRetry.attempt, TICKET_RETRY_MS.length - 1)];
+    ticketRetry.attempt += 1;
+    ticketRetry.timer = setTimeout(() => {
+      ticketRetry.timer = null;
+      if (slug.value === forSlug && !live) startLiveTicket(forSlug, forTournamentId, ticketRetry.attempt);
+    }, delay);
+  };
+
+  const startLiveTicket = (forSlug: string, forTournamentId: string, attempt = 0): void => {
+    if (!liveAllowed() || live) return;
+    ticketRetry.attempt = attempt;
     let ticket: { value: string; wsUrl: string; expiresAt: number } | null = null;
     const ensureTicket = async (): Promise<string | null> => {
       if (!ticket || ticket.expiresAt - Date.now() < 60_000) {
-        const issued = await createPublicLiveTicket(forSlug);
+        const issued = await createPublicLiveTicket(forSlug, displayKey);
         ticket = { value: issued.ticket, wsUrl: issued.wsUrl, expiresAt: new Date(issued.expiresAt).getTime() };
       }
       return ticket.value;
     };
     void ensureTicket()
       .then(() => {
-        if (slug.value !== forSlug || !ticket) return;
+        if (slug.value !== forSlug || !ticket || live) return;
+        ticketRetry.attempt = 0;
         const client = new RealtimeClient({
           url: () => ticket?.wsUrl ?? '',
           getToken: ensureTicket,
+          coalesceMs: 50,
           logger: { warn: (message, details) => logger.warn(message, details) },
         });
-        const liveResources: PublicResource[] = ['live', 'courts'];
-        const onChange = (): void => {
-          const scoped = [...tracked.values()].map((e) => e.resource).filter((r): r is PublicResource => r !== 'tournament' && typeof r !== 'string' && r.kind === 'match');
-          void refresh([...liveResources, ...scoped]);
-        };
-        const unsubscribe = client.subscribe(tournamentChannel(forTournamentId), { onEvents: onChange, onResync: onChange });
+        const unsubscribe = client.subscribe(tournamentChannel(forTournamentId), {
+          onEvents: applyLiveEvents,
+          // Too old or too many to replay: poll everything now.
+          onResync: () => void refresh(),
+          since: () => (lastEventAt ? new Date(Date.parse(lastEventAt) - SINCE_SLACK_MS).toISOString() : undefined),
+        });
         live = { client, unsubscribe };
       })
-      .catch((err: unknown) => logger.warn('Public live ticket unavailable; staying on polling:', err));
+      .catch((err: unknown) => {
+        if (slug.value !== forSlug) return;
+        if (err instanceof ApiError && err.code && TICKET_FINAL_CODES.has(err.code)) return;
+        logger.warn('Public live ticket unavailable; polling and retrying:', err);
+        scheduleTicketRetry(forSlug, forTournamentId);
+      });
   };
 
   /**
@@ -378,6 +513,7 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
     stopTimers();
     stopLiveTicket();
     resetData();
+    displayKey = typeof window !== 'undefined' ? displayKeyFromHash(window.location.hash) : undefined;
     slug.value = null;
     notFound.value = false;
     loading.value = true;
@@ -430,6 +566,9 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
   const close = (): void => {
     stopTimers();
     stopLiveTicket();
+    if (hiddenTimer) clearTimeout(hiddenTimer);
+    hiddenTimer = null;
+    pausedByHiding = false;
     tracked.clear();
     if (visibilityListener && typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibilityListener);
     visibilityListener = null;
