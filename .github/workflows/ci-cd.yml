@@ -302,26 +302,16 @@ jobs:
           terraform -chdir=infra/terraform/aws/modules/courtmastr init -backend=false -lockfile=readonly
           terraform -chdir=infra/terraform/aws/modules/courtmastr test
 
+  # Runs alongside the integration, e2e and terraform jobs (it used to wait for them, which added its 4 to 5 minutes
+  # to every heavy run and held back lint and unit failures until the slowest suite finished). `gate` below is the
+  # single check to require.
   ci:
     name: Lint, Test, Build
-    # The gate: the deploy job needs this one, so it also waits on the integration and e2e jobs.
-    # It runs (and fails) when one of them failed instead of being skipped: a skipped job reports success to a
-    # required status check, which would let a red integration or e2e job merge.
-    needs: [detect-changes, api-integration, e2e-local, terraform]
-    if: >-
-      !cancelled() &&
-      needs.detect-changes.outputs.should_ci == 'true'
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.should_ci == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Require the integration, e2e and terraform jobs
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        env:
-          RESULTS: api-integration=${{ needs.api-integration.result }} e2e-local=${{ needs.e2e-local.result }} terraform=${{ needs.terraform.result }}
-        run: |
-          echo "::error::A required job did not pass: ${RESULTS}"
-          exit 1
-
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -500,3 +490,23 @@ jobs:
       - name: Build
         if: needs.detect-changes.outputs.ci_mode == 'full'
         run: npm run build
+
+  # The gate: one check that is red when any job above failed or was cancelled. It always runs instead of being
+  # skipped: a skipped job reports success to a required status check, which would let a red job merge.
+  gate:
+    name: CI gate
+    needs: [detect-changes, api-integration, e2e-local, terraform, ci]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job that ran
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        env:
+          RESULTS: api-integration=${{ needs.api-integration.result }} e2e-local=${{ needs.e2e-local.result }} terraform=${{ needs.terraform.result }} ci=${{ needs.ci.result }}
+        run: |
+          echo "::error::A required job did not pass: ${RESULTS}"
+          exit 1
+
+      - name: All required jobs passed or were skipped
+        run: echo "ok"
