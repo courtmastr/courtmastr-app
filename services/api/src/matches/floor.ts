@@ -213,10 +213,33 @@ export class Floor {
     }
 
     const placing = (input.place ?? []).map((id) => records.get(id)).filter((ms): ms is MatchStateRecord => ms !== undefined);
+    // A placement checks every match live on any court, claims or not: a match placed before person claims existed has
+    // none, and the repair cannot claim a person another match held at the time (PERSON_CLAIM_CONFLICT).
+    const liveCourtNames = new Map<string, string>();
+    const others: MatchStateRecord[] = [];
+    if (placing.length > 0) {
+      const live = (await ctx.deps.repos.courts.list(t)).flatMap((c) =>
+        [c.currentMatch, c.onDeck].filter((r): r is NonNullable<CourtRecord['currentMatch']> => Boolean(r) && !records.has((r as { matchId: string }).matchId)).map((r) => ({ r, name: c.name })),
+      );
+      if (live.length > 0) {
+        const items = await ctx.deps.table.batchGet(live.map(({ r }) => bracketKeys.matchState(t, r.scope, r.bracketMatchId)), { consistent: true });
+        for (const item of items) {
+          const ms = fromMatchStateItem(item);
+          // Matches with person ids are covered by their claims (which also name the court).
+          if (isFinal(ms.status) || records.has(ms.apiMatchId) || (ms.personIds ?? []).length > 0) continue;
+          records.set(ms.apiMatchId, ms);
+          others.push(ms);
+          const name = live.find(({ r }) => r.matchId === ms.apiMatchId)?.name;
+          if (name) liveCourtNames.set(ms.apiMatchId, name);
+        }
+      }
+    }
+    // Only matches this command does not change: a touched legacy match keeps writing no person conditions.
+    const unclaimed = others.filter((ms) => floorStatusOf(ms) !== 'ready');
     const byReg = await personsOfRegistrations(
       ctx,
       t,
-      placing.flatMap((ms) => [ms.participant1Id, ms.participant2Id]).filter((r): r is string => Boolean(r)),
+      [...placing, ...unclaimed].flatMap((ms) => [ms.participant1Id, ms.participant2Id]).filter((r): r is string => Boolean(r)),
     );
     const resolved = new Map<string, string[]>();
     const names = new Map<string, string>();
@@ -249,8 +272,14 @@ export class Floor {
 
     const matches: Record<string, FloorMatch> = {};
     for (const ms of records.values()) matches[ms.apiMatchId] = floorMatchOf(ms);
+    // A live match without person ids (placed before slice 2a) is busy for the people of its registrations.
+    for (const ms of unclaimed) {
+      const people = [...(byReg.get(ms.participant1Id ?? '') ?? []), ...(byReg.get(ms.participant2Id ?? '') ?? [])];
+      for (const p of people) if (!names.has(p.personId)) names.set(p.personId, p.name);
+      matches[ms.apiMatchId] = { ...matches[ms.apiMatchId], personIds: [...new Set(people.map((p) => p.personId))] };
+    }
     // A claim held by a match this command did not load (another court, another competition of the org) is busy.
-    const claimCourtNames = new Map<string, string>();
+    const claimCourtNames = new Map<string, string>(liveCourtNames);
     const elsewhere = new Set(claims.filter((c) => c.matchId && !matches[c.matchId] && c.tournamentId && c.tournamentId !== t).map((c) => c.matchId as string));
     const hiddenMatches = elsewhere.size > 0 && !(await ctx.authz.isOrgAdminOrPlatformAdmin()) ? elsewhere : new Set<string>();
     for (const claim of claims) {
