@@ -675,7 +675,18 @@ const healthTooltip = computed(() => {
   return '';
 });
 
+/** Auto-assign waits for the repair: it claims the people of matches placed before person claims existed (slice 2a). */
+const floorRepaired = ref(false);
+const repairFloor = async (): Promise<void> => {
+  try {
+    await courtQueueStore.checkAndFixConsistency(tournamentId.value);
+  } finally {
+    floorRepaired.value = true;
+  }
+};
+
 onMounted(async () => {
+  void repairFloor();
   await tournamentStore.fetchTournament(tournamentId.value);
   // Eagerly fetch all matches so the "All Matches" view is populated immediately,
   // before the real-time subscription's first snapshot arrives.
@@ -683,8 +694,6 @@ onMounted(async () => {
   tournamentStore.subscribeTournament(tournamentId.value);
   registrationStore.subscribeRegistrations(tournamentId.value);
   registrationStore.subscribePlayers(tournamentId.value);
-
-  setTimeout(() => courtQueueStore.checkAndFixConsistency(tournamentId.value), 2000);
 });
 
 onUnmounted(() => {
@@ -1286,9 +1295,9 @@ watch(() => tournament.value?.settings, (settings) => {
 }, { immediate: true });
 
 watch(
-  [() => autoAssignEnabled.value, () => availableCourts.value, () => autoAssignableDueMatches.value],
-  async ([isEnabled, freeCourts, dueMatches]) => {
-    if (!isEnabled || freeCourts.length === 0 || dueMatches.length === 0) return;
+  [() => autoAssignEnabled.value, () => availableCourts.value, () => autoAssignableDueMatches.value, () => floorRepaired.value],
+  async ([isEnabled, freeCourts, dueMatches, repaired]) => {
+    if (!repaired || !isEnabled || freeCourts.length === 0 || dueMatches.length === 0) return;
     if (autoAssignInFlight) return;
 
     const candidates = (dueMatches as Match[]).filter((candidate) => !autoAssignAttempted.has(autoAssignAttemptKey(candidate)));

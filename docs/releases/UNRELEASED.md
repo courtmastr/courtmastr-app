@@ -20,6 +20,7 @@ This draft captures the known work that exists after the latest recorded product
   - match control redesign
   - SmartBracketView redesign
   - live scoring view and release-gate hardening
+- Match Control auto-assign now waits for the floor repair, so players of a match that went on court before slice 2a can no longer be put on a second court when the page opens.
 
 ## API changes (competition core slice 2a)
 

@@ -269,6 +269,24 @@ describe('transition', () => {
     expect((await consistency(t, true)).filter((i) => i.code === 'MISSING_PERSON_CLAIM')).toEqual([]);
   });
 
+  it('the repair claims the people of a match already in progress, so they cannot be put on a second court', async () => {
+    const t = await newTournament();
+    const ws = await workspace(h, owner, t, 3, { category: { format: 'round_robin' } });
+    const [a, b] = (await generate(h, owner, ws)).matches;
+    const [c1, c2] = [await newCourt(t), await newCourt(t)];
+    expectStatus(await assign(t, a.id, c1), 200);
+    expectStatus(await start(t, a.id), 200);
+    await dropClaims(a.id);
+    await dropPersonIds(a.id);
+
+    const repaired = await consistency(t, true);
+    expect(repaired.find((i) => i.code === 'MISSING_PERSON_CLAIM' && i.matchId === a.id)?.fixed).toBe(true);
+    expect((await claimsOf(a.id)).length).toBeGreaterThan(0);
+    const refused = await assign(t, b.id, c2);
+    expect(refused.status).toBe(409);
+    expect((refused.body as unknown as Problem).code).toBe('PLAYER_BUSY');
+  });
+
   it('a match on court without claims (made before slice 2a) still completes and frees its court', async () => {
     const t = await newTournament();
     const { semi1 } = await semis(t);
