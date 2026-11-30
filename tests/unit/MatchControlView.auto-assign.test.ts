@@ -391,6 +391,25 @@ describe('MatchControlView auto-assign reactivity', () => {
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Auto-assigned to Court 1');
   });
 
+  it('waits for the floor repair before auto-assigning (players of a legacy live match get their claims first)', async () => {
+    let finishRepair: () => void = () => {};
+    mockDeps.checkAndFixConsistency.mockImplementation(() => new Promise<null>((resolve) => { finishRepair = () => resolve(null); }));
+    runtimeState.matches[0].scheduleStatus = 'published';
+    runtimeState.matches[0].publishedAt = new Date();
+    runtimeState.registrations[0].status = 'checked_in';
+    runtimeState.registrations[1].status = 'checked_in';
+    activeWrapper = mountView();
+    await nextTick();
+    await nextTick();
+    expect(mockDeps.checkAndFixConsistency).toHaveBeenCalledWith('t1');
+    expect(mockDeps.assignCourt).not.toHaveBeenCalled();
+
+    finishRepair();
+    await nextTick();
+    await nextTick();
+    expect(mockDeps.assignCourt).toHaveBeenCalledTimes(1);
+  });
+
   it('does not auto-assign a match the organizer put on hold (T-18)', async () => {
     runtimeState.heldMatchIds.push('match-1');
     runtimeState.matches[0].scheduleStatus = 'published';
