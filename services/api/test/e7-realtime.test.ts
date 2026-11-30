@@ -11,7 +11,7 @@ import { componentValidators, readModelValidators } from '@courtmastr/api-schema
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { keys } from '../src/data/keys';
 import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
-import { cmd, createCourt, expectStatus, generate, getMatch, workspace, type MatchView } from './support/workspace';
+import { cmd, createCourt, entitle, expectStatus, generate, getMatch, workspace, type MatchView } from './support/workspace';
 
 interface WsMessage {
   readonly type: string;
@@ -129,6 +129,7 @@ beforeAll(async () => {
   const bracket = await generate(h, owner, ws);
   match = bracket.matches[0];
   courtId = await createCourt(h, owner, tournamentId, 1);
+  await entitle(h, tournamentId);
   await h.runtime.realtime?.settle();
 });
 

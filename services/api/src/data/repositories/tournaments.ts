@@ -41,6 +41,8 @@ export interface TournamentRecord {
   readonly statsState?: 'none' | 'processing' | 'done';
   /** Partner IDs (INT-03), set at create. Each has an ExternalRefClaim item. */
   readonly externalRefs?: readonly { readonly system: string; readonly externalId: string }[];
+  /** Paid-feature overrides (spec 01); null or absent inherits the org's value. Platform admins write it. */
+  readonly entitlements?: { readonly liveScores?: boolean | null; readonly freeDisplayLimit?: number | null };
   readonly organizerCount: number;
   readonly ownerCount: number;
   readonly ver: number;
@@ -150,6 +152,7 @@ const toTournament = (item: Item): TournamentRecord => ({
   publicSnapshot: item.publicSnapshot as TournamentRecord['publicSnapshot'],
   statsState: item.statsState as TournamentRecord['statsState'],
   externalRefs: item.externalRefs as TournamentRecord['externalRefs'],
+  entitlements: item.entitlements as TournamentRecord['entitlements'],
   organizerCount: (item.organizerCount as number | undefined) ?? 0,
   ownerCount: (item.ownerCount as number | undefined) ?? 0,
   ver: item.ver as number,

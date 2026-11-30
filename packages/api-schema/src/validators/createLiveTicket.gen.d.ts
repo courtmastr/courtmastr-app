@@ -7,4 +7,4 @@ export declare const queryArrays: readonly string[];
 export declare const path: RequestValidator;
 export declare const query: null;
 export declare const headers: null;
-export declare const body: null;
+export declare const body: RequestValidator;

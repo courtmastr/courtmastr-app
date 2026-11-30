@@ -17,9 +17,11 @@ locals {
 module "courtmastr" {
   source = "../../modules/courtmastr"
 
-  environment      = "staging"
-  lambda_artifacts = local.lambda_artifacts
-  spa_release      = var.spa_release
+  environment = "staging"
+  # Spec 01: live scores for entitled tournaments and venue displays; the entitlement gates everyone else.
+  public_ws_enabled = true
+  lambda_artifacts  = local.lambda_artifacts
+  spa_release       = var.spa_release
 
   domain_names          = var.domain_names
   certificate_validated = var.certificate_validated

@@ -421,6 +421,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{orgId}/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set an organization's paid features
+         * @description Platform admins only, until billing flips the same flags. `liveScores` turns on live push to phone and web viewers for every tournament of the org that does not override it. `freeDisplayLimit` caps active venue displays per tournament when live scores are off.
+         */
+        put: operations["setOrgEntitlements"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{orgId}/suspension": {
         parameters: {
             query?: never;
@@ -3008,6 +3028,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Override an organization's paid features for one tournament
+         * @description Platform admins only. `null` inherits the organization's value; org-less tournaments use the override only.
+         */
+        put: operations["setTournamentEntitlements"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/displays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the venue displays of a tournament
+         * @description Displays (TV boards, overlays, OBS sources) get live scores on every tournament through a display key. The key itself is never listed.
+         */
+        get: operations["listDisplays"];
+        put?: never;
+        /**
+         * Create a venue display and its key
+         * @description The response carries the display key exactly once; only its SHA-256 hash is stored. Without live scores a tournament has at most `freeDisplayLimit` active displays (409 DISPLAY_LIMIT). Not replayable (no Idempotency-Key), so the key is never written to an idempotency record.
+         */
+        post: operations["createDisplay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/displays/{displayId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a venue display
+         * @description The key gets no new ticket from now on, and open connections of the display stop receiving events within 60 seconds. Revoking a revoked display is a no-op.
+         */
+        delete: operations["revokeDisplay"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/tournaments/{slug}/live-tickets": {
         parameters: {
             query?: never;
@@ -3019,7 +3103,7 @@ export interface paths {
         put?: never;
         /**
          * Get a short-lived ticket for public WebSocket channels
-         * @description Caps anonymous WebSocket connections per IP, which bounds pay-per-use connection-minute cost.
+         * @description Live push to phone and web viewers is a paid feature: without the `liveScores` entitlement the route answers 404 LIVE_SCORES_NOT_ENABLED and viewers poll the public read models. A venue display sends its `displayKey` and gets a ticket on every tournament; a wrong or revoked key answers 404 like a missing entitlement. 404 LIVE_TICKETS_DISABLED when live tickets are switched off globally. The IP limit is generous because a venue shares one NAT address; display keys are limited to 10 per minute per key.
          */
         post: operations["createLiveTicket"];
         delete?: never;
@@ -3461,6 +3545,7 @@ export interface components {
             readonly createdAt: string;
             /** Format: date-time */
             readonly updatedAt: string;
+            readonly entitlements?: components["schemas"]["OrgEntitlements"];
         };
         /** @description Slug uniqueness is enforced server-side with a conditional write (SEC-10). */
         OrganizationCreate: {
@@ -3701,6 +3786,7 @@ export interface components {
             /** Format: date-time */
             readonly updatedAt: string;
             externalRefs?: components["schemas"]["ExternalRefList"];
+            readonly entitlements?: components["schemas"]["TournamentEntitlements"];
         };
         /** @description The caller becomes the tournament's first organizer membership, with isOwner=true. Slug uniqueness is enforced server-side; when slug is omitted the server generates one from the name (public routes are slug-keyed). orgId is required for new tournaments; legacy tournaments without an org are migrated as org-less and stay reachable only through tournament memberships (owner decision pending). */
         TournamentCreate: {
@@ -4471,6 +4557,8 @@ export interface components {
             /** @description IANA timezone of the venue. */
             timezone?: string | null;
             location?: string | null;
+            /** @description The player view may subscribe to live events for this tournament. */
+            liveScores?: boolean;
         };
         /** @description One of the caller's matches, for the mobile Today card and My matches list. */
         MyMatch: {
@@ -5304,6 +5392,8 @@ export interface components {
              * @constant
              */
             bye?: true;
+            /** @description Same meaning as PublicMatch.version. */
+            version?: number;
         };
         PoolSnapshot: {
             label: string;
@@ -5387,6 +5477,8 @@ export interface components {
              * @description When entries close, if the organizer set a deadline.
              */
             registrationDeadline?: string | null;
+            /** @description Viewers get live push (premium). Otherwise they poll the read models. */
+            liveScores?: boolean;
         };
         PublicTournamentSummary: {
             id: components["schemas"]["Id"];
@@ -5570,6 +5662,55 @@ export interface components {
                 wins?: number;
                 losses?: number;
             }[];
+        };
+        /** @description Paid features of an organization. Written by platform admins only. */
+        OrgEntitlements: {
+            /** @description Live push to phone and web viewers (premium). Venue displays get live push regardless. */
+            liveScores: boolean;
+            /** @description Active venue displays per tournament without live scores. Tournaments with live scores have no limit. */
+            freeDisplayLimit: number;
+        };
+        OrgEntitlementsUpdate: {
+            liveScores?: boolean;
+            freeDisplayLimit?: number;
+        };
+        /** @description Per-tournament overrides of the organization's paid features; null inherits. */
+        TournamentEntitlements: {
+            liveScores: boolean | null;
+            freeDisplayLimit: number | null;
+        };
+        TournamentEntitlementsUpdate: {
+            liveScores?: boolean | null;
+            freeDisplayLimit?: number | null;
+        };
+        /** @description A venue display (TV board, overlay or OBS source) allowed live scores through its key. The key is never part of it. */
+        Display: {
+            id: components["schemas"]["Id"];
+            label: string;
+            active: boolean;
+            createdBy?: components["schemas"]["Id"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            revokedAt?: string;
+        };
+        DisplayCreate: {
+            label: string;
+        };
+        DisplayIssued: {
+            display: components["schemas"]["Display"];
+            /** @description Shown only in this response. Display links carry it in the URL fragment (`#dk=<key>`), never in the query string. */
+            key: string;
+        };
+        DisplayList: {
+            items: components["schemas"]["Display"][];
+            activeCount: number;
+            /** @description Active displays allowed; null when the tournament has live scores (no limit). */
+            freeLimit: number | null;
+        };
+        LiveTicketRequest: {
+            /** @description A venue display's key. Never sent by phones or normal public pages. */
+            displayKey?: string;
         };
         LiveTicket: {
             /** @description Short-lived (2h) signed ticket for the WebSocket `token` query parameter. Allows only public channels and public payload projections. */
@@ -6069,6 +6210,11 @@ export interface components {
             action: "subscribe";
             channel: components["schemas"]["WsChannel"];
             requestId?: string;
+            /**
+             * Format: date-time
+             * @description Replay matches changed after this instant, as `matchUpdated` events, after the `subscribed` ack. Older than 15 minutes answers `resync`.
+             */
+            since?: string;
         };
         WsUnsubscribe: {
             /** @constant */
@@ -6255,6 +6401,7 @@ export interface components {
         PlayerId: components["schemas"]["Id"];
         UserId: components["schemas"]["Id"];
         OrgId: components["schemas"]["Id"];
+        DisplayId: components["schemas"]["Id"];
         PartnerCredentialId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
@@ -7205,6 +7352,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrgSponsor"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    setOrgEntitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgEntitlementsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgEntitlements"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -13574,6 +13755,124 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    setTournamentEntitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TournamentEntitlementsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TournamentEntitlements"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listDisplays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplayList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createDisplay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisplayCreate"];
+            };
+        };
+        responses: {
+            /** @description Created. `key` is shown only in this response. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplayIssued"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    revokeDisplay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                displayId: components["parameters"]["DisplayId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     createLiveTicket: {
         parameters: {
             query?: never;
@@ -13584,7 +13883,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LiveTicketRequest"];
+            };
+        };
         responses: {
             /** @description Created */
             201: {
@@ -13596,7 +13899,15 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            404: components["responses"]["NotFound"];
+            /** @description LIVE_TICKETS_DISABLED, LIVE_SCORES_NOT_ENABLED or TOURNAMENT_NOT_FOUND. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
             429: components["responses"]["TooManyRequests"];

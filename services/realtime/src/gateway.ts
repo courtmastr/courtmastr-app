@@ -1,11 +1,14 @@
 // The WebSocket routes, independent of the transport (API Gateway in AWS, the dev runner's server locally):
 // $connect authenticates and stores the connection, $disconnect removes it, and client messages (subscribe,
-// unsubscribe, ping) are validated against the spec schemas before anything else happens.
+// unsubscribe, ping) are validated against the spec schemas before anything else happens. A subscribe with `since`
+// replays the matches changed after it straight from the table (spec 01), so catch-up never waits on the CDN copy.
 import { componentValidators } from '@courtmastr/api-schema/readmodel-validators';
-import type { AppDeps } from '@courtmastr/services-api';
+import { loadLiveAccess, MAX_CONNECTIONS_PER_DISPLAY, MAX_CONNECTIONS_PER_TICKET, publicLiveAllowed, type AppDeps } from '@courtmastr/services-api';
+import { indexSource, loadTournamentSource } from '@courtmastr/services-projector';
 import { authenticateConnection, authorizeChannel, ConnectionRejected, parseChannel, type Channel } from './auth';
 import { CONNECTION_TTL_SECONDS, ConnectionStore, TicketExhausted, TooManySubscriptions, type ConnectionRecord } from './connections';
 import { envelope, errorEnvelope, type Envelope } from './envelope';
+import { publicMatchUpdated, staffMatchUpdated } from './events';
 import { GoneConnection, type PostToConnection } from './post';
 
 export interface GatewayOptions {
@@ -23,7 +26,12 @@ interface ClientMessage {
   readonly action: 'subscribe' | 'unsubscribe' | 'ping';
   readonly channel?: string;
   readonly requestId?: string;
+  readonly since?: string;
 }
+
+/** Replay window and size (spec WsSubscribe.since): older or larger answers `resync`. */
+export const REPLAY_WINDOW_MS = 15 * 60_000;
+export const REPLAY_MAX_EVENTS = 200;
 
 const parse = (raw: string): ClientMessage | null => {
   let value: unknown;
@@ -60,7 +68,7 @@ export class RealtimeGateway {
     const expiresAt = Math.floor(now.getTime() / 1000) + CONNECTION_TTL_SECONDS;
     if (auth.principal.kind === 'ticket') {
       try {
-        await this.options.store.claimTicket(auth.principal.ticketId, expiresAt);
+        await this.options.store.claimTicket(auth.principal.ticketId, expiresAt, auth.principal.displayId ? MAX_CONNECTIONS_PER_DISPLAY : MAX_CONNECTIONS_PER_TICKET);
       } catch (err) {
         if (err instanceof TicketExhausted) throw new ConnectionRejected(4429, err.message);
         throw err;
@@ -113,7 +121,12 @@ export class RealtimeGateway {
       await this.options.store.unsubscribe(connection, channel.name);
       return this.send(connectionId, envelope('unsubscribed', now, { channel: channel.name, requestId, data: { channel: channel.name } }));
     }
-    if (!(await authorizeChannel(this.options.deps, connection.principal, channel))) {
+    const principal = connection.principal;
+    const allowed =
+      (await authorizeChannel(this.options.deps, principal, channel)) &&
+      // Public tickets also need live scores on the tournament, or an active display: a downgrade bites on the next subscribe.
+      (principal.kind !== 'ticket' || publicLiveAllowed(await loadLiveAccess(this.options.deps, channel.tournamentId), principal.displayId));
+    if (!allowed) {
       return this.send(connectionId, errorEnvelope('FORBIDDEN_CHANNEL', 'This connection may not subscribe to the channel.', now, { channel: channel.name, requestId }));
     }
     try {
@@ -125,5 +138,26 @@ export class RealtimeGateway {
       throw err;
     }
     await this.send(connectionId, envelope('subscribed', now, { channel: channel.name, requestId, data: { channel: channel.name, snapshotUrl: await this.snapshotUrl(connection, channel) } }));
+    if (msg.since !== undefined) await this.replay(connectionId, connection, channel, msg.since, now);
+  }
+
+  /** `matchUpdated` for every match of the channel changed after `since`, oldest first; `resync` when too old or too many. */
+  private async replay(connectionId: string, connection: ConnectionRecord, channel: Channel, since: string, now: Date): Promise<void> {
+    const sinceMs = Date.parse(since);
+    if (Number.isNaN(sinceMs)) return;
+    const resync = (hint: string): Promise<void> => this.send(connectionId, envelope('resync', now, { channel: channel.name, data: { tournamentId: channel.tournamentId, hint } }));
+    if (now.getTime() - sinceMs > REPLAY_WINDOW_MS) return resync('since too old');
+    const source = await loadTournamentSource(this.options.deps.table, channel.tournamentId);
+    if (!source) return;
+    const changed = source.matches
+      .filter((ms) => Date.parse(ms.updatedAt) > sinceMs && (!channel.matchId || ms.apiMatchId === channel.matchId))
+      .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
+    if (changed.length === 0) return;
+    if (changed.length > REPLAY_MAX_EVENTS) return resync('too many changes');
+    const index = connection.principal.kind === 'ticket' ? indexSource(source) : null;
+    for (const ms of changed) {
+      const data = index ? publicMatchUpdated(index, channel.tournamentId, ms, 'other') : staffMatchUpdated(channel.tournamentId, ms, 'other');
+      await this.send(connectionId, envelope('matchUpdated', now, { channel: channel.name, data }));
+    }
   }
 }

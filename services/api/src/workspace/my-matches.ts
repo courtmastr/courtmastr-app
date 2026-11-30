@@ -9,6 +9,7 @@ import type { RegistrationRecord } from '../data/repositories';
 import type { TournamentRecord } from '../data/repositories/tournaments';
 import { listMatchStates } from '../matches/match-list';
 import { isQueued, matchToApi, type MatchStateRecord } from '../matches/match-state';
+import { liveScoresEnabled, loadOrgEntitled, type Entitled } from '../realtime/entitlements';
 import { matchParticipantNames } from './stats';
 
 /** Tournaments read per My matches call (most recent start first): bounds the work for long-time players. */
@@ -61,13 +62,17 @@ const durationSetting = (t: TournamentRecord): number => {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : DEFAULT_DURATION_MINUTES;
 };
 
-export const tournamentView = (t: TournamentRecord): Schema<'MyMatchTournament'> => ({
+/** Whether the player view may subscribe to this tournament's live events (spec 01 entitlement). */
+export const liveScoresOf = async (ctx: RequestContext, t: TournamentRecord): Promise<boolean> => liveScoresEnabled(t as Entitled, await loadOrgEntitled(ctx.deps, t.orgId));
+
+export const tournamentView = (t: TournamentRecord, liveScores: boolean): Schema<'MyMatchTournament'> => ({
   id: t.id,
   name: t.name,
   slug: t.slug,
   status: t.status as Schema<'TournamentStatus'>,
   timezone: t.timezone ?? null,
   location: t.location ?? null,
+  liveScores,
 });
 
 /** One tournament's MyMatch rows for the given registrations. */
@@ -87,6 +92,7 @@ const tournamentMatches = async (
     ctx.deps.repos.categories.list(tournament.id),
     needsEstimate ? listMatchStates(ctx, tournament.id, { queued: true }) : Promise.resolve([] as MatchStateRecord[]),
   ]);
+  const view = tournamentView(tournament, await liveScoresOf(ctx, tournament));
   const courtNames = new Map(courts.map((c) => [c.id, c.name]));
   const categoryNames = new Map(categories.map((c) => [c.id, c.name]));
   const rank = new Map(queue.map((ms, index) => [ms.apiMatchId, index + 1]));
@@ -105,7 +111,7 @@ const tournamentMatches = async (
     const match = { ...matchToApi(ms, { names, courtNames }), categoryName: categoryNames.get(ms.categoryId) ?? null } as Schema<'Match'>;
     return {
       match,
-      tournament: tournamentView(tournament),
+      tournament: view,
       registrationId,
       side,
       opponentName: opponentId ? (names.get(opponentId) ?? null) : null,

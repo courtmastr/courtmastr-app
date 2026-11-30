@@ -58,6 +58,10 @@ export const orgIdOf = (change: TableChange): string | null => {
   return ORG_PK.exec(String(change.keys.PK ?? ''))?.[1] ?? null;
 };
 
+/** An org change that flips its paid features: every tournament's public files carry `liveScores` (spec 01). */
+export const entitlementsChanged = (change: TableChange): boolean =>
+  JSON.stringify(change.newImage?.entitlements ?? null) !== JSON.stringify(change.oldImage?.entitlements ?? null);
+
 /** Coalesces changes to one request per tournament (snapshot if any change asked for it). */
 export const coalesceRequests = (changes: readonly TableChange[]): ProjectionRequest[] => {
   const byTournament = new Map<string, ProjectionRequest>();
@@ -209,15 +213,20 @@ export class Projector {
 
   /**
    * One request per org that changed, for a tournament of that org (any one: every tournament rebuild writes the org
-   * files). An org without tournaments has no public files to refresh.
+   * files). An org without tournaments has no public files to refresh. An entitlements change rebuilds all of them.
    */
   private async orgRequests(changes: readonly TableChange[], skip: readonly ProjectionRequest[] = []): Promise<ProjectionRequest[]> {
     const orgIds = new Set(changes.map(orgIdOf).filter((id): id is string => id !== null));
     if (orgIds.size === 0) return [];
+    const allOf = new Set(changes.filter((c) => orgIdOf(c) !== null && entitlementsChanged(c)).map(orgIdOf));
     const tournaments = new TournamentRepository(this.options.table);
     const out: ProjectionRequest[] = [];
     for (const orgId of orgIds) {
       const owned = await tournaments.listByOrg(orgId);
+      if (allOf.has(orgId)) {
+        for (const t of owned) if (!skip.some((r) => r.tournamentId === t.id)) out.push({ tournamentId: t.id, snapshot: false });
+        continue;
+      }
       // A tournament already in the batch rebuilds the org files anyway.
       if (owned.length === 0 || owned.some((t) => skip.some((r) => r.tournamentId === t.id))) continue;
       const first = [...owned].sort((a, b) => a.id.localeCompare(b.id))[0];
