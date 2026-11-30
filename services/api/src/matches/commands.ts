@@ -27,7 +27,7 @@ import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
-import { autoAssignAfterRelease, claimCourt, commitMatchWrites, putMatchState, releaseCourtItem } from './courts';
+import { assertCourtAllowed, autoAssignAfterRelease, claimCourt, commitMatchWrites, putMatchState, releaseCourtItem } from './courts';
 import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, stampScoreEvent, type MatchStateRecord } from './match-state';
 import { actorOf, activityItem, commandAudit, loadMatchState, resolveMatchRef, scoringConfigFor } from './support';
 import { matchParticipantNames } from '../workspace/stats';
@@ -442,6 +442,8 @@ export const startMatch = async (ctx: RequestContext, target: MatchTarget, reque
   if (request.courtId && !ms.courtId) {
     const court = await ctx.deps.repos.courts.get(target.tournamentId, request.courtId);
     if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
+    // Same gate as assignment; there is no force here, so an organizer overrides by assigning with force first.
+    await assertCourtAllowed(ctx, target.tournamentId, ms, court, false);
     claimCourt(tx, target.tournamentId, request.courtId, ms, now);
     courtId = request.courtId;
   }

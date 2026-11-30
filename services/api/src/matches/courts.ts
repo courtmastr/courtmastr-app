@@ -191,6 +191,21 @@ const blockerError = (blockers: readonly AssignmentBlocker[]): ApiError =>
     extensions: { blockers },
   });
 
+/**
+ * The blocker gate for putting `ms` on `court` (assign and start-with-court): hard blockers always refuse; soft ones
+ * need `force` from an organizer. Returns the soft blockers that were overridden.
+ */
+export const assertCourtAllowed = async (ctx: RequestContext, tournamentId: string, ms: MatchStateRecord, court: CourtRecord, force: boolean): Promise<AssignmentBlocker[]> => {
+  const tournament = await loadTournament(ctx, tournamentId);
+  const blockers = await assignmentBlockers(ctx, tournament, ms, court, await busyParticipants(ctx, tournamentId, ms.apiMatchId));
+  const hard = blockers.filter((b) => !b.soft);
+  if (hard.length > 0) throw blockerError(hard);
+  const soft = blockers.filter((b) => b.soft);
+  if (soft.length > 0 && !force) throw blockerError(soft);
+  if (soft.length > 0 && !isOrganizerLevel(ctx)) throw errors.forbidden('FORCE_NOT_ALLOWED', 'Only organizers can override assignment blockers.');
+  return soft;
+};
+
 interface CourtAssignment {
   readonly written: MatchStateRecord;
   readonly court: CourtRecord;
@@ -213,13 +228,7 @@ export const planCourtAssignment = async (ctx: RequestContext, tournamentId: str
   const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
   if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
   if (ms.courtId === court.id) throw errors.conflict('ALREADY_ASSIGNED', 'The match is already on this court.');
-  const tournament = await loadTournament(ctx, tournamentId);
-  const blockers = await assignmentBlockers(ctx, tournament, ms, court, await busyParticipants(ctx, tournamentId, matchId));
-  const hard = blockers.filter((b) => !b.soft);
-  if (hard.length > 0) throw blockerError(hard);
-  const soft = blockers.filter((b) => b.soft);
-  if (soft.length > 0 && !force) throw blockerError(soft);
-  if (soft.length > 0 && !isOrganizerLevel(ctx)) throw errors.forbidden('FORCE_NOT_ALLOWED', 'Only organizers can override assignment blockers.');
+  const soft = await assertCourtAllowed(ctx, tournamentId, ms, court, force);
 
   const tx = transaction(ctx.deps.table);
   claimCourt(tx, tournamentId, court.id, ms, now);
