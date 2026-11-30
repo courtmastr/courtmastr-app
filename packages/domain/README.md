@@ -24,6 +24,10 @@ Pure CourtMastr business rules, extracted from the SPA under ADR-001 epic E4
 | `src/pools/` | Pool assignment (serpentine, seeded RNG), pool leveling (summaries, ranking, recommended mode, band and position assignment), pool-to-elimination cut (`nearestBracketSize` and related). |
 | `src/scheduling/` | Scheduling rules and constants, time-first scheduler (`computeEpochs`, `scheduleTimes`). |
 | `src/checkin/` | Check-in day key (timezone parameter, default `America/Chicago`), daily reset window and targets, presence computation. |
+| `src/planning/` | Competition core. `validatePlacement` (court overlap, person overlap, symmetric rest, court windows, locked or published slots, rest-only override with a reason); the planner, constraints and recommendations ported from the platform; the venue-day ledger (generate, regenerate a category, move, lock, publish, court windows, stored slot shape, size estimate). |
+| `src/floor/` | Competition core. Attendance per person per occurrence, one bib per person per tournament, and live court control as state transitions that return their write conditions (assign, call, undo, replace, start, complete with release and on-deck promotion, reset). |
+| `src/results/` | Competition core. Numbered result revisions, `resultsUsedBy`, and the correction decision. |
+| `src/league/` | Competition core. Rotating doubles fixtures, lineup lock, individual standings, session close and reopen, season table. |
 
 ## What moved (old -> new)
 
@@ -78,3 +82,33 @@ Pure CourtMastr business rules, extracted from the SPA under ADR-001 epic E4
    `useBracketGenerator.ts` because they use `Math.random`. So does the court
    assignment loop in `useMatchScheduler`, which is tied to Firestore reads.
    Both move with the E6 bracket and scheduling services.
+
+## Competition core (slice 1)
+
+The `planning`, `floor`, `results` and `league` folders hold the rules of the competition-core rebuild. They are
+pure and not yet called by the API or the SPA, so the running app behaves exactly as before. The command contract
+that will expose them is `docs/architecture/aws/COMPETITION_CORE.md`. Times are minutes (the planner keeps the
+platform's Dates); every time-and-place rule is keyed on person ids.
+
+**How this relates to `src/scheduling/timeScheduler.ts`.** `timeScheduler.ts` stays and still runs the live
+scheduling path. Until slice 3 switches scheduling to the venue-day ledger, each rule lives in one place for each
+path: the live path keeps using `timeScheduler.ts` for rest, court capacity, locked obstacles and the knockout
+feeder rule (a match never starts before its feeders end plus rest). The new path uses `validatePlacement` for
+court overlap, person overlap, rest, court windows and locked or published slots, and the ported planner for
+choosing slots. The feeder rule exists only in `timeScheduler.ts` today, which is why the ported planner leaves a
+knockout match with unknown players unscheduled (`PLACEHOLDER_PARTICIPANTS`). Slice 3 moves the feeder rule onto
+the new path and deletes the duplicated rest and court rules from `timeScheduler.ts`.
+
+Changes from the platform code that was ported (`courtmastr-platform` scheduling planner): rest is checked on both
+sides of a commitment (the platform checked only after it), the planner's own one-empty-slot rule is gone (rest and
+the court break are checked only by the shared placement rule, which also holds the break after fixed slots), and
+NestJS exceptions became typed results.
+
+Decided rules: on the floor only `present` counts as present (`late`, `standby` and `absent` need the attendance
+override with a reason), and a doubles entry is ready only when both partners are. A call applies the same blockers
+as an assignment. In a league, a walkover (a winner with no games) counts as played and won for the side that was
+present and for nobody on the absent side, and adds no points; the season counts closed sessions only.
+All 20 platform cases are kept (`test/planningPlanner.test.ts`, `planningConstraints.test.ts`,
+`planningRecommendations.test.ts`). Rehearsals A and B are `test/rehearsalA.test.ts` and `test/rehearsalB.test.ts`;
+seeded property tests are `test/competitionCoreProperties.test.ts`.
+

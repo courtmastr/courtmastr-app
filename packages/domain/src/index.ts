@@ -45,3 +45,17 @@ export * from './scheduling/feeders';
 // Check-in
 export * from './checkin/dayKey';
 export * from './checkin/presence';
+
+// Competition core (slice 1): placement, planning, venue-day ledger
+export * from './planning/placement';
+export * from './planning/planner';
+export * from './planning/recommendations';
+export * from './planning/ledger';
+
+// Floor: attendance, bibs, live court control
+export * from './floor/attendance';
+export * from './floor/courts';
+
+// Results and league
+export * from './results/revisions';
+export * from './league/league';
