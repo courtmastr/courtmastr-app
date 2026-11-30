@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
 import { useCourtQueueStore } from '@/stores/courtQueue';
 import { useMatchScheduleStore } from '@/stores/schedule';
+import { useTournamentStore } from '@/stores/tournaments';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
+import { useScheduleConflictMessage } from '@/composables/useScheduleConflictMessage';
 import BaseDialog from '@/components/common/BaseDialog.vue';
+import MoveAnywayDialog from '@/features/tournaments/dialogs/MoveAnywayDialog.vue';
 import type { Match, Court } from '@/types';
+import { toDateTimeLocalValue } from '@/utils/dateTime';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -24,26 +29,29 @@ const scheduleStore = useMatchScheduleStore();
 
 const courtQueueStore = useCourtQueueStore();
 const notificationStore = useNotificationStore();
+const authStore = useAuthStore();
+const tournamentStore = useTournamentStore();
 const { getMatchDisplayName } = useMatchDisplay();
+const { scheduleErrorMessage, overridableConflictMessage } = useScheduleConflictMessage();
 
 const selectedCourtId = ref<string | null>(null);
 const scheduledTime = ref<string>('');
 const lockTime = ref(false);
 const loading = ref(false);
+/** The refused move's conflicts while the organizer decides whether to move anyway. */
+const moveAnywayMessage = ref<string | null>(null);
 
 watch(() => props.modelValue, (isOpen) => {
   if (isOpen && props.match) {
     // Prefer plannedStartAt for display; fall back to legacy scheduledTime
     const displayTime = props.match.plannedStartAt ?? props.match.scheduledTime;
-    scheduledTime.value = displayTime
-      ? new Date(displayTime).toISOString().slice(0, 16)
-      : '';
+    scheduledTime.value = toDateTimeLocalValue(displayTime);
     selectedCourtId.value = props.match.courtId || null;
     lockTime.value = props.match.lockedTime ?? false;
   }
 });
 
-async function saveSchedule() {
+async function saveSchedule(force = false) {
   if (!props.match) return;
 
   loading.value = true;
@@ -59,7 +67,8 @@ async function saveSchedule() {
         duration,
         lockTime.value,
         props.match.categoryId,
-        props.match.levelId
+        props.match.levelId,
+        force
       );
     }
 
@@ -77,8 +86,15 @@ async function saveSchedule() {
     notificationStore.showToast('success', 'Schedule updated');
     emit('saved');
     emit('update:modelValue', false);
+    moveAnywayMessage.value = null;
   } catch (error) {
-    notificationStore.showToast('error', 'Failed to update schedule');
+    const overridable = force ? null : overridableConflictMessage(error);
+    if (overridable && authStore.canManageTournament(props.tournamentId, tournamentStore.currentTournament?.orgId)) {
+      moveAnywayMessage.value = overridable;
+    } else {
+      moveAnywayMessage.value = null;
+      notificationStore.showToast('error', scheduleErrorMessage(error, 'Failed to update schedule'));
+    }
   } finally {
     loading.value = false;
   }
@@ -140,10 +156,17 @@ async function saveSchedule() {
         color="primary"
         variant="flat"
         :loading="loading"
-        @click="saveSchedule"
+        @click="saveSchedule()"
       >
         Save
       </v-btn>
     </template>
   </BaseDialog>
+  <MoveAnywayDialog
+    :model-value="moveAnywayMessage !== null"
+    :message="moveAnywayMessage ?? ''"
+    :loading="loading"
+    @update:model-value="!$event && (moveAnywayMessage = null)"
+    @confirm="saveSchedule(true)"
+  />
 </template>

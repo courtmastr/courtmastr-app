@@ -518,14 +518,16 @@ export const seedAutoAssignScenario = async (): Promise<AutoAssignScenario> => {
     await checkIn(m.participant2Id);
   }
 
+  // A valid one-court plan: back to back 21 minutes apart (20-minute matches), all already due, in this order.
   const now = Date.now();
+  const slot = (offset: number): number => now - (4 - offset) * 21 * 60_000;
   for (const [offset, m] of [partial, absent, draft, eligible].entries()) {
-    await t.client.command('PATCH', m.id, '/schedule', { plannedStartAt: new Date(now + (offset + 1) * 60_000).toISOString() });
+    await t.client.command('PATCH', m.id, '/schedule', { plannedStartAt: new Date(slot(offset)).toISOString() });
   }
   const schedule = await t.client.get<{ scheduleVersion?: number | null }>(`/schedule?limit=1&categoryId=${t.categoryId}`);
   await t.client.send('POST', '/schedule/publish', { scheduleVersion: schedule.scheduleVersion, categoryIds: [t.categoryId] }, {}, [200]);
   // Moving the draft match again takes it back to an unpublished (draft) time.
-  await t.client.command('PATCH', draft.id, '/schedule', { plannedStartAt: new Date(now + 3 * 60_000 + 1000).toISOString() });
+  await t.client.command('PATCH', draft.id, '/schedule', { plannedStartAt: new Date(slot(2) + 1000).toISOString() });
 
   const nameOf = (id: string | null | undefined): string => t.teamNames[indexOf(id)];
   return {

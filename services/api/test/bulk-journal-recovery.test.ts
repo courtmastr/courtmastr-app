@@ -51,7 +51,12 @@ const fixture = async (count: number, category: Record<string, unknown> = {}): P
   const categoryId = expectStatus(res, 201).body.id;
   const registrationIds: string[] = [];
   for (let i = 1; i <= count; i += 1) {
+    // Pool standings break ties by registeredAt, then id (standings.ts); ids are ULIDs (clock ms, then random bits).
+    // Two registrations in the same millisecond therefore order at random, and the elimination draw with them.
+    // Stepping the clock keeps that order equal to roster order, so the reference and every killed run match.
+    h.clock.advance(0.002);
     const playerId = await createPlayer(h, owner, tournamentId, `P${i}`);
+    h.clock.advance(0.002);
     registrationIds.push(await register(h, owner, tournamentId, categoryId, playerId, i));
   }
   return { tournamentId, categoryId, registrationIds };

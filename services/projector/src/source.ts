@@ -71,15 +71,24 @@ const strip = (item: Item): Item => {
 };
 
 const byPrefix = async (table: Table, pk: string, prefix: string): Promise<Item[]> =>
-  table.queryAll({ KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)', ExpressionAttributeValues: { ':pk': pk, ':prefix': prefix } });
+  table.queryAll({ KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)', ExpressionAttributeValues: { ':pk': pk, ':prefix': prefix }, ConsistentRead: true });
 
-/** Reads everything one tournament's read models need; null when the tournament does not exist. */
-export const loadTournamentSource = async (table: Table, tournamentId: string): Promise<TournamentSource | null> => {
-  const meta = await table.get(keys.tournament(tournamentId));
+/**
+ * Reads everything one tournament's read models need; null when the tournament does not exist. Base-table reads are
+ * consistent, so a rebuild triggered by a change sees that change (the org's tournament list is a GSI and cannot be).
+ * `beforeOrgReads` runs once the owning org is known and before any org read (the projector takes the org's generation).
+ */
+export const loadTournamentSource = async (
+  table: Table,
+  tournamentId: string,
+  options: { beforeOrgReads?: (orgId: string) => Promise<void> } = {},
+): Promise<TournamentSource | null> => {
+  const meta = await table.get(keys.tournament(tournamentId), { consistent: true });
   if (!meta) return null;
   const tournaments = new TournamentRepository(table);
-  const tournament = await tournaments.get(tournamentId);
+  const tournament = await tournaments.get(tournamentId, { consistent: true });
   if (!tournament) return null;
+  if (tournament.orgId) await options.beforeOrgReads?.(tournament.orgId);
   const pk = keys.tournamentPartition(tournamentId);
   const [categories, levels, courts, players, registrations, announcements, tbd, bracketItems, orgItem, orgTournaments] = await Promise.all([
     byPrefix(table, pk, 'CAT#'),
@@ -90,7 +99,7 @@ export const loadTournamentSource = async (table: Table, tournamentId: string): 
     byPrefix(table, pk, 'ANN#'),
     byPrefix(table, pk, 'TBD#'),
     byPrefix(table, keys.bracketPartition(tournamentId), 'S#'),
-    tournament.orgId ? table.get(keys.org(tournament.orgId)) : Promise.resolve(undefined),
+    tournament.orgId ? table.get(keys.org(tournament.orgId), { consistent: true }) : Promise.resolve(undefined),
     tournament.orgId ? tournaments.listByOrg(tournament.orgId) : Promise.resolve([] as TournamentRecord[]),
   ]);
   return {

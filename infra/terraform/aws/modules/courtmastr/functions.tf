@@ -260,7 +260,19 @@ module "projector" {
       resources  = [module.table.arn]
       conditions = [{ test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = ["ORG#*#EVT"] }]
     },
-    { sid = "PublicReadModels", actions = ["s3:PutObject"], resources = ["${module.public_bucket.arn}/public/*"] },
+    # The per-tournament projection generation counter (ADD 1 per rebuild pass); reads go through TableRead.
+    {
+      sid        = "ProjectionGeneration"
+      actions    = ["dynamodb:UpdateItem"]
+      resources  = [module.table.arn]
+      conditions = [{ test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = ["PROJGEN#*"] }]
+    },
+    # GetObject backs HeadObject: the projector reads an object's generation before its conditional write.
+    { sid = "PublicReadModels", actions = ["s3:PutObject", "s3:GetObject"], resources = ["${module.public_bucket.arn}/public/*"] },
+    # Without ListBucket, HeadObject on a key that does not exist yet answers 403 instead of 404 (the first write of
+    # every new file). No s3:prefix condition: a HeadObject request carries no prefix, so the condition would fail and
+    # bring the 403 back. The bucket holds only public read models.
+    { sid = "PublicReadModelsList", actions = ["s3:ListBucket"], resources = [module.public_bucket.arn] },
   ]
   log_retention_days     = var.log_retention_days
   permissions_boundary   = local.app_boundary_arn

@@ -7476,3 +7476,173 @@ if (request.method === 'OPTIONS' && read && request.uri.indexOf('/v1/public/') =
 git grep -nE "access-control-allow-headers'?: \{ value: '\*'" -- infra scripts services
 # a hit is acceptable only on a behavior whose allowed methods are GET, HEAD, OPTIONS (the S3 read models)
 ```
+
+---
+
+### CP-168: A Schedule Run Plans Around Every Planned Match of the Tournament, Not Only Its Own Scope
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-29 |
+| **Source Bug** | Slice 0 review: `generateSchedule` loaded only the requested categories, so a second category was planned onto courts the first one's published matches already held (12 matches at once on 6 courts). Regeneration also rewrote locked and published slots, and a match pushed past a locked one kept its virtual court busy while it waited |
+| **Severity** | High (double-booked courts and players on a published schedule) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+const candidates = await loadCandidates(ctx, tournamentId, categoryId, levelIds); // only this scope
+const plan = scheduleTimes(computeEpochs(candidates.map(toSchedulable)), { concurrency: courts.length });
+```
+
+**Correct Pattern (✅):**
+```typescript
+const obstacles = (await listMatchStates(ctx, tournamentId, {})).filter(
+  (ms) => !replanned.has(ms.apiMatchId) && typeof ms.plannedStartAt === 'string' && !ms.bye && !isFinal(ms.status),
+);
+schedulable.push(...obstacles.map((ms) => ({ id: ms.apiMatchId, playerIds: playersOf(ms), lockedTime: true, plannedStartAt: new Date(ms.plannedStartAt) })));
+```
+Published matches stay fixed unless the request sets `includePublished`; locked ones stay fixed while `respectLockedTimes` is true.
+
+**Rule:** Courts and people are tournament-wide. Every planned match outside the set being re-planned is a fixed obstacle for capacity and rest, with registrations resolved to players (`playerIds`). The client never chains scopes by end time to avoid overlaps: the server owns that.
+
+**Detection:**
+```bash
+git grep -n "scheduleTimes(" -- services packages/domain/src   # each caller must pass the tournament's other planned matches as lockedTime entries
+git grep -n "nextStart" -- src/scheduling                       # client-side chaining is gone
+```
+
+---
+
+### CP-169: Every Path That Puts a Match on a Court or a Time Runs the Server's Checks
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-29 |
+| **Source Bug** | Slice 0: `startMatch` with a court skipped the assignment blockers that `assignMatchCourt` ran, and `PATCH /matches/{m}/schedule` accepted any time (a player in two matches, no rest, more matches than courts). The move check also measured capacity over the whole slot instead of at each instant |
+| **Severity** | High (bypass of the court and player guards through a second route) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+if (request.courtId && !ms.courtId) claimCourt(tx, tournamentId, request.courtId, ms, now); // no blockers
+if (overlapping.length >= usableCourts) conflict('COURT_CAPACITY');                          // back-to-back counts as overlap
+```
+
+**Correct Pattern (✅):**
+```typescript
+await assertCourtAllowed(ctx, tournamentId, ms, court, false);   // same gate as assignment; force only via assign
+const peak = Math.max(...instants.map((t) => 1 + spans.filter((o) => o.start <= t && t < o.end).length));
+if (peak > usable) conflict('COURT_CAPACITY');
+```
+`force` on a schedule move overrides REST_TIME and COURT_CAPACITY only, never PLAYER_OVERLAP, for organizer-level callers, and the audit records `overriddenConflicts`.
+
+**Rule:** One shared gate per invariant, called from every route that can break it. Capacity is the most matches live at one instant (an end equal to a start does not overlap), and a moved match keeps its own planned length.
+
+**Detection:**
+```bash
+git grep -n "claimCourt(" -- services/api/src | grep -v "courts.ts"   # every caller must sit after assertCourtAllowed
+git grep -n "overlapping.length >=" -- services/api/src
+```
+
+---
+
+### CP-170: Public Read Models Decide From What the Store Holds; Generations Come From a Counter
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-29 |
+| **Source Bug** | Slice 0 review: two projector consumers could write the same S3 object out of order, and an instance skipped a key whose content matched its own last write, so another instance's (or a stale build's) object stayed. A wall-clock generation then forced every file to be rewritten on every rebuild (write volume). Without `s3:ListBucket`, `HeadObject` on a new key answers 403, not 404, so the first write of every new file failed |
+| **Severity** | High (public schedule shows stale or wrong data; new files never written) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+if (this.lastWritten.get(key) === hash) continue;                       // per-instance memo, not what S3 holds
+const head = await s3.send(new HeadObjectCommand(...)).catch(() => null); // any error treated as absent
+```
+
+**Correct Pattern (✅):**
+```typescript
+// Per tournament: ADD 1 on PROJGEN#<t> (ReturnValues UPDATED_NEW) before the consistent source reads.
+const generation = await this.nextGeneration(tournamentId);
+await store.put({ key, body, generation, hash });        // one HEAD: 404 only is absent; 'stale' if stored generation is
+                                                         // newer, 'unchanged' if stored hash matches; else PutObject with
+                                                         // IfMatch / IfNoneMatch '*', retry on 412/409
+// After writing: counter moved past this pass and something was written -> run again (max 3 passes).
+```
+```hcl
+{ sid = "PublicReadModelsList", actions = ["s3:ListBucket"], resources = [module.public_bucket.arn] }
+```
+
+**Rule:** Decide from what the store holds, never from what this instance remembers. Generations come from a counter, not a clock, and order only within a scope: tournament files use `T#<t>` and its counter, org files (`public/o/*`, written by every tournament of the org) use `ORG#<o>` and `PROJGEN#ORG#<o>`; a different or missing stored scope is overwritten. Every object carries generation, scope and content hash in metadata, unchanged content costs one HEAD and no PUT, and only a 404 means absent.
+
+**Detection:**
+```bash
+git grep -n "lastWritten\|getTime()" -- services/projector/src/projector.ts   # no memo, no clock generation
+git grep -n "HeadObjectCommand" -- services/projector/src   # its catch must rethrow everything but 404
+```
+
+---
+
+### CP-171: Tests That Depend on Same-Millisecond Ordering Step the Clock
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-29 |
+| **Source Bug** | `bulk-journal-recovery.test.ts` failed at random: pool standings break ties by `registeredAt`, then id, and ids are ULIDs. Registrations made in the same millisecond took a random order, so the expected roster order was not stable |
+| **Severity** | Low (flaky CI) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+for (const name of roster) await register(h, owner, t, categoryId, await createPlayer(h, owner, t, name));
+```
+
+**Correct Pattern (✅):**
+```typescript
+for (const name of roster) {
+  h.clock.advance(0.002);
+  const playerId = await createPlayer(h, owner, t, name);
+  h.clock.advance(0.002);
+  await register(h, owner, t, categoryId, playerId);
+}
+```
+
+**Rule:** When the code under test orders by a timestamp or a ULID, the fixture gives each record its own instant instead of relying on the random part of the id.
+
+**Detection:**
+```bash
+git grep -n "registeredAt" -- services/api/src/matches/standings.ts   # tie-break sources
+git grep -L "clock.advance" -- services/api/test/*recovery*.test.ts
+```
+
+---
+
+### CP-172: datetime-local Inputs Show and Save Local Time Through One Helper
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-30 |
+| **Source Bug** | The Edit Schedule dialog pre-filled its `datetime-local` input with `toISOString().slice(0, 16)` (UTC) and saved `new Date(value)` (read as local), so opening and saving a match without changes moved it by the viewer's UTC offset |
+| **Severity** | High (silently moves planned matches) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+scheduledTime.value = new Date(plannedStartAt).toISOString().slice(0, 16); // shows UTC
+const plannedStart = new Date(scheduledTime.value);                         // reads back as local
+```
+
+**Correct Pattern (✅):**
+```typescript
+import { toDateTimeLocalValue } from '@/utils/dateTime';
+scheduledTime.value = toDateTimeLocalValue(plannedStartAt); // viewer's zone, same as every other date in the app
+const plannedStart = new Date(scheduledTime.value);         // the same instant
+```
+
+**Rule:** Every `<input type="datetime-local">` value is built with `toDateTimeLocalValue`; never slice an ISO string and never hand-roll the `getTimezoneOffset` shift.
+
+**Detection:**
+```bash
+git grep -n "toISOString().slice(0, 16)\|getTimezoneOffset" -- src
+```

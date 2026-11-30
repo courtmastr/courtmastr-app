@@ -320,13 +320,14 @@ describe('AutoScheduleDialog level scope routing', () => {
     await wrapper.setProps({ modelValue: true });
     await flush();
 
+    // Only one mode: categories run one after another (a parallel split double-booked people in two categories).
+    expect(wrapper.text()).not.toMatch(/Parallel|Partition/);
     const runButton = wrapper.findAll('button').find((button) =>
       button.text().includes('Create draft')
     );
     expect(runButton).toBeDefined();
     await runButton!.trigger('click');
     await flush();
-
 
     expect(mockDeps.scheduleMatches).toHaveBeenCalledTimes(3);
     expect(mockDeps.scheduleMatches.mock.calls[0][1]).toEqual(

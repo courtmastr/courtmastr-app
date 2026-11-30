@@ -2017,7 +2017,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a match */
+        /**
+         * Start a match
+         * @description Starting on a court runs the court-assignment blockers first. 409 with code COURT_BUSY, COURT_MAINTENANCE, PARTICIPANT_MISSING, PLAYER_BUSY, REST_TIME or NOT_CHECKED_IN (the first blocker) and the `blockers` extension listing each AssignmentBlocker. Start never overrides a blocker; to start past a soft one (REST_TIME, PLAYER_BUSY, NOT_CHECKED_IN), assign the court with `force` set to true first.
+         */
         post: operations["startMatch"];
         delete?: never;
         options?: never;
@@ -2174,7 +2177,10 @@ export interface paths {
         delete: operations["unscheduleMatch"];
         options?: never;
         head?: never;
-        /** Set a match's planned time and court */
+        /**
+         * Set a match's planned time and court
+         * @description 409 SCHEDULE_CONFLICT when the new planned time would put a player (registrations resolve to players, across categories) in two planned matches at once (PLAYER_OVERLAP), inside the tournament's minimum rest around another planned match (REST_TIME), or plan more matches at once than the tournament has usable courts at any instant (COURT_CAPACITY). The problem's `conflicts` lists each `{matchId, reason, detail, playerId}` (playerId for the two player reasons). `force` set to true (organizer level) overrides REST_TIME and COURT_CAPACITY, never PLAYER_OVERLAP; the overridden conflicts are recorded in the audit.
+         */
         patch: operations["updateMatchSchedule"];
         trace?: never;
     };
@@ -4764,6 +4770,11 @@ export interface components {
             plannedStartAt?: string | null;
             plannedCourtId?: components["schemas"]["Id"] | null;
             lockedTime?: boolean;
+            /**
+             * @description Override REST_TIME and COURT_CAPACITY conflicts (never PLAYER_OVERLAP). Organizer level; audited.
+             * @default false
+             */
+            force: boolean;
         };
         /** @enum {string} */
         ScoreEventType: "start" | "point" | "undo" | "set_scores" | "complete_game" | "complete" | "walkover";
@@ -4974,6 +4985,11 @@ export interface components {
             bufferMinutes?: number;
             /** @default true */
             respectLockedTimes: boolean;
+            /**
+             * @description Also re-plan published matches in the requested scope (they come back as draft). Off by default, so published times stay fixed. Locked matches stay fixed either way while respectLockedTimes is true. Planned matches outside the scope always stay fixed and count for courts and player rest.
+             * @default false
+             */
+            includePublished: boolean;
         };
         ScheduleResult: {
             scheduleVersion: number;

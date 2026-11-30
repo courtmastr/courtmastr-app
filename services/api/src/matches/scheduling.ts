@@ -12,8 +12,10 @@ import { json, withIdempotency } from '../handler-support';
 import { errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
 import { commitMatchWrites } from './courts';
-import { andNotBulkLeased, fromMatchStateItem, type MatchStateRecord } from './match-state';
+import { listMatchStates } from './match-list';
+import { andNotBulkLeased, fromMatchStateItem, isFinal, type MatchStateRecord } from './match-state';
 import { commandAudit, loadCategory, loadTournament } from './support';
+import { playersOf } from '../workspace/registrations';
 
 type ScheduleRequest = Schema<'ScheduleGenerationRequest'>;
 type ScheduleResult = Schema<'ScheduleResult'>;
@@ -95,7 +97,18 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
   }
   // Only matches that still have to be played get a planned time; BYEs and final matches are left alone.
   const open = candidates.filter((ms) => (ms.status === 'scheduled' || ms.status === 'ready') && !ms.bye);
+  // Locked slots (unless respectLockedTimes is false) and published ones (unless includePublished) keep their time and
+  // status: the scheduler plans around them.
+  const isFixed = (ms: MatchStateRecord): boolean =>
+    typeof ms.plannedStartAt === 'string' &&
+    ((ms.lockedTime === true && request.respectLockedTimes !== false) || (ms.scheduleStatus === 'published' && request.includePublished !== true));
   const byApiId = new Map(open.map((ms) => [ms.apiMatchId, ms]));
+  // Every other planned match of the tournament (other categories and levels, drafts included) holds its court and its
+  // players for its time, so two runs never double-book a court.
+  const [allStates, registrations] = await Promise.all([listMatchStates(ctx, tournamentId, {}), ctx.deps.repos.registrations.list(tournamentId)]);
+  const obstacles = allStates.filter((ms) => !byApiId.has(ms.apiMatchId) && typeof ms.plannedStartAt === 'string' && !ms.bye && !isFinal(ms.status));
+  const people = new Map(registrations.map((r) => [r.id, playersOf(r)]));
+  const playerIds = (ms: MatchStateRecord): string[] => [ms.participant1Id, ms.participant2Id].flatMap((r) => (r ? (people.get(r) ?? [r]) : []));
 
   const settings = tournament.settings as Record<string, unknown> | undefined;
   const matchDurationMinutes = request.matchDurationMinutes ?? numberSetting(settings, 'matchDurationMinutes', DEFAULT_DURATION_MINUTES);
@@ -117,6 +130,11 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
     const end = knownEnd(ms, ctx.now, matchDurationMinutes);
     if (end) knownEndTimes.set(ms.apiMatchId, end);
   }
+  const fixedAt = (ms: MatchStateRecord): Pick<SchedulableMatch, 'lockedTime' | 'plannedStartAt' | 'plannedEndAt'> => ({
+    lockedTime: true,
+    plannedStartAt: new Date(ms.plannedStartAt as string),
+    ...(ms.plannedEndAt ? { plannedEndAt: new Date(ms.plannedEndAt) } : {}),
+  });
   const schedulable: SchedulableMatch[] = open.map((ms) => ({
     id: ms.apiMatchId,
     round: ms.round,
@@ -124,8 +142,11 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
     ...(ms.groupId !== null && ms.groupId !== undefined ? { groupId: `${ms.scope}#${ms.groupId}` } : {}),
     ...(ms.participant1Id ? { participant1Id: ms.participant1Id } : {}),
     ...(ms.participant2Id ? { participant2Id: ms.participant2Id } : {}),
+    playerIds: playerIds(ms),
     ...(feeders.has(ms.apiMatchId) ? { feederIds: feeders.get(ms.apiMatchId) } : {}),
+    ...(isFixed(ms) ? fixedAt(ms) : {}),
   }));
+  for (const ms of obstacles) schedulable.push({ id: ms.apiMatchId, round: ms.round, matchNumber: ms.matchNumber, playerIds: playerIds(ms), ...fixedAt(ms) });
   const plan = scheduleTimes(computeEpochs(schedulable), {
     startTime: start,
     ...(end ? { endTime: end } : {}),

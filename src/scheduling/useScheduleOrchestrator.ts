@@ -4,7 +4,8 @@
  * Encapsulates the full auto-schedule orchestration flow extracted from
  * AutoScheduleDialog.vue.  The dialog remains UI-only and delegates the work here.
  * The scheduler itself runs on the server (POST /schedule, ARCH-05); this
- * composable splits the run into scopes (sequential or court partitions),
+ * composable runs the scopes one after another on the same courts (the server
+ * plans each around every match already planned in the tournament),
  * calls the schedule store and summarises the draft from the refetched matches.
  *
  * Parameters
@@ -21,7 +22,7 @@
  *   isPublishing         – true while publish() is in-flight
  *   lastResult           – DraftSummary | null after a successful run()
  *   hasDraft             – boolean derived from lastResult
- *   run(params)          – execute the full schedule flow (sequential or parallel)
+ *   run(params)          – execute the full schedule flow (scopes in sequence)
  *   publish(categoryIds) – publish the draft
  *
  * All toast notifications are emitted through useNotificationStore so the
@@ -40,19 +41,14 @@ import type { Category, Court, Match } from '@/types';
 // Public types
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type SchedulingMode = 'sequential' | 'parallel_partitioned';
-
 export interface RunScheduleParams {
   selectedCategoryIds: string[];
   startTime: Date;
   matchDurationMinutes: number;
   bufferMinutes: number;
   concurrency: number;
-  mode: SchedulingMode;
-  /** Per-category court budgets — used only in parallel_partitioned mode. */
-  categoryCourtBudgets: Record<string, number>;
   isReflowContext: boolean;
-  /** Published times are kept by the server unless they are re-published; kept for the dialog. */
+  /** Sent as includePublished: the server re-plans published matches only when this is on. */
   allowPublishedChanges: boolean;
 }
 
@@ -137,6 +133,7 @@ export function useScheduleOrchestrator(
       matchDurationMinutes: params.matchDurationMinutes,
       bufferMinutes: params.bufferMinutes,
       respectLockedTimes: true,
+      includePublished: params.allowPublishedChanges,
     });
     lastScheduleVersion = generated.scheduleVersion;
     feederWaits += generated.waitedForFeeders ?? 0;
@@ -176,55 +173,25 @@ export function useScheduleOrchestrator(
     };
   };
 
-  /** Scopes one after another on the same courts; each starts after the previous one ends (plus the buffer). */
+  /** Scopes one after another on the same courts, all from the start time: the server fits each around the others. */
   const runSequential = async (targets: ScheduleTarget[], params: RunScheduleParams): Promise<ScheduleResult> => {
     const courtIds = activeCourts().map((c) => c.id);
     const limited = params.concurrency > 0 ? courtIds.slice(0, Math.min(params.concurrency, courtIds.length)) : courtIds;
     const results: ScheduleResult[] = [];
-    let nextStart = new Date(params.startTime);
-    for (const target of targets) {
-      const result = await scheduleScope(target, nextStart, limited, params);
-      results.push(result);
-      const end = latestEnd(result.scheduled);
-      if (end) nextStart = new Date(end.getTime() + params.bufferMinutes * 60_000);
-    }
+    for (const target of targets) results.push(await scheduleScope(target, params.startTime, limited, params));
     return merge(results, params.startTime);
   };
 
-  /** Each category gets its own slice of the courts and starts at the same time. */
-  const runPartitioned = async (params: RunScheduleParams): Promise<ScheduleResult> => {
-    const courtIds = activeCourts().map((c) => c.id);
-    const results: ScheduleResult[] = [];
-    let cursor = 0;
-    for (const categoryId of params.selectedCategoryIds) {
-      const budget = Math.max(0, Math.floor(Number(params.categoryCourtBudgets[categoryId] ?? 0)));
-      const partition = courtIds.slice(cursor, cursor + budget);
-      cursor += budget;
-      if (partition.length === 0) {
-        throw new Error(`No courts allocated for ${categories.find((c) => c.id === categoryId)?.name ?? categoryId}`);
-      }
-      let start = new Date(params.startTime);
-      for (const target of targetsOf(categoryId)) {
-        const result = await scheduleScope(target, start, partition, params);
-        results.push(result);
-        const end = latestEnd(result.scheduled);
-        if (end) start = new Date(end.getTime() + params.bufferMinutes * 60_000);
-      }
-    }
-    return merge(results, params.startTime);
-  };
-
-  /** Runs the schedule (sequential or partitioned), keeps the draft summary and toasts the outcome. */
+  /** Runs the schedule (scopes in sequence), keeps the draft summary and toasts the outcome. */
   async function run(params: RunScheduleParams): Promise<ScheduleResult> {
     const targets = params.selectedCategoryIds.flatMap(targetsOf);
-    const partitioned = params.mode === 'parallel_partitioned' && params.selectedCategoryIds.length > 1;
 
     isRunning.value = true;
     lastResult.value = null;
     feederWaits = 0;
     restMinutes = null;
     try {
-      const result = partitioned ? await runPartitioned(params) : await runSequential(targets, params);
+      const result = await runSequential(targets, params);
       lastResult.value = {
         totalScheduled: result.stats.scheduledCount,
         totalUnscheduled: result.stats.unscheduledCount,
@@ -234,7 +201,9 @@ export function useScheduleOrchestrator(
         waitedForFeeders: feederWaits,
         restMinutes,
       };
-      if (result.stats.unscheduledCount > 0) {
+      if (result.stats.scheduledCount === 0 && result.stats.unscheduledCount === 0) {
+        notificationStore.showToast('info', 'Nothing was eligible to move: published and locked matches keep their times.');
+      } else if (result.stats.unscheduledCount > 0) {
         notificationStore.showToast(
           'warning',
           `Draft updated: ${result.stats.scheduledCount} matches scheduled, ${result.stats.unscheduledCount} unscheduled`

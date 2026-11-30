@@ -263,6 +263,13 @@ export const keys = {
   /** Platform-level audit entries (platform role and user administration). Low write volume. */
   platformAuditEntry: (at: string, entryId: string): TableKey => ({ PK: 'PLATFORM#LOG', SK: `AUDIT#${time(at)}#${id(entryId)}` }),
   platformCounters: { PK: 'PLATFORM', SK: 'COUNTERS' } as TableKey,
+  /**
+   * The projector's per-tournament rebuild generation (ADD 1 per rebuild). Its own partition, so the projector's write
+   * permission is limited to PROJGEN#* leading keys and never reaches tournament data.
+   */
+  projectionGeneration: (t: string): TableKey => ({ PK: `PROJGEN#${id(t)}`, SK: 'META' }),
+  /** The org-level public files' generation counter (every tournament of the org writes them). */
+  orgProjectionGeneration: (o: string): TableKey => ({ PK: `PROJGEN#ORG#${id(o)}`, SK: 'META' }),
 
   // ---- realtime (DDB section 7): connections, topic subscriptions and public ticket counters, all with TTL
   wsConnection: (connectionId: string): TableKey => ({ PK: `WSCONN#${wsConnectionId(connectionId)}`, SK: 'META' }),

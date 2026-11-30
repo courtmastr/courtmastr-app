@@ -53,8 +53,8 @@ modules/
 | Tracing | X-Ray off; `tracing_functions = ["api-match-commands", ...]` (or `tracing = true`) turns on active tracing, which Lambda samples at 1 request/s plus 5% |
 
 Every function role grants only what that code calls: for example only `uploads` may put objects, only `users` may
-change Cognito groups, only `bug-reports` reads the GitHub token, and the authorizer and the projector read the table
-without write access.
+change Cognito groups, only `bug-reports` reads the GitHub token, and the authorizer reads the table without write access. The projector reads the table and may update only its own
+`PROJGEN#` generation counters; on the public bucket it may list, read and write the `public/` read models.
 
 ### Generated files and drift checks
 

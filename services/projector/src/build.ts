@@ -33,6 +33,8 @@ export interface ReadModelFile {
   readonly cacheControl: string;
   /** The spec operation whose response schema validated the body (null: no spec route, e.g. public/tid/*). */
   readonly operationId: ReadModelOperationId | null;
+  /** Org-level file (public/o/*): ordered by the org's generation counter, not the tournament's. */
+  readonly orgLevel?: true;
 }
 
 export interface ValidationFailure {
@@ -83,7 +85,7 @@ const orgFiles = (source: TournamentSource, nowIso: string): ReadModelFile[] => 
   return [
     file('getPublicOrganization', { orgSlug: org.slug }, toPublicOrganization(org, upcoming)),
     ...ORG_LIST_WHEN.map((when) => file('listPublicOrgTournaments', { orgSlug: org.slug, when }, { items: lists[when].map(toTournamentSummary), nextCursor: null })),
-  ];
+  ].map((f) => ({ ...f, orgLevel: true as const }));
 };
 
 export interface BuildOptions {

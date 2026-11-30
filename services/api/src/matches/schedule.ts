@@ -6,14 +6,15 @@ import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { transaction } from '../data/transaction';
 import { json, withIdempotency } from '../handler-support';
-import { errors } from '../http/problem';
+import { ApiError, errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { commitMatchWrites, putMatchState } from './courts';
 import { listMatchStates } from './match-list';
 import { isFinal, matchToApi, type MatchStateRecord } from './match-state';
-import { actorOf, commandAudit, loadCategory, loadMatchState, loadTournament } from './support';
+import { actorOf, commandAudit, isOrganizerLevel, loadCategory, loadMatchState, loadTournament } from './support';
 import { offsetPage } from '../views/workspace';
+import { playersOf } from '../workspace/registrations';
 
 /** Leave room in each transaction for the audit and idempotency items. */
 const CHUNK = 95;
@@ -195,6 +196,68 @@ const durationMinutes = (settings: Record<string, unknown> | undefined): number 
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : DEFAULT_DURATION_MINUTES;
 };
 
+const DEFAULT_REST_MINUTES = 15;
+const restMinutes = (settings: Record<string, unknown> | undefined): number => {
+  const value = settings?.minRestTimeMinutes;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : DEFAULT_REST_MINUTES;
+};
+
+interface MoveConflict {
+  matchId: string;
+  reason: 'PLAYER_OVERLAP' | 'REST_TIME' | 'COURT_CAPACITY';
+  detail: string;
+  /** The person in both matches (PLAYER_OVERLAP, REST_TIME). */
+  playerId?: string;
+}
+
+/**
+ * Why `next` cannot take its planned slot: a person (registrations resolved to players) in another planned match at
+ * the same time or inside the rest time, or more matches at once than the tournament's usable courts.
+ */
+const moveConflicts = async (ctx: RequestContext, tournamentId: string, next: MatchStateRecord, settings: Record<string, unknown> | undefined): Promise<MoveConflict[]> => {
+  const durationMs = durationMinutes(settings) * 60_000;
+  const restMs = restMinutes(settings) * 60_000;
+  const span = (ms: MatchStateRecord): { start: number; end: number } => {
+    const start = Date.parse(ms.plannedStartAt as string);
+    return { start, end: ms.plannedEndAt ? Date.parse(ms.plannedEndAt) : start + durationMs };
+  };
+  const [states, registrations, courts] = await Promise.all([
+    listMatchStates(ctx, tournamentId, {}),
+    ctx.deps.repos.registrations.list(tournamentId),
+    ctx.deps.repos.courts.list(tournamentId),
+  ]);
+  const people = new Map(registrations.map((r) => [r.id, playersOf(r)]));
+  const peopleOf = (ms: MatchStateRecord): string[] => [ms.participant1Id, ms.participant2Id].flatMap((r) => (r ? (people.get(r) ?? [r]) : []));
+  const mine = span(next);
+  const myPeople = new Set(peopleOf(next));
+  const others = states.filter((ms) => ms.apiMatchId !== next.apiMatchId && isPlanned(ms) && !isFinal(ms.status) && !ms.bye);
+  const conflicts: MoveConflict[] = [];
+  const overlapping: MatchStateRecord[] = [];
+  for (const other of others) {
+    const theirs = span(other);
+    const overlaps = theirs.start < mine.end && mine.start < theirs.end;
+    if (overlaps) overlapping.push(other);
+    const shared = peopleOf(other).find((p) => myPeople.has(p));
+    if (!shared) continue;
+    if (overlaps) conflicts.push({ matchId: other.apiMatchId, reason: 'PLAYER_OVERLAP', playerId: shared, detail: `Player ${shared} is in match ${other.apiMatchId} at the same time.` });
+    else if (theirs.start < mine.end + restMs && mine.start < theirs.end + restMs) {
+      conflicts.push({ matchId: other.apiMatchId, reason: 'REST_TIME', playerId: shared, detail: `Player ${shared} would rest less than ${restMs / 60_000} min around match ${other.apiMatchId}.` });
+    }
+  }
+  // Peak concurrency inside the slot: it can only rise at this match's start or another one's (an end equal to a start
+  // does not overlap). A tournament without courts is not checked.
+  const usable = courts.filter((c) => c.status !== 'maintenance').length;
+  const spans = overlapping.map(span);
+  const peak = Math.max(
+    0,
+    ...[mine.start, ...spans.map((o) => o.start).filter((t) => t > mine.start)].map((t) => 1 + spans.filter((o) => o.start <= t && t < o.end).length),
+  );
+  if (courts.length > 0 && peak > usable) {
+    conflicts.push({ matchId: overlapping[0]?.apiMatchId ?? next.apiMatchId, reason: 'COURT_CAPACITY', detail: `${peak} matches would be planned at once on ${usable} usable courts.` });
+  }
+  return conflicts;
+};
+
 /**
  * Moves one match's slot (start time, planned court, time lock). A changed slot of a published match goes back to
  * draft, so the public schedule only changes on the next publish.
@@ -216,8 +279,10 @@ export const updateMatchSchedule = async (ctx: RequestContext, tournamentId: str
       const { plannedStartAt: _s, plannedEndAt: _e, ...rest } = next;
       next = rest;
     } else {
+      // The match keeps its own planned length; an unplanned one takes the tournament's match duration.
       const start = Date.parse(request.plannedStartAt);
-      next = { ...next, plannedStartAt: new Date(start).toISOString(), plannedEndAt: new Date(start + durationMinutes(tournament.settings as Record<string, unknown> | undefined) * 60_000).toISOString() };
+      const length = isPlanned(ms) && ms.plannedEndAt ? Date.parse(ms.plannedEndAt) - Date.parse(ms.plannedStartAt as string) : durationMinutes(tournament.settings as Record<string, unknown> | undefined) * 60_000;
+      next = { ...next, plannedStartAt: new Date(start).toISOString(), plannedEndAt: new Date(start + length).toISOString() };
     }
   }
   if (request.plannedCourtId !== undefined) {
@@ -228,6 +293,22 @@ export const updateMatchSchedule = async (ctx: RequestContext, tournamentId: str
   }
   if (request.lockedTime !== undefined) next = { ...next, lockedTime: request.lockedTime };
   const slotChanged = next.plannedStartAt !== ms.plannedStartAt || next.plannedCourtId !== ms.plannedCourtId;
+  let overridden: MoveConflict[] = [];
+  if (isPlanned(next) && next.plannedStartAt !== ms.plannedStartAt) {
+    const found = await moveConflicts(ctx, tournamentId, next, tournament.settings as Record<string, unknown> | undefined);
+    // force overrides rest and capacity, never a player in two matches at once.
+    const forced = request.force === true && found.length > 0 && !found.some((c) => c.reason === 'PLAYER_OVERLAP');
+    if (forced && !isOrganizerLevel(ctx)) throw errors.forbidden('FORCE_NOT_ALLOWED', 'Only organizers can override schedule conflicts.');
+    const conflicts = forced ? [] : found;
+    if (forced) overridden = found;
+    if (conflicts.length > 0) {
+      throw new ApiError(409, 'SCHEDULE_CONFLICT', {
+        detail: conflicts.map((c) => c.detail).join(' '),
+        errors: conflicts.map((c) => ({ pointer: '/plannedStartAt', code: c.reason, detail: c.detail })),
+        extensions: { conflicts },
+      });
+    }
+  }
   if (slotChanged) {
     const { publishedAt: _p, publishedBy: _pb, ...rest } = next;
     next = isPlanned(next) ? { ...rest, scheduleStatus: 'draft', scheduleVersion: ms.scheduleVersion ?? 1 } : rest;
@@ -245,7 +326,12 @@ export const updateMatchSchedule = async (ctx: RequestContext, tournamentId: str
       entityType: 'match',
       entityId: matchId,
       description: `Match ${ms.round}.${ms.matchNumber} rescheduled${written.plannedStartAt ? ` to ${written.plannedStartAt}` : ''}.`,
-      metadata: { plannedStartAt: written.plannedStartAt ?? null, plannedCourtId: written.plannedCourtId ?? null, lockedTime: written.lockedTime === true },
+      metadata: {
+        plannedStartAt: written.plannedStartAt ?? null,
+        plannedCourtId: written.plannedCourtId ?? null,
+        lockedTime: written.lockedTime === true,
+        ...(overridden.length > 0 ? { overriddenConflicts: [...new Set(overridden.map((c) => c.reason))] } : {}),
+      },
     }),
   );
   withIdempotency(ctx, response)(tx);

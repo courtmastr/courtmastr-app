@@ -174,6 +174,116 @@ describe('schedule', () => {
     expect(Date.parse(await planned(final.id))).toBeGreaterThanOrEqual(Math.max(now, startedAt + 30 * 60_000) + 15 * 60_000 - 1000);
   });
 
+  it('regeneration keeps locked and published slots and plans the rest around them', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
+    const ws = await workspace(h, owner, t, 4, { category: { format: 'round_robin' } });
+    await generate(h, owner, ws);
+    const courts = [await newCourt(t), await newCourt(t)];
+    const body = { categoryIds: [ws.categoryId], courtIds: courts, matchDurationMinutes: 20, bufferMinutes: 0, minRestTimeMinutes: 0 };
+    const first = expectStatus(await h.call<{ scheduleVersion: number }>('POST', `${base(t)}/schedule`, { token: owner.token, body: { ...body, startTime: '2026-12-05T09:00:00Z' }, headers: cmd() }), 200).body;
+    expectStatus(await h.call('POST', `${base(t)}/schedule/publish`, { token: owner.token, body: { categoryIds: [ws.categoryId], scheduleVersion: first.scheduleVersion }, headers: cmd() }), 200);
+    const page = async (): Promise<MatchView[]> => expectStatus(await h.call<{ items: MatchView[] }>('GET', `${base(t)}/schedule?categoryId=${ws.categoryId}&limit=100`, { token: owner.token }), 200).body.items;
+    // Round 3 (09:40): one match locked at 08:00, the other moved to 15:00 as a plain draft; rounds 1-2 stay published.
+    const [locked, draft] = (await page()).filter((m) => m.plannedStartAt === '2026-12-05T09:40:00.000Z');
+    const lockedNow = expectStatus(
+      await h.call<MatchView>('PATCH', `${base(t)}/matches/${locked.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-05T08:00:00Z', lockedTime: true }, headers: cmd(locked.version) }),
+      200,
+    ).body;
+    expectStatus(await h.call('PATCH', `${base(t)}/matches/${draft.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-05T15:00:00Z' }, headers: cmd(draft.version) }), 200);
+    const before = await page();
+    const published = before.filter((m) => m.scheduleStatus === 'published');
+    expect(published).toHaveLength(4);
+
+    expectStatus(await h.call('POST', `${base(t)}/schedule`, { token: owner.token, body: { ...body, startTime: '2026-12-05T08:00:00Z' }, headers: cmd() }), 200);
+    const after = new Map((await page()).map((m) => [m.id, m]));
+    for (const m of published) expect(after.get(m.id)).toMatchObject({ plannedStartAt: m.plannedStartAt, scheduleStatus: 'published', version: m.version });
+    expect(after.get(locked.id)).toMatchObject({ plannedStartAt: '2026-12-05T08:00:00.000Z', lockedTime: true, scheduleStatus: 'draft', version: lockedNow.version });
+    expect(after.get(draft.id)?.plannedStartAt).not.toBe('2026-12-05T15:00:00.000Z');
+    // No instant has more matches than courts, and nobody plays twice at once.
+    const rows = [...after.values()].map((m) => ({ m, start: Date.parse(m.plannedStartAt as string), end: Date.parse(m.plannedEndAt as string) }));
+    for (const a of rows) {
+      const overlapping = rows.filter((b) => b.start < a.end && a.start < b.end);
+      expect(overlapping.length).toBeLessThanOrEqual(courts.length);
+      const players = overlapping.flatMap((b) => [b.m.participant1Id, b.m.participant2Id]);
+      expect(new Set(players).size).toBe(players.length);
+    }
+  });
+
+  /** Most planned matches of the tournament at any one instant (an end equal to a start does not overlap). */
+  const peakConcurrency = async (t: string): Promise<number> => {
+    const items = expectStatus(await h.call<{ items: MatchView[] }>('GET', `${base(t)}/schedule?limit=100`, { token: owner.token }), 200).body.items;
+    const rows = items.map((m) => ({ start: Date.parse(m.plannedStartAt as string), end: Date.parse(m.plannedEndAt as string) }));
+    return Math.max(0, ...rows.map((a) => rows.filter((b) => b.start <= a.start && a.start < b.end).length));
+  };
+  const scheduleBody = (courts: string[], categoryIds: string[], extra: Record<string, unknown> = {}) => ({
+    categoryIds,
+    courtIds: courts,
+    startTime: '2026-12-07T09:00:00Z',
+    matchDurationMinutes: 20,
+    bufferMinutes: 0,
+    minRestTimeMinutes: 0,
+    ...extra,
+  });
+  const generateFor = async (t: string, body: Record<string, unknown>): Promise<{ scheduleVersion: number; scheduledCount: number }> =>
+    expectStatus(await h.call<{ scheduleVersion: number; scheduledCount: number }>('POST', `${base(t)}/schedule`, { token: owner.token, body, headers: cmd() }), 200).body;
+  const publishFor = async (t: string, categoryId: string, scheduleVersion: number): Promise<void> => {
+    expectStatus(await h.call('POST', `${base(t)}/schedule/publish`, { token: owner.token, body: { categoryIds: [categoryId], scheduleVersion }, headers: cmd() }), 200);
+  };
+
+  it('a second category is planned around the first one\'s published matches: never more matches than courts', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
+    const first = await workspace(h, owner, t, 4, { category: { format: 'round_robin' } });
+    const second = await workspace(h, owner, t, 4, { category: { format: 'round_robin' } });
+    await generate(h, owner, first);
+    await generate(h, owner, second);
+    const courts = [await newCourt(t), await newCourt(t)];
+    const v1 = await generateFor(t, scheduleBody(courts, [first.categoryId]));
+    await publishFor(t, first.categoryId, v1.scheduleVersion);
+    const v2 = await generateFor(t, scheduleBody(courts, [second.categoryId]));
+    expect(v2.scheduledCount).toBe(6);
+    expect(await peakConcurrency(t)).toBeLessThanOrEqual(courts.length);
+  });
+
+  it('re-scheduling with some categories published, one drafted and one unplanned keeps every instant within the courts', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
+    const [published, drafted, unplanned] = [
+      await workspace(h, owner, t, 4, { category: { format: 'round_robin' } }),
+      await workspace(h, owner, t, 4, { category: { format: 'round_robin' } }),
+      await workspace(h, owner, t, 4, { category: { format: 'round_robin' } }),
+    ];
+    for (const ws of [published, drafted, unplanned]) await generate(h, owner, ws);
+    const courts = [await newCourt(t), await newCourt(t), await newCourt(t)];
+    await publishFor(t, published.categoryId, (await generateFor(t, scheduleBody(courts, [published.categoryId]))).scheduleVersion);
+    await generateFor(t, scheduleBody(courts, [drafted.categoryId]));
+    // The SPA's Re-schedule: every category at once, published kept.
+    const all = await generateFor(t, scheduleBody(courts, [published.categoryId, drafted.categoryId, unplanned.categoryId]));
+    expect(all.scheduledCount).toBe(12);
+    expect(await peakConcurrency(t)).toBeLessThanOrEqual(courts.length);
+  });
+
+  it('includePublished re-plans published matches as drafts; locked ones stay where they are', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
+    const ws = await workspace(h, owner, t, 4, { category: { format: 'round_robin' } });
+    await generate(h, owner, ws);
+    const courts = [await newCourt(t), await newCourt(t)];
+    await publishFor(t, ws.categoryId, (await generateFor(t, scheduleBody(courts, [ws.categoryId]))).scheduleVersion);
+    const page = async (): Promise<MatchView[]> => expectStatus(await h.call<{ items: MatchView[] }>('GET', `${base(t)}/schedule?categoryId=${ws.categoryId}&limit=100`, { token: owner.token }), 200).body.items;
+    const [toLock] = await page();
+    const locked = expectStatus(
+      await h.call<MatchView>('PATCH', `${base(t)}/matches/${toLock.id}/schedule`, { token: owner.token, body: { lockedTime: true }, headers: cmd(toLock.version) }),
+      200,
+    ).body;
+
+    expect((await generateFor(t, scheduleBody(courts, [ws.categoryId], { startTime: '2026-12-07T13:00:00Z' }))).scheduledCount).toBe(0);
+    const replanned = await generateFor(t, scheduleBody(courts, [ws.categoryId], { startTime: '2026-12-07T13:00:00Z', includePublished: true }));
+    expect(replanned.scheduledCount).toBe(5);
+    for (const m of await page()) {
+      if (m.id === locked.id) expect(m).toMatchObject({ plannedStartAt: locked.plannedStartAt, scheduleStatus: 'published' });
+      else expect(m).toMatchObject({ scheduleStatus: 'draft' });
+      if (m.id !== locked.id) expect(Date.parse(m.plannedStartAt as string)).toBeGreaterThanOrEqual(Date.parse('2026-12-07T13:00:00Z'));
+    }
+  });
+
   it('#141: generates, publishes and clears a schedule of more than one 95-match transaction chunk', async () => {
     // 15 players round robin = 105 matches: two chunks (95 + 10) for every bulk schedule write. Own tournament, so
     // the 105 matches stay out of the shared tournament's queue.

@@ -40,3 +40,15 @@ export const localDayKey = (value: DateInput): string => {
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
+
+/**
+ * The value for an `<input type="datetime-local">` ("2026-11-28T14:36") in the viewer's time zone; '' when not a date.
+ * `new Date(value)` reads it back as local time, so what the input shows and what is saved are the same instant
+ * (never `toISOString().slice(0, 16)`, which shows UTC and is read back as local).
+ */
+export const toDateTimeLocalValue = (value: DateInput): string => {
+  const date = toDate(value);
+  if (!date) return '';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${localDayKey(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};

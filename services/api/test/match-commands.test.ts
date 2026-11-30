@@ -130,6 +130,20 @@ describe('court assignment', () => {
     expect(forced.overriddenBlockers?.map((x) => x.code)).toContain('PLAYER_BUSY');
   });
 
+  it('starting a match on a court runs the assignment blockers: a player on another court is PLAYER_BUSY', async () => {
+    const ws = await workspace(h, owner, tournamentId, 3, { category: { format: 'round_robin' } });
+    const bracket = await generate(h, owner, ws);
+    const [a, b] = bracket.matches;
+    const [c1, c2] = [await newCourt(), await newCourt()];
+    expectStatus(await assign(owner, a.id, c1), 200);
+    const current = await getMatch(h, owner, tournamentId, b.id);
+    const started = await h.call('POST', matchPath(b.id, '/start'), { token: owner.token, body: { courtId: c2 }, headers: cmd(current.version) });
+    expect(started.status).toBe(409);
+    expect((started.body as unknown as Problem).code).toBe('PLAYER_BUSY');
+    expect((await getMatch(h, owner, tournamentId, b.id)).status).toBe(current.status);
+    expect(expectStatus(await h.call<{ status: string }>('GET', `/v1/tournaments/${tournamentId}/courts/${c2}`, { token: owner.token }), 200).body.status).toBe('available');
+  });
+
   it('requires If-Match and rejects a stale version (412)', async () => {
     const { semi1 } = await semis();
     const c = await newCourt();
