@@ -252,19 +252,25 @@ export const createUnclaimedGlobalPlayer = async (
   decorate: (tx: Transaction, playerId: string) => void,
 ): Promise<GlobalPlayerRecord> => {
   const record = unclaimedGlobalPlayer(ctx, input, createdBy);
-  const tx = transaction(ctx.deps.table).put(profileItem(record), { condition: 'attribute_not_exists(PK)' });
-  if (input.email || input.phone) {
+  const tx = transaction(ctx.deps.table);
+  putUnclaimedGlobalPlayer(tx, record, input);
+  decorate(tx, record.id);
+  await tx.commit();
+  return record;
+};
+
+/** The writes of a new unclaimed global player: its profile (only if new) and, with an email or phone, its contact. */
+export const putUnclaimedGlobalPlayer = (tx: Transaction, record: GlobalPlayerRecord, contact: { readonly email?: string; readonly phone?: string }): void => {
+  tx.put(profileItem(record), { condition: 'attribute_not_exists(PK)' });
+  if (contact.email || contact.phone) {
     tx.put({
       ...keys.globalPlayerContact(record.id),
       type: 'GlobalPlayerContact',
       playerId: record.id,
-      ...(input.email ? { email: normalizeEmailAddress(input.email) } : {}),
-      ...(input.phone ? { phone: input.phone } : {}),
+      ...(contact.email ? { email: normalizeEmailAddress(contact.email) } : {}),
+      ...(contact.phone ? { phone: contact.phone } : {}),
     });
   }
-  decorate(tx, record.id);
-  await tx.commit();
-  return record;
 };
 
 /** The record of a new unclaimed global player (no user, unverified); the caller writes `profileItem` of it. */

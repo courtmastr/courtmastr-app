@@ -34,7 +34,7 @@ This draft captures the known work that exists after the latest recorded product
 
 - Live push to public viewers is a paid entitlement: `POST /public/tournaments/{slug}/live-tickets` answers `404 LIVE_SCORES_NOT_ENABLED` unless the org or the tournament has `liveScores` on. Viewers without it keep polling the public read model.
 - Platform admins set entitlements with `PUT /orgs/{orgId}/entitlements` and `PUT /tournaments/{tournamentId}/entitlements` (a tournament value of `null` inherits the org's). `Organization`, `Tournament`, `PublicTournament` and `MyMatch` tournaments now carry them (`liveScores`).
-- Venue displays: `GET`/`POST /tournaments/{t}/displays` and `DELETE /tournaments/{t}/displays/{d}`. A display key (`cmdk1_…`, shown once) earns a live ticket on any tournament; without live scores a tournament allows 2 active displays (`409 DISPLAY_LIMIT`). Each display allows 4 WebSocket connections.
+- Venue displays: `GET`/`POST /tournaments/{t}/displays` and `DELETE /tournaments/{t}/displays/{d}`. A display key (`cmdk1_…`, shown once) earns a live ticket on its own tournament even without live scores; without live scores a tournament allows 2 active displays (`409 DISPLAY_LIMIT`). Each display allows 4 WebSocket connections.
 - `WsSubscribe.since` replays match changes from the last 15 minutes (up to 200) after `subscribed`; older or larger answers `resync`. `MatchSnapshot` carries `version`.
 - Public live and court-board reads cache for 2 seconds (was 5); the live-ticket route allows 120 requests per minute per IP. Staging turns `PUBLIC_WS_ENABLED` on; production is unchanged.
 
