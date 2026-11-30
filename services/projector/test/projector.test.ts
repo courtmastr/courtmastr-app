@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The projector: allow-list serializers carry no PII, every built file validates against its spec response schema,
 // keys stay under public/, object keys follow the CloudFront mapping, changes coalesce per tournament, rebuilds
-// are debounced and skip unchanged files, and DynamoDB Streams records decode to the same changes as the local feed.
+// are debounced, skip unchanged files and never replace a newer generation, and DynamoDB Streams records decode to the same changes as the local feed.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cmd, completeWith, createCourt, expectStatus, generate, playable, workspace } from '../../api/test/support/workspace';
 import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
@@ -21,17 +21,22 @@ import {
   projectionRequestOf,
   Projector,
   PublicKeyError,
+  S3PublicStore,
   scopesOf,
   toPlayerStandings,
   toPublicBracket,
   validateReadModels,
+  type PublicObject,
+  type PublicObjectStore,
   type ReadModelFile,
 } from '../src';
+import { keys } from '../../api/src/data/keys';
 
 let h: Harness;
 let owner: TestUser;
 let tournamentId: string;
 let draftId: string;
+let orgId: string;
 const SECRET_EMAIL = 'very-private@example.test';
 const SECRET_PHONE = '+15550109999';
 const PII_KEYS = ['email', 'phone', 'userId', 'paymentNote', 'contactEmail', 'dateOfBirth', 'notes', 'createdBy'];
@@ -50,7 +55,7 @@ const keysOf = (value: unknown, out = new Set<string>()): Set<string> => {
 beforeAll(async () => {
   h = await startHarness();
   owner = await h.user('proj-owner');
-  const orgId = await h.org(owner);
+  orgId = await h.org(owner);
   const t = await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } });
   tournamentId = t.id;
   draftId = (await h.tournament(owner, orgId)).id;
@@ -392,13 +397,266 @@ describe('Projector', () => {
   });
 });
 
+describe('ordering and consistency', () => {
+  // A fixed clock: two rebuilds of the same state build byte-identical files.
+  const fixed = { now: () => new Date('2026-11-28T10:00:00.000Z') };
+  const counter = async (t = tournamentId): Promise<number> => Number((await h.runtime.deps.table.get(keys.projectionGeneration(t), { consistent: true }))?.generation ?? 0);
+  const silentLogger = (lines: { message: string; attributes?: Record<string, unknown> }[] = []) => {
+    const record = (message: string, attributes?: Record<string, unknown>): void => void lines.push({ message, ...(attributes ? { attributes } : {}) });
+    const logger = { debug: record, info: record, warn: record, error: record, child: () => logger };
+    return logger;
+  };
+
+  it('takes its generation from the per-tournament counter, one more per rebuild', async () => {
+    const store = new MemoryPublicStore();
+    const projector = new Projector({ table: h.runtime.deps.table, store, clock: fixed });
+    const before = await counter();
+    await projector.rebuild({ tournamentId, snapshot: false });
+    expect(await counter()).toBe(before + 1);
+    expect([...store.objects.values()].every((o) => o.generation === before + 1)).toBe(true);
+    await projector.rebuild({ tournamentId, snapshot: false });
+    expect(await counter()).toBe(before + 2);
+  });
+
+  it('unchanged content makes no PUT; one changed file makes exactly one', async () => {
+    const store = new MemoryPublicStore();
+    const projector = new Projector({ table: h.runtime.deps.table, store, clock: fixed });
+    const first = await projector.rebuild({ tournamentId, snapshot: false });
+    expect(first.written.length).toBeGreaterThan(5);
+    store.writes.length = 0;
+    const again = await projector.rebuild({ tournamentId, snapshot: false });
+    expect(store.writes).toEqual([]);
+    expect(again.unchanged).toBe(first.written.length);
+
+    // Another writer left different content (an older generation) on one key: only that key is written.
+    const key = `public/tid/${tournamentId}.json`;
+    const held = store.objects.get(key) as PublicObject;
+    store.objects.set(key, { ...held, body: '{"slug":"someone-else"}', hash: 'other' });
+    const repaired = await projector.rebuild({ tournamentId, snapshot: false });
+    expect(store.writes).toEqual([key]);
+    expect(repaired.written).toEqual([key]);
+    expect(store.objects.get(key)?.body).toBe(held.body);
+  });
+
+  it('an older generation never overwrites a newer one, and says so in one log line', async () => {
+    const store = new MemoryPublicStore();
+    const lines: { message: string; attributes?: Record<string, unknown> }[] = [];
+    const projector = new Projector({ table: h.runtime.deps.table, store, clock: fixed, logger: silentLogger(lines) });
+    await projector.rebuild({ tournamentId, snapshot: false });
+    const key = `public/tid/${tournamentId}.json`;
+    const held = store.objects.get(key) as PublicObject;
+    // A newer rebuild (another instance) already wrote this key.
+    store.objects.set(key, { ...held, body: '{"slug":"newer"}', hash: 'newer', generation: (await counter()) + 100 });
+    const older = await projector.rebuild({ tournamentId, snapshot: false });
+    expect(older.stale).toBe(1);
+    expect(store.objects.get(key)?.body).toBe('{"slug":"newer"}');
+    expect(lines.filter((l) => l.message === 'projector skipped stale writes')).toEqual([
+      { message: 'projector skipped stale writes', attributes: expect.objectContaining({ tournamentId, stale: 1, keys: [key] }) },
+    ]);
+  });
+
+  it('org files are ordered by the org counter: a busy tournament does not block another tournament or a branding edit', async () => {
+    const store = new MemoryPublicStore();
+    const table = h.runtime.deps.table;
+    const projector = new Projector({ table, store, clock: fixed });
+    // The first tournament is busy: its own counter is far ahead of the org's.
+    await table.update({ Key: keys.projectionGeneration(tournamentId), UpdateExpression: 'ADD generation :n', ExpressionAttributeValues: { ':n': 800 } });
+    await projector.rebuild({ tournamentId, snapshot: false });
+    const orgKey = [...store.objects.keys()].find((k) => /^public\/o\/[^/]+\.json$/.test(k)) as string;
+    expect(store.objects.get(orgKey)?.scope).toBe(`ORG#${orgId}`);
+    expect(store.objects.get(`public/tid/${tournamentId}.json`)?.scope).toBe(`T#${tournamentId}`);
+    // A branding edit, then a rebuild of the other (low-counter) tournament: the org page follows.
+    await table.update({ Key: keys.org(orgId), UpdateExpression: 'SET #n = :n', ExpressionAttributeNames: { '#n': 'name' }, ExpressionAttributeValues: { ':n': 'Renamed Club' } });
+    const other = await projector.rebuild({ tournamentId: draftId, snapshot: false });
+    expect(other.written).toContain(orgKey);
+    expect(store.json<{ name: string }>(orgKey)?.name).toBe('Renamed Club');
+  });
+
+  it('a different scope, or none, is not stale: a reused slug or a pre-scope object is overwritten', async () => {
+    const store = new MemoryPublicStore();
+    const projector = new Projector({ table: h.runtime.deps.table, store, clock: fixed });
+    await projector.rebuild({ tournamentId, snapshot: false });
+    const [reused, legacy] = [...store.objects.keys()].filter((k) => k.startsWith('public/t/'));
+    // reused: written by an old tournament that had this slug; legacy: written before objects carried a scope.
+    store.objects.set(reused, { ...(store.objects.get(reused) as PublicObject), body: '{}', hash: 'old', scope: 'T#old-tournament', generation: 1e9 });
+    store.objects.set(legacy, { ...(store.objects.get(legacy) as PublicObject), body: '{}', hash: 'old', scope: undefined as unknown as string, generation: 1e9 });
+    const result = await projector.rebuild({ tournamentId, snapshot: false });
+    expect(result.written).toEqual(expect.arrayContaining([reused, legacy]));
+    expect(result.stale).toBe(0);
+    expect(store.objects.get(reused)?.scope).toBe(`T#${tournamentId}`);
+  });
+
+  it('a writer superseded during its writes runs once more and converges to the current content', async () => {
+    const inner = new MemoryPublicStore();
+    const projector0 = new Projector({ table: h.runtime.deps.table, store: inner, clock: fixed });
+    await projector0.rebuild({ tournamentId, snapshot: false });
+    const key = `public/tid/${tournamentId}.json`;
+    const current = inner.objects.get(key) as PublicObject;
+    // An older state sits in the store (as if a slow, older rebuild had written it after a newer one skipped it).
+    inner.objects.set(key, { ...current, body: '{"slug":"older"}', hash: 'older', generation: current.generation });
+    let bumped = false;
+    const store: PublicObjectStore = {
+      put: async (object) => {
+        // A newer rebuild starts while this one writes.
+        if (!bumped) {
+          bumped = true;
+          await h.runtime.deps.table.update({ Key: keys.projectionGeneration(tournamentId), UpdateExpression: 'ADD generation :one', ExpressionAttributeValues: { ':one': 1 } });
+        }
+        return inner.put(object);
+      },
+    };
+    const before = await counter();
+    const result = await new Projector({ table: h.runtime.deps.table, store, clock: fixed }).rebuild({ tournamentId, snapshot: false });
+    expect(result.passes).toBe(2);
+    expect(await counter()).toBe(before + 3);
+    // Pass 1 wrote the current content; pass 2 found it identical and left it (no PUT).
+    expect(inner.objects.get(key)).toMatchObject({ body: current.body, generation: before + 1 });
+  });
+
+  it('stops after three passes when it keeps being superseded, with one log line', async () => {
+    const inner = new MemoryPublicStore();
+    const lines: { message: string; attributes?: Record<string, unknown> }[] = [];
+    const store: PublicObjectStore = {
+      put: async (object) => {
+        await h.runtime.deps.table.update({ Key: keys.projectionGeneration(tournamentId), UpdateExpression: 'ADD generation :one', ExpressionAttributeValues: { ':one': 1 } });
+        return inner.put({ ...object, hash: `${object.hash}-${Math.random()}` });
+      },
+    };
+    const result = await new Projector({ table: h.runtime.deps.table, store, clock: fixed, logger: silentLogger(lines) }).rebuild({ tournamentId, snapshot: false });
+    expect(result.passes).toBe(3);
+    expect(lines.filter((l) => l.message === 'projector rebuild pass cap reached')).toHaveLength(1);
+  });
+
+  it('runs the per-file writes with bounded concurrency', async () => {
+    const inner = new MemoryPublicStore();
+    let inFlight = 0;
+    let peak = 0;
+    const store: PublicObjectStore = {
+      put: async (object) => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        inFlight -= 1;
+        return inner.put(object);
+      },
+    };
+    const result = await new Projector({ table: h.runtime.deps.table, store, clock: fixed }).rebuild({ tournamentId, snapshot: false });
+    expect(result.written.length).toBeGreaterThan(8);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+  });
+
+  it('S3: skips an object of a newer generation, writes conditionally, and re-reads after a concurrent write', async () => {
+    const sent: { name: string; input: Record<string, unknown> }[] = [];
+    const heads: (Record<string, unknown> | number)[] = [];
+    const puts: number[] = [];
+    const client = {
+      send: async (command: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown> => {
+        sent.push({ name: command.constructor.name, input: command.input });
+        const reply = command.constructor.name === 'HeadObjectCommand' ? heads.shift() : puts.shift();
+        if (typeof reply === 'number') throw Object.assign(new Error(`status ${reply}`), { $metadata: { httpStatusCode: reply } });
+        return reply ?? {};
+      },
+    };
+    const store = new S3PublicStore('bucket', client as unknown as ConstructorParameters<typeof S3PublicStore>[1]);
+    const object = { key: 'public/tid/x.json', body: '{}', cacheControl: 'no-cache', contentType: 'application/json', generation: 100, hash: 'h1', scope: 'T#x' };
+
+    heads.push({ ETag: '"e1"', Metadata: { generation: '200', hash: 'h0', scope: 'T#x' } });
+    expect(await store.put(object)).toBe('stale');
+    expect(sent.map((s) => s.name)).toEqual(['HeadObjectCommand']);
+
+    // A newer generation of another scope (or of none) does not order against this one: write it.
+    for (const scope of ['ORG#o', undefined]) {
+      sent.length = 0;
+      heads.push({ ETag: '"e1"', Metadata: { generation: '200', hash: 'h0', ...(scope ? { scope } : {}) } });
+      expect(await store.put(object)).toBe('written');
+      expect(sent[1].input).toMatchObject({ IfMatch: '"e1"', Metadata: { generation: '100', hash: 'h1', scope: 'T#x' } });
+    }
+
+    // Same content already stored: one HEAD, no PUT.
+    sent.length = 0;
+    heads.push({ ETag: '"e1"', Metadata: { generation: '50', hash: 'h1' } });
+    expect(await store.put(object)).toBe('unchanged');
+    expect(sent.map((s) => s.name)).toEqual(['HeadObjectCommand']);
+
+    sent.length = 0;
+    heads.push(404);
+    expect(await store.put(object)).toBe('written');
+    expect(sent[1].input).toMatchObject({ IfNoneMatch: '*', Metadata: { generation: '100', hash: 'h1', scope: 'T#x' } });
+
+    // Someone wrote between the read and the write (412): read again; now it is newer, so leave it.
+    sent.length = 0;
+    heads.push({ ETag: '"e1"', Metadata: { generation: '50', scope: 'T#x' } }, { ETag: '"e2"', Metadata: { generation: '150', scope: 'T#x' } });
+    puts.push(412);
+    expect(await store.put(object)).toBe('stale');
+    expect(sent.map((s) => s.name)).toEqual(['HeadObjectCommand', 'PutObjectCommand', 'HeadObjectCommand']);
+    expect(sent[1].input).toMatchObject({ IfMatch: '"e1"' });
+
+    // Only a 404 means absent. A 403 (missing s3:ListBucket or GetObject) is a real permission error: no blind write.
+    sent.length = 0;
+    heads.push(403);
+    await expect(store.put(object)).rejects.toMatchObject({ $metadata: { httpStatusCode: 403 } });
+    expect(sent.map((s) => s.name)).toEqual(['HeadObjectCommand']);
+  });
+
+  it('reads its source with consistent reads', async () => {
+    const reads: (boolean | undefined)[] = [];
+    const table = h.runtime.deps.table;
+    const spy = new Proxy(table, {
+      get(target, prop, receiver) {
+        // GSI queries (the org's tournament list) cannot be consistent; every base-table read must be.
+        if (prop === 'queryAll') {
+          return (input: Parameters<typeof target.queryAll>[0]) => {
+            if (!input.IndexName) reads.push(input.ConsistentRead);
+            return target.queryAll(input);
+          };
+        }
+        if (prop === 'get') {
+          return (key: Parameters<typeof target.get>[0], options?: { consistent?: boolean }) => {
+            reads.push(options?.consistent);
+            return target.get(key, options);
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    await loadTournamentSource(spy, tournamentId);
+    expect(reads.length).toBeGreaterThan(5);
+    expect(reads.every((r) => r === true)).toBe(true);
+  });
+
+  it('publishing a schedule rebuilds the public schedule', async () => {
+    const t = (await h.tournament(owner, String((await h.runtime.deps.repos.tournaments.get(tournamentId))?.orgId), { settings: { minRestTimeMinutes: 0 } })).id;
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
+    const ws = await workspace(h, owner, t, 2, { category: { format: 'round_robin' } });
+    await generate(h, owner, ws);
+    const court = await createCourt(h, owner, t, 1);
+    const generated = expectStatus(
+      await h.call<{ scheduleVersion: number }>('POST', `/v1/tournaments/${t}/schedule`, { token: owner.token, body: { categoryIds: [ws.categoryId], courtIds: [court], startTime: '2026-12-05T09:00:00Z' }, headers: cmd() }),
+      200,
+    ).body;
+    const store = new MemoryPublicStore();
+    const projector = new Projector({ table: h.runtime.deps.table, store });
+    const before = (await h.scanTable()).filter((i) => i.type === 'MatchState' && i.tournamentId === t);
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/schedule/publish`, { token: owner.token, body: { scheduleVersion: generated.scheduleVersion }, headers: cmd() }), 200);
+    const after = (await h.scanTable()).filter((i) => i.type === 'MatchState' && i.tournamentId === t);
+    // The publish is a MatchState change of the tournament: the stream maps it to one rebuild of that tournament.
+    const changes = after.map((item) => ({ keys: { PK: item.PK, SK: item.SK }, newImage: item, oldImage: before.find((b) => b.SK === item.SK) }));
+    const results = await projector.handleBatch(changes);
+    expect(results.map((r) => r.tournamentId)).toEqual([t]);
+    const schedule = [...store.objects.keys()].filter((k) => k.includes(t) || /schedule/.test(k));
+    expect(schedule.length).toBeGreaterThan(0);
+    expect(JSON.stringify([...store.objects.values()].map((o) => o.body))).toContain('2026-12-05T09:00:00.000Z');
+  });
+});
+
 describe('stream failure isolation (CP-128)', () => {
   it('a tournament whose rebuild throws does not hold back the others; its changes are reported', async () => {
     // Every write of the live tournament fails (an S3 outage for its keys); the draft tournament still completes.
     const live = await h.runtime.deps.repos.tournaments.get(tournamentId);
     const store = new MemoryPublicStore();
     const failing = {
-      put: async (o: Parameters<MemoryPublicStore['put']>[0]): Promise<void> =>
+      put: async (o: Parameters<MemoryPublicStore['put']>[0]): ReturnType<MemoryPublicStore['put']> =>
         o.key.includes(tournamentId) || o.key.includes(`/t/${String(live?.slug)}/`) ? Promise.reject(new Error('S3 down')) : store.put(o),
     };
     const projector = new Projector({ table: h.runtime.deps.table, store: failing });

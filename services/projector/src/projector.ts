@@ -3,11 +3,11 @@
 // arrive), and a change that arrives during a rebuild schedules exactly one more. Each rebuild reads the current
 // state, builds every file with the allow-list serializers, validates them and writes only valid, changed files.
 import { createHash } from 'node:crypto';
-import { TournamentRepository, type AppLogger, type Table } from '@courtmastr/services-api';
+import { keys, TournamentRepository, type AppLogger, type Table, type TableKey } from '@courtmastr/services-api';
 import { buildReadModels, validateReadModels, type ValidationFailure } from './build';
 import { writeOrgEvents } from './org-events';
 import { loadTournamentSource } from './source';
-import type { PublicObjectStore } from './store';
+import type { PublicObject, PublicObjectStore } from './store';
 
 /** A table change, in the shape both the local change feed and DynamoDB Streams records map to. */
 export interface TableChange {
@@ -73,9 +73,34 @@ export const coalesceRequests = (changes: readonly TableChange[]): ProjectionReq
 export interface RebuildResult {
   readonly tournamentId: string;
   readonly written: string[];
+  /** Files left alone because the stored content was already identical. */
   readonly unchanged: number;
+  /** Files left alone because a newer rebuild had already written them. */
+  readonly stale: number;
   readonly failures: ValidationFailure[];
+  /** Build-and-write passes this rebuild took (more than one when a newer rebuild started during its writes). */
+  readonly passes: number;
 }
+
+/** Per-file writes in flight at once. */
+const WRITE_CONCURRENCY = 8;
+/** Passes before a rebuild stops chasing newer generations. */
+const MAX_PASSES = 3;
+
+/** Runs fn over items with at most `limit` in flight, keeping input order in the result. */
+const mapLimited = async <T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
+  const out: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      out[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+};
 
 export interface ProjectorOptions {
   readonly table: Table;
@@ -95,8 +120,6 @@ interface Pending {
 
 export class Projector {
   private readonly pending = new Map<string, Pending>();
-  /** Content hash of the last body written per key (skips rewriting identical files). */
-  private readonly lastWritten = new Map<string, string>();
   readonly results: RebuildResult[] = [];
 
   constructor(private readonly options: ProjectorOptions) {}
@@ -105,31 +128,83 @@ export class Projector {
     return this.options.clock?.now() ?? new Date();
   }
 
+  /** A projection generation counter (tournament or org): bumped (ADD 1) or read (consistent). */
+  private async nextGeneration(key: TableKey): Promise<number> {
+    const out = await this.options.table.update({
+      Key: key,
+      UpdateExpression: 'ADD #g :one SET #type = :type',
+      ExpressionAttributeNames: { '#g': 'generation', '#type': 'type' },
+      ExpressionAttributeValues: { ':one': 1, ':type': 'ProjectionGeneration' },
+      ReturnValues: 'UPDATED_NEW',
+    });
+    return Number(out?.generation);
+  }
+
+  private async currentGeneration(key: TableKey): Promise<number> {
+    return Number((await this.options.table.get(key, { consistent: true }))?.generation ?? 0);
+  }
+
   /** Rebuilds one tournament now. */
   async rebuild(request: ProjectionRequest): Promise<RebuildResult> {
-    const source = await loadTournamentSource(this.options.table, request.tournamentId);
-    if (!source) return { tournamentId: request.tournamentId, written: [], unchanged: 0, failures: [] };
+    const { tournamentId } = request;
+    const written = new Set<string>();
+    let pass: Omit<RebuildResult, 'tournamentId' | 'passes'>;
+    let passes = 0;
+    // Self-heal: a newer rebuild that started while this one was writing may have skipped, as unchanged, a file this
+    // one then changed (its older generation never overwrites, but the newer one already passed that file). If the
+    // counter moved past this pass and it wrote anything, run again with a fresh generation, at most MAX_PASSES times.
+    for (;;) {
+      passes += 1;
+      const { counters, ...result } = await this.writePass(request);
+      pass = result;
+      pass.written.forEach((k) => written.add(k));
+      if (pass.written.length === 0) break;
+      const moved = await Promise.all(counters.map(async (c) => (await this.currentGeneration(c.key)) > c.generation));
+      if (!moved.includes(true)) break;
+      if (passes >= MAX_PASSES) {
+        this.options.logger?.warn('projector rebuild pass cap reached', { tournamentId, passes, generations: counters.map((c) => c.generation) });
+        break;
+      }
+    }
+    const result = { tournamentId, ...pass, written: [...written], passes };
+    this.results.push(result);
+    return result;
+  }
+
+  /**
+   * One pass: takes the tournament's generation, then reads the state (taking the org's generation once the org is
+   * known, before its reads), builds, validates and writes the valid files. Tournament files carry scope T#<t>, org
+   * files (public/o/*) scope ORG#<o>; generations order only within a scope.
+   */
+  private async writePass(request: ProjectionRequest): Promise<Omit<RebuildResult, 'tournamentId' | 'passes'> & { counters: { key: TableKey; generation: number }[] }> {
+    const tournamentKey = keys.projectionGeneration(request.tournamentId);
+    const tournament = { key: tournamentKey, generation: await this.nextGeneration(tournamentKey), scope: `T#${request.tournamentId}` };
+    const org: { current?: { key: TableKey; generation: number; scope: string } } = {};
+    const source = await loadTournamentSource(this.options.table, request.tournamentId, {
+      beforeOrgReads: async (orgId) => {
+        const key = keys.orgProjectionGeneration(orgId);
+        org.current = { key, generation: await this.nextGeneration(key), scope: `ORG#${orgId}` };
+      },
+    });
+    const counters = [tournament, ...(org.current ? [org.current] : [])];
+    if (!source) return { written: [], unchanged: 0, stale: 0, failures: [], counters };
     const files = buildReadModels(source, { now: this.now() });
     const failures = validateReadModels(files);
     const invalid = new Set(failures.map((f) => f.key));
     for (const failure of failures) this.options.logger?.error('read model failed validation; not written', { key: failure.key, operationId: failure.operationId, errors: failure.errors });
-    const written: string[] = [];
-    let unchanged = 0;
-    for (const f of files) {
-      if (invalid.has(f.key)) continue;
-      const body = JSON.stringify(f.body);
-      const hash = createHash('sha256').update(f.cacheControl).update(body).digest('base64url');
-      if (this.lastWritten.get(f.key) === hash) {
-        unchanged += 1;
-        continue;
-      }
-      await this.options.store.put({ key: f.key, body, cacheControl: f.cacheControl, contentType: 'application/json' });
-      this.lastWritten.set(f.key, hash);
-      written.push(f.key);
-    }
-    const result = { tournamentId: request.tournamentId, written, unchanged, failures };
-    this.results.push(result);
-    return result;
+    const objects: PublicObject[] = files
+      .filter((f) => !invalid.has(f.key))
+      .map((f) => {
+        const body = JSON.stringify(f.body);
+        const hash = createHash('sha256').update(f.cacheControl).update('\n').update(body).digest('base64url');
+        const { generation, scope } = f.orgLevel && org.current ? org.current : tournament;
+        return { key: f.key, body, cacheControl: f.cacheControl, contentType: 'application/json', generation, hash, scope };
+      });
+    const outcomes = await mapLimited(objects, WRITE_CONCURRENCY, (o) => this.options.store.put(o));
+    const keysWith = (outcome: string): string[] => objects.filter((_, i) => outcomes[i] === outcome).map((o) => o.key);
+    const staleKeys = keysWith('stale');
+    if (staleKeys.length > 0) this.options.logger?.info('projector skipped stale writes', { tournamentId: request.tournamentId, generations: counters.map((c) => c.generation), stale: staleKeys.length, keys: staleKeys });
+    return { written: keysWith('written'), unchanged: keysWith('unchanged').length, stale: staleKeys.length, failures, counters };
   }
 
   /**
