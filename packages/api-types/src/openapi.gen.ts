@@ -4860,11 +4860,8 @@ export interface components {
         StartMatchRequest: {
             /** @description Assign this court first if the match has none. */
             courtId?: components["schemas"]["Id"];
-            /**
-             * @description Override REST_TIME and NOT_CHECKED_IN (never PLAYER_BUSY or COURT_BUSY). Organizer only; needs `overrideReason`, which is written to the audit entry.
-             * @default false
-             */
-            force: boolean;
+            /** @description Override REST_TIME and NOT_CHECKED_IN (never PLAYER_BUSY or COURT_BUSY). Organizer only; needs `overrideReason`, which is written to the audit entry. */
+            force?: boolean;
             /** @description Why the organizer overrides; required with `force`. */
             overrideReason?: string;
         };

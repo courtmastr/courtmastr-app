@@ -15426,7 +15426,6 @@ components:
           description: Assign this court first if the match has none.
         force:
           type: boolean
-          default: false
           description: Override REST_TIME and NOT_CHECKED_IN (never PLAYER_BUSY or COURT_BUSY). Organizer only; needs `overrideReason`, which
             is written to the audit entry.
         overrideReason:

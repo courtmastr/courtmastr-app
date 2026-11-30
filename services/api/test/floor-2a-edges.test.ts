@@ -95,7 +95,8 @@ describe('rest and starting (M1, R1, S10)', () => {
   it('starting without a court claims the players and runs the person blockers', async () => {
     const t = await newTournament();
     const [a, b] = await sharedPair(t);
-    expect(expectStatus(await start(t, a.id), 200).body).toMatchObject({ status: 'in_progress', courtId: null });
+    // An empty body is what installed mobile apps send: `force` must stay optional.
+    expect(expectStatus(await start(t, a.id, {}), 200).body).toMatchObject({ status: 'in_progress', courtId: null });
     expect((await claimsOf(a.id)).length).toBe(2);
     const busy = await start(t, b.id);
     expect(busy.status).toBe(409);
