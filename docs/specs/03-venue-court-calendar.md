@@ -1,0 +1,195 @@
+# Spec 03: Slice 3, venue and court calendar
+
+Planner spec for the builder. Base: `master` with slice 2 (PR 326 and spec 02) merged.
+Read first: `docs/architecture/aws/COMPETITION_CORE.md` ("Item shapes", "Slice 3"), and the proposal file sections "How the court calendar works" and Rehearsal A step 2, Rehearsal B step 1.
+Facts were read on PR 326's branch on 2026-11-30. Section 11 lists what to re-check.
+
+## 1. Goal
+
+Courts belong to a venue. Every planned slot of a venue-day lives in one ledger item with one version. Generate, regenerate, place, move, lock and publish are one conditional write each, checked by the rules merged in slice 1 (`packages/domain/src/planning`). Two people editing at once never break a rule, and the loser sees a re-check message.
+
+Done when: Rehearsal A step 2 and Rehearsal B step 1 pass on staging, then the calendar checkpoint (section 9) passes. Slice 5 does not start before that.
+
+## 2. What exists
+
+| Piece | Where | State |
+| --- | --- | --- |
+| Ledger rules: `applyLedgerChanges`, `replanCategories`, `moveSlot`, `lockSlots`, `publishCategory`, `bookCourtWindow`, `plannerObstacles`, `slotsFromPlan`, `encodeLedgerSlot`, `estimateLedgerBytes` | `packages/domain/src/planning/ledger.ts` | Built and tested. No handler calls them |
+| Planner, placement validator, recommendations | `planning/planner.ts`, `placement.ts`, `recommendations.ts` | Built (ported from the platform) |
+| Today's plan | `services/api/src/matches/scheduling.ts`, `schedule.ts`; plan fields on each `MatchState` (`plannedStartAt`, `plannedCourtId`, `lockedTime`, `scheduleStatus`) | Per-match writes in chunks of 95, not atomic |
+| Courts | `TOURN#t / COURT#c`, created per tournament | No venue record anywhere in the API |
+| One-time transition marker | `keys.transition(t, name)` (used by `2a`) | Reuse for `3a` |
+| Schedule write routes | `generateSchedule`, `updateMatchSchedule`, `publishSchedule`, `unscheduleMatch`, `clearSchedule` | All list `partner:manage`. They must keep working |
+
+## 3. Design decisions (made here, do not reopen)
+
+1. **Venue.** A venue belongs to an organization and owns courts. A tournament names one `venueId`. Court ids do not change.
+2. **Existing data.** On first load after deploy, transition `3a` gives each tournament its own venue named from `tournament.location`, else "{tournament name} venue", with the tournament's timezone, and moves its court items. New tournaments pick an org venue or create one.
+3. **Court items move** to `PK=VENUE#v SK=COURT#c` with every attribute kept (`currentMatch`, `onDeck`, `ver`). Live court state must be shared before the league plays on a shared court.
+4. **Ledger.** One item `PK=VENUE#v SK=LEDGER#<day>`. `day` is the venue-local date. Times are minutes from that day's start. It is the only authority for planned court, time, lock, publish and windows.
+5. **Plan fields on `MatchState` stay as a derived copy** for the queue, public pages, push and mobile. No rule reads them. Each copy carries `planVer` (the ledger version that wrote it).
+6. **Routes hang under the tournament**, so authz keeps `resource: tournament:{tournamentId}`. Org-level venue routes hang under `/organizations/{orgId}`. No new authz resource kind.
+7. **Old schedule write routes become adapters** over the new commands. The old read routes are re-implemented over the ledger.
+8. **A later match whose players are filled by a result** does not rewrite the ledger. Reads compute a plan conflict for it.
+9. **Limits accepted:** rest across midnight and one person at two venues are not checked at planning. The live claim stops the second court.
+
+## 4. Data model
+
+| Item | Key | Attributes |
+| --- | --- | --- |
+| Venue | `VENUE#v / META` | `id, orgId, name, timezone, address?, ver, createdAt, updatedAt` |
+| Org venue listing | `ORG#o / VENUE#v` | `venueId, name` (org-less legacy tournaments: `TOURN#t / VENUE#v`) |
+| Venue use | `VENUE#v / USE#t` | `tournamentId, holderName, status`. Written when a tournament sets its venue. Routes court and ledger stream events to tournament channels and read models |
+| Court | `VENUE#v / COURT#c` | As today, plus `venueId` |
+| Ledger | `VENUE#v / LEDGER#<day>` | `ver`, `windowsVer`, `slots` map matchId to `encodeLedgerSlot` string, `windows` list of `{id, courtId, holder: {kind: tournament\|league\|external, id?, name}, start, end}`, `updatedAt` |
+| Match plan copy | on `MatchState` | Existing plan fields plus `planVer`, `planDay` |
+
+Add the keys to `services/api/src/data/keys.ts` with id validation. Update `docs/architecture/aws/DYNAMODB_DESIGN.md` and `COMPETITION_CORE.md` in the same PR that adds each item.
+
+**Write rules**
+
+- Every ledger command: read the ledger consistently, run the domain function, then one `Update` with `ver = :read` (or `attribute_not_exists(PK)` for the first write), in one transaction with the audit and idempotency items. A failed condition answers `409 STALE_WRITE`.
+- After the commit, write plan copies for the changed matches in chunks of 95: `SET plannedStartAt, plannedEndAt, plannedCourtId, lockedTime, scheduleStatus, planVer = :v, planDay ADD ver :one` with `attribute_not_exists(planVer) OR planVer < :v`. No condition on `ver`. A removed slot clears the fields the same way.
+- `reconcilePlanCopies(venueId, day)`: for each slot whose match copy has `planVer` below the slot's last change, rewrite the copy. Run it at the start of every ledger command and inside `checkMatchConsistency`. Keep per-slot `changedAt` version in the encoded slot only if needed; otherwise compare values.
+- Published copy for the public page keeps using `publishedSlot(ms)` in `services/projector/src/serializers.ts`: it changes only on publish. Unpublish clears the `P` flag and leaves the published copy until the next publish. This fixes the slice 0 defect "re-planning blanks public times".
+
+## 5. Contract (OpenAPI first)
+
+All mutations take `Idempotency-Key`. Ledger commands take `If-Match: "<ledger version>"` (missing 428, mismatch 412) and return the new version as `ETag`. Errors are problems with `code` and `conflicts[]` as in `COMPETITION_CORE.md` "Shared rules". `override: {reason}` lifts `PLAYER_REST` only, for organizers.
+
+**Org venue routes** (`resource: org:{orgId}`; writes `platform:admin, org:admin, org:organizer`; reads add the org member read term used by `listOrgTournaments`)
+
+| Operation | Route |
+| --- | --- |
+| `listVenues`, `createVenue` | `GET`, `POST /organizations/{orgId}/venues` |
+| `getVenue`, `updateVenue` | `GET`, `PATCH /organizations/{orgId}/venues/{venueId}` |
+| `createVenueCourt`, `updateVenueCourt`, `deleteVenueCourt` | `POST .../venues/{venueId}/courts`, `PATCH`, `DELETE .../courts/{courtId}` |
+| `getVenueDay` | `GET .../venues/{venueId}/days/{day}`: windows of every holder, slots as busy blocks without people |
+| `bookVenueWindow`, `releaseVenueWindow` | `POST .../days/{day}/windows` with `{courtId, holder, start, end}`, `DELETE .../windows/{windowId}`. Holder kind `league` or `external` only |
+
+**Tournament routes** (`resource: tournament:{tournamentId}`; writes `platform:admin, org:admin, tournament:organizer`; reads add `tournament:scorekeeper, tournament:checkin`)
+
+| Operation | Route | Body and result |
+| --- | --- | --- |
+| `setTournamentVenue` | `PUT /tournaments/{t}/venue` | `{venueId}`. Refused with `VENUE_IN_USE` once the tournament has a window, a slot or a court in use |
+| `getTournamentVenueDay` | `GET /tournaments/{t}/venue-days/{day}` | `{venueId, day, version, windows[], slots[], busy[], unscheduled[], planConflicts[]}`. `slots` are this tournament's, with people names. `busy` are other holders' blocks: court, time, holder name only |
+| `bookCourtWindow`, `releaseCourtWindow` | `POST`, `DELETE /tournaments/{t}/venue-days/{day}/windows[/{windowId}]` | `{courtId, start, end}`. `409 COURT_WINDOW_CONFLICT {holder, courtId, until}`. Release is refused with `OUTSIDE_WINDOW` while own slots sit in it |
+| `previewVenueDaySchedule` | `POST .../venue-days/{day}/schedule/preview` | `{categoryIds (priority order), levelIds?, mode, startAt, endAt?, matchDurationMinutes?, minRestMinutes?, bufferMinutes?, courtIds?}` gives `{assignments, unscheduled, recommendations, basedOnVersion}`. Writes nothing |
+| `generateVenueDaySchedule` | `POST .../schedule/generate` | Same inputs. Gives `{version, slots, unscheduled}`. Locked, published, called and live slots never move |
+| `placeScheduleSlot` | `PUT .../schedule/slots/{matchId}` | `{courtId, start, end, override?}`. Places an unscheduled match or moves a slot. `409 {conflicts[]}` |
+| `removeScheduleSlot` | `DELETE .../schedule/slots/{matchId}` | Draft slots only |
+| `setScheduleLocks` | `POST .../schedule/locks` | `{matchIds, locked}` |
+| `publishCategorySchedule`, `unpublishCategorySchedule` | `POST .../schedule/publish`, `.../unpublish` | `{categoryId}` |
+
+`mode` is `sequential | parallel_locked | parallel_flexible` (`SchedulePlannerMode`). Times on the wire are ISO date-times; the handler converts to ledger minutes with the venue timezone.
+
+**Changed**
+
+- `Tournament`: add `venueId`. `Court`: add `venueId`.
+- Tournament court routes (`listCourts`, `createCourt`, `updateCourt`, `deleteCourt`, maintenance) keep their paths and authz and act on the venue's courts. The partner API uses them.
+- `generateSchedule`, `updateMatchSchedule`, `publishSchedule`, `unscheduleMatch`, `clearSchedule`: mark `deprecated: true`, keep request and response shapes, implement by calling the new commands with a fresh read (no `If-Match` from old clients; retry on `STALE_WRITE` up to 3 times). `getSchedule` and `listCourtBlocks` read the ledger.
+- `CourtBoard.waiting[]` and venue-day slots: add optional `planConflict {personId, personName, conflictingMatchId, courtId}`. It never blocks a call; the live claim does.
+- Realtime: new envelope type `scheduleUpdated {tournamentId, venueId, day, version}` on `tournament/{t}`, staff and volunteer only. Sent on every ledger change to each tournament in `VENUE#v / USE#*`.
+
+Domain additions, tests first: `unlockSlots` and `unpublishCategory` (flag removal, bump version), `placeSlot` (a new slot through `applyLedgerChanges`), `releaseCourtWindow`, `planConflictsOf(ledger, currentPersonIdsByMatch)`.
+
+## 6. Three pull requests
+
+### PR 3a: venue records and court move (no behaviour change)
+
+- Keys, `Venue` repo, org venue routes, `setTournamentVenue`.
+- Transition `3a`, run where `2a` runs (first load of a tournament's floor data): one transaction per tournament that puts the venue, listing and use items, puts each court under the venue, deletes the old court items, sets `tournament.venueId` and the marker. Each court move is conditional on the court's `ver`. Retry on conflict. Idempotent.
+- Switch every court reader and writer to the venue key: `repos.courts`, `services/api/src/matches/floor.ts`, `courts.ts`, the queue, `services/projector/src/source.ts` (`READ_PREFIXES` no longer finds courts under the tournament), `services/realtime/src/broadcaster.ts` (`tournamentOf(PK)` fails for `VENUE#`: route by the use items, cached 30 s), the partner court feeds, `services/migrate`.
+- The 2a test "no other file writes a court or a claim" must still pass.
+- Safety net: the existing integration, authz, projector and race suites pass unchanged except for key fixtures.
+
+### PR 3b: ledger and schedule commands (server)
+
+- `services/api/src/schedule/ledger-store.ts`: load, conditional save, encode and decode, `reconcilePlanCopies`.
+- `services/api/src/schedule/commands.ts`: one function per route in section 5. Each builds `LedgerContext` from tournament settings (rest, break) and `liveMatchIds` (matches called, on court or in progress).
+- Generate: reuse candidate loading and `computeFeeders` from `matches/scheduling.ts`; people come from `personIds`, not registrations; call `planSchedulePreview` with `plannerObstacles`, then `replanCategories`. A knockout match with unknown players is planned after its feeders plus rest (move the feeder-ordering rule here; slice 1 left Rehearsal A's final unscheduled for this reason).
+- Floor: `Floor` loads the venue-day ledger windows and adds the `window` condition (`windowsVer = :read`) the domain already returns. Assigning outside the tournament's window answers `OUTSIDE_WINDOW`. A court with no window stays unmanaged.
+- Adapters for the five deprecated routes. Delete the bodies of `matches/scheduling.ts` and the write half of `schedule.ts`, and the rest and court rules of `packages/domain/src/scheduling/timeScheduler.ts` once nothing imports them.
+- Broadcaster: `Ledger` item type to `scheduleUpdated`. Terraform stream filter updated. Never sent to public tickets.
+- Audit: one entry per command with the ledger version before and after, and the override reason.
+
+### PR 3c: schedule screens
+
+Load `ui-ux-pro-max` and `coding-patterns` first.
+
+- Route `/tournaments/:tournamentId/schedule` (exists at `src/router/index.ts:262`) becomes the planner page. Match Control's schedule mode becomes a link to it; delete that mode's code from `MatchControlView.vue`.
+- `src/stores/schedule.ts`: state `venueDay`, `version`; actions for every route in section 5; each sends `If-Match`.
+- **Re-check flow.** On 412 or `STALE_WRITE`: reload the venue-day, resend the same intent once with the new version and a new idempotency key, then show a banner: "Someone else changed the schedule. Your change was re-checked and applied." or "...and refused: {conflict text}". Never silent.
+- Subscribe to `scheduleUpdated`; reload when `version` is higher than held. Show "Updated by another organizer" for 5 s.
+- **Planner panel** (from the platform's planner page): categories in priority order (drag to reorder), court mode (three modes), start time, match length, rest field, courts, optional end. **Preview** shows ghost slots on the grid, the unscheduled list with reasons, and recommendations. **Apply** runs generate. Preview stays enabled after publishing.
+- **Grid**: keep `ScheduleGridView.vue`, its legend and `scheduleExport.ts`. Add: a visible lock icon and toggle per slot; published and draft styling; other holders' windows hatched with the holder name; area outside own windows greyed; plan-conflict marker.
+- **Move**: keep `ScheduleMatchDialog.vue` and `MoveAnywayDialog.vue`. A refusal names the rule, the people or court, and the conflicting slot. "Move anyway" appears only for rest, only for organizers, and requires a reason.
+- **Windows editor**: per court, add or remove the tournament's time ranges for the day; a conflict names who holds the court and until when.
+- **Publish bar**: per category, Publish and Unpublish, with a count of draft changes since last publish.
+- **Venue setup**: the tournament create flow and `CourtsView.vue` pick an org venue or create one; courts are listed from the venue.
+- Delete `AutoScheduleDialog.vue`, `src/scheduling/useScheduleOrchestrator.ts` and `scheduleCapacityGuard.ts` once the planner replaces them.
+
+## 7. Tests
+
+Tests first. Run only touched suites while iterating; full `npm run pre-pr` before each PR.
+
+**Domain:** new functions; property test that every plan `planSchedulePreview` returns is accepted by `replanCategories`, including the knockout-final-after-feeders case.
+
+**Integration (in-process fake and DynamoDB Local)**
+- Transition `3a`: courts keep ids and live state; second run is a no-op; a floor write racing the move loses cleanly and retries.
+- Each command: happy path, every conflict code, `If-Match` 412 and 428, idempotent replay returns the stored response and the version does not move.
+- Rehearsal A step 2, actions 1 to 6, as one API test. Rehearsal B step 1 as one API test with an `external` or `league` holder.
+- Regenerate while a match is on court: its slot and people are fixed.
+- Plan copies: after generate, every changed match carries the ledger's `planVer`; a crash between commit and copies is repaired by the next command.
+- Public schedule sampled every 200 ms during a regenerate shows all published slots in every sample and never a draft slot.
+- Deprecated adapters: the existing partner and schedule tests pass against the ledger.
+- `scheduleUpdated` reaches staff only.
+
+**Race suite (CI, required for this slice):** 4 clients on one venue-day, random place, move, regenerate, lock, publish, 200 runs in CI. Invariants after every run: no court overlap, no person overlap, no rest breach without an override, no locked slot moved, no published time changed, no lost update, version rose by exactly one per accepted command.
+
+**Authz matrix:** regenerated; a floor-staff token cannot override rest; an organizer of tournament A cannot write tournament B's slots on a shared venue.
+
+**e2e:** two organizer contexts move two matches into one free slot: one saves, the other sees the re-check banner with the refusal. Preview then apply. Lock survives regenerate. Tablet screenshot of the planner.
+
+## 8. Staging gate (slice exit)
+
+1. Seed the Rehearsal A setup: venue with C1 and C2, tournament windows C1 09:00 to 12:00 and C2 09:00 to 13:00, an external window on C1 12:00 to 13:00.
+2. Walk Rehearsal A step 2 on the planner page with two organizer sessions and a public display.
+3. Walk Rehearsal B step 1 through the org venue routes (a league screen arrives in slice 5).
+4. Confirm slice 0's queued defect is gone: re-planning published matches does not blank public times.
+5. Screenshots of the planner, a refusal, the re-check banner and the windows editor go in the PR.
+
+## 9. Calendar checkpoint (after 3c, before any league work)
+
+Harness `scripts/testing/calendar-checkpoint.mjs`, against staging, real handlers. Credentials from environment only.
+
+| Check | How | Pass when |
+| --- | --- | --- |
+| Simultaneous edits keep every rule | 4 clients, one venue-day, 1,000 randomized runs of moves, regeneration, lock and publish | Every invariant of the race suite holds |
+| Staff see no noticeable delay | Time from request sent to confirmed, including one re-check, at one action every 2 to 5 s per client, with two clients editing | p95 under 1 s; a re-check message whenever an edit lost a race |
+| Record stays small | `estimateLedgerBytes` and the stored item size at rehearsal size and at 300 matches | Under 100 KB |
+| Collisions stay rare | Share of writes that needed a retry at desk pace | Under 5 percent |
+
+Write the JSON results to the PR and the thread. If any check fails, stop and report numbers and options. Do not start slice 5.
+
+## 10. Risks
+
+- **Court move touches every court reader.** PR 3a changes no behaviour so the existing suites catch it. Do not mix it with ledger work.
+- **Event routing by venue.** A court or ledger change now fans out to every tournament using the venue. Cache the use items; test a venue shared by two tournaments.
+- **Ledger write cost.** Each write costs the item size in write units, about 90 for a 300-match day. Fine at desk pace; the checkpoint measures it.
+- **Plan copies can lag the ledger for a moment.** No rule reads them; reconcile runs on every command.
+- **Partner API.** Deprecated routes keep their shapes. Run the partner suite in 3b.
+- **Venue authz.** Tournament organizers still manage courts through tournament routes. Tightening maintenance to venue staff is a follow-up, not this slice.
+- **Review:** verifier pass per PR; security pass for 3a (authz, data move) and 3b (new routes, stream filter).
+
+## 11. Re-check on master before coding
+
+- `Floor` load path and where the `window` condition is dropped today.
+- Whether `personIds` is on every `MatchState` after 2a (generate depends on it).
+- The exact org read term on `listOrgTournaments`.
+- That nothing else writes plan fields (grep `plannedStartAt` under `services/`).
+- Court external-ref claims (`court#<t>#<system>#<externalId>`) still resolve after the move.
+
+## 12. Out of scope
+
+League season, session and fixtures (slice 5). Result corrections (slice 4). Venue staff roles. Multi-venue tournaments. Rest across midnight.
