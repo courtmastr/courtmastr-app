@@ -51,7 +51,7 @@ const assign = async (matchId: string, courtId: string, options: { t?: string; f
   const current = await getMatch(h, owner, t, matchId);
   return h.call<{ match: MatchView; overriddenBlockers?: { code: string }[] }>('PUT', `${base(t)}/matches/${matchId}/court-assignment`, {
     token: owner.token,
-    body: { courtId, ...(options.force !== undefined ? { force: options.force } : {}) },
+    body: { courtId, ...(options.force !== undefined ? { force: options.force } : {}), ...(options.force ? { overrideReason: 'Referee approved' } : {}) },
     headers: cmd(current.version),
   });
 };
@@ -319,9 +319,9 @@ describe('schedule', () => {
   });
 });
 
-describe('queue: ready, announce, delay, reorder, reset', () => {
-  it('marks a match ready on its planned court and announces it to the linked users', async () => {
-    const { ws, semi1 } = await semis();
+describe('queue: ready, call, delay, reorder, reset', () => {
+  it('marks a match ready on its planned court; calling the next match to it notifies the linked users', async () => {
+    const { ws, semi1, semi2 } = await semis();
     const court = await newCourt();
     const noPlan = await h.call<Problem>('POST', `${base()}/matches/${semi1.id}/ready`, { token: owner.token, headers: cmd(semi1.version) });
     expect(noPlan.body.code).toBe('NO_PLANNED_COURT');
@@ -331,16 +331,20 @@ describe('queue: ready, announce, delay, reorder, reset', () => {
     expect(ready.courtId).toBe(court);
     expect((await h.call<Problem>('POST', `${base()}/matches/${semi1.id}/ready`, { token: owner.token, headers: cmd(ready.version) })).body.code).toBe('ALREADY_READY');
 
-    // Link the first registration's player to a user account, then announce.
-    const registration = expectStatus(await h.call<{ playerId: string }>('GET', `${base()}/registrations/${semi1.participant1Id}`, { token: owner.token }), 200).body;
+    // Link a player of the next match to a user account, then call that match to the court (on deck): the call
+    // notifies the linked users (it replaced the announce endpoint, slice 2a).
+    const registration = expectStatus(await h.call<{ playerId: string }>('GET', `${base()}/registrations/${semi2.participant1Id}`, { token: owner.token }), 200).body;
     await h.runtime.deps.table.update({ Key: keys.player(tournamentId, registration.playerId), UpdateExpression: 'SET userId = :u', ExpressionAttributeValues: { ':u': player.id } });
-    const announced = expectStatus(await h.call<MatchView>('POST', `${base()}/matches/${semi1.id}/announce`, { token: scorekeeper.token, headers: cmd(ready.version) }), 200).body;
-    expect(typeof announced.calledAt).toBe('string');
-    expect(ws.registrationIds).toContain(semi1.participant1Id);
-
+    const called = expectStatus(
+      await h.call<{ match: MatchView & { calledCourtId?: string }; court: { onDeckMatchId?: string | null } }>('POST', `${base()}/courts/${court}/call`, { token: scorekeeper.token, body: { matchId: semi2.id }, headers: cmd(semi2.version) }),
+      200,
+    ).body;
+    expect(called.match.calledCourtId).toBe(court);
+    expect(called.court.onDeckMatchId).toBe(semi2.id);
+    expect(ws.registrationIds).toContain(semi2.participant1Id);
     const inbox = expectStatus(await h.call<{ items: { id: string; type: string; read: boolean; data: Record<string, unknown> }[] }>('GET', '/v1/me/notifications', { token: player.token }), 200).body;
     expect(inbox.items).toHaveLength(1);
-    expect(inbox.items[0]).toMatchObject({ type: 'match_ready', read: false, data: { tournamentId, matchId: semi1.id, courtId: court } });
+    expect(inbox.items[0]).toMatchObject({ type: 'match_ready', read: false, data: { tournamentId, matchId: semi2.id, courtId: court } });
     expect(expectStatus(await h.call<{ items: unknown[] }>('GET', '/v1/me/notifications', { token: owner.token }), 200).body.items).toHaveLength(0);
   });
 
@@ -397,13 +401,9 @@ describe('assignment blockers', () => {
     expectStatus(await assign(final.id, court, { t: rest }), 200);
   });
 
-  it('NOT_CHECKED_IN applies once check-in is in use that day', async () => {
-    const day = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
-    const { semi1, semi2 } = await semis(day);
-    const court = await newCourt(day);
-    // Nobody checked in yet: check-in is not in use, so no blocker.
-    expectStatus(await assign(semi1.id, court, { t: day }), 200);
-    expectStatus(await h.call('PUT', `${base(day)}/registrations/${semi1.participant1Id}/check-in`, { token: owner.token, body: {}, headers: { ...cmd(), 'if-match': '"0"' } }), 200);
+  it('NOT_CHECKED_IN applies when the tournament requires check-in (requireCheckIn, slice 2a R2)', async () => {
+    const day = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0, requireCheckIn: true } })).id;
+    const { semi2 } = await semis(day);
     const other = await newCourt(day);
     const blocked = await assign(semi2.id, other, { t: day });
     expect(blocked.status).toBe(409);
@@ -595,7 +595,8 @@ describe('Me notifications', () => {
     for (const m of [semi1, semi2]) {
       const reg = expectStatus(await h.call<{ playerId: string }>('GET', `${base(t)}/registrations/${m.participant1Id}`, { token: owner.token }), 200).body;
       await h.runtime.deps.table.update({ Key: keys.player(t, reg.playerId), UpdateExpression: 'SET userId = :u', ExpressionAttributeValues: { ':u': reader.id } });
-      expectStatus(await h.call('POST', `${base(t)}/matches/${m.id}/announce`, { token: owner.token, headers: cmd(m.version) }), 200);
+      const court = await newCourt(t);
+      expectStatus(await h.call('POST', `${base(t)}/courts/${court}/call`, { token: owner.token, body: { matchId: m.id }, headers: cmd(m.version) }), 200);
       h.clock.advance(1);
     }
     const list = async (query = ''): Promise<{ id: string; read: boolean }[]> =>

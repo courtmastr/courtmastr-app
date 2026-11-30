@@ -46,7 +46,7 @@ const commandOf = (event: ScoreEvent): ((ctx: RequestContext, target: MatchTarge
       return (ctx, target) => scorePoint(ctx, target, event.eventId, point);
     }
     case 'start':
-      return (ctx, target) => startMatch(ctx, target, {});
+      return (ctx, target) => startMatch(ctx, target, { force: false });
     case 'set_scores': {
       if (!event.scores || event.scores.length === 0) throw new InvalidEvent('A set_scores event needs `scores`.');
       const scores = event.scores;

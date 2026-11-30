@@ -5,7 +5,9 @@ import { tournamentAudit } from '../../workspace/common';
 import type { RegistrationRecord } from '../../data/repositories';
 import { body, json, nowIso, withIdempotency } from '../../handler-support';
 import { errors } from '../../http/problem';
-import { actorOf, loadCategory } from '../../matches/support';
+import { actorOf, loadCategory, loadTournament } from '../../matches/support';
+import { changePersonBib } from '../../workspace/bibs';
+import { personOfPlayer } from '../../workspace/persons';
 import { etag } from '../../middleware/conditional';
 import { registrationToApi } from '../../views/workspace';
 
@@ -31,7 +33,6 @@ export default defineHandler('createRegistration', async (ctx) => {
     ...(input.teamName ? { teamName: input.teamName } : {}),
     status,
     ...(input.seed !== undefined ? { seed: input.seed } : {}),
-    ...(input.bibNumber !== undefined ? { bibNumber: input.bibNumber } : {}),
     ...(input.paymentStatus ? { paymentStatus: input.paymentStatus } : {}),
     ...(input.paymentNote ? { paymentNote: input.paymentNote } : {}),
     registeredBy: actor,
@@ -40,7 +41,16 @@ export default defineHandler('createRegistration', async (ctx) => {
     ...(status === 'approved' ? { approvedAt: now, approvedBy: actor } : {}),
     ver: 1,
   };
-  const response = json(201, registrationToApi(record), { etag: etag(record.ver), location: `/v1/tournaments/${tournamentId}/registrations/${record.id}` });
+  // A bib belongs to the first player as a person (slice 2a): claimed on the person, not stored on the entry.
+  let bibs: Map<string, number> | undefined;
+  if (typeof input.bibNumber === 'number' && input.bibNumber > 0) {
+    const person = await personOfPlayer(ctx, tournamentId, input.playerId);
+    if (!person) throw errors.unprocessable('PLAYER_NOT_FOUND', `Player ${input.playerId} is not on this tournament's roster.`);
+    const { bib } = await changePersonBib(ctx, await loadTournament(ctx, tournamentId), person, input.bibNumber);
+    bibs = new Map([[input.playerId, bib]]);
+  }
+  const view = registrationToApi(record);
+  const response = json(201, bibs ? { ...view, bibNumber: bibs.get(input.playerId) ?? null, participantBibs: Object.fromEntries(bibs) } : view, { etag: etag(record.ver), location: `/v1/tournaments/${tournamentId}/registrations/${record.id}` });
   await ctx.deps.repos.registrations.create(record, (tx) => {
     tx.put(tournamentAudit(ctx, tournamentId, { action: 'registration_create', entityType: 'registration', entityId: record.id, description: `Registered ${record.id} (${status})` }));
     withIdempotency(ctx, response)(tx);

@@ -18,7 +18,7 @@ interface Problem {
   readonly code: string;
   readonly lastSeq?: number;
   readonly matchIds?: string[];
-  readonly blockers?: { code: string; soft: boolean }[];
+  readonly blockers?: { code: string; soft: boolean; personId?: string | null; personName?: string | null; courtId?: string | null; courtName?: string | null }[];
   readonly [extra: string]: unknown;
 }
 
@@ -26,12 +26,13 @@ let h: Harness;
 let owner: TestUser;
 let scorekeeper: TestUser;
 let tournamentId: string;
+let orgId: string;
 
 beforeAll(async () => {
   h = await startHarness();
   owner = await h.user('match-owner');
   scorekeeper = await h.user('match-scorekeeper');
-  const orgId = await h.org(owner);
+  orgId = await h.org(owner);
   // Short games keep the fixtures small: best of 3 to 5, win by 2, capped at 7.
   tournamentId = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0, gamesPerMatch: 3, pointsToWin: 5, mustWinBy: 2, maxPoints: 7 } })).id;
   expectStatus(await h.addMember(owner, tournamentId, scorekeeper, 'scorekeeper'), 201);
@@ -50,11 +51,11 @@ const point = (actor: TestUser, matchId: string, body: { seq: number; side: 'par
     headers: { 'idempotency-key': key },
   });
 
-const assign = async (actor: TestUser, matchId: string, courtId: string, force?: boolean) => {
+const assign = async (actor: TestUser, matchId: string, courtId: string, force?: boolean, overrideReason = force ? 'Referee approved' : undefined) => {
   const current = await getMatch(h, owner, tournamentId, matchId);
   return h.call<{ match: MatchView; court: { id: string; status: string; currentMatchId: string | null } }>('PUT', matchPath(matchId, '/court-assignment'), {
     token: actor.token,
-    body: { courtId, ...(force !== undefined ? { force } : {}) },
+    body: { courtId, ...(force !== undefined ? { force } : {}), ...(overrideReason !== undefined ? { overrideReason } : {}) },
     headers: cmd(current.version),
   });
 };
@@ -113,7 +114,7 @@ describe('court assignment', () => {
     expect((await getMatch(h, owner, tournamentId, semi2.id)).status).toBe('scheduled');
   });
 
-  it('PLAYER_BUSY is a soft blocker that only an organizer may force', async () => {
+  it('PLAYER_BUSY is never overridable: the admin "Assign Anyway" cannot double-book a person (staging bug)', async () => {
     const ws = await workspace(h, owner, tournamentId, 3, { category: { format: 'round_robin' } });
     const bracket = await generate(h, owner, ws);
     const [a, b] = bracket.matches;
@@ -122,12 +123,48 @@ describe('court assignment', () => {
     // Every pair of a 3-player round robin shares a player.
     const blocked = await assign(owner, b.id, c2);
     expect(blocked.status).toBe(409);
-    expect((blocked.body as unknown as Problem).code).toBe('PLAYER_BUSY');
-    const notAllowed = await assign(scorekeeper, b.id, c2, true);
+    const problem = blocked.body as unknown as Problem;
+    expect(problem.code).toBe('PLAYER_BUSY');
+    const busy = problem.blockers?.find((x) => x.code === 'PLAYER_BUSY');
+    expect(busy).toMatchObject({ soft: false, courtId: c1 });
+    expect(busy?.personId).toBeTruthy();
+    expect(busy?.personName).toBeTruthy();
+    expect(busy?.courtName).toBeTruthy();
+    // The staging "Assign Anyway (Admin)": force with a reason by the owner. Still refused, nothing written.
+    const forced = await assign(owner, b.id, c2, true);
+    expect(forced.status).toBe(409);
+    expect((forced.body as unknown as Problem).code).toBe('PLAYER_BUSY');
+    expect((await getMatch(h, owner, tournamentId, b.id)).courtId ?? null).toBeNull();
+    expect(expectStatus(await h.call<{ status: string }>('GET', `/v1/tournaments/${tournamentId}/courts/${c2}`, { token: owner.token }), 200).body.status).toBe('available');
+  });
+
+  it('an override needs a reason and organizer rights', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0, requireCheckIn: true } })).id;
+    expectStatus(await h.addMember(owner, t, scorekeeper, 'scorekeeper'), 201);
+    const ws = await workspace(h, owner, t, 4, { seeded: true });
+    const [semi1, semi2] = (await generate(h, owner, ws)).matches.filter((m) => m.round === 1);
+    const c = await createCourt(h, owner, t, 1);
+    // Check-in is required (semi2's first entry checked in), so semi1's absent people are a soft NOT_CHECKED_IN.
+    expectStatus(await h.call('PUT', `/v1/tournaments/${t}/registrations/${semi2.participant1Id}/check-in`, { token: owner.token, body: {}, headers: { ...cmd(), 'if-match': '"0"' } }), 200);
+    const at = async (actor: TestUser, force?: boolean, overrideReason?: string) =>
+      h.call('PUT', `/v1/tournaments/${t}/matches/${semi1.id}/court-assignment`, {
+        token: actor.token,
+        body: { courtId: c, ...(force !== undefined ? { force } : {}), ...(overrideReason !== undefined ? { overrideReason } : {}) },
+        headers: cmd((await getMatch(h, owner, t, semi1.id)).version),
+      });
+    const blocked = await at(owner);
+    expect(blocked.status).toBe(409);
+    expect((blocked.body as unknown as Problem).code).toBe('NOT_CHECKED_IN');
+    const noReason = await at(owner, true, '  ');
+    expect(noReason.status).toBe(422);
+    expect((noReason.body as unknown as Problem).code).toBe('OVERRIDE_REASON_REQUIRED');
+    const notAllowed = await at(scorekeeper, true, 'Referee approved');
     expect(notAllowed.status).toBe(403);
     expect((notAllowed.body as unknown as Problem).code).toBe('FORCE_NOT_ALLOWED');
-    const forced = expectStatus(await assign(owner, b.id, c2, true), 200).body as { overriddenBlockers?: { code: string }[] };
-    expect(forced.overriddenBlockers?.map((x) => x.code)).toContain('PLAYER_BUSY');
+    const forced = expectStatus(await at(owner, true, 'Referee approved'), 200).body as { overriddenBlockers?: { code: string }[] };
+    expect(forced.overriddenBlockers?.map((x) => x.code)).toContain('NOT_CHECKED_IN');
+    const audit = (await h.scanTable()).filter((i) => i.action === 'match.court_assigned' && i.entityId === semi1.id);
+    expect(audit.at(-1)?.metadata).toMatchObject({ overrideReason: 'Referee approved' });
   });
 
   it('starting a match on a court runs the assignment blockers: a player on another court is PLAYER_BUSY', async () => {

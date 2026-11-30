@@ -25,7 +25,9 @@ const notificationStore = useNotificationStore();
 const { getMatchDisplayName } = useMatchDisplay();
 
 const selectedCourtId = ref<string | null>(null);
+const overrideReason = ref('');
 const loading = ref(false);
+const canSubmit = computed(() => Boolean(selectedCourtId.value) && (!props.ignoreCheckInGate || overrideReason.value.trim().length > 0));
 
 const availableCourts = computed(() => 
   props.courts.filter(c => c.status === 'available' || c.id === props.initialCourtId)
@@ -35,11 +37,12 @@ const availableCourts = computed(() =>
 watch(() => props.modelValue, (isOpen) => {
   if (isOpen) {
     selectedCourtId.value = props.initialCourtId || null;
+    overrideReason.value = '';
   }
 });
 
 async function assignCourt() {
-  if (!props.match || !selectedCourtId.value) return;
+  if (!props.match || !selectedCourtId.value || !canSubmit.value) return;
 
   loading.value = true;
   try {
@@ -49,7 +52,7 @@ async function assignCourt() {
       selectedCourtId.value,
       props.match.categoryId,
       props.match.levelId,
-      { ignoreCheckInGate: props.ignoreCheckInGate === true }
+      props.ignoreCheckInGate ? { ignoreCheckInGate: true, overrideReason: overrideReason.value.trim() } : {}
     );
     notificationStore.showToast(
       'success',
@@ -104,8 +107,20 @@ async function assignCourt() {
       density="compact"
       class="mb-3"
     >
-      Admin override: assigning before both players are checked in.
+      Admin override: assigning before both players are checked in or rested. A player or court that is busy is never overridden.
     </v-alert>
+
+    <v-text-field
+      v-if="ignoreCheckInGate"
+      v-model="overrideReason"
+      label="Reason for the override"
+      variant="outlined"
+      density="compact"
+      maxlength="200"
+      hint="Recorded in the audit log"
+      persistent-hint
+      class="mb-3"
+    />
 
     <template #actions>
       <v-spacer />
@@ -120,7 +135,7 @@ async function assignCourt() {
         color="primary"
         variant="flat"
         :loading="loading"
-        :disabled="!selectedCourtId"
+        :disabled="!canSubmit"
         @click="assignCourt"
       >
         Assign Court

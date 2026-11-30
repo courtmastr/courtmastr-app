@@ -175,6 +175,10 @@ export const syncMatchStates = (session: BracketSession, input: { now: string; i
       ms = { ...open, status: 'scheduled', winnerId: null, scores: [firstGame()], updatedAt: now };
     }
     const changed = ms.participant1Id !== p1 || ms.participant2Id !== p2;
+    // New people on a placed or called match (a winner flip upstream): its court and claims are released through
+    // the floor so they never name the old people (M3). A started match is refused upstream (DOWNSTREAM_STARTED).
+    const releasesFloor = changed && existing !== undefined && ms.status !== 'in_progress' && Boolean(ms.courtId || ms.calledCourtId || ms.personIds?.length);
+    if (releasesFloor) releasedCourts.push(ms);
     if (changed) ms = { ...ms, participant1Id: p1, participant2Id: p2, updatedAt: now };
     if (isBye) {
       const present = p1 ?? p2;
@@ -183,7 +187,7 @@ export const syncMatchStates = (session: BracketSession, input: { now: string; i
         : { ...ms, status: 'cancelled', bye: true, winnerId: null, scores: [], completedAt: now, updatedAt: now };
     } else if (unneededReset && ms.status !== 'in_progress') {
       // An in-progress reset is never cancelled here: a correction resets it first (DOWNSTREAM_STARTED / cascade).
-      if (ms.courtId) releasedCourts.push(ms);
+      if (!releasesFloor && (ms.courtId || ms.calledCourtId || ms.personIds?.length)) releasedCourts.push(ms);
       const { courtId: _court, startedAt: _started, ...rest } = ms;
       ms = { ...rest, status: 'cancelled', bye: true, winnerId: null, scores: [], completedAt: now, updatedAt: now };
     }

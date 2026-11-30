@@ -13,7 +13,7 @@ import { errors } from '../../http/problem';
 import { loadCategory, loadTournament } from '../../matches/support';
 import { etag } from '../../middleware/conditional';
 import { normalizeEmailAddress, tournamentAudit } from '../../workspace/common';
-import { findOrCreateGlobalPlayer } from '../../workspace/global-players';
+import { findOrCreateGlobalPlayer, profileItem, unclaimedGlobalPlayer } from '../../workspace/global-players';
 import { registrationView } from '../../workspace/registrations';
 
 const OPEN_STATES = new Set(['REG_OPEN']);
@@ -68,7 +68,11 @@ export default defineHandler('selfRegister', async (ctx) => {
     const id = ctx.deps.ids.next();
     partnerId = id;
     const partner = input.partner;
-    writes.push((tx) => tx.put({ ...keys.player(tournamentId, id), type: 'TournamentPlayer', id, tournamentId, firstName: partner.firstName, lastName: partner.lastName, globalPlayerId: null, userId: null, createdAt: now, updatedAt: now }));
+    // Every roster entry is a person (slice 2a). The partner's email is the registrant's word, so it claims nothing.
+    // The person is created in the registration's transaction, after its checks (M2), and is not the org's own sync.
+    const partnerPerson = unclaimedGlobalPlayer(ctx, { firstName: partner.firstName, lastName: partner.lastName }, userId);
+    writes.push((tx) => tx.put(profileItem(partnerPerson), { condition: 'attribute_not_exists(PK)' }));
+    writes.push((tx) => tx.put({ ...keys.player(tournamentId, id), type: 'TournamentPlayer', id, tournamentId, firstName: partner.firstName, lastName: partner.lastName, globalPlayerId: partnerPerson.id, userId: null, createdAt: now, updatedAt: now }));
     const contact = { ...(partner.email ? { email: normalizeEmailAddress(partner.email) } : {}), ...(partner.phone ? { phone: partner.phone } : {}) };
     if (Object.keys(contact).length > 0) writes.push((tx) => tx.put({ ...keys.playerContact(tournamentId, id), type: 'TournamentPlayerContact', ...contact }));
   }

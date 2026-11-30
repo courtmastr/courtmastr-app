@@ -64,8 +64,14 @@ export interface MatchStateRecord {
   publishedBy?: string;
   /** The organizer pinned the planned time; regeneration leaves it alone. */
   lockedTime?: boolean;
-  /** Players were called to the court (announceMatch). */
+  /** Players were called to the court (Call to Court, the court's on-deck match). */
   calledAt?: string;
+  /** The court the match is called to (on deck); cleared when it walks on, is undone or is replaced. */
+  calledCourtId?: string;
+  /** The people (global players) whose person claims this match holds; set by call, assign and start, cleared on release. */
+  personIds?: string[];
+  /** The rest or attendance override an organizer recorded on the call or placement; walking on carries it. */
+  floorOverride?: { reason: string; lifted: unknown[] };
   delayedAt?: string;
   delayMinutes?: number;
   delayReason?: string;
@@ -114,6 +120,9 @@ const MATCH_STATE_FIELDS: readonly (keyof MatchStateRecord)[] = [
   'publishedBy',
   'lockedTime',
   'calledAt',
+  'calledCourtId',
+  'personIds',
+  'floorOverride',
   'delayedAt',
   'delayMinutes',
   'delayReason',
@@ -172,8 +181,8 @@ export const andNotBulkLeased = (parts: ConditionParts, now: string): Required<C
   };
 };
 
-export const isQueued = (ms: Pick<MatchStateRecord, 'status' | 'courtId' | 'participant1Id' | 'participant2Id'>): boolean =>
-  ms.status === 'scheduled' && !ms.courtId && Boolean(ms.participant1Id) && Boolean(ms.participant2Id);
+export const isQueued = (ms: Pick<MatchStateRecord, 'status' | 'courtId' | 'calledCourtId' | 'participant1Id' | 'participant2Id'>): boolean =>
+  ms.status === 'scheduled' && !ms.courtId && !ms.calledCourtId && Boolean(ms.participant1Id) && Boolean(ms.participant2Id);
 
 /** Keeps `queuedAt` in step with the queue rule after any change. */
 export const refreshQueue = (ms: MatchStateRecord, now: string): MatchStateRecord => {
@@ -255,6 +264,7 @@ export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {})
     publishedBy: ms.publishedBy ?? null,
     lockedTime: ms.lockedTime === true,
     calledAt: ms.calledAt ?? null,
+    calledCourtId: ms.calledCourtId ?? null,
     scores: ms.scores.map((g) => ({
       gameNumber: g.gameNumber,
       score1: g.score1,

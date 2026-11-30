@@ -3653,6 +3653,51 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/court-board:
+    get:
+      operationId: getCourtBoard
+      summary: The live floor of a tournament
+      tags:
+      - Courts
+      description: 'Per court the match playing and the on-deck match with its called time; for every match waiting for a court its blockers (person busy, rest, attendance) with person and court names, so a screen needs no rule logic.'
+      security:
+      - cognitoJwt: []
+      - volunteerSession: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:scorekeeper
+        - volunteer:scorekeeper
+        - partner:read
+        resource: tournament:{tournamentId}
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 120
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourtBoard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/courts/{courtId}:
     get:
       operationId: getCourt
@@ -3881,7 +3926,8 @@ paths:
       summary: Release a court from its current match
       tags:
       - Courts
-      description: Sends the match back to the queue unless it is completed.
+      description: Sends the match back to the queue unless it is completed. A match in progress keeps playing without a court and
+        keeps its players' person claims (slice 2a).
       security:
       - cognitoJwt: []
       - partnerKey: []
@@ -3917,6 +3963,195 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/courts/{courtId}/call:
+    post:
+      operationId: callCourtMatch
+      summary: Call a match to a court as next up (on deck)
+      tags:
+      - Match commands
+      description: 'Puts a ready match on deck for the court: the court may be playing, its on-deck slot must be empty. Runs the assignment blockers keyed on the person (a person is called to or on one court in the whole organization). PLAYER_BUSY and COURT_BUSY are never overridable; an organizer may lift REST_TIME and NOT_CHECKED_IN with `override.reason`. Notifies the linked users of the players (match_ready). 409 with the `blockers` extension.'
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:scorekeeper
+        - partner:manage
+        resource: tournament:{tournamentId}
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 60
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/CourtId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourtCallRequest'
+      responses:
+        '200':
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourtCallResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceCourtCall
+      summary: Replace the on-deck match of a court
+      tags:
+      - Match commands
+      description: 'Undoes the current call and calls `matchId` in one transaction. Same blockers as callCourtMatch; an organizer may lift REST_TIME and NOT_CHECKED_IN with `override.reason`.'
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:scorekeeper
+        - partner:manage
+        resource: tournament:{tournamentId}
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 60
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/CourtId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourtCallRequest'
+      responses:
+        '200':
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourtCallResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: undoCourtCall
+      summary: Undo the call of the on-deck match
+      tags:
+      - Match commands
+      description: 'The called match goes back to the queue and its people are free again.'
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:scorekeeper
+        - partner:manage
+        resource: tournament:{tournamentId}
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 60
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/CourtId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      - name: matchId
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourtCallResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -4182,6 +4417,226 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/players/{playerId}/attendance:
+    put:
+      operationId: recordPlayerAttendance
+      summary: Record a person's attendance for a tournament day
+      tags:
+      - Check-in
+      description: 'Attendance is per person per day and covers every entry of that person (singles, doubles, any category); a partner is independent. Only `present` counts as present on the floor. Leaving `present` while the person is called or on a court is refused with 409 PERSON_ON_COURT (undo the call first).'
+      security:
+      - cognitoJwt: []
+      - volunteerSession: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:checkin
+        - volunteer:checkin
+        - partner:manage
+        resource: tournament:{tournamentId}
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 120
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/PlayerId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerAttendanceRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerAttendance'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/players/{playerId}/bib:
+    post:
+      operationId: claimPlayerBib
+      summary: Give a person a bib number
+      tags:
+      - Check-in
+      description: 'One bib per person per tournament, the same on every entry. Without `bib` the server picks the smallest free number at or above `from`. A person who has a bib keeps it. 409 BIB_TAKEN (with `holder` and `nextFree`), PERSON_HAS_BIB (with `bib`) or NO_BIB_FREE (no number free up to 99999).'
+      security:
+      - cognitoJwt: []
+      - volunteerSession: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:checkin
+        - volunteer:checkin
+        - partner:manage
+        resource: tournament:{tournamentId}
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 120
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/PlayerId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerBibRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerBib'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: changePlayerBib
+      summary: Change a person's bib number
+      tags:
+      - Check-in
+      description: 'Moves the person to `bib` in one transaction (the old number is freed). Staff and organizers only; a volunteer desk issues bibs (claimPlayerBib) but does not change them. 409 BIB_TAKEN.'
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:checkin
+        - partner:manage
+        resource: tournament:{tournamentId}
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 120
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/PlayerId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerBibChange'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerBib'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: releasePlayerBib
+      summary: Free a person's bib number
+      tags:
+      - Check-in
+      description: 'The number becomes free again. Staff and organizers only.'
+      security:
+      - cognitoJwt: []
+      - partnerKey: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:checkin
+        - partner:manage
+        resource: tournament:{tournamentId}
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 120
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/PlayerId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerBib'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -6684,7 +7139,12 @@ paths:
   /tournaments/{tournamentId}/matches/{matchId}/announce:
     post:
       operationId: announceMatch
-      summary: Call the players to the court
+      deprecated: true
+      summary: Call the players to the court (deprecated; use callCourtMatch)
+      description: 'Deprecated alias of the Call to Court command, kept for partner integrations until the Sunset date (2027-05-29).
+        A match on a court or already called: the players are notified again. A waiting match with a planned court: it is
+        called to that court with the callCourtMatch blockers. Otherwise 409 NO_COURT. Answers with `Deprecation` and `Sunset`
+        headers.'
       tags:
       - Match commands
       security:
@@ -6698,6 +7158,11 @@ paths:
         - tournament:scorekeeper
         - partner:manage
         resource: tournament:{tournamentId}
+        audit: true
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 60
+        windowSeconds: 60
       parameters:
       - $ref: '#/components/parameters/TournamentId'
       - $ref: '#/components/parameters/MatchId'
@@ -6709,6 +7174,10 @@ paths:
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
           content:
             application/json:
               schema:
@@ -6794,10 +7263,12 @@ paths:
     post:
       operationId: startMatch
       summary: Start a match
-      description: Starting on a court runs the court-assignment blockers first. 409 with code COURT_BUSY, COURT_MAINTENANCE,
-        PARTICIPANT_MISSING, PLAYER_BUSY, REST_TIME or NOT_CHECKED_IN (the first blocker) and the `blockers` extension listing
-        each AssignmentBlocker. Start never overrides a blocker; to start past a soft one (REST_TIME, PLAYER_BUSY, NOT_CHECKED_IN), assign the
-        court with `force` set to true first.
+      description: Starting always claims the players and runs the person blockers (busy, rest, attendance), with or without
+        a court; on a court it also runs the court blockers. 409 with code COURT_BUSY, COURT_MAINTENANCE, PARTICIPANT_MISSING,
+        PLAYER_BUSY, REST_TIME or NOT_CHECKED_IN (the first blocker) and the `blockers` extension listing each AssignmentBlocker.
+        An organizer may lift REST_TIME and NOT_CHECKED_IN with `force` and `overrideReason` (422 OVERRIDE_REASON_REQUIRED
+        without a reason); scorekeepers and volunteers cannot. PLAYER_BUSY and COURT_BUSY are never overridable. Releasing
+        the court of a started match keeps its players claimed until it completes.
       tags:
       - Match commands
       security:
@@ -10301,6 +10772,14 @@ components:
         maxLength: 60
       description: Prefix search on name.
   headers:
+    Deprecation:
+      description: 'The operation is deprecated (RFC 9745): `@<unix seconds>` of the deprecation date.'
+      schema:
+        type: string
+    Sunset:
+      description: 'HTTP date after which the operation may be removed (RFC 8594).'
+      schema:
+        type: string
     ETag:
       description: 'Strong entity tag: the resource version in quotes.'
       schema:
@@ -11540,6 +12019,10 @@ components:
         allowSelfCheckIn:
           type: boolean
           description: Signed-in players may check themselves in while their category's check-in is open. Absent means on.
+        requireCheckIn:
+          type: boolean
+          description: Players must be checked in (present today, in the tournament timezone) before they are called, assigned
+            or started; an organizer may override with a reason. Absent means off.
         autoAssignEnabled:
           type: boolean
         autoStartEnabled:
@@ -11606,6 +12089,10 @@ components:
         allowSelfCheckIn:
           type: boolean
           description: Signed-in players may check themselves in while their category's check-in is open. Absent means on.
+        requireCheckIn:
+          type: boolean
+          description: Players must be checked in (present today, in the tournament timezone) before they are called, assigned
+            or started; an organizer may override with a reason. Absent means off.
         autoAssignEnabled:
           type: boolean
         autoStartEnabled:
@@ -12798,6 +13285,16 @@ components:
           anyOf:
           - $ref: '#/components/schemas/Id'
           - type: 'null'
+        onDeckMatchId:
+          description: The match called to this court as next up.
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        onDeckCalledAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
         maintenanceReason:
           type:
           - string
@@ -13445,6 +13942,13 @@ components:
           - integer
           - 'null'
           minimum: 0
+          description: The bib of the entry's first player (bibs belong to the person, one per tournament).
+        participantBibs:
+          type: object
+          readOnly: true
+          additionalProperties:
+            type: integer
+          description: playerId -> that person's bib in this tournament.
         registeredBy:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -13594,7 +14098,7 @@ components:
       properties:
         dateKey:
           $ref: '#/components/schemas/DateKey'
-          description: Defaults to today in the tournament timezone.
+          description: Defaults to today in the tournament timezone. Must be one of the tournament's days (422 DATE_OUT_OF_RANGE).
         participantIds:
           type: array
           items:
@@ -14552,6 +15056,11 @@ components:
           - string
           - 'null'
           format: date-time
+        calledCourtId:
+          description: The court this match is called to as next up (on deck); the match is still `scheduled`.
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
         startedAt:
           type:
           - string
@@ -14668,7 +15177,13 @@ components:
         force:
           type: boolean
           default: false
-          description: Override soft blockers (rest time, player on another court). Organizer only; audited.
+          description: Override REST_TIME and NOT_CHECKED_IN (never PLAYER_BUSY or COURT_BUSY). Organizer only; needs `overrideReason`, which
+            is written to the audit entry.
+        overrideReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Why the organizer overrides; required with `force`.
       additionalProperties: false
     AssignmentBlocker:
       type: object
@@ -14685,9 +15200,206 @@ components:
           - REST_TIME
           - PARTICIPANT_MISSING
           - NOT_CHECKED_IN
+          - ON_DECK_TAKEN
+          - WRONG_STATE
+          - PERSON_ON_COURT
         detail:
           type: string
         soft:
+          type: boolean
+          description: True when an organizer may override it (REST_TIME, NOT_CHECKED_IN).
+        personId:
+          description: The person (global player) the blocker is about.
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        personName:
+          type:
+          - string
+          - 'null'
+        courtId:
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        courtName:
+          type:
+          - string
+          - 'null'
+        conflictingMatchId:
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        nextFreeAt:
+          description: When the person is rested (REST_TIME).
+          type:
+          - string
+          - 'null'
+          format: date-time
+      additionalProperties: false
+    FloorOverride:
+      type: object
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+      additionalProperties: false
+    CourtCallRequest:
+      type: object
+      required:
+      - matchId
+      properties:
+        matchId:
+          $ref: '#/components/schemas/Id'
+        override:
+          $ref: '#/components/schemas/FloorOverride'
+      additionalProperties: false
+    CourtCallResult:
+      type: object
+      required:
+      - match
+      - court
+      properties:
+        match:
+          $ref: '#/components/schemas/Match'
+        court:
+          $ref: '#/components/schemas/Court'
+        overriddenBlockers:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignmentBlocker'
+      additionalProperties: false
+    CourtBoard:
+      type: object
+      required:
+      - courts
+      - waiting
+      properties:
+        courts:
+          type: array
+          items:
+            type: object
+            required:
+            - court
+            properties:
+              court:
+                $ref: '#/components/schemas/Court'
+              currentMatch:
+                anyOf:
+                - $ref: '#/components/schemas/Match'
+                - type: 'null'
+              onDeckMatch:
+                anyOf:
+                - $ref: '#/components/schemas/Match'
+                - type: 'null'
+              calledAt:
+                type:
+                - string
+                - 'null'
+                format: date-time
+            additionalProperties: false
+        waiting:
+          type: array
+          description: Matches waiting for a court (both participants known), in queue order, each with what blocks it now.
+          items:
+            type: object
+            required:
+            - match
+            - blockers
+            properties:
+              match:
+                $ref: '#/components/schemas/Match'
+              blockers:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssignmentBlocker'
+            additionalProperties: false
+      additionalProperties: false
+    AttendanceDisposition:
+      type: string
+      enum:
+      - present
+      - late
+      - absent
+      - standby
+      - withdrawn
+    PlayerAttendanceRequest:
+      type: object
+      required:
+      - disposition
+      properties:
+        disposition:
+          $ref: '#/components/schemas/AttendanceDisposition'
+        dateKey:
+          $ref: '#/components/schemas/DateKey'
+          description: Defaults to today in the tournament timezone.
+      additionalProperties: false
+    PlayerAttendance:
+      type: object
+      required:
+      - playerId
+      - personId
+      - dateKey
+      - disposition
+      - version
+      - changed
+      properties:
+        playerId:
+          $ref: '#/components/schemas/Id'
+        personId:
+          $ref: '#/components/schemas/Id'
+        dateKey:
+          $ref: '#/components/schemas/DateKey'
+        disposition:
+          $ref: '#/components/schemas/AttendanceDisposition'
+        version:
+          type: integer
+        changed:
+          type: boolean
+      additionalProperties: false
+    PlayerBibRequest:
+      type: object
+      properties:
+        bib:
+          type: integer
+          minimum: 1
+          maximum: 99999
+        from:
+          type: integer
+          minimum: 1
+          maximum: 99999
+          description: Without `bib`, the smallest free number at or above this (default 1).
+      additionalProperties: false
+    PlayerBibChange:
+      type: object
+      required:
+      - bib
+      properties:
+        bib:
+          type: integer
+          minimum: 1
+          maximum: 99999
+      additionalProperties: false
+    PlayerBib:
+      type: object
+      required:
+      - playerId
+      - personId
+      - bib
+      - created
+      properties:
+        playerId:
+          $ref: '#/components/schemas/Id'
+        personId:
+          $ref: '#/components/schemas/Id'
+        bib:
+          type:
+          - integer
+          - 'null'
+        created:
           type: boolean
       additionalProperties: false
     CourtAssignmentResult:
@@ -14712,6 +15424,17 @@ components:
         courtId:
           $ref: '#/components/schemas/Id'
           description: Assign this court first if the match has none.
+        force:
+          type: boolean
+          default: false
+          description: Override REST_TIME and NOT_CHECKED_IN (never PLAYER_BUSY or COURT_BUSY). Organizer only; needs `overrideReason`, which
+            is written to the audit entry.
+        overrideReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+          description: Why the organizer overrides; required with `force`.
       additionalProperties: false
     PointRequest:
       type: object
@@ -16277,6 +17000,16 @@ components:
                 anyOf:
                 - $ref: '#/components/schemas/PublicMatch'
                 - type: 'null'
+              onDeckMatch:
+                description: The match called to this court (players report to this court).
+                anyOf:
+                - $ref: '#/components/schemas/PublicMatch'
+                - type: 'null'
+              calledAt:
+                type:
+                - string
+                - 'null'
+                format: date-time
             additionalProperties: false
         updatedAt:
           type: string

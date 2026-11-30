@@ -3,6 +3,7 @@
 import { defineHandler } from '../../context';
 import { json } from '../../handler-support';
 import { errors } from '../../http/problem';
+import { assertFloorClear } from '../../matches/consistency';
 import { mutateTournament, tournamentAudit } from '../../workspace/tournaments';
 
 export default defineHandler('deleteTournament', async (ctx) => {
@@ -12,6 +13,7 @@ export default defineHandler('deleteTournament', async (ctx) => {
   });
   if (!current) throw errors.notFound('TOURNAMENT_NOT_FOUND', 'Tournament not found.');
   if (current.archived) return json(204, undefined);
+  await assertFloorClear(ctx, tournamentId);
   const { response } = await mutateTournament(ctx, tournamentId, (t) => {
     if (t.state === 'LIVE') throw errors.conflict('TOURNAMENT_LIVE', 'A live tournament cannot be archived; complete it first.');
     return {

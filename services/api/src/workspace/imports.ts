@@ -10,7 +10,7 @@ import { transaction } from '../data/transaction';
 import { ApiError, errors } from '../http/problem';
 import { normalizeEmailAddress, searchText, versionedUpdate } from './common';
 import { liveClaim, liveMember, prepareClaims } from './external-refs';
-import { findOrCreateGlobalPlayer } from './global-players';
+import { createUnclaimedGlobalPlayer, findOrCreateGlobalPlayer } from './global-players';
 import { tournamentContacts } from './tournament-players';
 
 /** RegistrationImportRow (the generated type loses its fields to the anyOf category requirement). */
@@ -95,6 +95,9 @@ export const importRows = async (
     if (!memberPlayerId && email && !options.dryRun) {
       globalPlayerId = (await findOrCreateGlobalPlayer(ctx, { firstName: first, lastName: last, email, phone, skillLevel }, options.actorId)).player.id;
       result.playersLinked = (result.playersLinked ?? 0) + 1;
+    } else if (!memberPlayerId && !options.dryRun) {
+      // Every roster entry is a person (slice 2a): no email, so an unclaimed global player.
+      globalPlayerId = (await createUnclaimedGlobalPlayer(ctx, { firstName: first, lastName: last, phone, skillLevel, ...(tournament.orgId ? { sourceOrgId: tournament.orgId } : {}) }, options.actorId, () => undefined)).id;
     }
     const record: TournamentPlayerRecord = {
       id: ctx.deps.ids.next(),

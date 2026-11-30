@@ -251,8 +251,26 @@ export const createUnclaimedGlobalPlayer = async (
   createdBy: string,
   decorate: (tx: Transaction, playerId: string) => void,
 ): Promise<GlobalPlayerRecord> => {
+  const record = unclaimedGlobalPlayer(ctx, input, createdBy);
+  const tx = transaction(ctx.deps.table).put(profileItem(record), { condition: 'attribute_not_exists(PK)' });
+  if (input.email || input.phone) {
+    tx.put({
+      ...keys.globalPlayerContact(record.id),
+      type: 'GlobalPlayerContact',
+      playerId: record.id,
+      ...(input.email ? { email: normalizeEmailAddress(input.email) } : {}),
+      ...(input.phone ? { phone: input.phone } : {}),
+    });
+  }
+  decorate(tx, record.id);
+  await tx.commit();
+  return record;
+};
+
+/** The record of a new unclaimed global player (no user, unverified); the caller writes `profileItem` of it. */
+export const unclaimedGlobalPlayer = (ctx: RequestContext, input: Omit<NewGlobalPlayer, 'email' | 'userId'>, createdBy: string): GlobalPlayerRecord => {
   const now = ctx.now.toISOString();
-  const record: GlobalPlayerRecord = {
+  return {
     id: ctx.deps.ids.next(),
     firstName: input.firstName.trim(),
     lastName: input.lastName.trim(),
@@ -267,19 +285,6 @@ export const createUnclaimedGlobalPlayer = async (
     createdAt: now,
     updatedAt: now,
   };
-  const tx = transaction(ctx.deps.table).put(profileItem(record), { condition: 'attribute_not_exists(PK)' });
-  if (input.email || input.phone) {
-    tx.put({
-      ...keys.globalPlayerContact(record.id),
-      type: 'GlobalPlayerContact',
-      playerId: record.id,
-      ...(input.email ? { email: normalizeEmailAddress(input.email) } : {}),
-      ...(input.phone ? { phone: input.phone } : {}),
-    });
-  }
-  decorate(tx, record.id);
-  await tx.commit();
-  return record;
 };
 
 /** Directory search on GSI3 (AP16): only the projected names and identity flags can come back (SEC-09). */

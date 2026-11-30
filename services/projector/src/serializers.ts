@@ -243,6 +243,7 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
       .sort((a, b) => a.number - b.number || a.name.localeCompare(b.name))
       .map((court) => {
         const current = court.currentMatch ? byApiId.get(court.currentMatch.matchId) : undefined;
+        const onDeck = court.onDeck ? byApiId.get(court.onDeck.matchId) : undefined;
         const next = matches
           .filter((ms) => ms.status === 'scheduled' && ms.scheduleStatus === 'published' && ms.plannedCourtId === court.id && ms.plannedStartAt)
           .sort((a, b) => (a.plannedStartAt ?? '').localeCompare(b.plannedStartAt ?? ''))[0];
@@ -253,6 +254,8 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
           status: court.status,
           currentMatch: current ? toPublicMatch(index, current) : null,
           nextMatch: next ? toPublicMatch(index, next) : null,
+          onDeckMatch: onDeck ? toPublicMatch(index, onDeck) : null,
+          calledAt: onDeck ? (court.onDeck?.calledAt ?? null) : null,
         };
       }),
     updatedAt,

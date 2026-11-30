@@ -1,4 +1,4 @@
-// GET /tournaments/{tournamentId}/reports/summary: registration, check-in and match counters, average match length,
+// GET /tournaments/{tournamentId}/reports/summary: registration, check-in (per-person attendance) and match counters, average match length,
 // court utilization (from the court assignments in the audit trail) and per-category progress with the champion of finished elimination categories.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
@@ -6,6 +6,7 @@ import { keys } from '../../data/keys';
 import { json } from '../../handler-support';
 import { listMatchStates } from '../../matches/match-list';
 import { loadTournament } from '../../matches/support';
+import { personIdOf } from '../../workspace/persons';
 import { registrationName } from '../../workspace/stats';
 
 const minutesBetween = (start?: string, end?: string): number | null => {
@@ -18,7 +19,7 @@ export default defineHandler('getTournamentSummary', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
   await loadTournament(ctx, tournamentId);
   const { repos, table } = ctx.deps;
-  const [registrations, categories, courts, players, matches, checkIns, audit] = await Promise.all([
+  const [registrations, categories, courts, players, matches, attendance, audit] = await Promise.all([
     repos.registrations.list(tournamentId),
     repos.categories.list(tournamentId),
     repos.courts.list(tournamentId),
@@ -26,7 +27,7 @@ export default defineHandler('getTournamentSummary', async (ctx) => {
     listMatchStates(ctx, tournamentId, {}),
     table.queryAll({
       KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-      ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': 'CHECKIN#' },
+      ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': keys.attendancePrefix },
     }),
     table.queryAll({
       KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
@@ -39,6 +40,14 @@ export default defineHandler('getTournamentSummary', async (ctx) => {
     const courtId = (entry.metadata as { courtId?: unknown } | undefined)?.courtId;
     if ((entry.action === 'match.court_assigned' || entry.action === 'match.court_auto_assigned') && typeof courtId === 'string') courtOfMatch.set(String(entry.entityId), courtId);
   }
+  // Checked in = on some day every person of the entry was present (attendance is per person per day, slice 2a).
+  const present = new Set(attendance.filter((a) => a.disposition === 'present').map((a) => `${String(a.dateKey)}|${String(a.personId)}`));
+  const days = new Set(attendance.map((a) => String(a.dateKey)));
+  const checkedInSomeDay = (r: (typeof registrations)[number]): boolean => {
+    const people = [r.playerId, r.partnerPlayerId].filter((p): p is string => Boolean(p)).map((p) => playerMap.get(p));
+    if (people.length === 0 || people.some((p) => !p)) return false;
+    return [...days].some((day) => people.every((p) => present.has(`${day}|${personIdOf(p as (typeof players)[number])}`)));
+  };
   const live = registrations.filter((r) => r.status !== 'withdrawn' && r.status !== 'rejected');
   const playerMap = new Map(players.map((p) => [p.id, p]));
   const regMap = new Map(registrations.map((r) => [r.id, r]));
@@ -60,7 +69,7 @@ export default defineHandler('getTournamentSummary', async (ctx) => {
   const result: Schema<'TournamentSummaryReport'> = {
     tournamentId,
     registrations: live.length,
-    checkedIn: new Set(checkIns.filter((c) => c.allPresent === true).map((c) => String(c.registrationId))).size,
+    checkedIn: live.filter((r) => checkedInSomeDay(r)).length,
     noShows: registrations.filter((r) => r.status === 'no_show').length,
     matchesTotal: played.length,
     matchesCompleted: completed.length,

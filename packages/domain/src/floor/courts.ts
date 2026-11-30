@@ -183,7 +183,9 @@ export function assignToCourt(
   const promotion = match.status === 'called' && match.courtId === court.id && court.onDeck === match.id;
   if (match.status !== 'ready' && !promotion) return refuse('WRONG_STATE', { conflictingMatchId: match.id, courtId: match.courtId ?? null });
 
-  const decision = applyOverride(blockers(state, match, court, court.id, cmd.now, rules), override);
+  // A called match walking onto its own court is the promotion: the override recorded on the call still holds.
+  const effective = override ?? (promotion && match.override ? { reason: match.override.reason } : undefined);
+  const decision = applyOverride(blockers(state, match, court, court.id, cmd.now, rules), effective);
   if (!decision.ok) return decision;
   const conditions: FloorCondition[] = [
     { item: 'court', courtId: court.id, current: null, onDeck: promotion ? match.id : null },
@@ -193,10 +195,64 @@ export function assignToCourt(
   const next: FloorState = {
     ...state,
     courts: { ...state.courts, [court.id]: { id: court.id, current: match.id } },
-    matches: { ...state.matches, [match.id]: { ...match, status: 'on_court', courtId: court.id, ...recorded(decision.overridden, override) } },
+    matches: { ...state.matches, [match.id]: { ...match, status: 'on_court', courtId: court.id, ...recorded(decision.overridden, effective) } },
     persons: setPersons(state, match.personIds, (p) => ({ ...p, matchId: match.id })),
   };
   return { ok: true, state: next, conditions, overridden: decision.overridden };
+}
+
+/**
+ * Start play with no court (a scorer starts a waiting match where it stands). Its people are claimed like a placement,
+ * with the same person blockers (busy, rest, attendance; rest and attendance may be overridden); the claim names no
+ * court. Completion releases them.
+ */
+export function startWithoutCourt(state: FloorState, cmd: { matchId: string; now: number }, rules: FloorRules, override?: PlacementOverride): FloorResult {
+  const match = state.matches[cmd.matchId];
+  if (!match || match.status !== 'ready') return refuse('WRONG_STATE', { conflictingMatchId: cmd.matchId });
+  const found = liveConflicts(state, match, null, cmd.now, rules.restMinutes);
+  for (const personId of match.personIds) {
+    if (!isPresent(state.attendance[personId])) found.push(conflict('NOT_PRESENT', { personId, overridable: true }));
+  }
+  const decision = applyOverride(found, override);
+  if (!decision.ok) return decision;
+  return {
+    ok: true,
+    overridden: decision.overridden,
+    conditions: [
+      { item: 'match', matchId: match.id, status: 'ready', courtId: null, personIds: match.personIds },
+      ...placeConditions(state, match, null, cmd.now, rules, decision.overridden).filter((c) => c.item !== 'window'),
+    ],
+    state: {
+      ...state,
+      matches: { ...state.matches, [match.id]: { ...match, status: 'in_progress', ...recorded(decision.overridden, override) } },
+      persons: setPersons(state, match.personIds, (p) => ({ ...p, matchId: match.id })),
+    },
+  };
+}
+
+/**
+ * Free the court of a match in play (the court is needed, the match goes on later or elsewhere). The people stay
+ * claimed until the match completes; the on-deck call stays.
+ */
+export function vacateCourt(state: FloorState, cmd: { matchId: string }): FloorResult {
+  const match = state.matches[cmd.matchId];
+  const court = match?.courtId ? state.courts[match.courtId] : undefined;
+  if (!match || match.status !== 'in_progress' || !court || court.current !== match.id) return refuse('WRONG_STATE', { conflictingMatchId: cmd.matchId });
+  const { courtId: _court, ...rest } = match;
+  return {
+    ok: true,
+    overridden: [],
+    conditions: [
+      { item: 'court', courtId: court.id, current: match.id },
+      { item: 'match', matchId: match.id, status: 'in_progress', courtId: court.id, personIds: match.personIds },
+      ...match.personIds.map((personId): FloorCondition => ({ item: 'person', personId, matchId: match.id })),
+    ],
+    state: {
+      ...state,
+      courts: { ...state.courts, [court.id]: { id: court.id, ...(court.onDeck ? { onDeck: court.onDeck } : {}) } },
+      matches: { ...state.matches, [match.id]: rest },
+    },
+  };
 }
 
 /**
@@ -320,6 +376,8 @@ export function startMatch(state: FloorState, cmd: { matchId: string; courtId: s
 /** Finish a match: release its court and people, stamp their finish, and walk the on-deck match on. */
 export function completeMatch(state: FloorState, cmd: { matchId: string; now: number }): FloorResult {
   const match = state.matches[cmd.matchId];
+  // Played with no court (started where it stood, or its court was vacated): only its people are released.
+  if (match && match.status === 'in_progress' && !match.courtId) return { ok: true, overridden: [], ...release(state, match, { status: 'done', finishedAt: cmd.now, promote: false }) };
   const court = match?.courtId ? state.courts[match.courtId] : undefined;
   if (!match || !court || (match.status !== 'on_court' && match.status !== 'in_progress') || court.current !== match.id) {
     return refuse('WRONG_STATE', { conflictingMatchId: cmd.matchId });
@@ -415,7 +473,8 @@ export function floorInvariantViolations(state: FloorState): string[] {
   }
   for (const m of Object.values(state.matches)) {
     const court = m.courtId ? state.courts[m.courtId] : undefined;
-    if ((m.status === 'on_court' || m.status === 'in_progress') && court?.current !== m.id) v.push(`${m.id} ${m.status} but its court does not hold it`);
+    // A match in play may have no court (started where it stood, or its court vacated); with one, the court holds it.
+    if ((m.status === 'on_court' || (m.status === 'in_progress' && m.courtId)) && court?.current !== m.id) v.push(`${m.id} ${m.status} but its court does not hold it`);
     if (m.status === 'called' && court?.onDeck !== m.id) v.push(`${m.id} called but its court is not calling it`);
     if ((m.status === 'ready' || m.status === 'done') && m.courtId) v.push(`${m.id} ${m.status} still has a court`);
     if (m.status === 'called' || m.status === 'on_court' || m.status === 'in_progress') {

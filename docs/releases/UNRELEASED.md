@@ -21,6 +21,15 @@ This draft captures the known work that exists after the latest recorded product
   - SmartBracketView redesign
   - live scoring view and release-gate hardening
 
+## API changes (competition core slice 2a)
+
+- `force` without a non-blank `overrideReason` on court assignment or match start is now `422 OVERRIDE_REASON_REQUIRED` (it was accepted before).
+- `POST /tournaments/{t}/matches/{m}/announce` is deprecated in favour of `POST /tournaments/{t}/courts/{c}/call`; it answers with `Deprecation` and `Sunset: Sat, 29 May 2027` headers.
+- Call, replace and undo of a court call require `If-Match` (`428` without it).
+- New tournament setting `requireCheckIn` (default off): players must be checked in today before they are called or put on a court. Tournaments that already took attendance today get it turned on.
+- Undoing a check-in is per person: the player is absent in every event that day.
+- Completing, archiving or deleting a tournament is refused (`409 MATCHES_ON_FLOOR`) while a match is called, on court or in progress.
+
 ## Verification
 
 - Repo state inspected on 2026-03-28:

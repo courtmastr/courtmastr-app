@@ -194,10 +194,11 @@ test.describe('Volunteer Check-In — Kiosk Actions', () => {
     await undoBtn.click();
     await expect(undoBtn).not.toBeVisible({ timeout: 10000 });
 
-    // Button count should be restored
+    // Undo is per person (slice 2a): the person is absent again in every event, so every row of theirs gets its Check In
+    // button back, including an entry that was checked in before this test (the count can end above where it started).
     await search(page);
     await expect(async () => {
-      expect(await checkInBtns.count()).toBe(countBefore);
+      expect(await checkInBtns.count()).toBeGreaterThanOrEqual(countBefore);
     }).toPass({ timeout: 10000 });
   });
 });

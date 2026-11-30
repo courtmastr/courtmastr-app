@@ -368,7 +368,7 @@ const playPartly = async (t: Tournament, scorers: readonly Tournament[], categor
   for (const [i, m] of next.entries()) {
     const courtId = courtIds[courtCursor % courtIds.length];
     courtCursor += 1;
-    await t.command(m.id, 'PUT', '/court-assignment', { courtId, force: true });
+    await t.command(m.id, 'PUT', '/court-assignment', { courtId, force: true, overrideReason: 'Demo seed' });
     await t.command(m.id, 'POST', '/start', {});
     await t.command(m.id, 'PUT', '/scores', { scores: IN_PROGRESS_SCORES[i % IN_PROGRESS_SCORES.length], complete: false });
   }

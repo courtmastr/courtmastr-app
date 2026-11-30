@@ -6,6 +6,7 @@ import { defineHandler } from '../../context';
 import { callerUserId, json, queryString, userPrincipal } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { loadTournament } from '../../matches/support';
+import { bibsOfRegistrations } from '../../workspace/bibs';
 import { todayKey } from '../../workspace/common';
 import { linkedRegistrations, tournamentView } from '../../workspace/my-matches';
 import { autoLinkQuietly } from '../../workspace/player-links';
@@ -24,6 +25,7 @@ export default defineHandler('getMyCheckIn', async (ctx) => {
   const categoryById = new Map(categories.map((c) => [c.id, c]));
   const playerById = new Map(roster.map((p) => [p.id, p]));
   const entries: Schema<'MyCheckInEntry'>[] = [];
+  const bibs = await bibsOfRegistrations(ctx, tournamentId, registrations.slice(0, 50));
   for (const reg of registrations.slice(0, 50)) {
     const slots = [reg.playerId, reg.partnerPlayerId].filter((p): p is string => Boolean(p));
     let mine = slots.filter((p) => playerById.get(p)?.userId === userId);
@@ -42,7 +44,8 @@ export default defineHandler('getMyCheckIn', async (ctx) => {
       checkInOpen: category?.checkInOpen === true,
       checkedIn,
       checkedInAt: checkedIn ? (checkIn?.checkedInAt ?? null) : null,
-      bibNumber: typeof reg.bibNumber === 'number' ? reg.bibNumber : null,
+      // The caller's own person bib (slice 2a): the first of their slots that has one.
+      bibNumber: mine.map((p) => bibs.get(p)).find((b): b is number => b !== undefined) ?? null,
     });
   }
   const result: Schema<'MyCheckIn'> = {

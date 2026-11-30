@@ -1,8 +1,8 @@
 // Registration lifecycle and check-in (E5). Status changes go through the action endpoints only (SEC-12): every
 // transition names the statuses it may start from and writes conditioned on the version that was read. Check-in
-// state lives in one CHECKIN#<day>#<reg> item per tournament-local day (COR-07, COR-15, O17): presence is updated
-// with nested SETs under a version condition, never rebuilt from client state, and the stored registration status
-// stays `approved` (the view derives checked_in from today's item).
+// state lives on the people: one ATT#<day>#<person> item per person per tournament-local day (slice 2a,
+// workspace/attendance.ts). The registration's check-in is derived from its people, and the stored registration
+// status stays `approved` (the view derives checked_in from today's attendance).
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { gsiKeys, keys } from '../data/keys';
@@ -14,20 +14,15 @@ import { errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { registrationToApi } from '../views/workspace';
-import { applyChanges, todayKey, tournamentAudit, versionedUpdate, withVersionRetry, withoutKeys } from './common';
+import { applyChanges, todayKey, tournamentAudit, versionedUpdate, withVersionRetry } from './common';
+import { attendanceOf, checkInsOfRegistrations, checkInView, recordAttendance, type CheckInRecord } from './attendance';
+import { bibsOfRegistrations } from './bibs';
+import { personsOfPlayers } from './persons';
 
 type Status = RegistrationRecord['status'];
 export type CheckInSource = Schema<'CheckInSource'>;
 
-export interface CheckInRecord {
-  readonly registrationId: string;
-  readonly dateKey: string;
-  readonly presence: Record<string, boolean>;
-  readonly allPresent: boolean;
-  readonly source: CheckInSource;
-  readonly checkedInAt: string;
-  readonly ver: number;
-}
+export type { CheckInRecord } from './attendance';
 
 export const registrationNotFound = (): Error => errors.notFound('REGISTRATION_NOT_FOUND', 'Registration not found.');
 
@@ -47,24 +42,21 @@ export const registrationLabel = async (ctx: RequestContext, tournamentId: strin
   return names.length > 0 ? names.join(' / ') : reg.id;
 };
 
+/** The registration's check-in for `day`, derived from its people's attendance items (slice 2a). */
 export const getCheckIn = async (ctx: RequestContext, tournamentId: string, day: string, registrationId: string): Promise<CheckInRecord | null> => {
-  const item = await ctx.deps.table.get(keys.checkIn(tournamentId, day, registrationId), { consistent: true });
-  return item ? (withoutKeys(item) as unknown as CheckInRecord) : null;
+  const reg = await ctx.deps.repos.registrations.get(tournamentId, registrationId);
+  if (!reg) return null;
+  const persons = await personsOfPlayers(ctx, tournamentId, playersOf(reg));
+  return checkInView(reg, day, persons, await attendanceOf(ctx, tournamentId, day, [...persons.values()].map((p) => p.personId)));
 };
 
-/** All check-ins of one day, by registration id. */
-export const checkInsOfDay = async (ctx: RequestContext, tournamentId: string, day: string): Promise<Map<string, CheckInRecord>> => {
-  const items = await ctx.deps.table.queryAll({
-    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-    ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': keys.checkInDayPrefix(day) },
-    ConsistentRead: true,
-  });
-  return new Map(items.map((item) => [String(item.registrationId), withoutKeys(item) as unknown as CheckInRecord]));
-};
+/** All check-ins of one day, by registration id (every registration with a recorded person). */
+export const checkInsOfDay = async (ctx: RequestContext, tournamentId: string, day: string): Promise<Map<string, CheckInRecord>> =>
+  checkInsOfRegistrations(ctx, tournamentId, day, await ctx.deps.repos.registrations.list(tournamentId));
 
 /** The API view with the day's check-in folded in (status checked_in is derived, never stored). */
-export const registrationView = (reg: RegistrationRecord, checkIn: CheckInRecord | null): Schema<'Registration'> => {
-  const base = registrationToApi(reg);
+export const registrationView = (reg: RegistrationRecord, checkIn: CheckInRecord | null, bibs?: ReadonlyMap<string, number>): Schema<'Registration'> => {
+  const base = withBibs(registrationToApi(reg), reg, bibs);
   if (!checkIn) return { ...base, isCheckedIn: false };
   const daily: Schema<'DailyCheckIn'> = { source: checkIn.source, checkedInAt: checkIn.checkedInAt, presence: checkIn.presence, version: checkIn.ver };
   return {
@@ -79,7 +71,17 @@ export const registrationView = (reg: RegistrationRecord, checkIn: CheckInRecord
 };
 
 export const viewWithToday = async (ctx: RequestContext, tournament: TournamentRecord, reg: RegistrationRecord): Promise<Schema<'Registration'>> =>
-  registrationView(reg, await getCheckIn(ctx, tournament.id, await todayKey(ctx, tournament), reg.id));
+  registrationView(reg, await getCheckIn(ctx, tournament.id, await todayKey(ctx, tournament), reg.id), await bibsOfRegistrations(ctx, tournament.id, [reg]));
+
+/**
+ * Bibs belong to the person (slice 2a, R4): `bibNumber` is the first player's person bib and `participantBibs` lists
+ * each player's. A legacy registration field is never shown; the transition moves it to the person.
+ */
+const withBibs = (view: Schema<'Registration'>, reg: RegistrationRecord, bibs?: ReadonlyMap<string, number>): Schema<'Registration'> => {
+  const book = bibs ?? new Map<string, number>();
+  const players = playersOf(reg).filter((p) => book.has(p));
+  return { ...view, bibNumber: book.get(reg.playerId) ?? null, participantBibs: Object.fromEntries(players.map((p) => [p, book.get(p) as number])) };
+};
 
 // ------------------------------------------------------------------ status transitions
 
@@ -136,45 +138,27 @@ export const sourceOf = (ctx: RequestContext): CheckInSource => {
 };
 
 /**
- * Sets the presence of `playerIds` (true or false) on the day's item. New item: conditional put; existing item:
- * nested SETs under `ver = :read`. With If-Match the day's version must match (0 = no item yet); without it a
- * concurrent change is retried, and other players' presence written meanwhile is kept (no rebuild).
+ * Sets the presence of `playerIds` (present or absent) for the day, on each person's attendance item, so the person is
+ * present in every division. With If-Match the registration's day version (the sum of its people's versions, 0 = none
+ * yet) must match; without it a concurrent change is decided again on fresh state. Leaving present while called or on
+ * court is refused (409 PERSON_ON_COURT).
  */
 export const writePresence = async (
   ctx: RequestContext,
   input: { tournament: TournamentRecord; registration: RegistrationRecord; day: string; playerIds: readonly string[]; present: boolean; source: CheckInSource; decorate?: (tx: Transaction) => void },
-): Promise<CheckInRecord> =>
-  withVersionRetry(ctx, async () => {
-    const { tournament, registration, day } = input;
-    const players = playersOf(registration);
-    const current = await getCheckIn(ctx, tournament.id, day, registration.id);
-    assertVersion(ctx.ifMatch, current?.ver ?? 0);
-    const now = ctx.now.toISOString();
-    const presence: Record<string, boolean> = { ...(current?.presence ?? {}) };
-    for (const p of input.playerIds) presence[p] = input.present;
-    const allPresent = players.every((p) => presence[p] === true);
-    const conflict = (): Error => errors.preconditionFailed('The check-in changed since it was read.');
-    const tx = transaction(ctx.deps.table);
-    const key = keys.checkIn(tournament.id, day, registration.id);
-    let next: CheckInRecord;
-    if (!current) {
-      next = { registrationId: registration.id, dateKey: day, presence, allPresent, source: input.source, checkedInAt: now, ver: 1 };
-      tx.put({ ...key, type: 'CheckIn', tournamentId: tournament.id, categoryId: registration.categoryId, ...next, updatedAt: now }, { condition: 'attribute_not_exists(PK)' }, conflict);
-    } else {
-      const names: Record<string, string> = { '#presence': 'presence', '#ver': 'ver' };
-      const values: Record<string, unknown> = { ':read': current.ver, ':next': current.ver + 1, ':all': allPresent, ':source': input.source, ':now': now };
-      const sets = input.playerIds.map((p, i) => {
-        names[`#p${i}`] = p;
-        values[`:v${i}`] = input.present;
-        return `#presence.#p${i} = :v${i}`;
-      });
-      tx.update(key, `SET ${[...sets, '#ver = :next', 'allPresent = :all', '#source = :source', 'updatedAt = :now'].join(', ')}`, { condition: '#ver = :read', names: { ...names, '#source': 'source' }, values }, conflict);
-      next = { ...current, presence, allPresent, source: input.source, ver: current.ver + 1 };
-    }
-    input.decorate?.(tx);
-    await tx.commit();
-    return next;
-  });
+): Promise<CheckInRecord> => {
+  const { tournament, registration, day } = input;
+  const players = [registration.playerId, registration.partnerPlayerId].filter((p): p is string => Boolean(p));
+  const persons = await personsOfPlayers(ctx, tournament.id, [...new Set([...players, ...input.playerIds])]);
+  const people = input.playerIds.map((p) => persons.get(p)).filter((p): p is NonNullable<typeof p> => p !== undefined);
+  const pinned = players.map((p) => persons.get(p)).filter((p): p is NonNullable<typeof p> => p !== undefined);
+  // S3: the If-Match (the sum of the people's versions) is checked on the versions the write is conditioned on.
+  const check = (versions: ReadonlyMap<string, number>): void => assertVersion(ctx.ifMatch, [...new Set(pinned.map((p) => p.personId))].reduce((sum, p) => sum + (versions.get(p) ?? 0), 0));
+  await recordAttendance(ctx, { tournament, day, people, pinned, check, disposition: input.present ? 'present' : 'absent', source: input.source, decorate: input.decorate });
+  const after = await getCheckIn(ctx, tournament.id, day, registration.id);
+  if (!after) throw errors.conflict('CHECK_IN_CHANGED', 'The check-in changed concurrently; reload and retry.');
+  return after;
+};
 
 export const assertCheckInable = (reg: RegistrationRecord): void => {
   if (reg.status !== 'approved') throw errors.conflict('REGISTRATION_NOT_APPROVED', `A ${reg.status} registration cannot be checked in.`);

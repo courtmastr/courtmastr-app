@@ -322,7 +322,7 @@ export const seedScoringScenario = async (status: 'ready' | 'completed' = 'ready
   });
   const [match] = await generateBracket(t);
   if (!match) throw new Error('bracket produced no match');
-  await t.client.command('PUT', match.id, '/court-assignment', { courtId: t.courtIds[0], force: true });
+  await t.client.command('PUT', match.id, '/court-assignment', { courtId: t.courtIds[0], force: true, overrideReason: 'E2E fixture setup' });
   if (status === 'completed') {
     await t.client.command('POST', match.id, '/start', {});
     const home = match.participant1Id === t.registrationIds[0] ? 'participant1' : 'participant2';
@@ -562,7 +562,7 @@ export const seedConcurrentScorersScenario = async (): Promise<ConcurrentScorers
   if (matches.length !== 5) throw new Error(`expected 5 pool matches, got ${matches.length}`);
   const seeded: ConcurrentScorersScenario['matches'] = [];
   for (const [index, match] of matches.entries()) {
-    await t.client.command('PUT', match.id, '/court-assignment', { courtId: t.courtIds[index], force: true });
+    await t.client.command('PUT', match.id, '/court-assignment', { courtId: t.courtIds[index], force: true, overrideReason: 'E2E fixture setup' });
     await t.client.command('POST', match.id, '/start', {});
     const nameOf = (id: string | null | undefined): string => t.teamNames[t.registrationIds.indexOf(id ?? '')];
     seeded.push({

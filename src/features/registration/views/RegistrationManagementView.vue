@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
 import { PLAYER_IDENTITY_V2 } from '@/config/featureFlags';
 import { usePlayerCandidatePicker } from '@/composables/usePlayerCandidatePicker';
+import { isApiError } from '@/services/api';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import FilterBar from '@/components/common/FilterBar.vue';
 import PlayerCandidateSuggestions from '@/components/players/PlayerCandidateSuggestions.vue';
@@ -525,9 +526,11 @@ async function undoCheckInRegistration(registrationId: string) {
       tournamentId.value,
       registrationId
     );
-    notificationStore.showToast('success', 'Check-in undone');
+    // Attendance is per person (slice 2a): the players are now absent in every event they entered today.
+    notificationStore.showToast('success', 'Check-in undone: these players are absent in all their events today');
   } catch (error) {
-    notificationStore.showToast('error', 'Failed to undo check-in');
+    // PERSON_ON_COURT names the player who is called or playing.
+    notificationStore.showToast('error', isApiError(error) ? error.userMessage : 'Failed to undo check-in');
   }
 }
 

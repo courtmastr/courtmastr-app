@@ -7,6 +7,7 @@ import { body, json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { loadTournament } from '../../matches/support';
 import { etag } from '../../middleware/conditional';
+import { bibsOfRegistrations } from '../../workspace/bibs';
 import { todayKey, tournamentAudit } from '../../workspace/common';
 import { assertCheckInable, loadRegistration, playersOf, registrationLabel, registrationView, sourceOf, writePresence } from '../../workspace/registrations';
 
@@ -41,5 +42,5 @@ export default defineHandler('checkInRegistration', async (ctx) => {
         }),
       ),
   });
-  return json(200, registrationView(registration, checkIn), { etag: etag(checkIn.ver) });
+  return json(200, registrationView(registration, checkIn, await bibsOfRegistrations(ctx, tournamentId, [registration])), { etag: etag(checkIn.ver) });
 });
