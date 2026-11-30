@@ -3,7 +3,6 @@
 // the same transaction as the match change; this store only sends commands and feeds the answers to the match store.
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import type { AssignmentGateOptions } from '@courtmastr/domain';
 import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
 import { api, call, newIdempotencyKey, type Schema } from '@/services/api';
@@ -13,9 +12,15 @@ import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
 
 
-export interface AssignCourtOptions extends AssignmentGateOptions {
-  /** Override soft blockers (rest time, player busy, not checked in). Organizer only; audited by the server. */
+export interface AssignCourtOptions {
+  /** Legacy name for `force` used by the assign dialog. */
+  ignoreCheckInGate?: boolean;
+  /** Override soft blockers (rest time, not checked in). Organizer only, needs `overrideReason`; audited by the server. A player or court that is busy is never overridable. */
   force?: boolean;
+  /** Why the organizer overrides (required with an override; recorded in the audit). */
+  overrideReason?: string;
+  /** Auto-assign: a lost race (409, 412) is a normal skip, not an error to log. */
+  quietConflicts?: boolean;
 }
 
 export interface UnscheduleOptions {
@@ -47,7 +52,7 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
     if (index >= 0) tournamentStore.courts.splice(index, 1, mapped);
   };
 
-  /** Puts a match on a court. `force` (or the legacy `ignoreCheckInGate`) overrides soft blockers. */
+  /** Puts a match on a court. `force` (or the legacy `ignoreCheckInGate`) with `overrideReason` overrides soft blockers. */
   async function assignMatchToCourt(
     tournamentId: string,
     matchId: string,
@@ -66,9 +71,9 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
             api.PUT('/tournaments/{tournamentId}/matches/{matchId}/court-assignment', {
               params: { path: { tournamentId, matchId }, header: req.header },
               headers: req.headers,
-              body: { courtId, force },
+              body: { courtId, force, ...(force && options.overrideReason ? { overrideReason: options.overrideReason } : {}) },
             }),
-            { toast: false },
+            { toast: false, ...(options.quietConflicts ? { quietStatuses: [409, 412] } : {}) },
           ),
         (result) => {
           applyCourt(result.court);
@@ -102,21 +107,6 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
         (req) =>
           call(api.POST('/tournaments/{tournamentId}/matches/{matchId}/ready', { params: { path: { tournamentId, matchId }, header: req.header }, headers: req.headers }), {
             toast: 'Failed to mark match ready',
-          }),
-        (match) => match,
-      ),
-    );
-  }
-
-  /** Calls the players to the court (sets calledAt; the server notifies linked users). */
-  async function announceMatch(tournamentId: string, matchId: string, _categoryId?: string, _levelId?: string): Promise<void> {
-    await track(matchId, () =>
-      withMatchVersion(
-        tournamentId,
-        matchId,
-        (req) =>
-          call(api.POST('/tournaments/{tournamentId}/matches/{matchId}/announce', { params: { path: { tournamentId, matchId }, header: req.header }, headers: req.headers }), {
-            toast: 'Failed to announce match',
           }),
         (match) => match,
       ),
@@ -162,6 +152,17 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
     return next ? matchStore.applyServerMatch(next) : null;
   }
 
+  /** The court board: each court's current and on-deck match, and what blocks each waiting match (slice 2a). */
+  async function fetchCourtBoard(tournamentId: string): Promise<Schema<'CourtBoard'>> {
+    return call(
+      api.GET('/tournaments/{tournamentId}/court-board', {
+        params: { path: { tournamentId } },
+        headers: authHeadersFor(tournamentId),
+      }),
+      { toast: false },
+    );
+  }
+
   /** Server-side repair of courts held by finished matches and other drift (COR-06). */
   async function checkAndFixConsistency(tournamentId: string): Promise<Schema<'ConsistencyReport'> | null> {
     try {
@@ -188,9 +189,9 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
     assignCourt: assignMatchToCourt,
     unassignMatchCourt,
     markMatchReady,
-    announceMatch,
     unscheduleMatch,
     getNextQueuedMatch,
+    fetchCourtBoard,
     checkAndFixConsistency,
   };
 });

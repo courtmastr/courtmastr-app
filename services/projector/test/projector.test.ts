@@ -143,6 +143,20 @@ describe('allow-list serializers', () => {
   });
 });
 
+describe('court board on deck (slice 2a)', () => {
+  it('shows the called match on deck with its call time, not as the current match', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
+    const match = (await generate(h, owner, await workspace(h, owner, t, 2))).matches[0];
+    const court = await createCourt(h, owner, t, 1);
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/courts/${court}/call`, { token: owner.token, body: { matchId: match.id }, headers: cmd(match.version) }), 200);
+    const board = (await build(t)).find((f) => f.operationId === 'getPublicCourtBoard')?.body as {
+      courts: { id: string; currentMatch: { id: string } | null; onDeckMatch: { id: string } | null; calledAt: string | null }[];
+    };
+    expect(board.courts.find((c) => c.id === court)).toMatchObject({ currentMatch: null, onDeckMatch: { id: match.id }, calledAt: expect.any(String) });
+  });
+});
+
 describe('champions of a double grand final (B-02)', () => {
   type View = Awaited<ReturnType<typeof generate>>;
   type Match = View['matches'][number];

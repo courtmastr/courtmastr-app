@@ -17,7 +17,6 @@ import {
 } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import { bracketKeys } from '../data/bracket/scope';
-import { keys } from '../data/keys';
 import type { CategoryRecord, TournamentRecord } from '../data/repositories';
 import { isConditionalCheckFailed } from '../data/table';
 import { transaction } from '../data/transaction';
@@ -27,9 +26,10 @@ import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
-import { assertCourtAllowed, autoAssignAfterRelease, claimCourt, commitMatchWrites, putMatchState, releaseCourtItem } from './courts';
+import { autoAssignAfterRelease, commitMatchWrites, overrideOf, putMatchState } from './courts';
+import { Floor, holdsFloor, withFloorRetry } from './floor';
 import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, stampScoreEvent, type MatchStateRecord } from './match-state';
-import { actorOf, activityItem, commandAudit, loadMatchState, resolveMatchRef, scoringConfigFor } from './support';
+import { actorOf, activityItem, commandAudit, loadMatchState, loadTournament, resolveMatchRef, scoringConfigFor } from './support';
 import { matchParticipantNames } from '../workspace/stats';
 
 type MatchScoreResult = Schema<'MatchScoreResult'>;
@@ -223,6 +223,32 @@ const completeInScope = async (
     ));
     session.setMatchState(completed);
     const sync = syncMatchStates(session, { now, ids: ctx.deps.ids });
+    // The court, the on-deck call and the people are freed through the one release function; the on-deck match walks
+    // on in the same transaction, and a played finish starts the people's rest.
+    // A retirement was played (S10): its people start their rest like any finished match.
+    const played = ms.bye !== true && (decision.status === 'completed' || decision.earlyEnd === 'retired');
+    // Scored without being placed (no court, no claims): the people still start their rest.
+    const unplaced = played && !holdsFloor(ms) && Boolean(ms.participant1Id && ms.participant2Id);
+    const held = [ms, ...sync.releasedCourts].filter(holdsFloor);
+    const floor =
+      held.length > 0 || unplaced
+        ? await Floor.load(ctx, scoring.tournament, { matches: unplaced ? [ms, ...held] : held, ...(unplaced ? { place: [ms.apiMatchId] } : {}) })
+        : null;
+    let promoted = false;
+    if (floor) {
+      const courtBefore = ms.courtId ? floor.state.courts[ms.courtId] : undefined;
+      if (unplaced) floor.finishUnplaced(matchId);
+      else floor.release(matchId, { finish: { played }, promote: true });
+      promoted = Boolean(ms.courtId && courtBefore?.onDeck && floor.state.courts[ms.courtId]?.current === courtBefore.onDeck);
+      for (const r of sync.releasedCourts) floor.release(r.apiMatchId, { promote: false });
+      session.setMatchState(floor.recordOf(completed, now));
+      for (const r of sync.releasedCourts) {
+        const current = session.matchState(r.bracketMatchId);
+        if (current) session.setMatchState(floor.recordOf(current, now));
+      }
+    }
+    const skip = new Set([matchId, ...sync.releasedCourts.map((r) => r.apiMatchId)]);
+    const staged = floor ? floor.stage(session, skip, now) : new Set<string>();
     const projected = { ...completed, ver: session.projectedVersion(completed.bracketMatchId) };
     const response = scoreResponse(projected, config, {
       gameCompleted: decision.gameCompleted,
@@ -234,14 +260,7 @@ const completeInScope = async (
       now,
       opId: ctx.deps.ids.next(),
       decorate: (tx) => {
-        if (ms.courtId) {
-          tx.update(keys.court(tournamentId, ms.courtId), 'SET #status = :available, updatedAt = :now REMOVE currentMatch ADD ver :one', {
-            condition: 'currentMatch.matchId = :m',
-            names: { '#status': 'status' },
-            values: { ':available': 'available', ':now': now, ':one': 1, ':m': matchId },
-          });
-        }
-        for (const r of sync.releasedCourts) releaseCourtItem(tx, tournamentId, r.courtId as string, r.apiMatchId, now);
+        floor?.write(tx, new Set([...skip, ...staged]));
         tx.put(
           commandAudit(ctx, tournamentId, {
             action: audit.action,
@@ -255,7 +274,7 @@ const completeInScope = async (
         withIdempotency(ctx, response)(tx);
       },
     });
-    return { response, releasedCourtId: ms.courtId };
+    return { response, releasedCourtId: promoted ? undefined : ms.courtId };
   });
   if (outcome.releasedCourtId && cache.scoring) {
     await autoAssignAfterRelease(ctx, cache.scoring.tournament, outcome.releasedCourtId);
@@ -430,33 +449,41 @@ export const replaceMatchScores = async (ctx: RequestContext, target: MatchTarge
 
 // ------------------------------------------------------------------ POST /start
 
-export const startMatch = async (ctx: RequestContext, target: MatchTarget, request: Schema<'StartMatchRequest'>): Promise<ApiResponse> => {
-  const now = ctx.now.toISOString();
-  const ms = await loadMatchState(ctx.deps.table, target.tournamentId, target.matchId, now);
-  versionCheck(ctx, ms);
-  assertPlayable(ms);
-  if (ms.status === 'in_progress') throw errors.conflict('MATCH_ALREADY_STARTED', 'The match is already in progress.');
-  if (request.courtId && ms.courtId && request.courtId !== ms.courtId) throw errors.conflict('COURT_MISMATCH', 'The match is assigned to another court.');
-  const tx = transaction(ctx.deps.table);
-  let courtId = ms.courtId;
-  if (request.courtId && !ms.courtId) {
-    const court = await ctx.deps.repos.courts.get(target.tournamentId, request.courtId);
-    if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
-    // Same gate as assignment; there is no force here, so an organizer overrides by assigning with force first.
-    await assertCourtAllowed(ctx, target.tournamentId, ms, court, false);
-    claimCourt(tx, target.tournamentId, request.courtId, ms, now);
-    courtId = request.courtId;
-  }
-  const { queuedAt: _queued, ...rest } = ms;
-  const written = putMatchState(
-    tx,
-    ms,
-    { ...rest, ...(courtId ? { courtId } : {}), status: 'in_progress', startedAt: ms.startedAt ?? now, scoringBy: actorOf(ctx).actorId, scores: ms.scores.length > 0 ? ms.scores : [firstGame()], updatedAt: now },
-    ctx,
-  );
-  const response = matchResponse(written);
-  tx.put(commandAudit(ctx, target.tournamentId, { action: 'match.started', entityType: 'match', entityId: target.matchId, description: `Match ${ms.round}.${ms.matchNumber} started.` }));
-  withIdempotency(ctx, response)(tx);
-  await commitMatchWrites(ctx, tx, [ms]);
-  return response;
-};
+export const startMatch = async (ctx: RequestContext, target: MatchTarget, request: Schema<'StartMatchRequest'>): Promise<ApiResponse> =>
+  withFloorRetry(async () => {
+    const now = ctx.now.toISOString();
+    const ms = await loadMatchState(ctx.deps.table, target.tournamentId, target.matchId, now);
+    versionCheck(ctx, ms);
+    assertPlayable(ms);
+    if (ms.status === 'in_progress') throw errors.conflict('MATCH_ALREADY_STARTED', 'The match is already in progress.');
+    if (request.courtId && ms.courtId && request.courtId !== ms.courtId) throw errors.conflict('COURT_MISMATCH', 'The match is assigned to another court.');
+    if (request.courtId && ms.calledCourtId && request.courtId !== ms.calledCourtId) throw errors.conflict('COURT_MISMATCH', 'The match is called to another court.');
+    const tx = transaction(ctx.deps.table);
+    // On its court, walking on from the call, straight onto a free court, or with no court at all: the floor rules
+    // decide and claim the people every time (R1). Rest and attendance yield only to an organizer with a reason.
+    const override = overrideOf(request.force, request.overrideReason);
+    const courtId = request.courtId ?? ms.courtId ?? ms.calledCourtId;
+    const floor = await Floor.load(ctx, await loadTournament(ctx, target.tournamentId), { matches: [ms], courtIds: courtId ? [courtId] : [], place: ms.courtId ? [] : [ms.apiMatchId] });
+    if (courtId) {
+      if (!floor.court(courtId)) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
+      floor.start(ms.apiMatchId, courtId, override);
+    } else {
+      floor.startCourtless(ms.apiMatchId, override);
+    }
+    floor.write(tx, new Set([ms.apiMatchId]));
+    const { queuedAt: _queued, ...rest } = ms;
+    const started: MatchStateRecord = { ...rest, status: 'in_progress', startedAt: ms.startedAt ?? now, scoringBy: actorOf(ctx).actorId, scores: ms.scores.length > 0 ? ms.scores : [firstGame()], updatedAt: now };
+    const written = putMatchState(tx, ms, floor.recordOf(started, now), ctx);
+    const response = matchResponse(written);
+    const overridden = floor.overriddenBlockers();
+    tx.put(commandAudit(ctx, target.tournamentId, {
+      action: 'match.started',
+      entityType: 'match',
+      entityId: target.matchId,
+      description: `Match ${ms.round}.${ms.matchNumber} started.`,
+      ...(overridden.length > 0 && override ? { metadata: { override: { reason: override.reason, overridden } } } : {}),
+    }));
+    withIdempotency(ctx, response)(tx);
+    await commitMatchWrites(ctx, tx, [ms]);
+    return response;
+  });

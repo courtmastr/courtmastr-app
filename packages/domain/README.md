@@ -18,14 +18,14 @@ Pure CourtMastr business rules, extracted from the SPA under ADR-001 epic E4
 | Folder | Contents |
 |---|---|
 | `src/scoring/` | `ScoringConfig`, `BADMINTON_CONFIG`, `SCORING_PRESETS`, `GameScore`, `MatchStatus`. Game validation (win-by, cap, rally scoring), effective config resolution (tournament, category, elimination stage), winner determination. |
-| `src/matches/` | Court-assignment gate (`evaluateAssignmentBlockers`). |
+| `src/matches/` | Match start estimates (`estimateMatchStart`, `averageMatchMinutes`). The court-assignment gate was removed in slice 2a: the server decides blockers (`GET /court-board`, `src/floor/`). |
 | `src/brackets/` | Deterministic seeding arrays, pool group count, brackets-manager status mapping, winner resolution through `participant.name`. |
 | `src/standings/` | Leaderboard types, ranking presets, effective ranking config, pool standings, leaderboard aggregation and BWF 16.2 tie-breakers. |
 | `src/pools/` | Pool assignment (serpentine, seeded RNG), pool leveling (summaries, ranking, recommended mode, band and position assignment), pool-to-elimination cut (`nearestBracketSize` and related). |
 | `src/scheduling/` | Scheduling rules and constants, time-first scheduler (`computeEpochs`, `scheduleTimes`). |
 | `src/checkin/` | Check-in day key (timezone parameter, default `America/Chicago`), daily reset window and targets, presence computation. |
 | `src/planning/` | Competition core. `validatePlacement` (court overlap, person overlap, symmetric rest, court windows, locked or published slots, rest-only override with a reason); the planner, constraints and recommendations ported from the platform; the venue-day ledger (generate, regenerate a category, move, lock, publish, court windows, stored slot shape, size estimate). |
-| `src/floor/` | Competition core. Attendance per person per occurrence, one bib per person per tournament, and live court control as state transitions that return their write conditions (assign, call, undo, replace, start, complete with release and on-deck promotion, reset). |
+| `src/floor/` | Competition core. Attendance per person per occurrence, one bib per person per tournament (`claimBib` takes the smallest free number at or above `from`, so a desk can keep its own range), and live court control as state transitions that return their write conditions (assign, call, undo, replace, start, complete with release and on-deck promotion, reset). |
 | `src/results/` | Competition core. Numbered result revisions, `resultsUsedBy`, and the correction decision. |
 | `src/league/` | Competition core. Rotating doubles fixtures, lineup lock, individual standings, session close and reopen, season table. |
 
@@ -36,7 +36,7 @@ Pure CourtMastr business rules, extracted from the SPA under ADR-001 epic E4
 | `sanitizeScoringConfig`, `resolveScoringConfig`, `resolveMatchScoringConfig`, `getGamesNeeded`, `validateCompletedGameScore`, `getScoreInputMax`, `CategoryScoringSource`, `TournamentScoringSource` | `src/features/scoring/utils/validation.ts` (file moved) | `src/scoring/validation.ts` |
 | `ScoringConfig`, `BadmintonMatchConfig`, `BADMINTON_CONFIG`, `SCORING_PRESETS`, `GameScore`, `MatchStatus` | `src/types/index.ts` (re-exported there) | `src/scoring/types.ts` |
 | `countWins`, `determineWinner`, `getPendingGameCompletion` | `src/stores/matches.ts` (module-private) | `src/scoring/matchResult.ts` |
-| `evaluateAssignmentBlockers`, `AssignmentGateInput`, `AssignmentGateOptions` | `src/stores/matches.ts` | `src/matches/assignmentGate.ts` |
+| `evaluateAssignmentBlockers`, `AssignmentGateInput`, `AssignmentGateOptions` | `src/stores/matches.ts` | removed in slice 2a (the server's court board names the blockers) |
 | `createSeedingArray`, `createSequentialSeeding`, `createSeedingFromParticipantIds`, `createSeedingArrayWithExistingOrder`, `calculatePoolGroupCount`, `convertBracketsStatus`, `resolveWinnerRegistrationId`, `toNumberId` | `src/composables/useBracketGenerator.ts` (module-private) | `src/brackets/seeding.ts` |
 | Leaderboard types (`LeaderboardEntry`, `ResolvedMatch`, `TiebreakerResolution` and the rest) | `src/types/leaderboard.ts` (now a re-export) | `src/standings/types.ts` |
 | `RankingPresetId`, `RankingProgressionMode` | `src/types/index.ts` (re-exported there) | `src/standings/types.ts` |

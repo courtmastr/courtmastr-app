@@ -172,7 +172,7 @@ export const fixtureDocs = (): SourceDoc[] => {
     doc(`${t1}/players/p4`, { firstName: 'Dan', lastName: 'Ito' }),
     doc(`${t1}/players/p5`, { firstName: 'Eve', lastName: 'Ray' }),
     doc(`${t1}/players/bad id`, { firstName: 'X' }),
-    doc(`${t1}/registrations/r1`, { categoryId: 'c1', playerId: 'p1', participantType: 'player', status: 'checked_in', isCheckedIn: true, checkedInAt: at(9), seed: 1, registeredBy: 'uOrganizer', registeredAt: at(2), approvedAt: at(3), approvedBy: 'uOrganizer' }),
+    doc(`${t1}/registrations/r1`, { categoryId: 'c1', playerId: 'p1', participantType: 'player', status: 'checked_in', isCheckedIn: true, checkedInAt: at(9), seed: 1, bibNumber: 7, registeredBy: 'uOrganizer', registeredAt: at(2), approvedAt: at(3), approvedBy: 'uOrganizer' }),
     doc(`${t1}/registrations/r2`, {
       categoryId: 'c1',
       playerId: 'p2',

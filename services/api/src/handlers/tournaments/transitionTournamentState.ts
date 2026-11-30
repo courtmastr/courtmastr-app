@@ -5,6 +5,7 @@
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { body, json } from '../../handler-support';
+import { assertFloorClear } from '../../matches/consistency';
 import { etag } from '../../middleware/conditional';
 import { tournamentToApi } from '../../serializers';
 import { aggregateTournamentStats } from '../../workspace/stats';
@@ -13,6 +14,8 @@ import { assertTransition, isReopen, mutateTournament, statusIndex, statusOfStat
 export default defineHandler('transitionTournamentState', async (ctx) => {
   const input = body<Schema<'TournamentStateTransition'>>(ctx);
   const { tournamentId } = ctx.request.pathParams;
+  // R5: completing with matches still on the floor would strand their people's claims.
+  if (input.to === 'COMPLETED') await assertFloorClear(ctx, tournamentId);
   const { next, response } = await mutateTournament(ctx, tournamentId, (t) => {
     assertTransition(t.state, input.to, input.unlock === true);
     const backwards = input.unlock === true && t.state === 'BRACKET_LOCKED';

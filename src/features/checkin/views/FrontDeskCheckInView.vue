@@ -75,8 +75,8 @@ const workflow = useFrontDeskCheckInWorkflow({
       registrationId
     );
   },
-  assignBibNumber: async (registrationId: string, bibNumber: number) => {
-    await registrationStore.assignBibNumber(tournamentId.value, registrationId, bibNumber);
+  claimBib: async (playerId: string, from: number) => {
+    return registrationStore.claimPlayerBib(tournamentId.value, playerId, from);
   },
   canAssignBib: () => !isVolunteerDesk.value,
 });
@@ -276,7 +276,7 @@ const handleBulkUndo = async (): Promise<void> => {
 const handleUndoLatestShortcut = async (): Promise<void> => {
   try {
     await workflow.undoLatest();
-    notificationStore.showToast('success', 'Last check-in undone');
+    notificationStore.showToast('success', 'Last check-in undone: the player is absent in all their events today');
     refreshDeskCounter();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unable to undo last check-in';

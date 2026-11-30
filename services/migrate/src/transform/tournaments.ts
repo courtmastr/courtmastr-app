@@ -223,8 +223,9 @@ const transformLevels = (t: TournamentSource, categoryId: string, state: Transfo
 
 const globalIdOf = (doc: SourceDoc): string | undefined => (isValidId(doc.data?.globalPlayerId) ? doc.data?.globalPlayerId : undefined);
 
-const transformPlayers = (t: TournamentSource, state: TransformState): Set<string> => {
-  const ids = new Set<string>();
+/** Roster row id -> person id (the global player, else the row: R3 keeps the roster id for legacy rows). */
+const transformPlayers = (t: TournamentSource, state: TransformState): Map<string, string> => {
+  const ids = new Map<string, string>();
   const merges = playerMerges(state);
   const aliases = rosterAliases(state);
   for (const doc of t.players) {
@@ -271,7 +272,7 @@ const transformPlayers = (t: TournamentSource, state: TransformState): Set<strin
     if (email || phone) state.add(defined({ ...keys.playerContact(t.id, id), type: 'TournamentPlayerContact', email: email ? normalizeEmail(email) : undefined, phone }), doc.path);
     if (userId) state.add({ ...keys.userTournamentPlayer(userId, t.id, id), type: 'UserTournamentPlayer', userId, tournamentId: t.id, playerId: id, linkedAt: createdAt }, doc.path);
     state.mark(doc.path, 'mapped');
-    ids.add(id);
+    ids.set(id, rec.globalPlayerId ?? id);
   }
   return ids;
 };
@@ -280,8 +281,12 @@ interface RegistrationOutput {
   readonly ids: Set<string>;
 }
 
-const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<string>, players: ReadonlySet<string>, timezone: string, state: TransformState): RegistrationOutput => {
+const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<string>, players: ReadonlyMap<string, string>, timezone: string, state: TransformState): RegistrationOutput => {
   const ids = new Set<string>();
+  // Slice 2a: check-ins become attendance per person per day and bibs become person bibs (the only authorities).
+  const attendance = new Map<string, Item>();
+  const bibs = new Map<number, string>();
+  const personBibs = new Map<string, number>();
   const aliases = rosterAliases(state);
   for (const doc of t.registrations) {
     const id = doc.path.split('/')[3];
@@ -337,7 +342,6 @@ const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<str
       teamName: str(data.teamName),
       status,
       seed: num(data.seed) ?? (data.seed === null ? null : undefined),
-      bibNumber: num(data.bibNumber) ?? (data.bibNumber === null ? null : undefined),
       paymentStatus: str(data.paymentStatus),
       paymentNote: str(data.paymentNote),
       registeredBy: str(data.registeredBy) ?? 'migration',
@@ -351,17 +355,38 @@ const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<str
     for (const p of [playerId, partnerPlayerId].filter((x): x is string => Boolean(x))) {
       state.add({ ...keys.regLink(t.id, id, p), ...gsiKeys.regLinkByPlayer(p, registeredAt, t.id, id), type: 'RegLink', tournamentId: t.id, registrationId: id, playerId: p, categoryId }, doc.path);
     }
-    for (const item of checkInItems(t.id, rec, data, legacyStatus, timezone, doc, state, renamed)) state.add(item, doc.path);
+    for (const item of attendanceItems(t.id, rec, players, data, legacyStatus, timezone, doc, state, renamed)) {
+      const key = String(item.SK);
+      const prior = attendance.get(key);
+      // A person present in any of their entries that day is present.
+      if (!prior || (prior.disposition !== 'present' && item.disposition === 'present')) attendance.set(key, item);
+    }
+    const bib = num(data.bibNumber);
+    const person = players.get(playerId) as string;
+    if (bib !== undefined && bib > 0) {
+      if (!Number.isInteger(bib) || bib > 99999) state.warn('bib_invalid', `registration ${id} has bib ${bib}, which is not a whole number from 1 to 99999; not imported`, doc.path);
+      else if (personBibs.get(person) === bib) {
+        // The same person's bib on another entry.
+      } else if (personBibs.has(person) || bibs.has(bib)) state.warn('bib_conflict', `registration ${id} has bib ${bib}, which conflicts with another entry's bib; set it by hand`, doc.path);
+      else {
+        bibs.set(bib, person);
+        personBibs.set(person, bib);
+        state.add({ ...keys.bib(t.id, bib), type: 'Bib', tournamentId: t.id, bib, personId: person, playerId, updatedAt: createdAt }, doc.path);
+        state.add({ ...keys.personBib(t.id, person), type: 'PersonBib', tournamentId: t.id, personId: person, bib, updatedAt: createdAt }, doc.path);
+      }
+    }
     state.mark(doc.path, 'mapped');
     ids.add(id);
   }
+  for (const item of attendance.values()) state.add(item, `tournaments/${t.id}/registrations`);
   return { ids };
 };
 
-/** dailyCheckIns.<day> (and the pre-daily fast path isCheckedIn/participantPresence) -> CHECKIN#<day>#r items. */
-const checkInItems = (
+/** dailyCheckIns.<day> (and the pre-daily fast path isCheckedIn/participantPresence) -> ATT#<day>#<person> items. */
+const attendanceItems = (
   tournamentId: string,
   reg: RegistrationRecord,
+  persons: ReadonlyMap<string, string>,
   data: SourceData,
   legacyStatus: string,
   timezone: string,
@@ -371,25 +396,24 @@ const checkInItems = (
 ): Item[] => {
   const players = [reg.playerId, reg.partnerPlayerId].filter((p): p is string => Boolean(p));
   const out: Item[] = [];
-  const item = (day: string, presenceIn: Record<string, unknown> | undefined, source: unknown, checkedInAt: string): Item => {
-    const presence: Record<string, boolean> = {};
-    // Legacy presence is keyed by the source row id, which a player merge may have renamed.
-    for (const p of players) presence[p] = presenceIn ? presenceIn[p] === true || presenceIn[renamed.get(p) ?? p] === true : true;
-    return {
-      ...keys.checkIn(tournamentId, day, reg.id),
-      type: 'CheckIn',
-      tournamentId,
-      categoryId: reg.categoryId,
-      registrationId: reg.id,
-      dateKey: day,
-      presence,
-      allPresent: players.every((p) => presence[p]),
-      source: CHECKIN_SOURCES.has(String(source)) ? source : 'admin',
-      checkedInAt,
-      ver: 1,
-      updatedAt: checkedInAt,
-    };
-  };
+  const items = (day: string, presenceIn: Record<string, unknown> | undefined, source: unknown, checkedInAt: string): Item[] =>
+    players.map((p) => {
+      const personId = persons.get(p) ?? p;
+      // Legacy presence is keyed by the source row id, which a player merge may have renamed.
+      const present = presenceIn ? presenceIn[p] === true || presenceIn[renamed.get(p) ?? p] === true : true;
+      return {
+        ...keys.attendance(tournamentId, day, personId),
+        type: 'Attendance',
+        tournamentId,
+        personId,
+        playerId: p,
+        dateKey: day,
+        disposition: present ? 'present' : 'absent',
+        source: CHECKIN_SOURCES.has(String(source)) ? source : 'admin',
+        ver: 1,
+        updatedAt: checkedInAt,
+      };
+    });
   const daily = record(data.dailyCheckIns);
   if (daily) {
     for (const [day, value] of Object.entries(daily)) {
@@ -398,13 +422,13 @@ const checkInItems = (
         state.warn('checkin_day_invalid', `registration ${reg.id} has a dailyCheckIns key ${JSON.stringify(day)} that is not a day`, doc.path);
         continue;
       }
-      out.push(item(day, record(entry.presence), entry.source, iso(entry.checkedInAt) ?? iso(data.checkedInAt) ?? reg.createdAt));
+      out.push(...items(day, record(entry.presence), entry.source, iso(entry.checkedInAt) ?? iso(data.checkedInAt) ?? reg.createdAt));
     }
     return out;
   }
   const checkedInAt = iso(data.checkedInAt);
   if ((legacyStatus === 'checked_in' || data.isCheckedIn === true) && checkedInAt) {
-    out.push(item(formatCheckInDateKey(new Date(checkedInAt), timezone), record(data.participantPresence), data.checkInSource, checkedInAt));
+    out.push(...items(formatCheckInDateKey(new Date(checkedInAt), timezone), record(data.participantPresence), data.checkInSource, checkedInAt));
   } else if (legacyStatus === 'checked_in') {
     state.warn('checkin_without_time', `registration ${reg.id} is checked_in without checkedInAt; imported as approved without a check-in`, doc.path);
   }

@@ -220,7 +220,7 @@ describe('reverse delta (O10)', () => {
     { ...keys.tournament('t0'), type: 'Tournament', id: 't0', name: 'Old', updatedAt: '2026-05-01T00:00:00.000Z' },
     { ...keys.category('t1', 'c1'), type: 'Category', id: 'c1', tournamentId: 't1', name: 'S', status: 'completed', updatedAt: after },
     { ...keys.registration('t1', 'r1'), type: 'Registration', id: 'r1', tournamentId: 't1', status: 'withdrawn', updatedAt: after },
-    { ...keys.checkIn('t1', '2026-06-01', 'r2'), type: 'CheckIn', tournamentId: 't1', registrationId: 'r2', dateKey: '2026-06-01', presence: { p2: true }, checkedInAt: after, updatedAt: after },
+    { PK: 'TOURN#t1', SK: 'CHECKIN#2026-06-01#r2', type: 'CheckIn', tournamentId: 't1', registrationId: 'r2', dateKey: '2026-06-01', presence: { p2: true }, checkedInAt: after, updatedAt: after },
     { ...keys.court('t1', 'k1'), type: 'Court', id: 'k1', tournamentId: 't1', name: 'Court 1', number: 1, status: 'in_use', currentMatch: { scope, matchId: 'm1' }, updatedAt: after },
     { ...keys.court('t1', 'k2'), type: 'Court', id: 'k2', tournamentId: 't1', status: 'available', createdAt: after },
     { ...keys.matchRef('t1', 'm1'), type: 'MatchRef', scope, bracketMatchId: '4' },
@@ -255,7 +255,7 @@ describe('reverse delta (O10)', () => {
     const extra: Item[] = [
       { ...keys.registration('t1', 'r9'), type: 'Registration', id: 'r9', tournamentId: 't1', categoryId: 'c1', participantType: 'player', playerId: 'p9', status: 'pending', registeredBy: 'sub:u1', registeredAt: after, createdAt: after },
       { ...keys.registration('t1', 'r3'), type: 'Registration', id: 'r3', tournamentId: 't1', categoryId: 'c1', playerId: 'p3', status: 'approved', paymentStatus: 'paid', createdAt: '2026-05-01T00:00:00.000Z', updatedAt: after },
-      { ...keys.checkIn('t1', '2026-05-01', 'r3'), type: 'CheckIn', tournamentId: 't1', registrationId: 'r3', dateKey: '2026-05-01', checkedInAt: '2026-05-01T10:00:00.000Z' },
+      { PK: 'TOURN#t1', SK: 'CHECKIN#2026-05-01#r3', type: 'CheckIn', tournamentId: 't1', registrationId: 'r3', dateKey: '2026-05-01', checkedInAt: '2026-05-01T10:00:00.000Z' },
       { ...keys.player('t1', 'p9'), type: 'TournamentPlayer', id: 'p9', tournamentId: 't1', firstName: 'Walk', lastName: 'Ín', createdAt: after, updatedAt: after },
       { ...keys.playerContact('t1', 'p9'), type: 'TournamentPlayerContact', email: 'walk.in@example.test' },
     ];

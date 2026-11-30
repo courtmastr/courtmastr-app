@@ -53,12 +53,16 @@ Notation: `t` = tournamentId, `c` = categoryId, `l` = levelId, `u` = internal us
 | `.../categories/{c}/levels/{l}` | `Level` | `TOURN#t` | `LEVEL#c#l` | none | |
 | `.../level_assignments/{r}` | `LevelAssignment` | `TOURN#t` | `LVLASG#c#r` | none | |
 | `.../level_generation/config` | `LevelGenConfig` | `TOURN#t` | `LVLCFG#c` | none | |
-| `tournaments/{t}/courts/{courtId}` | `Court` | `TOURN#t` | `COURT#<courtId>` | none | Holds `status`, `currentMatch` (`{scope, matchId}`) and `ver` |
+| `tournaments/{t}/courts/{courtId}` | `Court` | `TOURN#t` | `COURT#<courtId>` | none | Holds `status`, `currentMatch` (`{scope, matchId, bracketMatchId}`), `onDeck` (the called match, plus `calledAt`) and `ver`. Only `matches/floor.ts` writes `currentMatch` and `onDeck` (slice 2a) |
+| (new, slice 2a) person claim | `PersonClaim` | `ORG#o` (`TOURN#t` for an org-less tournament) | `CLAIM#<personId>` | none | `{personId, matchId?, tournamentId?, scope?, bracketMatchId?, courtId?, courtName?, claimedAt?, lastFinishedAt?, lastMatchId?}`. One per person in the org, so a person is on or called to one court in any of its competitions. Taken with `attribute_not_exists(matchId)` (plus the rest condition on `lastFinishedAt`), released with `matchId = :m`; the item stays so the finish time survives for rest. Person = `globalPlayerId ?? tournamentPlayerId` |
 | `tournaments/{t}/players/{p}` | `TournamentPlayer` | `TOURN#t` | `PLAYER#p` | none | Public-safe fields only: names, club, skill level |
 | `tournaments/{t}/players/{p}` (PII part) | `TournamentPlayerContact` | `TOURN#t` | `PII#PLAYER#p` | none | `email` and `phone`. Organizer-only routes |
 | `tournaments/{t}/registrations/{r}` | `Registration` | `TOURN#t` | `REG#r` | GSI2: `REGPENDING` / `<registeredAt>#t#r`, set only while `status=pending` (AP8, sparse) | `status` is forced to `pending` on public create (SEC-12). `participantPresence` and `dailyCheckIns` move to their own items (next rows) |
 | registration player links | `RegLink` | `TOURN#t` | `REGLINK#r#p` | GSI1: `PLAYER#p` / `REG#<registeredAt>#t#r` (AP7) | One item per player in the registration, so a doubles entry has two. They are written in the same transaction as the registration. This replaces the collectionGroup queries on `playerId` and `partnerPlayerId` |
-| `registrations.dailyCheckIns.{date}`, `participantPresence` | `CheckIn` | `TOURN#t` | `CHECKIN#<yyyy-mm-dd>#r` | none | Holds `presence` (a map from playerId to bool), `source`, `checkedInAt` and `ver`. One item per registration per day, so there is no missing-parent-map problem. A **daily reset job is no longer needed**: a new day is a new key. That removes COR-15 and `resetDailyCheckIns`. Admin and kiosk check-ins share one endpoint and update a single map path under a `ver` condition (COR-07) |
+| `registrations.dailyCheckIns.{date}`, `participantPresence` | `Attendance` (slice 2a; was `CheckIn`) | `TOURN#t` | `ATT#<yyyy-mm-dd>#<personId>` | none | One item per person per day: `{personId, playerId, dateKey, disposition (present\|late\|standby\|absent), source, ver, updatedAt}`. A person checked in once is present in every division that day; a doubles entry is present when both are. Written with `attribute_not_exists(PK)` or `ver = :read`; leaving `present` also checks the person's `CLAIM#` has no `matchId`. The registration check-in routes are a view (version = the sum of its people's versions). Legacy `CHECKIN#<date>#r` items are converted to `ATT#` items and deleted by the transition (all days); nothing else reads them, and `services/migrate` writes `ATT#` items directly |
+| (new, slice 2a) bib | `Bib`, `PersonBib` | `TOURN#t` | `BIB#<00000n>` and `PERSONBIB#<personId>` | none | One bib per person per tournament. Both created with `attribute_not_exists(PK)` in one transaction (two desks: one winner); change deletes the old `BIB#` with `personId = :p` and updates `PERSONBIB#` with `bib = :old`. Numbers 1 to 99999. The registration's `bibNumber` is a view of its first player's bib (`participantBibs` lists each player's); a legacy stored `bibNumber` is moved to the person and removed by the transition |
+| (new, slice 2a) call notice | `CallNotice` | `TOURN#t` | `CALLNOTICE#<matchId>` | none | `{matchId, notifiedAt, expiresAt}` (TTL one day). A call notifies the match's linked users at most once per two minutes |
+| (new, slice 2a) transition marker | `Transition` | `TOURN#t` | `TRANSITION#2a` | none | `{name, doneAt}`. Written after the automatic attendance and bib transition ran once for the tournament |
 | `tournaments/{t}/tbdSchedule/{id}` | `TbdEntry` | `TOURN#t` | `TBD#<id>` | none | |
 | `tournaments/{t}/announcements/{id}` | `Announcement` | `TOURN#t` | `ANN#<id>` | none | Ordered by `order` in memory. Import only if production data exists (open question Q5) |
 | `tournaments/{t}/activities/{id}` | `Activity` | `TOURN#t#LOG` | `ACT#<ts>#<id>` | GSI2: `ACTDAY#<yyyy-mm-dd>` / `<ts>#t#id` (admin "latest 10", AP14) | Written only by server handlers as a side effect of commands. There is no client create (SEC-12) |
@@ -158,7 +162,9 @@ Notes:
 | AP21 | Self check-in name search | Table Query + in-mem | `PK=TOURN#t`, prefixes `REG#`, `PLAYER#`, `CAT#` | Requires a kiosk (`checkin`) token. Returns `{registrationId, displayName, categoryName}` only. Rate-limited. Lambda keeps a 30 s in-memory roster cache per tournament, so a busy kiosk does not re-read the partition for every keystroke |
 | AP22 | Tournament completion stats | Stream filter `type=Tournament AND NEW status=completed` → Lambda | Claim: `UpdateItem TOURN#t/META SET statsState='processing' IF statsState IN (none)`. Then AP9 for all scopes, then Put `GPLAYER#p/TSTAT#t` with `attribute_not_exists`, then recompute `STATS` | Idempotent under stream retries (COR-12) |
 | AP23 (new) | Authorize the caller for a tournament | Table GetItem (cached 60 s in Lambda memory) | `TOURN#t / MEMBER#u` | Platform admins bypass this through the Cognito group claim. Volunteers are authorized by the token plus `pinRevision` |
-| AP24 (new) | Check-ins for a day | Table Query | `PK=TOURN#t`, `begins_with(SK,'CHECKIN#<date>#')` | |
+| AP24 (new) | Attendance for a day | Table Query | `PK=TOURN#t`, `begins_with(SK,'ATT#<date>#')` | Slice 2a (was `CHECKIN#`) |
+| AP24b (slice 2a) | Person claims of a match's people | `BatchGetItem` | `ORG#o / CLAIM#p` per person | Consistent read before every floor command |
+| AP24c (slice 2a) | Bib book | Table Query ×2 | `PK=TOURN#t`, prefixes `BIB#` and `PERSONBIB#` | Server-side next free number |
 | AP25 (new) | Idempotency lookup | Inside the command transaction | `IDEMP#…` | Section 5.4 |
 | AP26 (new) | Rate-limit check | Table UpdateItem `ADD n :1` with condition | `RL#…` | Section 5.6 |
 | AP28 (new) | Resolve an API match id | Table GetItem (cached forever in Lambda memory) | `TOURN#t#BRKT / MREF#<apiMatchId>` → scope + bracket id | Every `/matches/{matchId}/*` route. Replaces the `?category=` query (CP-012) |
@@ -283,18 +289,24 @@ Auto-assigning the next queued match to the freed court is a **separate** comman
 - Refuse with 409 if any downstream MatchState is `in_progress` or `completed`.
 - Write MatchState resets, bracket resets, court release and the Correction item in one transaction (COR-08, COR-09).
 
-### 5.2 Court assignment
+### 5.2 Court assignment, Call to Court and release (slice 2a)
 
-Route: `POST /tournaments/{t}/courts/{courtId}/assignment`. It writes one TransactWriteItems:
+Routes: `PUT /tournaments/{t}/matches/{m}/court-assignment`, `POST|PUT|DELETE /tournaments/{t}/courts/{c}/call`,
+`POST /matches/{m}/start`. The domain floor rules decide on a consistent read (courts, the matches they hold, the
+people's claims, today's attendance); `matches/floor.ts` turns the decision into one TransactWriteItems:
 
 | Op | Key | Condition | Effect |
 |---|---|---|---|
-| Update | `COURT#courtId` | `#status = :available AND attribute_not_exists(currentMatch)` | Set `currentMatch`, `in_use` |
-| Update | `<scope>#MS#m` | `#status = :scheduled AND attribute_not_exists(courtId) AND ver = :v` | Set `courtId`, `REMOVE GSI2PK, GSI2SK` (leaves the queue) |
-| Update | previous court (if the match is being moved) | `currentMatch.matchId = :m` | Release |
-| Put | Audit | none | |
+| Update | `COURT#c` | `currentMatch`/`onDeck` as read (`attribute_not_exists` or `.matchId = :m`), and not `maintenance` when taking it | `SET`/`REMOVE` only the field that changes, `ADD ver 1` |
+| Update | `ORG#o / CLAIM#p` per person | `matchId` as read (`attribute_not_exists(matchId)` when taking), plus `lastFinishedAt <= :finishedBy` when a rest rule applies and was not overridden | `SET matchId, courtId, ...` or `REMOVE matchId, ...` and, on a played finish, `SET lastFinishedAt, lastMatchId` |
+| ConditionCheck | `ATT#<day>#p` per person | `disposition = :present`, or `ver = :read` for an overridden person | Only when the tournament sets `requireCheckIn` |
+| Put | `<scope>#MS#m` | `ver = :v` (and the bulk fence) | `courtId` / `calledCourtId` / `personIds`, queue keys |
+| Put | Audit, activity, notifications (call), idempotency record | none | |
 
-Two assignments can no longer claim the same court (COR-06).
+Floor items are written before the match, and none has a mapped error, so a lost race cancels the transaction and the
+command retries on fresh state (six attempts, then `409 FLOOR_CHANGED`). Two assignments can no longer claim the same
+court (COR-06), and a person can no longer be on two courts, even through the admin override. Completion releases
+through the same function in its bracket transaction and promotes the on-deck match onto the court.
 
 ### 5.3 Point scoring and the volunteer offline outbox (replaces `pending_score_events`)
 

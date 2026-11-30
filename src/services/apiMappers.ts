@@ -142,6 +142,7 @@ export const mapRegistration = (r: ApiRegistration): Registration => ({
   paymentNote: r.paymentNote,
   seed: r.seed ?? undefined,
   bibNumber: r.bibNumber ?? null,
+  participantBibs: r.participantBibs ?? {},
   registeredBy: r.registeredBy,
   registeredAt: toDate(r.registeredAt) ?? new Date(),
   createdAt: toDate(r.createdAt),

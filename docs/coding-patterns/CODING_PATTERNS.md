@@ -7646,3 +7646,64 @@ const plannedStart = new Date(scheduledTime.value);         // the same instant
 ```bash
 git grep -n "toISOString().slice(0, 16)\|getTimezoneOffset" -- src
 ```
+
+### CP-173: Floor Overlaps Are Never Overridable; Every Court and Person Release Goes Through Floor.release
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-30 |
+| **Source Bug** | On staging, "Assign Anyway (Admin)" put a player who was already on another court on a second court: `PLAYER_BUSY` was a soft blocker that `force` lifted, and busy players were derived from registrations, so a person in two divisions (or two tournaments of one org) was not seen at all. Courts were also freed by several hand-written `REMOVE currentMatch` updates spread over completion, reset, unassign and bracket rebuilds |
+| **Severity** | Critical (double-booked people and courts on the floor) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+if (busyParticipants(...).length > 0) blockers.push({ code: 'PLAYER_BUSY', soft: true }); // force lifts it
+tx.update(keys.court(t, courtId), 'REMOVE currentMatch SET #status = :available');       // ad hoc release
+```
+
+**Correct Pattern (✅):**
+```typescript
+const floor = await Floor.load(ctx, tournament, { matches: [ms], courtIds: [courtId], place: [ms.apiMatchId] });
+floor.assign(ms.apiMatchId, courtId, override); // domain rules keyed on the person; overlaps are hard
+floor.write(tx, new Set([ms.apiMatchId]));       // court, ORG#o/CLAIM#p and attendance conditions
+// releasing: floor.release(matchId, { finish, promote }) or releaseHeld(ctx, t, session, matches)
+```
+
+**Rule:** Person and court overlap are decided by the domain floor rules on person claims (`ORG#o / CLAIM#p`) and are never overridable, admin `force` included; only rest and attendance take an override, with a reason. No module but `services/api/src/matches/floor.ts` writes a court's `currentMatch`/`onDeck` or a person claim.
+
+**Detection:**
+```bash
+npx vitest run services/api/test/floor-release-paths.test.ts
+git grep -n "REMOVE currentMatch\|REMOVE onDeck\|keys.personClaim(" -- services/api/src ':!services/api/src/matches/floor.ts' ':!services/api/src/data/keys.ts'
+```
+
+### CP-174: Every Way Onto the Floor Claims the People; Every Way Off It Releases Them
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-11-30 |
+| **Source Bug** | Slice 2a review: starting a match without a court took no person claims, so a player could start two matches at once; a winner-flip correction left the downstream match on its court with the wrong players' claims; the finish stamp replaced the claim instead of merging, so rest was lost; and the stale-claim repair judged claims against the match states read before the claim repair rewrote them, freeing the claims it had just created |
+| **Severity** | High (people on two courts, rest skipped, repair that undoes itself) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+if (!courtId) return startWithoutFloor(ms);                          // courtless start: no claims, no blockers
+persons[p] = { lastFinishedAt: now };                                 // drops matchId and the rest of the claim
+const stale = claims.filter((c) => !(states.get(c.matchId)?.personIds ?? []).includes(c.personId)); // stale snapshot
+```
+
+**Correct Pattern (✅):**
+```typescript
+courtId ? floor.start(id, courtId, override) : floor.startCourtless(id, override); // both claim and run blockers
+persons[p] = { ...persons[p], lastFinishedAt: now, lastMatchId: matchId };
+const peopleOf = (ms) => participantsOf(ms).flatMap((r) => personsByRegistration.get(r) ?? []); // derive, not cache
+```
+
+**Rule:** A command that puts a match on the floor (assign, call, start with or without a court) claims its people through `Floor`; a command that changes who plays a placed match (correction, roster swap) releases it or is refused (`ENTRY_ON_FLOOR`). Updates to a claim merge into the read claim. A repair step that follows another write derives what it needs from inputs the earlier step does not rewrite.
+
+**Detection:**
+```bash
+npx vitest run services/api/test/floor-2a-edges.test.ts services/api/test/floor-2a.test.ts services/api/test/floor-release-paths.test.ts
+```

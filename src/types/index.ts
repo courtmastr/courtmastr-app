@@ -240,6 +240,7 @@ export interface TournamentSettings {
   allowSelfRegistration: boolean;
   requireApproval: boolean;
   allowSelfCheckIn?: boolean; // Signed-in players may check themselves in (PD-4); absent means on
+  requireCheckIn?: boolean; // Players must be checked in today before they are called or put on a court (slice 2a); absent means off
   autoAssignEnabled?: boolean;
   autoStartEnabled?: boolean;
   autoReadyLeadMinutes?: number;
@@ -466,6 +467,7 @@ export interface Registration {
   paymentNote?: string; // e.g., "Paid via Venmo", "Cash collected"
   seed?: number;
   bibNumber?: number | null; // Bib number assigned to participant
+  participantBibs?: Record<string, number>; // Person bibs by player id (slice 2a: bibs belong to people)
   registeredBy: string; // User ID who created the registration
   registeredAt: Date;
   createdAt?: Date;

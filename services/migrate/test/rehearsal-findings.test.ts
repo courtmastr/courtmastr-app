@@ -63,7 +63,8 @@ describe('duplicate global players sharing an email (merge)', () => {
     expect(r.outcomes.get('tournaments/t2/players/gpB')).toBe('merged');
     expect(find(r.items, keys.registration('t2', 'rB'))).toMatchObject({ playerId: 'pOther', partnerPlayerId: 'gpA' });
     expect(find(r.items, keys.regLink('t2', 'rB', 'gpA'))).toBeDefined();
-    expect(r.items.some((i) => i.type === 'CheckIn' && i.registrationId === 'rB' && JSON.stringify(i.presence) === '{"pOther":true,"gpA":true}')).toBe(true);
+    // The merged row's legacy presence (keyed by the loser row) still counts: both people are present.
+    for (const playerId of ['pOther', 'gpA']) expect(r.items.some((i) => i.type === 'Attendance' && i.playerId === playerId && i.disposition === 'present')).toBe(true);
     // A row with no survivor row in its tournament stays, pointing at the survivor.
     expect(find(r.items, keys.player('t1', 'gpB'))).toMatchObject({ globalPlayerId: 'gpA' });
     expect(merges[0].tournamentRows).toEqual([{ tournamentId: 't2', loserRowId: 'gpB', survivorRowId: 'gpA' }]);

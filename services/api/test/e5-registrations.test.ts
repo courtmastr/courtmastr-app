@@ -287,8 +287,12 @@ describe('check-in (COR-07, O17)', () => {
     const second = await h.call<Reg>('PUT', path, { token: checkin.token, body: { participantIds: [b] }, headers: { ...cmd(), 'if-match': '"1"' } });
     expect(expectStatus(second, 200).body).toMatchObject({ status: 'checked_in', isCheckedIn: true, participantPresence: { [a]: true, [b]: true } });
     expectStatus(await h.call('PUT', path, { token: checkin.token, body: { participantIds: ['someone-else'] } }), 422);
-    const stored = (await h.scanTable()).find((i) => i.SK === `CHECKIN#${expectedDay}#${regId}`);
-    expect(stored).toMatchObject({ ver: 2, allPresent: true });
+    // Slice 2a: attendance is stored per person per day (ATT#<day>#<person>), one item for each partner.
+    const stored = (await h.scanTable()).filter((i) => String(i.SK).startsWith(`ATT#${expectedDay}#`) && [a, b].includes(String(i.playerId)));
+    expect(stored.map((i) => ({ playerId: i.playerId, disposition: i.disposition, ver: i.ver })).sort((x, y) => String(x.playerId).localeCompare(String(y.playerId)))).toEqual(
+      [a, b].sort().map((playerId) => ({ playerId, disposition: 'present', ver: 1 })),
+    );
+    expect((await h.scanTable()).some((i) => String(i.SK).startsWith('CHECKIN#'))).toBe(false);
     expect((await h.scanTable()).find((i) => i.SK === `REG#${regId}`)?.status).toBe('approved');
     // The list folds in today's check-in too (the match desk reads check-in state from it).
     const listed = await h.call<{ items: Reg[] }>('GET', `${base()}/registrations?categoryId=${categoryId}`, { token: owner.token });

@@ -15,6 +15,7 @@ import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import { useScheduleConflictMessage } from '@/composables/useScheduleConflictMessage';
 import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useDialogManager } from '@/composables/useDialogManager';
+import { isApiError } from '@/services/api';
 import AssignCourtDialog from '@/features/tournaments/dialogs/AssignCourtDialog.vue';
 import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatchForCourtDialog.vue';
 import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
@@ -1290,8 +1291,25 @@ watch(
     if (!isEnabled || freeCourts.length === 0 || dueMatches.length === 0) return;
     if (autoAssignInFlight) return;
 
-    const match = (dueMatches as Match[]).find((candidate) => !autoAssignAttempted.has(autoAssignAttemptKey(candidate)));
-    if (!match) return;
+    const candidates = (dueMatches as Match[]).filter((candidate) => !autoAssignAttempted.has(autoAssignAttemptKey(candidate)));
+    if (candidates.length === 0) return;
+    autoAssignInFlight = true;
+    // The server decides what blocks a match (people on other courts, rest, check-in): pick only a match the court
+    // board lists as waiting with no blocker (slice 2a). Without the board, assign nothing this round.
+    let unblocked: Set<string>;
+    try {
+      const board = await courtQueueStore.fetchCourtBoard(tournamentId.value);
+      unblocked = new Set(board.waiting.filter((w) => w.blockers.length === 0).map((w) => w.match.id));
+    } catch (error) {
+      logger.warn('[AutoAssign] Court board unavailable; skipping this round:', error);
+      autoAssignInFlight = false;
+      return;
+    }
+    const match = candidates.find((candidate) => unblocked.has(candidate.id));
+    if (!match) {
+      autoAssignInFlight = false;
+      return;
+    }
 
     const court = freeCourts[0];
     const matchTime = getMatchScheduleTime(match)?.getTime() ?? Number.POSITIVE_INFINITY;
@@ -1321,7 +1339,6 @@ watch(
       lastAutoAssignSkipSignature.value = null;
     }
 
-    autoAssignInFlight = true;
     autoAssignAttempted.add(autoAssignAttemptKey(match));
     try {
       await courtQueueStore.assignCourt(
@@ -1329,11 +1346,14 @@ watch(
         match.id,
         court.id,
         match.categoryId,
-        match.levelId
+        match.levelId,
+        { quietConflicts: true }
       );
       notificationStore.showToast('success', `Auto-assigned to ${court.name}`);
     } catch (error) {
-      logger.error('[AutoAssign] Failed to assign match:', error);
+      // Another desk took the court or a player first: a normal skip, the next round picks again.
+      if (isApiError(error) && (error.status === 409 || error.status === 412)) logger.info('[AutoAssign] Lost the race; skipped:', error.code);
+      else logger.error('[AutoAssign] Failed to assign match:', error);
     } finally {
       autoAssignInFlight = false;
     }

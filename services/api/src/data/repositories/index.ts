@@ -44,6 +44,7 @@ export type {
   CategoryBracketFields,
   CategoryRecord,
   CourtCurrentMatch,
+  CourtOnDeck,
   CourtRecord,
   LevelAssignmentRecord,
   LevelConfigRecord,

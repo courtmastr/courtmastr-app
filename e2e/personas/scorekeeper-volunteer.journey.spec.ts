@@ -40,7 +40,7 @@ test('scorekeeper volunteer: PIN, start, score a full match with undo and offlin
   const morganRegistration = t.registrationIds[0];
   const match = (await generateBracket(t)).find((m) => m.round === 1 && [m.participant1Id, m.participant2Id].includes(morganRegistration));
   if (!match) throw new Error("Morgan's first-round match was not generated");
-  await t.client.command('PUT', match.id, '/court-assignment', { courtId: t.courtIds[0], force: true });
+  await t.client.command('PUT', match.id, '/court-assignment', { courtId: t.courtIds[0], force: true, overrideReason: 'E2E fixture setup' });
   const { tournamentId } = t;
 
   // PIN access lands on the volunteer's match list.

@@ -23,12 +23,12 @@
     },
     "check-in": {
       "tag": "Check-in",
-      "operations": 8,
+      "operations": 12,
       "volunteerSession": true
     },
     "courts": {
       "tag": "Courts",
-      "operations": 9,
+      "operations": 10,
       "volunteerSession": true
     },
     "feeds": {
@@ -43,7 +43,7 @@
     },
     "match-commands": {
       "tag": "Match commands",
-      "operations": 14,
+      "operations": 17,
       "volunteerSession": true
     },
     "matches": {
@@ -226,6 +226,12 @@
       "authorizer": "lambda",
       "publicWrite": false
     },
+    "DELETE /tournaments/{tournamentId}/courts/{courtId}/call": {
+      "operationId": "undoCourtCall",
+      "function": "match-commands",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
     "DELETE /tournaments/{tournamentId}/courts/{courtId}/maintenance": {
       "operationId": "clearCourtMaintenance",
       "function": "courts",
@@ -253,6 +259,12 @@
     "DELETE /tournaments/{tournamentId}/players/{playerId}": {
       "operationId": "deleteTournamentPlayer",
       "function": "players",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "DELETE /tournaments/{tournamentId}/players/{playerId}/bib": {
+      "operationId": "releasePlayerBib",
+      "function": "check-in",
       "authorizer": "lambda",
       "publicWrite": false
     },
@@ -607,6 +619,12 @@
     "GET /tournaments/{tournamentId}/court-blocks": {
       "operationId": "listCourtBlocks",
       "function": "scheduling",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/court-board": {
+      "operationId": "getCourtBoard",
+      "function": "courts",
       "authorizer": "lambda",
       "publicWrite": false
     },
@@ -1060,6 +1078,12 @@
       "authorizer": "lambda",
       "publicWrite": false
     },
+    "POST /tournaments/{tournamentId}/courts/{courtId}/call": {
+      "operationId": "callCourtMatch",
+      "function": "match-commands",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
     "POST /tournaments/{tournamentId}/courts/{courtId}/release": {
       "operationId": "releaseCourt",
       "function": "courts",
@@ -1153,6 +1177,12 @@
     "POST /tournaments/{tournamentId}/players": {
       "operationId": "createTournamentPlayer",
       "function": "players",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/players/{playerId}/bib": {
+      "operationId": "claimPlayerBib",
+      "function": "check-in",
       "authorizer": "lambda",
       "publicWrite": false
     },
@@ -1342,6 +1372,12 @@
       "authorizer": "lambda",
       "publicWrite": false
     },
+    "PUT /tournaments/{tournamentId}/courts/{courtId}/call": {
+      "operationId": "replaceCourtCall",
+      "function": "match-commands",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
     "PUT /tournaments/{tournamentId}/courts/{courtId}/maintenance": {
       "operationId": "setCourtMaintenance",
       "function": "courts",
@@ -1357,6 +1393,18 @@
     "PUT /tournaments/{tournamentId}/matches/{matchId}/scores": {
       "operationId": "replaceMatchScores",
       "function": "match-commands",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "PUT /tournaments/{tournamentId}/players/{playerId}/attendance": {
+      "operationId": "recordPlayerAttendance",
+      "function": "check-in",
+      "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "PUT /tournaments/{tournamentId}/players/{playerId}/bib": {
+      "operationId": "changePlayerBib",
+      "function": "check-in",
       "authorizer": "lambda",
       "publicWrite": false
     },

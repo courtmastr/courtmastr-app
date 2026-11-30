@@ -2,7 +2,7 @@
 // DDB_ENDPOINT is set (a fresh table per suite, created with its GSIs from table-schema.ts, i.e. DYNAMODB_DESIGN) or
 // the in-process fake otherwise. Requests go over real HTTP. `npm run test:api:ddb` runs these suites on DynamoDB Local.
 import { randomUUID } from 'node:crypto';
-import { DeleteTableCommand } from '@aws-sdk/client-dynamodb';
+import { DeleteTableCommand, UpdateTableCommand } from '@aws-sdk/client-dynamodb';
 import { ScanCommand } from '@aws-sdk/lib-dynamodb';
 import type { OperationId, RateLimit } from '@courtmastr/api-schema';
 import { createLocalRuntime, createRequestListener, listen, type LocalRealtimeOptions, type LocalRuntime, type RunningServer } from '../../dev/server';
@@ -102,6 +102,9 @@ export const startHarness = async (
     scryptCost: TEST_SCRYPT_COST,
     realtime: options.realtime,
   });
+  // DynamoDB Local keeps every stream record (even of deleted tables) and each later write gets slower with their
+  // count, so one CI run's suites slow down quadratically. Nothing reads the stream here (see above): switch it off.
+  if (endpoint) await runtime.client.send(new UpdateTableCommand({ TableName: runtime.tableName, StreamSpecification: { StreamEnabled: false } }));
   const server = await listen(
     createRequestListener({
       app: runtime.app,

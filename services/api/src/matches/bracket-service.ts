@@ -40,6 +40,7 @@ import { bracketTournamentId, scopeOf } from '../data/bracket/scope';
 import type { BracketId, BracketRecord } from '../data/bracket/uow-storage';
 import { errors } from '../http/problem';
 import { BracketSession, withScopeRetry } from './bracket-session';
+import { holdsFloor, releaseHeld } from './floor';
 import { syncMatchStates } from './bracket-sync';
 import { isFinal, matchToApi, type MatchStateRecord } from './match-state';
 import { actorOf, commandAudit } from './support';
@@ -195,19 +196,6 @@ const commitSession = async (ctx: RequestContext, session: BracketSession, extra
   });
 };
 
-/** Court releases for matches that are removed or reset while holding a court (DDB 5.1 row 8). */
-export const releaseCourtsOf = (ctx: RequestContext, tournamentId: string, matches: readonly MatchStateRecord[]) => (tx: Transaction): void => {
-  const now = ctx.now.toISOString();
-  for (const ms of matches) {
-    if (!ms.courtId) continue;
-    tx.update(keys.court(tournamentId, ms.courtId), 'SET #status = :available, updatedAt = :now REMOVE currentMatch ADD ver :one', {
-      condition: 'currentMatch.matchId = :m',
-      names: { '#status': 'status' },
-      values: { ':available': 'available', ':now': now, ':one': 1, ':m': ms.apiMatchId },
-    });
-  }
-};
-
 const started = (ms: MatchStateRecord): boolean => ms.status === 'in_progress' || (isFinal(ms.status) && ms.bye !== true);
 
 // ------------------------------------------------------------------ category brackets
@@ -288,7 +276,7 @@ export const generateCategoryBracket = async (ctx: RequestContext, input: Genera
       if (category.eliminationStageId || session.matchStates().some(started)) {
         throw errors.conflict('POOL_PLAY_STARTED', 'Pool play has started; pools can no longer be regenerated.');
       }
-      released = session.matchStates().filter((ms) => ms.courtId);
+      released = session.matchStates().filter(holdsFloor);
       const manager = session.manager();
       for (const stage of [...session.store.records('stage')]) await manager.delete.stage(stage.id);
       session.store.delete('participant');
@@ -309,7 +297,7 @@ export const generateCategoryBracket = async (ctx: RequestContext, input: Genera
           entityId: category.id,
           description: `${options.regenerate ? 'Regenerated pools' : 'Generated bracket'} for ${category.name} (${bracket.matches.length} matches).`,
         },
-        extra: releaseCourtsOf(ctx, input.tournamentId, released),
+        extra: await releaseHeld(ctx, input.tournamentId, session, released),
         response: input.respond(bracket),
       },
       true,
@@ -340,7 +328,7 @@ export const deleteCategoryBracket = async (
     if (!input.force && session.matchStates().some((ms) => ms.status === 'in_progress')) {
       throw errors.conflict('MATCHES_IN_PROGRESS', 'Matches of this bracket are in progress. Pass force=true to delete anyway.');
     }
-    const released = session.matchStates().filter((ms) => ms.courtId);
+    const released = session.matchStates().filter(holdsFloor);
     for (const table of ['match_game', 'match', 'round', 'group', 'stage', 'participant'] as const) session.store.delete(table);
     syncMatchStates(session, { now, ids: ctx.deps.ids });
     await commitSession(
@@ -352,7 +340,7 @@ export const deleteCategoryBracket = async (
           changes: { status: 'setup', stageId: null, poolStageId: null, eliminationStageId: null, poolPhase: null, poolGroupCount: null, poolQualifiersPerGroup: null, poolQualifiedRegistrationIds: [] },
         },
         audit: { action: 'bracket.deleted', entityType: 'category', entityId: category.id, description: `Deleted the bracket of ${category.name}.`, metadata: { force: input.force } },
-        extra: releaseCourtsOf(ctx, input.tournamentId, released),
+        extra: await releaseHeld(ctx, input.tournamentId, session, released),
         response: input.respond,
       },
       false,
@@ -596,7 +584,7 @@ export const deleteEliminationStage = async (ctx: RequestContext, input: { tourn
       {
         category: { current: category, changes: { stageId: category.poolStageId ?? null, eliminationStageId: null, poolPhase: 'pool', poolQualifiedRegistrationIds: [], poolCompletedAt: null } },
         audit: { action: 'bracket.elimination_deleted', entityType: 'category', entityId: category.id, description: `Deleted the elimination stage of ${category.name}.` },
-        extra: releaseCourtsOf(ctx, input.tournamentId, stageMatches),
+        extra: await releaseHeld(ctx, input.tournamentId, session, stageMatches),
         response: input.respond,
       },
       false,
@@ -671,16 +659,17 @@ export const deleteLevelBracket = async (ctx: RequestContext, input: { tournamen
     if (!session.hasBracket) throw errors.notFound('BRACKET_NOT_FOUND', 'This level has no bracket.');
     session.assertReady(now, { allowExpiredLease: true });
     if (session.matchStates().some((ms) => ms.status === 'in_progress')) throw errors.conflict('MATCHES_IN_PROGRESS', 'Matches of this level are in progress.');
-    const released = session.matchStates().filter((ms) => ms.courtId);
+    const released = session.matchStates().filter(holdsFloor);
     for (const table of ['match_game', 'match', 'round', 'group', 'stage', 'participant'] as const) session.store.delete(table);
     syncMatchStates(session, { now, ids: ctx.deps.ids });
+    const release = await releaseHeld(ctx, input.tournamentId, session, released);
     await commitSession(
       ctx,
       session,
       {
         audit: { action: 'bracket.level_deleted', entityType: 'level', entityId: level.id, description: `Deleted the ${level.name} bracket.` },
         extra: (tx) => {
-          releaseCourtsOf(ctx, input.tournamentId, released)(tx);
+          release(tx);
           levelsNotBusy(tx, input.tournamentId, input.categoryId, now);
           tx.update(levels.levelKey(level), 'SET updatedAt = :now REMOVE stageId', { condition: 'attribute_exists(PK)', values: { ':now': now } });
         },

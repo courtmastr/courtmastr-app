@@ -11,7 +11,7 @@ import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { syncMatchStates } from './bracket-sync';
-import { releaseCourtItem } from './courts';
+import { holdsFloor, releaseHeld } from './floor';
 import { firstGame, isFinal, matchToApi, refreshQueue, type MatchStateRecord } from './match-state';
 import { actorOf, commandAudit, loadCategory, loadTournament, resolveMatchRef, scoringConfigFor } from './support';
 
@@ -151,7 +151,7 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
         const state = session.matchState(id);
         if (!state || !hasStarted(state)) continue;
         await resetBracketMatch(session, id);
-        if (state.courtId) releases.push(state);
+        if (holdsFloor(state)) releases.push(state);
         session.setMatchState(clearedState(state, now, false));
         affected.push(state.apiMatchId);
       }
@@ -203,13 +203,14 @@ export const correctMatchScore = async (ctx: RequestContext, tournamentId: strin
       correctedAt: now,
       affectedMatchIds: affected,
     };
+    const release = await releaseHeld(ctx, tournamentId, session, releases);
     const projected = { ...corrected, ver: session.projectedVersion(corrected.bracketMatchId) };
     const response = json(200, { match: matchToApi(projected, { scoringConfig: config }), correction }, { etag: etag(projected.ver) });
     await session.commit({
       now,
       opId: ctx.deps.ids.next(),
       decorate: (tx) => {
-        for (const r of releases) releaseCourtItem(tx, tournamentId, r.courtId as string, r.apiMatchId, now);
+        release(tx);
         tx.put({ ...keys.correction(tournamentId, ms.scope, matchId, now, correction.id), type: 'Correction', tournamentId, ...correction });
         tx.put(
           commandAudit(ctx, tournamentId, {
@@ -249,14 +250,15 @@ export const resetMatch = async (ctx: RequestContext, tournamentId: string, matc
     }
     const reset = clearedState(ms, now, !releaseCourt);
     session.setMatchState(reset);
-    syncMatchStates(session, { now, ids: ctx.deps.ids });
-    const projected = { ...reset, ver: session.projectedVersion(reset.bracketMatchId) };
+    const sync = syncMatchStates(session, { now, ids: ctx.deps.ids });
+    const release = await releaseHeld(ctx, tournamentId, session, [...(releaseCourt ? [ms] : []), ...sync.releasedCourts]);
+    const projected = { ...(session.matchState(reset.bracketMatchId) ?? reset), ver: session.projectedVersion(reset.bracketMatchId) };
     const response = json(200, matchToApi(projected), { etag: etag(projected.ver) });
     await session.commit({
       now,
       opId: ctx.deps.ids.next(),
       decorate: (tx) => {
-        if (releaseCourt && ms.courtId) releaseCourtItem(tx, tournamentId, ms.courtId, matchId, now);
+        release(tx);
         tx.put(
           commandAudit(ctx, tournamentId, {
             action: 'match.reset',

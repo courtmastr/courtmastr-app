@@ -128,11 +128,18 @@ describe('tournaments', () => {
     expect(rejectOf('tournaments/t1/registrations/r6')).toBe('unknown_player');
   });
 
-  it('turns dailyCheckIns and the pre-daily fast path into CHECKIN items in the tournament timezone', () => {
-    // r1 checked in 2026-05-02T09:00Z = 05:00 in New York.
-    expect(get(keys.checkIn('t1', '2026-05-02', 'r1'))).toMatchObject({ registrationId: 'r1', allPresent: true });
-    expect(get(keys.checkIn('t1', '2026-05-02', 'r2'))).toMatchObject({ source: 'kiosk' });
-    expect(get(keys.checkIn('t1', '2026-05-03', 'r2'))).toBeDefined();
+  it('turns dailyCheckIns and the pre-daily fast path into attendance per person in the tournament timezone', () => {
+    // r1 checked in 2026-05-02T09:00Z = 05:00 in New York; the person is the global player.
+    expect(get(keys.attendance('t1', '2026-05-02', 'gp1'))).toMatchObject({ type: 'Attendance', personId: 'gp1', playerId: 'p1', disposition: 'present' });
+    expect(get(keys.attendance('t1', '2026-05-02', 'gp2'))).toMatchObject({ source: 'kiosk', disposition: 'present' });
+    expect(get(keys.attendance('t1', '2026-05-03', 'gp2'))).toBeDefined();
+    expect(result.items.some((i) => String(i.SK).startsWith('CHECKIN#'))).toBe(false);
+  });
+
+  it('turns a registration bib into the person bib and drops the registration field', () => {
+    expect(get(keys.bib('t1', 7))).toMatchObject({ type: 'Bib', personId: 'gp1', playerId: 'p1' });
+    expect(get(keys.personBib('t1', 'gp1'))).toMatchObject({ bib: 7 });
+    expect(get(keys.registration('t1', 'r1'))).not.toHaveProperty('bibNumber');
   });
 
   it('resolves the court current match from the live MatchState and frees unresolved courts', () => {

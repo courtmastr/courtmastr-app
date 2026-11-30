@@ -39,7 +39,7 @@ export const hasBracket = (c: CategoryRecord): boolean => Boolean(c.stageId || c
 
 export const categoryNotFound = (): Error => errors.notFound('CATEGORY_NOT_FOUND', 'Category not found.');
 
-/** Deletes the category's registrations (with RegLinks and check-ins) and level items after the category is gone. */
+/** Deletes the category's registrations (with RegLinks) and level items after the category is gone; attendance is the person's. */
 export const purgeCategoryItems = async (ctx: RequestContext, tournamentId: string, categoryId: string): Promise<number> => {
   const partition = keys.tournamentPartition(tournamentId);
   const registrations = await ctx.deps.repos.registrations.listByCategory(tournamentId, categoryId);
@@ -48,7 +48,7 @@ export const purgeCategoryItems = async (ctx: RequestContext, tournamentId: stri
   const doomed = all.filter((item) => {
     const sk = String(item.SK);
     if (sk.startsWith(keys.registrationPrefix)) return regIds.has(sk.slice(keys.registrationPrefix.length));
-    if (sk.startsWith('REGLINK#') || sk.startsWith(keys.checkInPrefix)) return regIds.has(String(item.registrationId ?? ''));
+    if (sk.startsWith('REGLINK#')) return regIds.has(String(item.registrationId ?? ''));
     return sk.startsWith(keys.levelPrefix(categoryId)) || sk.startsWith(keys.levelAssignmentPrefix(categoryId)) || sk === keys.levelConfig(tournamentId, categoryId).SK;
   });
   for (const item of doomed) await ctx.deps.table.delete({ Key: { PK: item.PK, SK: item.SK } });

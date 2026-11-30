@@ -75,15 +75,16 @@ const smallestFree = (book: BibBook, from = 1): number => {
 
 /**
  * One bib per person per tournament. A person who already holds a bib keeps it (no write); otherwise the requested
- * number, or the smallest free one. A taken number is refused with the next free number to offer.
+ * number, or the smallest free one at or above `from` (a desk's own range). A taken number is refused with the next free
+ * number to offer.
  */
-export function claimBib(book: BibBook, personId: string, requested?: number): BibClaim {
+export function claimBib(book: BibBook, personId: string, requested?: number, from = 1): BibClaim {
   const held = book.byPerson[personId];
   if (held !== undefined) {
     if (requested !== undefined && requested !== held) return { ok: false, code: 'PERSON_HAS_BIB', bib: held };
     return { ok: true, book, bib: held, created: false, condition: null };
   }
-  const bib = requested ?? smallestFree(book);
+  const bib = requested ?? smallestFree(book, from);
   const holder = book.byNumber[bib];
   if (holder !== undefined) return { ok: false, code: 'BIB_TAKEN', holder, nextFree: smallestFree(book, bib) };
   return {

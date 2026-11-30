@@ -4,7 +4,6 @@ import { mount } from '@vue/test-utils';
 import { formatCheckInDateKey } from '@courtmastr/domain';
 import type { Match, Registration } from '@/types';
 import {
-  assignSmallestAvailableBib,
   createUndoState,
   computeFrontDeskStats,
   findRegistrationByTypedQuery,
@@ -21,7 +20,7 @@ interface WorkflowHarnessOptions {
   getPlayerName?: (playerId: string) => string;
   checkInRegistration: (registrationId: string, participantId?: string) => Promise<void>;
   undoCheckInRegistration: (registrationId: string) => Promise<void>;
-  assignBibNumber: (registrationId: string, bibNumber: number) => Promise<void>;
+  claimBib: (playerId: string, from: number) => Promise<number>;
 }
 
 const mountWorkflowHarness = (options: WorkflowHarnessOptions) => {
@@ -37,7 +36,7 @@ const mountWorkflowHarness = (options: WorkflowHarnessOptions) => {
         getPlayerName: options.getPlayerName,
         checkInRegistration: options.checkInRegistration,
         undoCheckInRegistration: options.undoCheckInRegistration,
-        assignBibNumber: options.assignBibNumber,
+        claimBib: options.claimBib,
       });
       return () => null;
     },
@@ -60,16 +59,6 @@ describe('parseScanInput', () => {
 
   it('rejects empty input', () => {
     expect(parseScanInput('   ')).toBeNull();
-  });
-});
-
-describe('assignSmallestAvailableBib', () => {
-  it('assigns the smallest available bib from start', () => {
-    expect(assignSmallestAvailableBib([101, 103, 104], 101)).toBe(102);
-  });
-
-  it('returns start when no bibs are used', () => {
-    expect(assignSmallestAvailableBib([], 200)).toBe(200);
   });
 });
 
@@ -152,9 +141,10 @@ describe('useFrontDeskCheckInWorkflow', () => {
       const registration = registrations.value.find((item) => item.id === registrationId);
       if (registration) registration.status = 'approved';
     });
-    const assignBibNumber = vi.fn(async (registrationId: string, bibNumber: number): Promise<void> => {
-      const registration = registrations.value.find((item) => item.id === registrationId);
-      if (registration) registration.bibNumber = bibNumber;
+    const claimBib = vi.fn(async (playerId: string, from: number): Promise<number> => {
+      const registration = registrations.value.find((item) => item.playerId === playerId);
+      if (registration) registration.bibNumber = from;
+      return from;
     });
 
     const { wrapper, workflow } = mountWorkflowHarness({
@@ -164,10 +154,12 @@ describe('useFrontDeskCheckInWorkflow', () => {
       getCategoryName: () => "Women's Singles",
       checkInRegistration,
       undoCheckInRegistration,
-      assignBibNumber,
+      claimBib,
     });
 
     await workflow.checkInOne('reg-1', 101);
+    // The bib is decided on the server (slice 2a): the desk only says where its range starts.
+    expect(claimBib).toHaveBeenCalledWith('p1', 101);
     vi.advanceTimersByTime(10 * 60_000);
 
     expect(workflow.recentItems.value[0]?.canUndo).toBe(true);
@@ -224,7 +216,7 @@ describe('useFrontDeskCheckInWorkflow', () => {
       getCategoryName: () => "Mixed Doubles",
       checkInRegistration,
       undoCheckInRegistration: vi.fn(async () => {}),
-      assignBibNumber: vi.fn(async () => {}),
+      claimBib: vi.fn(async (_playerId: string, from: number) => from),
     });
 
     expect(workflow.stats.value.approvedTotal).toBe(3);
@@ -273,7 +265,7 @@ describe('useFrontDeskCheckInWorkflow', () => {
       getCategoryName: () => 'Singles',
       checkInRegistration: vi.fn(async () => {}),
       undoCheckInRegistration: vi.fn(async () => {}),
-      assignBibNumber: vi.fn(async () => {}),
+      claimBib: vi.fn(async (_playerId: string, from: number) => from),
     });
     const [item] = workflow.recentItems.value;
     expect(item?.name).toBe('Aanya Karthik');
@@ -341,7 +333,7 @@ describe('useFrontDeskCheckInWorkflow', () => {
       getCategoryName: () => 'Category',
       checkInRegistration: vi.fn(async () => {}),
       undoCheckInRegistration: vi.fn(async () => {}),
-      assignBibNumber: vi.fn(async () => {}),
+      claimBib: vi.fn(async (_playerId: string, from: number) => from),
     });
 
     const urgentItems = workflow.urgentItems.value;
@@ -399,9 +391,10 @@ describe('useFrontDeskCheckInWorkflow', () => {
         const registration = registrations.value.find((item) => item.id === registrationId);
         if (registration) registration.status = 'approved';
       }),
-      assignBibNumber: vi.fn(async (registrationId: string, bibNumber: number) => {
-        const registration = registrations.value.find((item) => item.id === registrationId);
-        if (registration) registration.bibNumber = bibNumber;
+      claimBib: vi.fn(async (playerId: string, from: number): Promise<number> => {
+        const registration = registrations.value.find((item) => item.playerId === playerId);
+        if (registration) registration.bibNumber = from;
+        return from;
       }),
     });
 
@@ -453,9 +446,10 @@ describe('useFrontDeskCheckInWorkflow', () => {
         if (registration) registration.status = 'checked_in';
       }),
       undoCheckInRegistration,
-      assignBibNumber: vi.fn(async (registrationId: string, bibNumber: number): Promise<void> => {
-        const registration = registrations.value.find((item) => item.id === registrationId);
-        if (registration) registration.bibNumber = bibNumber;
+      claimBib: vi.fn(async (playerId: string, from: number): Promise<number> => {
+        const registration = registrations.value.find((item) => item.playerId === playerId);
+        if (registration) registration.bibNumber = from;
+        return from;
       }),
     });
 

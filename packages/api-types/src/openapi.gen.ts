@@ -1125,6 +1125,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/court-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The live floor of a tournament
+         * @description Per court the match playing and the on-deck match with its called time; for every match waiting for a court its blockers (person busy, rest, attendance) with person and court names, so a screen needs no rule logic.
+         */
+        get: operations["getCourtBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tournaments/{tournamentId}/courts/{courtId}": {
         parameters: {
             query?: never;
@@ -1176,10 +1196,38 @@ export interface paths {
         put?: never;
         /**
          * Release a court from its current match
-         * @description Sends the match back to the queue unless it is completed.
+         * @description Sends the match back to the queue unless it is completed. A match in progress keeps playing without a court and keeps its players' person claims (slice 2a).
          */
         post: operations["releaseCourt"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/courts/{courtId}/call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the on-deck match of a court
+         * @description Undoes the current call and calls `matchId` in one transaction. Same blockers as callCourtMatch; an organizer may lift REST_TIME and NOT_CHECKED_IN with `override.reason`.
+         */
+        put: operations["replaceCourtCall"];
+        /**
+         * Call a match to a court as next up (on deck)
+         * @description Puts a ready match on deck for the court: the court may be playing, its on-deck slot must be empty. Runs the assignment blockers keyed on the person (a person is called to or on one court in the whole organization). PLAYER_BUSY and COURT_BUSY are never overridable; an organizer may lift REST_TIME and NOT_CHECKED_IN with `override.reason`. Notifies the linked users of the players (match_ready). 409 with the `blockers` extension.
+         */
+        post: operations["callCourtMatch"];
+        /**
+         * Undo the call of the on-deck match
+         * @description The called match goes back to the queue and its people are free again.
+         */
+        delete: operations["undoCourtCall"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1259,6 +1307,54 @@ export interface paths {
         head?: never;
         /** Update a tournament player */
         patch: operations["updateTournamentPlayer"];
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/players/{playerId}/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record a person's attendance for a tournament day
+         * @description Attendance is per person per day and covers every entry of that person (singles, doubles, any category); a partner is independent. Only `present` counts as present on the floor. Leaving `present` while the person is called or on a court is refused with 409 PERSON_ON_COURT (undo the call first).
+         */
+        put: operations["recordPlayerAttendance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/players/{playerId}/bib": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a person's bib number
+         * @description Moves the person to `bib` in one transaction (the old number is freed). Staff and organizers only; a volunteer desk issues bibs (claimPlayerBib) but does not change them. 409 BIB_TAKEN.
+         */
+        put: operations["changePlayerBib"];
+        /**
+         * Give a person a bib number
+         * @description One bib per person per tournament, the same on every entry. Without `bib` the server picks the smallest free number at or above `from`. A person who has a bib keeps it. 409 BIB_TAKEN (with `holder` and `nextFree`), PERSON_HAS_BIB (with `bib`) or NO_BIB_FREE (no number free up to 99999).
+         */
+        post: operations["claimPlayerBib"];
+        /**
+         * Free a person's bib number
+         * @description The number becomes free again. Staff and organizers only.
+         */
+        delete: operations["releasePlayerBib"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/tournaments/{tournamentId}/players/{playerId}/link-code": {
@@ -1983,7 +2079,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Call the players to the court */
+        /**
+         * Call the players to the court (deprecated; use callCourtMatch)
+         * @deprecated
+         * @description Deprecated alias of the Call to Court command, kept for partner integrations until the Sunset date (2027-05-29). A match on a court or already called: the players are notified again. A waiting match with a planned court: it is called to that court with the callCourtMatch blockers. Otherwise 409 NO_COURT. Answers with `Deprecation` and `Sunset` headers.
+         */
         post: operations["announceMatch"];
         delete?: never;
         options?: never;
@@ -2019,7 +2119,7 @@ export interface paths {
         put?: never;
         /**
          * Start a match
-         * @description Starting on a court runs the court-assignment blockers first. 409 with code COURT_BUSY, COURT_MAINTENANCE, PARTICIPANT_MISSING, PLAYER_BUSY, REST_TIME or NOT_CHECKED_IN (the first blocker) and the `blockers` extension listing each AssignmentBlocker. Start never overrides a blocker; to start past a soft one (REST_TIME, PLAYER_BUSY, NOT_CHECKED_IN), assign the court with `force` set to true first.
+         * @description Starting always claims the players and runs the person blockers (busy, rest, attendance), with or without a court; on a court it also runs the court blockers. 409 with code COURT_BUSY, COURT_MAINTENANCE, PARTICIPANT_MISSING, PLAYER_BUSY, REST_TIME or NOT_CHECKED_IN (the first blocker) and the `blockers` extension listing each AssignmentBlocker. An organizer may lift REST_TIME and NOT_CHECKED_IN with `force` and `overrideReason` (422 OVERRIDE_REASON_REQUIRED without a reason); scorekeepers and volunteers cannot. PLAYER_BUSY and COURT_BUSY are never overridable. Releasing the court of a started match keeps its players claimed until it completes.
          */
         post: operations["startMatch"];
         delete?: never;
@@ -3520,6 +3620,8 @@ export interface components {
             requireApproval: boolean;
             /** @description Signed-in players may check themselves in while their category's check-in is open. Absent means on. */
             allowSelfCheckIn?: boolean;
+            /** @description Players must be checked in (present today, in the tournament timezone) before they are called, assigned or started; an organizer may override with a reason. Absent means off. */
+            requireCheckIn?: boolean;
             autoAssignEnabled?: boolean;
             autoStartEnabled?: boolean;
             autoReadyLeadMinutes?: number;
@@ -3544,6 +3646,8 @@ export interface components {
             requireApproval?: boolean;
             /** @description Signed-in players may check themselves in while their category's check-in is open. Absent means on. */
             allowSelfCheckIn?: boolean;
+            /** @description Players must be checked in (present today, in the tournament timezone) before they are called, assigned or started; an organizer may override with a reason. Absent means off. */
+            requireCheckIn?: boolean;
             autoAssignEnabled?: boolean;
             autoStartEnabled?: boolean;
             autoReadyLeadMinutes?: number;
@@ -3961,6 +4065,10 @@ export interface components {
             number: number;
             status: components["schemas"]["CourtStatus"];
             currentMatchId?: components["schemas"]["Id"] | null;
+            /** @description The match called to this court as next up. */
+            onDeckMatchId?: components["schemas"]["Id"] | null;
+            /** Format: date-time */
+            onDeckCalledAt?: string | null;
             maintenanceReason?: string | null;
             readonly version?: number;
             /** Format: date-time */
@@ -4192,7 +4300,12 @@ export interface components {
             paymentStatus?: components["schemas"]["PaymentStatus"];
             paymentNote?: string;
             seed?: number | null;
+            /** @description The bib of the entry's first player (bibs belong to the person, one per tournament). */
             bibNumber?: number | null;
+            /** @description playerId -> that person's bib in this tournament. */
+            readonly participantBibs?: {
+                [key: string]: number;
+            };
             readonly registeredBy: components["schemas"]["Id"];
             /** Format: date-time */
             readonly registeredAt: string;
@@ -4251,7 +4364,7 @@ export interface components {
         };
         /** @description The check-in source is derived from the caller's credential, not from the body. */
         CheckInRequest: {
-            /** @description Defaults to today in the tournament timezone. */
+            /** @description Defaults to today in the tournament timezone. Must be one of the tournament's days (422 DATE_OUT_OF_RANGE). */
             dateKey?: components["schemas"]["DateKey"];
             /** @description Doubles: player IDs present. Omit to mark all players present. */
             participantIds?: components["schemas"]["Id"][];
@@ -4609,6 +4722,8 @@ export interface components {
             queuedAt?: string | null;
             /** Format: date-time */
             calledAt?: string | null;
+            /** @description The court this match is called to as next up (on deck); the match is still `scheduled`. */
+            calledCourtId?: components["schemas"]["Id"] | null;
             /** Format: date-time */
             startedAt?: string | null;
             /** Format: date-time */
@@ -4656,16 +4771,85 @@ export interface components {
         CourtAssignmentRequest: {
             courtId: components["schemas"]["Id"];
             /**
-             * @description Override soft blockers (rest time, player on another court). Organizer only; audited.
+             * @description Override REST_TIME and NOT_CHECKED_IN (never PLAYER_BUSY or COURT_BUSY). Organizer only; needs `overrideReason`, which is written to the audit entry.
              * @default false
              */
             force: boolean;
+            /** @description Why the organizer overrides; required with `force`. */
+            overrideReason?: string;
         };
         AssignmentBlocker: {
             /** @enum {string} */
-            code: "COURT_BUSY" | "COURT_MAINTENANCE" | "PLAYER_BUSY" | "REST_TIME" | "PARTICIPANT_MISSING" | "NOT_CHECKED_IN";
+            code: "COURT_BUSY" | "COURT_MAINTENANCE" | "PLAYER_BUSY" | "REST_TIME" | "PARTICIPANT_MISSING" | "NOT_CHECKED_IN" | "ON_DECK_TAKEN" | "WRONG_STATE" | "PERSON_ON_COURT";
             detail?: string;
+            /** @description True when an organizer may override it (REST_TIME, NOT_CHECKED_IN). */
             soft: boolean;
+            /** @description The person (global player) the blocker is about. */
+            personId?: components["schemas"]["Id"] | null;
+            personName?: string | null;
+            courtId?: components["schemas"]["Id"] | null;
+            courtName?: string | null;
+            conflictingMatchId?: components["schemas"]["Id"] | null;
+            /**
+             * Format: date-time
+             * @description When the person is rested (REST_TIME).
+             */
+            nextFreeAt?: string | null;
+        };
+        FloorOverride: {
+            reason: string;
+        };
+        CourtCallRequest: {
+            matchId: components["schemas"]["Id"];
+            override?: components["schemas"]["FloorOverride"];
+        };
+        CourtCallResult: {
+            match: components["schemas"]["Match"];
+            court: components["schemas"]["Court"];
+            overriddenBlockers?: components["schemas"]["AssignmentBlocker"][];
+        };
+        CourtBoard: {
+            courts: {
+                court: components["schemas"]["Court"];
+                currentMatch?: components["schemas"]["Match"] | null;
+                onDeckMatch?: components["schemas"]["Match"] | null;
+                /** Format: date-time */
+                calledAt?: string | null;
+            }[];
+            /** @description Matches waiting for a court (both participants known), in queue order, each with what blocks it now. */
+            waiting: {
+                match: components["schemas"]["Match"];
+                blockers: components["schemas"]["AssignmentBlocker"][];
+            }[];
+        };
+        /** @enum {string} */
+        AttendanceDisposition: "present" | "late" | "absent" | "standby" | "withdrawn";
+        PlayerAttendanceRequest: {
+            disposition: components["schemas"]["AttendanceDisposition"];
+            /** @description Defaults to today in the tournament timezone. */
+            dateKey?: components["schemas"]["DateKey"];
+        };
+        PlayerAttendance: {
+            playerId: components["schemas"]["Id"];
+            personId: components["schemas"]["Id"];
+            dateKey: components["schemas"]["DateKey"];
+            disposition: components["schemas"]["AttendanceDisposition"];
+            version: number;
+            changed: boolean;
+        };
+        PlayerBibRequest: {
+            bib?: number;
+            /** @description Without `bib`, the smallest free number at or above this (default 1). */
+            from?: number;
+        };
+        PlayerBibChange: {
+            bib: number;
+        };
+        PlayerBib: {
+            playerId: components["schemas"]["Id"];
+            personId: components["schemas"]["Id"];
+            bib: number | null;
+            created: boolean;
         };
         CourtAssignmentResult: {
             match: components["schemas"]["Match"];
@@ -4676,6 +4860,10 @@ export interface components {
         StartMatchRequest: {
             /** @description Assign this court first if the match has none. */
             courtId?: components["schemas"]["Id"];
+            /** @description Override REST_TIME and NOT_CHECKED_IN (never PLAYER_BUSY or COURT_BUSY). Organizer only; needs `overrideReason`, which is written to the audit entry. */
+            force?: boolean;
+            /** @description Why the organizer overrides; required with `force`. */
+            overrideReason?: string;
         };
         /** @description Server applies rally-scoring rules (pointsToWin, mustWinBy, maxPoints) as an atomic increment and reports whether the current game can be completed (ARCH-03, COR-05). Game and match completion happen in completeGame, which the server re-validates. */
         PointRequest: {
@@ -5270,6 +5458,10 @@ export interface components {
                 status: components["schemas"]["CourtStatus"];
                 currentMatch?: components["schemas"]["PublicMatch"] | null;
                 nextMatch?: components["schemas"]["PublicMatch"] | null;
+                /** @description The match called to this court (players report to this court). */
+                onDeckMatch?: components["schemas"]["PublicMatch"] | null;
+                /** Format: date-time */
+                calledAt?: string | null;
             }[];
             /** Format: date-time */
             updatedAt?: string;
@@ -6101,6 +6293,10 @@ export interface components {
     };
     requestBodies: never;
     headers: {
+        /** @description The operation is deprecated (RFC 9745): `@<unix seconds>` of the deprecation date. */
+        Deprecation: string;
+        /** @description HTTP date after which the operation may be removed (RFC 8594). */
+        Sunset: string;
         /** @description Strong entity tag: the resource version in quotes. */
         ETag: string;
         /** @description Seconds to wait before retrying. */
@@ -8740,6 +8936,34 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getCourtBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtBoard"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     getCourt: {
         parameters: {
             query?: never;
@@ -8933,6 +9157,133 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    replaceCourtCall: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the match ("<version>") as last read. Missing returns 428; stale returns 412 with the current match in the problem body extension `current`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                courtId: components["parameters"]["CourtId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourtCallRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtCallResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    callCourtMatch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the match ("<version>") as last read. Missing returns 428; stale returns 412 with the current match in the problem body extension `current`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                courtId: components["parameters"]["CourtId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourtCallRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtCallResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    undoCourtCall: {
+        parameters: {
+            query: {
+                matchId: components["schemas"]["Id"];
+            };
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the match ("<version>") as last read. Missing returns 428; stale returns 412 with the current match in the problem body extension `current`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                courtId: components["parameters"]["CourtId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtCallResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     listCourtMatches: {
         parameters: {
             query?: {
@@ -9121,6 +9472,154 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    recordPlayerAttendance: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                playerId: components["parameters"]["PlayerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerAttendanceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerAttendance"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    changePlayerBib: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                playerId: components["parameters"]["PlayerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerBibChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerBib"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    claimPlayerBib: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                playerId: components["parameters"]["PlayerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayerBibRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerBib"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    releasePlayerBib: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                playerId: components["parameters"]["PlayerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayerBib"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
@@ -10961,6 +11460,8 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    Deprecation: components["headers"]["Deprecation"];
+                    Sunset: components["headers"]["Sunset"];
                     [name: string]: unknown;
                 };
                 content: {

@@ -31,17 +31,6 @@ export const parseScanInput = (raw: string): ScanInput | null => {
   return { kind: 'registration', value };
 };
 
-export const assignSmallestAvailableBib = (usedBibs: number[], startFrom: number): number => {
-  const used = new Set(usedBibs.filter((bib) => bib >= startFrom));
-  let candidate = startFrom;
-
-  while (used.has(candidate)) {
-    candidate += 1;
-  }
-
-  return candidate;
-};
-
 export interface FrontDeskStatsInput {
   approved: number;
   checkedIn: number;
@@ -224,7 +213,8 @@ export interface UseFrontDeskCheckInWorkflowOptions {
   getCategoryName: (categoryId: string) => string;
   checkInRegistration: (registrationId: string, participantId?: string) => Promise<void>;
   undoCheckInRegistration: (registrationId: string) => Promise<void>;
-  assignBibNumber: (registrationId: string, bibNumber: number) => Promise<void>;
+  /** Gives the player a bib on the server (next free at or above `from`, or the one they hold); returns the number. */
+  claimBib: (playerId: string, from: number) => Promise<number>;
   /** False on a volunteer desk, which may not edit registrations: check-in then keeps the existing bib. */
   canAssignBib?: () => boolean;
 }
@@ -410,7 +400,7 @@ export const useFrontDeskCheckInWorkflow = (
           playerId: pid,
           name: resolvePlayerName(pid, reg.id),
           categoryId: reg.categoryId,
-          bibNumber: reg.bibNumber,
+          bibNumber: reg.participantBibs?.[pid] ?? reg.bibNumber,
           status: getPlayerDailyStatus(reg, pid, todayKey),
           isDoubles: false,
           pairLabel: null,
@@ -431,7 +421,7 @@ export const useFrontDeskCheckInWorkflow = (
             name: options.getPlayerName ? options.getPlayerName(pid) : pid,
             partnerName,
             categoryId: reg.categoryId,
-            bibNumber: reg.bibNumber,
+            bibNumber: reg.participantBibs?.[pid] ?? null,
             status: getPlayerDailyStatus(reg, pid, todayKey),
             isDoubles: true,
             pairLabel: pairLabelOf(reg, todayKey),
@@ -585,19 +575,14 @@ export const useFrontDeskCheckInWorkflow = (
   );
 
 const assignBibIfNeeded = async (
-    registrationId: string,
+    playerId: string,
     existingBibNumber: number | null | undefined,
     bibStartFrom: number,
   ): Promise<number | null> => {
     if (existingBibNumber && existingBibNumber > 0) return existingBibNumber;
     if (options.canAssignBib && !options.canAssignBib()) return existingBibNumber ?? null;
-
-    const usedBibs = eligibleRegistrations.value
-      .map((item) => item.bibNumber)
-      .filter((value): value is number => value != null && value > 0);
-    const nextBib = assignSmallestAvailableBib(usedBibs, bibStartFrom);
-    await options.assignBibNumber(registrationId, nextBib);
-    return nextBib;
+    // The server picks the number (one winner when two desks race), never the client.
+    return options.claimBib(playerId, bibStartFrom);
   };
 
   const pushRecentCheckIn = (entry: ParticipantEntry, bibNumber: number | null): void => {
@@ -643,7 +628,7 @@ const assignBibIfNeeded = async (
     if (entry.status === 'checked_in') throw new Error('Already checked in today');
     if (entry.status !== 'approved') throw new Error('Only approved participants can be checked in');
 
-    const bibNumber = await assignBibIfNeeded(entry.registrationId, entry.bibNumber, bibStartFrom);
+    const bibNumber = await assignBibIfNeeded(entry.playerId, entry.bibNumber, bibStartFrom);
 
     if (isPlayerLevel) {
       // Cascade: check in this player across ALL their registrations that still need check-in today
@@ -684,10 +669,10 @@ const assignBibIfNeeded = async (
     let entry: ParticipantEntry | undefined;
 
     if (parsed.kind === 'bib') {
-      const reg = eligibleRegistrations.value.find((r) => r.bibNumber === parsed.value);
-      if (!reg) throw new Error('No matching participant for scanned code');
-      // For bib scan, check in first available player of this registration
-      entry = eligibleParticipants.value.find((e) => e.registrationId === reg.id && e.status === 'approved');
+      // A bib belongs to one person (slice 2a): check in that person in a registration still waiting.
+      const holders = eligibleParticipants.value.filter((e) => e.bibNumber === parsed.value);
+      if (holders.length === 0) throw new Error('No matching participant for scanned code');
+      entry = holders.find((e) => e.status === 'approved');
       if (!entry) throw new Error('Ambiguous bib number. Multiple participants found');
     } else {
       // Text / registration-ID input
