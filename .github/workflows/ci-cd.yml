@@ -181,6 +181,10 @@ jobs:
           echo "::error::DynamoDB Local did not start" && exit 1
 
       - name: Integration suites on DynamoDB Local
+        # The race suite runs in its own vitest process after the others so its load cannot time them out.
+        # 10 runs per scenario catch the planted race bugs on DynamoDB Local; master keeps the full 50.
+        env:
+          RACE_RUNS: ${{ github.event_name == 'pull_request' && '10' || '50' }}
         run: npm run test:integration:ddb
 
   # Playwright feature projects on the local API stack (npm run api:dev + Vite, started by playwright.config.ts).
