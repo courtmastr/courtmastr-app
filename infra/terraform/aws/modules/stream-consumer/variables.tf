@@ -35,7 +35,7 @@ variable "batch_size" {
 }
 
 variable "batching_window_seconds" {
-  description = "Batching window: 1 s for the broadcaster, 5 s for the projector (coalescing)."
+  description = "Batching window: 0 s for the broadcaster (latency), 2 s for the projector (coalescing)."
   type        = number
 }
 

@@ -68,7 +68,7 @@
     },
     "organizations": {
       "tag": "Organizations",
-      "operations": 29,
+      "operations": 30,
       "volunteerSession": false
     },
     "platform-admin": {
@@ -128,7 +128,7 @@
     },
     "tournaments": {
       "tag": "Tournaments",
-      "operations": 12,
+      "operations": 16,
       "volunteerSession": false
     },
     "uploads": {
@@ -236,6 +236,12 @@
       "operationId": "clearCourtMaintenance",
       "function": "courts",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "DELETE /tournaments/{tournamentId}/displays/{displayId}": {
+      "operationId": "revokeDisplay",
+      "function": "tournaments",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "DELETE /tournaments/{tournamentId}/matches/{matchId}/court-assignment": {
@@ -644,6 +650,12 @@
       "operationId": "listCourtMatches",
       "function": "matches",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/displays": {
+      "operationId": "listDisplays",
+      "function": "tournaments",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "GET /tournaments/{tournamentId}/kiosk/check-in-candidates": {
@@ -1096,6 +1108,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /tournaments/{tournamentId}/displays": {
+      "operationId": "createDisplay",
+      "function": "tournaments",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "POST /tournaments/{tournamentId}/kiosk/self-check-ins": {
       "operationId": "submitSelfCheckIn",
       "function": "check-in",
@@ -1324,6 +1342,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "PUT /orgs/{orgId}/entitlements": {
+      "operationId": "setOrgEntitlements",
+      "function": "organizations",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "PUT /orgs/{orgId}/slug": {
       "operationId": "changeOrgSlug",
       "function": "organizations",
@@ -1382,6 +1406,12 @@
       "operationId": "setCourtMaintenance",
       "function": "courts",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "PUT /tournaments/{tournamentId}/entitlements": {
+      "operationId": "setTournamentEntitlements",
+      "function": "tournaments",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "PUT /tournaments/{tournamentId}/matches/{matchId}/court-assignment": {

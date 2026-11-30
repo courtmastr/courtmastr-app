@@ -3,7 +3,7 @@
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
 import { formatResultLine } from '@courtmastr/domain';
-import { computeStandings, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
+import { computeStandings, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
 type PublicMatch = Schema<'PublicMatch'>;
@@ -133,6 +133,7 @@ export const toMatchSnapshot = (m: PublicMatch): MatchSnapshot => ({
   ...optional('winnerId', m.winnerId),
   ...optional('poolLabel', m.poolLabel),
   ...optional('round', m.round),
+  ...optional('version', m.version),
 });
 
 /** Matches a viewer can see: not BYEs, not cancelled. */
@@ -178,6 +179,7 @@ export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTourna
       })),
     lastPublishedAt: t.publicSnapshot?.pushedAt ? isoDateTime(t.publicSnapshot.pushedAt) : null,
     registrationDeadline: t.registrationDeadline ? isoDateTime(t.registrationDeadline) : null,
+    liveScores: liveScoresEnabled(t, org),
   };
 };
 

@@ -1,9 +1,9 @@
 // Connection and subscription items (DDB section 7):
 //   WSCONN#<connectionId> / META        principal, kind, topics, connectedAt, expiresAt (TTL = connect + 2h10m)
 //   TOPIC#<channel>       / CONN#<id>   kind, expiresAt (the connection's)
-//   WSTICKET#<ticketId>   / META        open connections of one public live ticket (at most 2), expiresAt
+//   WSTICKET#<ticketId>   / META        open connections of one public live ticket (at most 2, a display's 4), expiresAt
 // Subscriber queries filter on expiresAt because TTL deletes can lag by up to ~48 h (AP27).
-import { isConditionalCheckFailed, keys, MAX_CONNECTIONS_PER_TICKET, transaction, type Principal, type Table } from '@courtmastr/services-api';
+import { isConditionalCheckFailed, keys, transaction, type Principal, type Table } from '@courtmastr/services-api';
 
 /** API Gateway closes a connection after 2 h; the item outlives it a little so a late $disconnect still finds it. */
 export const CONNECTION_TTL_SECONDS = 2 * 3600 + 10 * 60;
@@ -16,7 +16,7 @@ export type ConnectionKind = 'staff' | 'volunteer' | 'public';
 export type StoredPrincipal =
   | Extract<Principal, { kind: 'user' }>
   | Extract<Principal, { kind: 'volunteer' }>
-  | { readonly kind: 'ticket'; readonly tournamentId: string; readonly ticketId: string };
+  | { readonly kind: 'ticket'; readonly tournamentId: string; readonly ticketId: string; readonly displayId?: string };
 
 export interface ConnectionRecord {
   readonly connectionId: string;
@@ -35,6 +35,8 @@ export interface Subscriber {
   readonly kind: ConnectionKind;
   /** Copied from the connection at subscribe time: the broadcaster closes (4401) instead of delivering after it. */
   readonly credentialExpiresAtMs: number | null;
+  /** A public connection of a venue display: it gets live events while the display is active, whatever the entitlement. */
+  readonly displayId?: string;
 }
 
 export class TooManySubscriptions extends Error {
@@ -65,15 +67,15 @@ export class ConnectionStore {
     return rest as unknown as ConnectionRecord;
   }
 
-  /** Claims one of the ticket's connection slots (conditional ADD, capped). */
-  async claimTicket(ticketId: string, expiresAt: number): Promise<void> {
+  /** Claims one of the ticket's `max` connection slots (conditional ADD, capped). */
+  async claimTicket(ticketId: string, expiresAt: number, max: number): Promise<void> {
     try {
       await this.table.update({
         Key: keys.wsTicket(ticketId),
         UpdateExpression: 'SET #type = :type, expiresAt = if_not_exists(expiresAt, :exp) ADD connections :one',
         ConditionExpression: 'attribute_not_exists(connections) OR connections < :max',
         ExpressionAttributeNames: { '#type': 'type' },
-        ExpressionAttributeValues: { ':type': 'WsTicket', ':exp': expiresAt, ':one': 1, ':max': MAX_CONNECTIONS_PER_TICKET },
+        ExpressionAttributeValues: { ':type': 'WsTicket', ':exp': expiresAt, ':one': 1, ':max': max },
       });
     } catch (err) {
       if (isConditionalCheckFailed(err)) throw new TicketExhausted();
@@ -98,7 +100,15 @@ export class ConnectionStore {
   async subscribe(connection: ConnectionRecord, channel: string): Promise<void> {
     if (connection.topics.includes(channel)) return;
     await transaction(this.table)
-      .put({ ...keys.wsTopic(channel, connection.connectionId), type: 'WsSubscription', connectionId: connection.connectionId, kind: connection.kind, expiresAt: connection.expiresAt, credentialExpiresAtMs: connection.credentialExpiresAtMs })
+      .put({
+        ...keys.wsTopic(channel, connection.connectionId),
+        type: 'WsSubscription',
+        connectionId: connection.connectionId,
+        kind: connection.kind,
+        expiresAt: connection.expiresAt,
+        credentialExpiresAtMs: connection.credentialExpiresAtMs,
+        ...(connection.principal.kind === 'ticket' && connection.principal.displayId ? { displayId: connection.principal.displayId } : {}),
+      })
       .update(
         keys.wsConnection(connection.connectionId),
         'SET topics = list_append(topics, :topic)',
@@ -142,6 +152,7 @@ export class ConnectionStore {
       connectionId: String(i.connectionId),
       kind: i.kind as ConnectionKind,
       credentialExpiresAtMs: typeof i.credentialExpiresAtMs === 'number' ? i.credentialExpiresAtMs : null,
+      ...(typeof i.displayId === 'string' ? { displayId: i.displayId } : {}),
     }));
   }
 }
