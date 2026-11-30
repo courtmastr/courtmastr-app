@@ -287,6 +287,33 @@ describe('transition', () => {
     expect((refused.body as unknown as Problem).code).toBe('PLAYER_BUSY');
   });
 
+  it('refuses to place a player of a legacy in-progress match without claims, by hand or by auto-assign after a release', async () => {
+    const t = await newTournament({ minRestTimeMinutes: 0, autoAssignEnabled: true });
+    const ws = await workspace(h, owner, t, 3, { category: { format: 'round_robin' } });
+    const [a, b] = (await generate(h, owner, ws)).matches;
+    const [c1, c2] = [await newCourt(t), await newCourt(t)];
+    expectStatus(await assign(t, a.id, c1), 200);
+    expectStatus(await start(t, a.id), 200);
+    await dropClaims(a.id);
+    await dropPersonIds(a.id);
+
+    // No repair has run: the live match state alone refuses a manual assign.
+    const manual = await assign(t, b.id, c2);
+    expect(manual.status).toBe(409);
+    expect((manual.body as unknown as Problem).code).toBe('PLAYER_BUSY');
+    expect((manual.body as unknown as Problem).blockers?.find((x) => x.code === 'PLAYER_BUSY')).toMatchObject({ conflictingMatchId: a.id });
+
+    // Staging repro: b was put on c2 before claims existed (it held the shared player, so the repair could not claim
+    // a's people); releasing c2 must not auto-assign b, or any match of a's players, back onto it.
+    const bItem = (await h.scanTable()).find((i) => i.type === 'MatchState' && i.apiMatchId === b.id) as Record<string, unknown>;
+    await h.runtime.deps.table.update({ Key: { PK: bItem.PK, SK: bItem.SK }, UpdateExpression: 'SET courtId = :c, #s = :s', ExpressionAttributeNames: { '#s': 'status' }, ExpressionAttributeValues: { ':c': c2, ':s': 'ready' } });
+    const c2Item = (await h.scanTable()).find((i) => i.type === 'Court' && i.id === c2) as Record<string, unknown>;
+    await h.runtime.deps.table.update({ Key: { PK: c2Item.PK, SK: c2Item.SK }, UpdateExpression: 'SET currentMatch = :m, #s = :s', ExpressionAttributeNames: { '#s': 'status' }, ExpressionAttributeValues: { ':m': { scope: bItem.scope, matchId: b.id, bracketMatchId: bItem.bracketMatchId }, ':s': 'in_use' } });
+    expectStatus(await h.call('POST', `${base(t)}/courts/${c2}/release`, { token: owner.token, headers: cmd() }), 200);
+    expect((await court(t, c2)).currentMatchId ?? null).toBeNull();
+    expect((await getMatch(h, owner, t, b.id)).courtId ?? null).toBeNull();
+  });
+
   it('a match on court without claims (made before slice 2a) still completes and frees its court', async () => {
     const t = await newTournament();
     const { semi1 } = await semis(t);
