@@ -12,11 +12,13 @@ import { useMatchScheduleStore } from '@/stores/schedule';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useMatchSlotState } from '@/composables/useMatchSlotState';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
+import { useScheduleConflictMessage } from '@/composables/useScheduleConflictMessage';
 import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useDialogManager } from '@/composables/useDialogManager';
 import AssignCourtDialog from '@/features/tournaments/dialogs/AssignCourtDialog.vue';
 import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatchForCourtDialog.vue';
 import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
+import MoveAnywayDialog from '@/features/tournaments/dialogs/MoveAnywayDialog.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
 import AutoScheduleDialog from '@/features/tournaments/dialogs/AutoScheduleDialog.vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
@@ -43,6 +45,7 @@ import {
   parseScheduleQueryPublicState,
 } from './matchControlScheduleQuery';
 import { logger } from '@/utils/logger';
+import { toDateTimeLocalValue } from '@/utils/dateTime';
 
 const route = useRoute();
 const router = useRouter();
@@ -57,6 +60,7 @@ const authStore = useAuthStore();
 const { getParticipantName } = useParticipantResolver();
 const { getSlotLabel } = useMatchSlotState();
 const { getMatchDisplayName } = useMatchDisplay();
+const { scheduleErrorMessage, overridableConflictMessage } = useScheduleConflictMessage();
 const { open: openDialog, close: closeDialog, isOpen: isDialogOpen } = useDialogManager([
   'assignCourt', 'selectMatchForCourt', 'schedule', 'score', 'autoSchedule', 'release', 'reset', 'share'
 ]);
@@ -966,9 +970,7 @@ async function releaseCourt(courtId: string) {
 }
 
 function getEmergencyScheduleStartValue(): string {
-  const date = new Date(Date.now() + emergencyScheduleBufferMinutes.value * 60_000);
-  const timezoneOffsetMs = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - timezoneOffsetMs).toISOString().slice(0, 16);
+  return toDateTimeLocalValue(Date.now() + emergencyScheduleBufferMinutes.value * 60_000);
 }
 
 function openSchedulePublishNowDialog(match: Match): void {
@@ -1021,29 +1023,52 @@ async function confirmSchedulePublishNow(): Promise<void> {
     schedulePublishMatch.value = null;
   } catch (error) {
     logger.error('Failed to schedule and publish match:', error);
-    notificationStore.showToast('error', 'Failed to schedule and publish match');
+    notificationStore.showToast('error', scheduleErrorMessage(error, 'Failed to schedule and publish match'));
   } finally {
     schedulePublishLoading.value = false;
   }
 }
 
-async function onDragReschedule(payload: {
+interface DragReschedule {
   matchId: string;
   categoryId: string;
   levelId?: string;
   newStartAt: Date;
   durationMinutes: number;
   newCourtId: string;
-}) {
+}
+
+/** A drag refused only for rest time or court capacity, while the organizer decides whether to move it anyway. */
+const dragMoveAnyway = ref<{ payload: DragReschedule; message: string } | null>(null);
+const dragMoveAnywayLoading = ref(false);
+
+async function onDragReschedule(payload: DragReschedule, force = false) {
   try {
     await scheduleStore.saveDragReschedule({
       tournamentId: tournamentId.value,
       ...payload,
+      force,
     });
     notificationStore.showToast('success', 'Match rescheduled and locked');
   } catch (error) {
     logger.error('Failed to drag-reschedule match:', error);
-    notificationStore.showToast('error', 'Failed to reschedule match');
+    const message = force ? null : overridableConflictMessage(error);
+    if (message && authStore.canManageTournament(tournamentId.value, tournament.value?.orgId)) {
+      dragMoveAnyway.value = { payload, message };
+      return;
+    }
+    notificationStore.showToast('error', scheduleErrorMessage(error, 'Failed to reschedule match'));
+  }
+}
+
+async function confirmDragMoveAnyway(): Promise<void> {
+  if (!dragMoveAnyway.value) return;
+  dragMoveAnywayLoading.value = true;
+  try {
+    await onDragReschedule(dragMoveAnyway.value.payload, true);
+  } finally {
+    dragMoveAnywayLoading.value = false;
+    dragMoveAnyway.value = null;
   }
 }
 
@@ -1963,7 +1988,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
             :public-state="scheduleFilters.publicState"
             :get-category-name="getCategoryName"
             :get-participant-name="getParticipantName"
-            @drag-reschedule="onDragReschedule"
+            @drag-reschedule="onDragReschedule($event)"
           />
         </div>
       </div>
@@ -2174,6 +2199,14 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       :tournament-id="tournamentId"
       :courts="courts"
       @saved="showScheduleDialog = false"
+    />
+
+    <MoveAnywayDialog
+      :model-value="dragMoveAnyway !== null"
+      :message="dragMoveAnyway?.message ?? ''"
+      :loading="dragMoveAnywayLoading"
+      @update:model-value="!$event && (dragMoveAnyway = null)"
+      @confirm="confirmDragMoveAnyway"
     />
 
     <BaseDialog

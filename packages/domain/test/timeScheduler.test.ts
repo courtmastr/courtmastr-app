@@ -138,6 +138,71 @@ describe('scheduleTimes — Time-First Scheduler', () => {
     expect(result.planned.find(p => p.matchId === 'm2')).toBeDefined();
   });
 
+  it('a locked match holds a court at its planned time', () => {
+    const lockedAt = new Date('2025-01-01T09:00:00');
+    const matches: SchedulableMatch[] = [
+      makeMatch('m1', 1, 1, { participant1Id: 'tA', participant2Id: 'tB', lockedTime: true, plannedStartAt: lockedAt }),
+      makeMatch('m2', 1, 2, { participant1Id: 'tC', participant2Id: 'tD' }),
+    ];
+    const result = scheduleTimes(matches, makeConfig({ concurrency: 1 }));
+    // One court: m2 starts after m1's 20 minutes plus the 5-minute buffer.
+    expect(result.planned).toEqual([{ matchId: 'm2', plannedStartAt: new Date('2025-01-01T09:25:00'), plannedEndAt: new Date('2025-01-01T09:45:00') }]);
+  });
+
+  it('a locked match counts for its players\' rest, before and after it', () => {
+    const lockedAt = new Date('2025-01-01T09:30:00');
+    const matches: SchedulableMatch[] = [
+      makeMatch('m1', 1, 1, { participant1Id: 'tA', participant2Id: 'tB', lockedTime: true, plannedStartAt: lockedAt, plannedEndAt: new Date('2025-01-01T09:50:00') }),
+      makeMatch('m2', 1, 2, { participant1Id: 'tA', participant2Id: 'tC' }),
+    ];
+    const result = scheduleTimes(matches, makeConfig({ concurrency: 4 }));
+    // 09:00-09:20 would leave tA only 10 of the 15 rest minutes before 09:30, so m2 goes after 09:50 + 15.
+    expect(result.planned[0]).toMatchObject({ matchId: 'm2', plannedStartAt: new Date('2025-01-01T10:05:00') });
+  });
+
+  it('a match pushed past a locked one does not hold its court while it waits', () => {
+    // m1 waits until 10:30 for tP's rest; its court stays free for others until then, so three matches run at 09:30.
+    const matches: SchedulableMatch[] = [
+      makeMatch('f', 1, 0, { participant1Id: 'tP', participant2Id: 'tZ', lockedTime: true, plannedStartAt: new Date('2025-01-01T09:00:00'), plannedEndAt: new Date('2025-01-01T09:30:00') }),
+      makeMatch('m1', 1, 1, { participant1Id: 'tP', participant2Id: 'tX' }),
+      ...[2, 3, 4, 5, 6, 7].map((n) => makeMatch(`m${n}`, 1, n, { participant1Id: `a${n}`, participant2Id: `b${n}` })),
+    ];
+    const result = scheduleTimes(matches, makeConfig({ concurrency: 3, matchDurationMinutes: 30, bufferMinutes: 0, minRestTimeMinutes: 60 }));
+    const at = (time: string): string[] => result.planned.filter((p) => p.plannedStartAt.getTime() === new Date(time).getTime()).map((p) => p.matchId);
+    expect(at('2025-01-01T10:30:00')).toContain('m1');
+    expect(at('2025-01-01T09:30:00')).toHaveLength(3);
+    for (const p of result.planned) {
+      const live = [...result.planned, { plannedStartAt: new Date('2025-01-01T09:00:00'), plannedEndAt: new Date('2025-01-01T09:30:00') }].filter(
+        (o) => o.plannedStartAt < p.plannedEndAt && p.plannedStartAt < o.plannedEndAt,
+      );
+      expect(live.length).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('a locked feeder running late keeps its real-time end estimate when that is later than its planned end', () => {
+    // f was planned 09:00-09:30 but is still in progress; the live estimate says it ends at 10:15.
+    const matches: SchedulableMatch[] = [
+      makeMatch('f', 1, 1, { participant1Id: 'tA', participant2Id: 'tB', lockedTime: true, plannedStartAt: new Date('2025-01-01T09:00:00'), plannedEndAt: new Date('2025-01-01T09:30:00') }),
+      makeMatch('g', 2, 1, { feederIds: ['f'] }),
+    ];
+    const config = makeConfig({ matchDurationMinutes: 30, bufferMinutes: 0, minRestTimeMinutes: 15 });
+    const late = scheduleTimes(matches, { ...config, knownEndTimes: new Map([['f', new Date('2025-01-01T10:15:00')]]) });
+    expect(late.planned.find((p) => p.matchId === 'g')?.plannedStartAt).toEqual(new Date('2025-01-01T10:30:00'));
+    // An estimate earlier than the planned end does not pull the dependent earlier.
+    const early = scheduleTimes(matches, { ...config, knownEndTimes: new Map([['f', new Date('2025-01-01T09:10:00')]]) });
+    expect(early.planned.find((p) => p.matchId === 'g')?.plannedStartAt).toEqual(new Date('2025-01-01T09:45:00'));
+  });
+
+  it('playerIds count for rest across registrations: a player in a locked doubles waits before their singles', () => {
+    const matches: SchedulableMatch[] = [
+      makeMatch('d', 1, 1, { participant1Id: 'regDoubles', participant2Id: 'regOther', playerIds: ['p1', 'p2', 'p8', 'p9'], lockedTime: true, plannedStartAt: new Date('2025-01-01T09:00:00') }),
+      makeMatch('s', 1, 2, { participant1Id: 'regSingles', participant2Id: 'regX', playerIds: ['p1', 'p3'] }),
+    ];
+    const result = scheduleTimes(matches, makeConfig({ concurrency: 4 }));
+    // The doubles ends 09:20; p1 rests 15 minutes.
+    expect(result.planned[0]).toMatchObject({ matchId: 's', plannedStartAt: new Date('2025-01-01T09:35:00') });
+  });
+
   it('tbd_matches_get_placeholder_planned_times', () => {
     // TBD matches (no participants) should still be scheduled for time reservation
     const matches: SchedulableMatch[] = [

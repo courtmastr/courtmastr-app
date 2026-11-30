@@ -6,7 +6,8 @@
  * concurrency  = number of simultaneous matches (defaults to active court count).
  *                Modelled as N "virtual slots", each with its own next-available time.
  * bufferMinutes = gap added after a match ends before the same virtual slot is reused.
- * lockedTime   = if true on a match_scores doc, the scheduler skips that match.
+ * lockedTime   = if true, the scheduler keeps that match where it is. With a plannedStartAt it is a fixed obstacle:
+ *                it holds a court for its planned time and its players rest around it.
  * feederIds    = matches whose result decides this match's players (earlier knockout rounds). The match is never
  *                planned before the planned end of every feeder plus the rest time (T-09).
  */
@@ -66,8 +67,11 @@ export interface SchedulableMatch {
   groupId?: string;       // pool / round-robin group identifier
   participant1Id?: string;
   participant2Id?: string;
+  /** The people in the match (a doubles registration has two); rest and overlap use these. Defaults to the participant ids. */
+  playerIds?: string[];
   lockedTime?: boolean;
-  plannedStartAt?: Date;  // existing planned time (skipped if lockedTime)
+  plannedStartAt?: Date;  // existing planned time (kept if lockedTime)
+  plannedEndAt?: Date;    // existing planned end (kept if lockedTime; defaults to start + match duration)
   schedulingEpoch?: number;
   /** Matches whose results feed this one (see the file header). Unknown ids are ignored. */
   feederIds?: string[];
@@ -111,6 +115,9 @@ const feedersFirst = (ordered: SchedulableMatch[]): SchedulableMatch[] => {
  * TBD matches (no participants) always receive epoch 0.
  * Input order does not affect output — the function sorts by round/matchNumber internally.
  */
+const peopleOf = (match: SchedulableMatch): string[] =>
+  match.playerIds ?? ([match.participant1Id, match.participant2Id].filter(Boolean) as string[]);
+
 export function computeEpochs(matches: SchedulableMatch[]): SchedulableMatch[] {
   // participantId → set of epochs already used by that participant
   const participantEpochs = new Map<string, Set<number>>();
@@ -121,7 +128,7 @@ export function computeEpochs(matches: SchedulableMatch[]): SchedulableMatch[] {
   );
 
   return ordered.map(match => {
-    const pids = [match.participant1Id, match.participant2Id].filter(Boolean) as string[];
+    const pids = peopleOf(match);
 
     // Union of all epochs already used by either participant
     const usedEpochs = new Set<number>();
@@ -191,10 +198,39 @@ export function scheduleTimes(
   // alone would plan it at the start time).
   const sorted = feedersFirst(prioritized);
 
-  // Locked matches keep their times; their end still counts for the matches they feed.
+  // Locked matches keep their times; their end still counts for the matches they feed, and they hold a court and
+  // their players for that time.
+  const bufferMs = bufferMinutes * 60_000;
+  const fixed: { start: number; end: number; pids: string[] }[] = [];
   for (const match of sorted) {
-    if (match.lockedTime && match.plannedStartAt) endById.set(match.id, match.plannedStartAt.getTime() + matchDurationMs);
+    if (!match.lockedTime || !match.plannedStartAt) continue;
+    const start = match.plannedStartAt.getTime();
+    // A match in progress may run past its plan: keep the later of the planned end and the real-time estimate.
+    const end = Math.max(match.plannedEndAt?.getTime() ?? start + matchDurationMs, endById.get(match.id) ?? -Infinity);
+    endById.set(match.id, end);
+    fixed.push({ start, end, pids: peopleOf(match) });
   }
+  /** The earliest start at or after `from` that keeps the fixed matches' players rested and their courts free. */
+  const clearOfFixed = (from: number, pids: readonly string[]): number => {
+    let at = from;
+    for (let moved = fixed.length > 0; moved; ) {
+      moved = false;
+      for (const f of fixed) {
+        if (f.pids.some((p) => pids.includes(p)) && at < f.end + restMs && f.start < at + matchDurationMs + restMs) {
+          at = f.end + restMs;
+          moved = true;
+        }
+      }
+      const busy = [...fixed, ...planned.map((p) => ({ start: p.plannedStartAt.getTime(), end: p.plannedEndAt.getTime() }))].filter(
+        (o) => at < o.end + bufferMs && o.start < at + matchDurationMs + bufferMs,
+      );
+      if (busy.length >= Math.max(1, concurrency)) {
+        at = Math.min(...busy.map((o) => o.end + bufferMs));
+        moved = true;
+      }
+    }
+    return at;
+  };
 
   for (const match of sorted) {
     // Skip matches with lockedTime — preserve their existing planned times
@@ -217,7 +253,7 @@ export function scheduleTimes(
       if (end !== undefined && end + restMs > feederReady) feederReady = end + restMs;
     }
 
-    const pids = [match.participant1Id, match.participant2Id].filter(Boolean) as string[];
+    const pids = peopleOf(match);
 
     // 1. Earliest start from participant rest constraints (and the feeders above)
     let earliestStart = feederReady;
@@ -229,7 +265,7 @@ export function scheduleTimes(
       }
     }
 
-    // 2. Find virtual slot with earliest potential start >= earliestStart
+    // 2. Find virtual slot with earliest potential start >= earliestStart, then step past the fixed matches
     let bestSlotIdx = 0;
     let bestPotential = Math.max(virtualSlots[0], earliestStart);
     for (let i = 1; i < virtualSlots.length; i++) {
@@ -240,7 +276,7 @@ export function scheduleTimes(
       }
     }
 
-    const plannedStart = bestPotential;
+    const plannedStart = clearOfFixed(bestPotential, pids);
     const plannedEnd = plannedStart + matchDurationMs;
 
     // 3. End-time boundary check
@@ -265,7 +301,8 @@ export function scheduleTimes(
       const freeSlot = Math.min(...virtualSlots);
       if (Math.max(freeSlot, withoutFeeders) < plannedStart) waitedForFeeders += 1;
     }
-    virtualSlots[bestSlotIdx] = plannedEnd + bufferMinutes * 60_000;
+    // A match pushed past a fixed one leaves its slot free until then; clearOfFixed still counts it as busy.
+    if (plannedStart === bestPotential) virtualSlots[bestSlotIdx] = plannedEnd + bufferMinutes * 60_000;
     for (const pid of pids) teamRestMap.set(pid, plannedEnd);
     endById.set(match.id, plannedEnd);
     planned.push({

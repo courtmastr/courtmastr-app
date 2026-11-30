@@ -19,6 +19,8 @@ export interface GenerateScheduleInput {
   readonly bufferMinutes?: number;
   readonly minRestTimeMinutes?: number;
   readonly respectLockedTimes?: boolean;
+  /** Re-plan published matches in scope too (off: published times stay fixed). */
+  readonly includePublished?: boolean;
 }
 
 export interface GeneratedSchedule {
@@ -58,6 +60,7 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
         ...(input.bufferMinutes !== undefined ? { bufferMinutes: input.bufferMinutes } : {}),
         ...(input.minRestTimeMinutes !== undefined ? { minRestTimeMinutes: input.minRestTimeMinutes } : {}),
         respectLockedTimes: input.respectLockedTimes ?? true,
+        includePublished: input.includePublished ?? false,
       };
       const result = await call(
         api.POST('/tournaments/{tournamentId}/schedule', {
@@ -147,7 +150,10 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
     await publishSchedule(tournamentId, scope ? [scope] : undefined, match?.scheduleVersion ?? undefined);
   }
 
-  /** Sets (or clears) one match's planned start, optionally locking it against re-scheduling. */
+  /**
+   * Sets (or clears) one match's planned start, optionally locking it against re-scheduling. No toast here: the caller
+   * shows one message (useScheduleConflictMessage names the player and match of a SCHEDULE_CONFLICT).
+   */
   async function saveManualPlannedTime(
     tournamentId: string,
     matchId: string,
@@ -156,6 +162,7 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
     locked?: boolean,
     _categoryId?: string,
     _levelId?: string,
+    force = false,
   ): Promise<void> {
     await withMatchVersion(
       tournamentId,
@@ -165,16 +172,16 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
           api.PATCH('/tournaments/{tournamentId}/matches/{matchId}/schedule', {
             params: { path: { tournamentId, matchId }, header: req.header },
             headers: req.headers,
-            body: { plannedStartAt: plannedStartAt ? (toIso(plannedStartAt) as string) : null, ...(locked !== undefined ? { lockedTime: locked } : {}) },
+            body: { plannedStartAt: plannedStartAt ? (toIso(plannedStartAt) as string) : null, ...(locked !== undefined ? { lockedTime: locked } : {}), force },
           }),
-          { toast: 'Failed to save the planned time' },
+          { toast: false },
         ),
       (match) => match,
     );
   }
 
-  /** Drag-and-drop on the schedule grid: new start and court, locked. */
-  async function saveDragReschedule(input: { tournamentId: string; matchId: string; newStartAt: Date; newCourtId: string; categoryId?: string; levelId?: string; durationMinutes?: number }): Promise<void> {
+  /** Drag-and-drop on the schedule grid: new start and court, locked. The caller toasts a failure (see above). */
+  async function saveDragReschedule(input: { tournamentId: string; matchId: string; newStartAt: Date; newCourtId: string; categoryId?: string; levelId?: string; durationMinutes?: number; force?: boolean }): Promise<void> {
     await withMatchVersion(
       input.tournamentId,
       input.matchId,
@@ -183,9 +190,9 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
           api.PATCH('/tournaments/{tournamentId}/matches/{matchId}/schedule', {
             params: { path: { tournamentId: input.tournamentId, matchId: input.matchId }, header: req.header },
             headers: req.headers,
-            body: { plannedStartAt: toIso(input.newStartAt) as string, plannedCourtId: input.newCourtId, lockedTime: true },
+            body: { plannedStartAt: toIso(input.newStartAt) as string, plannedCourtId: input.newCourtId, lockedTime: true, force: input.force ?? false },
           }),
-          { toast: 'Failed to move the match' },
+          { toast: false },
         ),
       (match) => match,
     );

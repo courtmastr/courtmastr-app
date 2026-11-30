@@ -6,13 +6,11 @@ import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
 import type { ScheduleResult } from '@/scheduling/types';
 import { resolveScheduleTargetsForCategory } from '@/scheduling/autoScheduleTargets';
-import {
-  useScheduleOrchestrator,
-  type SchedulingMode,
-} from '@/scheduling/useScheduleOrchestrator';
+import { useScheduleOrchestrator } from '@/scheduling/useScheduleOrchestrator';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import { buildDisplayCodeMap, buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
 import type { Category, Court } from '@/types';
+import { toDateTimeLocalValue } from '@/utils/dateTime';
 
 type ScheduleDialogContext = 'reflow' | 'schedule';
 
@@ -59,10 +57,8 @@ const selectedCategoryIds = ref<string[]>([]);
 const startTime = ref('');
 const matchDuration = ref(20);
 const breakTime = ref(5);
-const mode = ref<SchedulingMode>('sequential');
 const concurrency = ref(0); // 0 = use all active courts
 const allowPublishedChanges = ref(false);
-const categoryCourtBudgets = ref<Record<string, number>>({});
 
 // ── derived UI state ──────────────────────────────────────────────────────────
 const isReflowContext = computed(() => props.dialogContext !== 'schedule');
@@ -79,11 +75,6 @@ const dialogTitle = computed(() =>
   hasPublishedInSelection.value ? 'Re-schedule matches' : 'Schedule matches'
 );
 const { xs } = useDisplay();
-const multiCategoryHint = computed(() =>
-  selectedCategoryIds.value.length > 1
-    ? 'Tip: Use Parallel (Partitioned) to split courts across categories in the same window.'
-    : 'Select more categories to enable parallel partitioned court allocation.'
-);
 const runDraftLabel = computed(() => (lastResult.value ? 'Re-run draft' : 'Create draft'));
 const publishLabel = computed(() => {
   const count = lastResult.value?.totalScheduled ?? 0;
@@ -123,103 +114,10 @@ const scheduleTargets = computed(() =>
 const replacesLevelSchedules = computed(() =>
   scheduleTargets.value.some((target) => Boolean(target.levelId))
 );
-const isParallelPartitioned = computed(
-  () => mode.value === 'parallel_partitioned' && selectedCategoryIds.value.length > 1
-);
-
-const allocatedCourtTotal = computed(() =>
-  selectedCategoryIds.value.reduce(
-    (sum, categoryId) => sum + Math.max(0, Number(categoryCourtBudgets.value[categoryId] ?? 0)),
-    0
-  )
-);
-
-const allocationInvalidReason = computed<string | null>(() => {
-  if (!isParallelPartitioned.value) return null;
-  if (selectedCategoryIds.value.length === 0) return 'Select at least one category';
-  if (availableCourtCount.value === 0) return 'No available courts to schedule';
-  if (selectedCategoryIds.value.length > availableCourtCount.value) {
-    return 'Parallel partitioned mode needs at least one court per selected category';
-  }
-  if (allocatedCourtTotal.value > availableCourtCount.value) {
-    return 'Allocated courts exceed available courts';
-  }
-  const hasMissingCourt = selectedCategoryIds.value.some(
-    (categoryId) => Math.max(0, Number(categoryCourtBudgets.value[categoryId] ?? 0)) < 1
-  );
-  if (hasMissingCourt) {
-    return 'Each selected category needs at least one court in parallel partitioned mode';
-  }
-  return null;
-});
-
-// ── budget helpers ────────────────────────────────────────────────────────────
-
-function normalizeBudget(value: unknown): number {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
-  return Math.floor(parsed);
-}
-
-function getCategoryBudget(categoryId: string): number {
-  return normalizeBudget(categoryCourtBudgets.value[categoryId]);
-}
-
-function setCategoryBudget(categoryId: string, value: unknown): void {
-  const normalized = Math.min(
-    availableCourtCount.value,
-    Math.max(0, normalizeBudget(value))
-  );
-  categoryCourtBudgets.value = {
-    ...categoryCourtBudgets.value,
-    [categoryId]: normalized,
-  };
-}
-
-function setDefaultBudgets(): void {
-  if (selectedCategoryIds.value.length === 0) {
-    categoryCourtBudgets.value = {};
-    return;
-  }
-
-  const sortedCategoryIds = [...selectedCategoryIds.value];
-  const maxCourts = availableCourtCount.value;
-  const nextBudgets: Record<string, number> = {};
-
-  if (maxCourts <= 0) {
-    for (const categoryId of sortedCategoryIds) {
-      nextBudgets[categoryId] = 0;
-    }
-    categoryCourtBudgets.value = nextBudgets;
-    return;
-  }
-
-  if (maxCourts < sortedCategoryIds.length) {
-    for (const [index, categoryId] of sortedCategoryIds.entries()) {
-      nextBudgets[categoryId] = index < maxCourts ? 1 : 0;
-    }
-    categoryCourtBudgets.value = nextBudgets;
-    return;
-  }
-
-  const base = Math.floor(maxCourts / sortedCategoryIds.length);
-  let remainder = maxCourts % sortedCategoryIds.length;
-  for (const categoryId of sortedCategoryIds) {
-    nextBudgets[categoryId] = base + (remainder > 0 ? 1 : 0);
-    if (remainder > 0) {
-      remainder--;
-    }
-  }
-
-  categoryCourtBudgets.value = nextBudgets;
-}
-
 // ── dialog lifecycle ──────────────────────────────────────────────────────────
 
 function getDefaultStartTimeValue(): string {
-  const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
+  return toDateTimeLocalValue(new Date());
 }
 
 function getInitialCategorySelection(): string[] {
@@ -239,11 +137,9 @@ function resetDialogState(): void {
     (tournamentStore.currentTournament?.settings as { bufferMinutes?: number } | undefined)
       ?.bufferMinutes ?? 5
   );
-  mode.value = 'sequential';
   concurrency.value = 0;
   allowPublishedChanges.value = false;
   startTime.value = getDefaultStartTimeValue();
-  setDefaultBudgets();
 }
 
 watch(
@@ -254,31 +150,6 @@ watch(
     }
   }
 );
-
-watch(
-  [selectedCategoryIds, availableCourtCount],
-  () => {
-    if (isParallelPartitioned.value) {
-      const activeIds = new Set(selectedCategoryIds.value);
-      const nextBudgets: Record<string, number> = {};
-      for (const categoryId of selectedCategoryIds.value) {
-        const existing = getCategoryBudget(categoryId);
-        nextBudgets[categoryId] = Math.min(existing || 1, availableCourtCount.value);
-      }
-      categoryCourtBudgets.value = nextBudgets;
-      if (Object.keys(nextBudgets).length === 0 && activeIds.size > 0) {
-        setDefaultBudgets();
-      }
-    }
-  },
-  { deep: true }
-);
-
-watch(mode, (nextMode) => {
-  if (nextMode === 'parallel_partitioned') {
-    setDefaultBudgets();
-  }
-});
 
 // ── actions ───────────────────────────────────────────────────────────────────
 
@@ -293,10 +164,6 @@ async function runSchedule() {
   }
   if (availableCourtCount.value === 0) {
     notificationStore.showToast('error', 'No available courts to schedule');
-    return;
-  }
-  if (isParallelPartitioned.value && allocationInvalidReason.value) {
-    notificationStore.showToast('error', allocationInvalidReason.value);
     return;
   }
 
@@ -319,8 +186,6 @@ async function runSchedule() {
       matchDurationMinutes: matchDuration.value,
       bufferMinutes: breakTime.value,
       concurrency: concurrency.value,
-      mode: mode.value,
-      categoryCourtBudgets: categoryCourtBudgets.value,
       isReflowContext: isReflowContext.value,
       allowPublishedChanges: allowPublishedChanges.value,
     });
@@ -442,7 +307,6 @@ function formatTime(date: Date | null): string {
           type="number"
           min="0"
           :max="availableCourtCount"
-          :disabled="isParallelPartitioned"
           :placeholder="`${availableCourtCount}`"
           label="Simultaneous Matches"
           variant="outlined"
@@ -451,52 +315,6 @@ function formatTime(date: Date | null): string {
         />
       </v-col>
     </v-row>
-
-    <v-row
-      v-if="selectedCategoryIds.length > 1"
-      class="mb-2"
-    >
-      <v-col cols="12">
-        <v-btn-toggle
-          v-model="mode"
-          mandatory
-          variant="outlined"
-          density="compact"
-        >
-          <v-btn value="sequential">
-            Sequential
-          </v-btn>
-          <v-btn value="parallel_partitioned">
-            Parallel (Partitioned)
-          </v-btn>
-        </v-btn-toggle>
-        <v-tooltip
-          location="top"
-          text="Sequential runs categories one after another. Parallel (Partitioned) runs them at the same time with fixed court allocation per category."
-        >
-          <template #activator="{ props: tooltipProps }">
-            <v-icon
-              v-bind="tooltipProps"
-              size="16"
-              class="ml-2 text-medium-emphasis"
-            >
-              mdi-help-circle-outline
-            </v-icon>
-          </template>
-        </v-tooltip>
-        <div class="text-caption text-medium-emphasis mt-1">
-          <template v-if="mode === 'sequential'">
-            Categories run one after another using the same court pool.
-          </template>
-          <template v-else>
-            Categories run in the same time window with explicit per-category court budgets.
-          </template>
-        </div>
-      </v-col>
-    </v-row>
-    <div class="text-caption text-medium-emphasis mb-2">
-      {{ multiCategoryHint }}
-    </div>
 
     <v-switch
       v-if="isReflowContext"
@@ -508,82 +326,6 @@ function formatTime(date: Date | null): string {
       class="mb-2"
       label="Allow published time changes during reflow"
     />
-
-    <v-card
-      v-if="isParallelPartitioned"
-      variant="tonal"
-      class="mb-4"
-    >
-      <v-card-title class="text-subtitle-2 d-flex align-center">
-        Court Partition
-        <v-tooltip
-          location="top"
-          text="Set how many courts each selected category can use in parallel mode."
-        >
-          <template #activator="{ props: tooltipProps }">
-            <v-icon
-              v-bind="tooltipProps"
-              size="16"
-              class="ml-1 text-medium-emphasis"
-            >
-              mdi-help-circle-outline
-            </v-icon>
-          </template>
-        </v-tooltip>
-        <v-spacer />
-        <v-btn
-          size="x-small"
-          variant="text"
-          color="primary"
-          prepend-icon="mdi-refresh"
-          @click="setDefaultBudgets"
-        >
-          Auto Split
-        </v-btn>
-      </v-card-title>
-      <v-card-text class="pt-2">
-        <v-alert
-          v-if="allocationInvalidReason"
-          type="error"
-          variant="tonal"
-          density="compact"
-          class="mb-3"
-        >
-          {{ allocationInvalidReason }}
-        </v-alert>
-
-        <v-row
-          v-for="category in selectedCategories"
-          :key="category.id"
-          dense
-          class="mb-1"
-        >
-          <v-col
-            cols="8"
-            class="d-flex align-center text-body-2"
-          >
-            {{ category.name }}
-          </v-col>
-          <v-col cols="4">
-            <v-text-field
-              :model-value="getCategoryBudget(category.id)"
-              type="number"
-              min="0"
-              :max="availableCourtCount"
-              density="compact"
-              variant="outlined"
-              hide-details
-              label="Courts"
-              @update:model-value="setCategoryBudget(category.id, $event)"
-            />
-          </v-col>
-        </v-row>
-
-        <div class="text-caption text-medium-emphasis mt-2">
-          Allocated {{ allocatedCourtTotal }} / {{ availableCourtCount }} courts
-        </div>
-      </v-card-text>
-    </v-card>
 
     <v-alert
       v-if="lastResult"

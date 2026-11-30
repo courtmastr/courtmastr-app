@@ -71,6 +71,12 @@ export function useParticipantResolver() {
     };
   }
 
+  /** A player's name by player id (a registration's player or partner), for messages that name one person. */
+  function getPlayerName(playerId: string | undefined): string | undefined {
+    const player = playerId ? players.value.find((p: Player) => p.id === playerId) : undefined;
+    return player ? `${player.firstName} ${player.lastName}` : undefined;
+  }
+
   interface MatchupParticipant {
     participant1Id?: string;
     participant2Id?: string;
@@ -88,5 +94,6 @@ export function useParticipantResolver() {
     getParticipantName,
     getParticipantDisplay,
     getMatchupString,
+    getPlayerName,
   };
 }

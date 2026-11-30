@@ -86,8 +86,6 @@ const runParams = {
   matchDurationMinutes: 30,
   bufferMinutes: 5,
   concurrency: 2,
-  mode: 'sequential' as const,
-  categoryCourtBudgets: {},
   isReflowContext: false,
   allowPublishedChanges: false,
 };
@@ -130,8 +128,9 @@ describe('useScheduleOrchestrator', () => {
     const [first, second] = mockDeps.generateSchedule.mock.calls.map((call) => call[1]);
     expect(first).toMatchObject({ categoryIds: ['cat-1'], levelIds: ['level-1'], courtIds: ['court-1', 'court-2'] });
     expect(second).toMatchObject({ categoryIds: ['cat-1'], levelIds: ['level-2'] });
-    // The second scope starts after the first ends plus the buffer.
-    expect(second.startTime.toISOString()).toBe('2026-03-01T09:35:00.000Z');
+    // Every scope starts at the run's start: the server plans each around the matches already planned.
+    expect(second.startTime.toISOString()).toBe(runParams.startTime.toISOString());
+    expect(first.includePublished).toBe(false);
     expect(result.stats.scheduledCount).toBe(2);
     expect(orchestrator.hasDraft.value).toBe(true);
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Draft updated: 2 matches scheduled');
@@ -181,6 +180,29 @@ describe('useScheduleOrchestrator', () => {
 
     expect(mockDeps.publishSchedule).toHaveBeenCalledWith('t-1', ['cat-1'], 7);
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Schedule published for 1 matches.');
+  });
+
+  it('asks the server to re-plan published matches only when published changes are allowed', async () => {
+    runtime.matches = [makeMatch({ id: 'base-a' })];
+    const { useScheduleOrchestrator } = await import('@/scheduling/useScheduleOrchestrator');
+    const orchestrator = useScheduleOrchestrator('t-1', [makeCourt('court-1', 1)], [makeCategory({ levelingStatus: undefined })]);
+
+    await orchestrator.run({ ...runParams, isReflowContext: true, allowPublishedChanges: true });
+
+    expect(mockDeps.generateSchedule.mock.calls[0][1]).toMatchObject({ includePublished: true, respectLockedTimes: true });
+  });
+
+  it('says nothing was eligible, not success, when the server planned no match', async () => {
+    runtime.matches = [makeMatch({ id: 'base-a' })];
+    mockDeps.generateSchedule.mockResolvedValueOnce({ scheduleVersion: 8, scheduledCount: 0, unscheduled: [] });
+    const { useScheduleOrchestrator } = await import('@/scheduling/useScheduleOrchestrator');
+    const orchestrator = useScheduleOrchestrator('t-1', [makeCourt('court-1', 1)], [makeCategory({ levelingStatus: undefined })]);
+
+    await orchestrator.run(runParams);
+
+    expect(mockDeps.showToast).toHaveBeenCalledWith('info', 'Nothing was eligible to move: published and locked matches keep their times.');
+    expect(mockDeps.showToast).not.toHaveBeenCalledWith('success', expect.anything());
+    expect(orchestrator.hasDraft.value).toBe(false);
   });
 
   it('toasts and rethrows a scheduler failure', async () => {
