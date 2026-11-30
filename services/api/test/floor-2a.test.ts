@@ -287,6 +287,36 @@ describe('transition', () => {
     expect((refused.body as unknown as Problem).code).toBe('PLAYER_BUSY');
   });
 
+  it('refuses a player of a live match the repair claimed only in part (staging shape: the other match held the shared claim)', async () => {
+    const t = await newTournament({ minRestTimeMinutes: 0, autoAssignEnabled: true });
+    const ws = await workspace(h, owner, t, 3, { category: { format: 'round_robin' } });
+    const [a, b] = (await generate(h, owner, ws)).matches;
+    const [c1, c2] = [await newCourt(t), await newCourt(t)];
+    expectStatus(await assign(t, a.id, c1), 200);
+    expectStatus(await start(t, a.id), 200);
+    await dropClaims(a.id);
+    await dropPersonIds(a.id);
+    // Before claims existed b was put on c2 and holds its people's claims, a shared player included: hide a while b is
+    // assigned, then put it back in progress on c1.
+    const aItem = (await h.scanTable()).find((i) => i.type === 'MatchState' && i.apiMatchId === a.id) as Record<string, unknown>;
+    await h.runtime.deps.table.update({ Key: { PK: aItem.PK, SK: aItem.SK }, UpdateExpression: 'SET #s = :s REMOVE courtId', ExpressionAttributeNames: { '#s': 'status' }, ExpressionAttributeValues: { ':s': 'scheduled' } });
+    expectStatus(await assign(t, b.id, c2), 200);
+    await h.runtime.deps.table.update({ Key: { PK: aItem.PK, SK: aItem.SK }, UpdateExpression: 'SET #s = :s, courtId = :c', ExpressionAttributeNames: { '#s': 'status' }, ExpressionAttributeValues: { ':s': 'in_progress', ':c': c1 } });
+
+    // The repair claims a's other player and reports the shared one (what staging showed for the Court 7 match).
+    const repaired = await consistency(t, true);
+    expect(repaired.filter((i) => i.code === 'PERSON_CLAIM_CONFLICT' && i.matchId === a.id)).toHaveLength(1);
+    expect(await claimsOf(a.id)).toHaveLength(1);
+
+    // Releasing c2 frees the shared player's claim: auto-assign must not put b back, and neither may a manual assign.
+    expectStatus(await h.call('POST', `${base(t)}/courts/${c2}/release`, { token: owner.token, headers: cmd() }), 200);
+    expect((await court(t, c2)).currentMatchId ?? null).toBeNull();
+    expect((await getMatch(h, owner, t, b.id)).courtId ?? null).toBeNull();
+    const manual = await assign(t, b.id, c2);
+    expect(manual.status).toBe(409);
+    expect((manual.body as unknown as Problem).blockers?.find((x) => x.code === 'PLAYER_BUSY')).toMatchObject({ conflictingMatchId: a.id });
+  });
+
   it('refuses to place a player of a legacy in-progress match without claims, by hand or by auto-assign after a release', async () => {
     const t = await newTournament({ minRestTimeMinutes: 0, autoAssignEnabled: true });
     const ws = await workspace(h, owner, t, 3, { category: { format: 'round_robin' } });
