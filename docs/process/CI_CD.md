@@ -21,6 +21,8 @@ minutes, rounded up per job. This page says what runs when, so the budget holds.
 - Run `npm run pre-pr` locally before pushing. Batch commits; every push to a ready PR is a heavy run.
 - Add the `full-ci` label to a draft PR to get the heavy suites (and the staging plan) early.
 - A newer push cancels the running PR checks (`concurrency`). Master runs are never cancelled.
+- `CI gate` is the one check to require on `master`. Lint, unit tests and build run in parallel with the heavy
+  suites, so a lint or unit failure shows in about 5 minutes and a heavy run takes as long as its slowest job.
 - Master pushes run the light checks: the head of every merged PR passed the heavy suites while ready for review
   (GitHub cannot merge a draft). Run `CI-CD` manually on master to get a full run after a risky merge.
 - Docs-only merges do not redeploy staging: the `changes` job diffs against the last commit marked `deploy/staging`.
