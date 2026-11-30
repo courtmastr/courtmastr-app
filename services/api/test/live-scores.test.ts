@@ -137,6 +137,20 @@ describe('venue displays', () => {
   });
 });
 
+describe('downgrade', () => {
+  it('keeps only the oldest displays up to the free limit live once live scores are off', async () => {
+    const t = await openTournament();
+    await entitle(h, t.id);
+    const keysIssued: string[] = [];
+    for (let i = 0; i < 3; i += 1) keysIssued.push(expectStatus(await createDisplay(t.id, `Board ${i}`), 201).body.key);
+    await entitle(h, t.id, false);
+    expectStatus(await liveTicket(t.slug, keysIssued[0]), 201);
+    expectStatus(await liveTicket(t.slug, keysIssued[1]), 201);
+    expect((await liveTicket(t.slug, keysIssued[2])).body.code).toBe('LIVE_SCORES_NOT_ENABLED');
+    expect(expectStatus(await createDisplay(t.id), 409).body.code).toBe('DISPLAY_LIMIT');
+  });
+});
+
 describe('gates', () => {
   it('refuses a public subscribe once live scores are off', async () => {
     const t = await openTournament();
@@ -188,6 +202,43 @@ describe('gates', () => {
   });
 });
 
+describe('viewer caps', () => {
+  it('never cuts venue displays by the viewer fan-out cap', async () => {
+    const t = await openTournament();
+    await entitle(h, t.id);
+    const { key } = expectStatus(await createDisplay(t.id), 201).body;
+    await quiet();
+    const { gw, poster, store } = gateway();
+    for (let i = 0; i < 2; i += 1) {
+      await gw.connect(`x-pub-${i}`, (await liveTicket(t.slug)).body.ticket);
+      await subscribe(gw, `x-pub-${i}`, t.id);
+    }
+    await gw.connect('x-display', (await liveTicket(t.slug, key)).body.ticket);
+    await subscribe(gw, 'x-display', t.id);
+    poster.sent.length = 0;
+    await new Broadcaster({ deps: h.runtime.deps, store, poster, publicFanoutCap: 1 }).handle(await matchChange(t.id));
+    const to = poster.sent.map((s) => s.connectionId);
+    expect(to).toContain('x-display');
+    expect(to.filter((id) => id.startsWith('x-pub'))).toHaveLength(1);
+  });
+
+  it('caps viewer connections per tournament at connect (displays exempt) and frees a slot on disconnect', async () => {
+    const t = await openTournament();
+    await entitle(h, t.id);
+    const { key } = expectStatus(await createDisplay(t.id), 201).body;
+    await quiet();
+    const store = new ConnectionStore(h.runtime.deps.table);
+    const gw = new RealtimeGateway({ deps: h.runtime.deps, store, poster: new RecordingPoster(), publicWsEnabled: true, maxPublicConnectionsPerTournament: 2, apiBaseUrl: 'http://api/v1', publicBaseUrl: 'http://api/v1/public' });
+    await gw.connect('y-0', (await liveTicket(t.slug)).body.ticket);
+    await gw.connect('y-1', (await liveTicket(t.slug)).body.ticket);
+    const third = (await liveTicket(t.slug)).body.ticket;
+    await expect(gw.connect('y-2', third)).rejects.toMatchObject({ closeCode: 4429 });
+    await gw.connect('y-display', (await liveTicket(t.slug, key)).body.ticket);
+    await gw.disconnect('y-0');
+    await gw.connect('y-2', third);
+  });
+});
+
 describe('subscribe replay', () => {
   it('sends public matchUpdated events changed after `since`, and resync when `since` is too old', async () => {
     const t = await openTournament();
@@ -203,8 +254,34 @@ describe('subscribe replay', () => {
       expect(componentValidators.PublicMatch(m.data.match)).toBe(true);
     }
 
-    poster.sent.length = 0;
-    await subscribe(gw, 's-pub', t.id, new Date(h.clock.now().getTime() - 16 * 60_000).toISOString());
+    await gw.connect('s-old', (await liveTicket(t.slug)).body.ticket);
+    await subscribe(gw, 's-old', t.id, new Date(h.clock.now().getTime() - 16 * 60_000).toISOString());
     expect(poster.sent.at(-1)?.message).toMatchObject({ type: 'resync', data: { hint: 'since too old' } });
+  });
+
+  it('replays once per channel per 30 s, and never on a re-subscribe to a held channel', async () => {
+    const t = await openTournament();
+    await entitle(h, t.id);
+    await quiet();
+    const { gw, poster } = gateway();
+    const since = (): string => new Date(h.clock.now().getTime() - 60_000).toISOString();
+    const replays = (): number => poster.sent.filter((s) => s.message.type === 'matchUpdated').length;
+    await gw.connect('t-pub', (await liveTicket(t.slug)).body.ticket);
+    await subscribe(gw, 't-pub', t.id, since());
+    const first = replays();
+    expect(first).toBeGreaterThan(0);
+    await subscribe(gw, 't-pub', t.id, since());
+    expect(replays()).toBe(first);
+    await gw.message('t-pub', JSON.stringify({ action: 'unsubscribe', channel: `tournament/${t.id}` }));
+    await subscribe(gw, 't-pub', t.id, since());
+    expect(replays()).toBe(first);
+    h.clock.advance(31);
+    try {
+      await gw.message('t-pub', JSON.stringify({ action: 'unsubscribe', channel: `tournament/${t.id}` }));
+      await subscribe(gw, 't-pub', t.id, new Date(h.clock.now().getTime() - 120_000).toISOString());
+      expect(replays()).toBe(first * 2);
+    } finally {
+      h.clock.advance(-31);
+    }
   });
 });

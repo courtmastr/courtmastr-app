@@ -10,7 +10,7 @@ import { keys } from '../../data/keys';
 import { json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { enforceSubjectRateLimit } from '../../middleware/rate-limit';
-import { liveScoresEnabled, loadOrgEntitled, type Entitled } from '../../realtime/entitlements';
+import { loadLiveAccess } from '../../realtime/entitlements';
 import { LIVE_TICKET_TTL_MS, signLiveTicket } from '../../realtime/live-ticket';
 import { isPubliclyVisible } from '../../realtime/visibility';
 import { verifyDisplayKey } from '../../workspace/displays';
@@ -30,7 +30,10 @@ export default defineHandler('createLiveTicket', async (ctx) => {
     await enforceSubjectRateLimit('createLiveTicketDisplay', DISPLAY_KEY_LIMIT, subject, ctx.deps);
     displayId = (await verifyDisplayKey(ctx.deps.table, tournament.id, displayKey))?.id;
   }
-  if (!displayId && !liveScoresEnabled(tournament as Entitled, await loadOrgEntitled(ctx.deps, tournament.orgId))) {
+  const access = await loadLiveAccess(ctx.deps, tournament.id);
+  // A display past the free limit (after a downgrade) earns nothing, like a wrong key.
+  if (displayId && !access.activeDisplays.has(displayId)) displayId = undefined;
+  if (!displayId && !access.liveScores) {
     throw errors.notFound('LIVE_SCORES_NOT_ENABLED', 'Live scores are not enabled for this tournament; poll the public live read model.');
   }
   const expiresAtMs = ctx.now.getTime() + LIVE_TICKET_TTL_MS;

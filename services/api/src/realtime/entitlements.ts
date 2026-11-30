@@ -5,7 +5,7 @@
 import type { Schema } from '@courtmastr/api-types';
 import type { AppDeps } from '../context';
 import { keys } from '../data/keys';
-import { activeDisplayIds } from '../workspace/displays';
+import { listDisplayRecords } from '../workspace/displays';
 
 export const DEFAULT_FREE_DISPLAY_LIMIT = 2;
 
@@ -46,12 +46,15 @@ export interface LiveAccess {
 
 const NONE: LiveAccess = { liveScores: false, activeDisplays: new Set() };
 
-/** Who may get public live events for a tournament: every viewer (live scores) or only its active displays. */
+/** Who may get public live events for a tournament: every viewer (live scores), or its oldest active displays up to the free limit. */
 export const loadLiveAccess = async (deps: Pick<AppDeps, 'table' | 'repos'>, tournamentId: string): Promise<LiveAccess> => {
   const tournament = await deps.repos.tournaments.get(tournamentId, { consistent: true });
   if (!tournament) return NONE;
   const org = await loadOrgEntitled(deps, tournament.orgId);
-  return { liveScores: liveScoresEnabled(tournament as Entitled, org), activeDisplays: await activeDisplayIds(deps.table, tournamentId) };
+  const limit = displayLimit(tournament as Entitled, org);
+  // Oldest first: after a downgrade only the first `limit` active displays stay live; newer ones wait for a revoke.
+  const active = (await listDisplayRecords(deps.table, tournamentId)).filter((d) => !d.revokedAt).map((d) => d.id);
+  return { liveScores: liveScoresEnabled(tournament as Entitled, org), activeDisplays: new Set(limit === null ? active : active.slice(0, limit)) };
 };
 
 /** LiveAccess per tournament, kept `ttlMs` in a warm Lambda so a downgrade or a revoked display bites within that time. */

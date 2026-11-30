@@ -7,6 +7,10 @@ import { isConditionalCheckFailed, keys, transaction, type Principal, type Table
 
 /** API Gateway closes a connection after 2 h; the item outlives it a little so a late $disconnect still finds it. */
 export const CONNECTION_TTL_SECONDS = 2 * 3600 + 10 * 60;
+/** Open viewer (non-display) connections per tournament (spec x-websocket maxPublicFanoutPerEvent); displays are exempt. */
+export const MAX_PUBLIC_CONNECTIONS_PER_TOURNAMENT = 1500;
+/** The counter item of a tournament's viewer connections, kept with the ticket counters. */
+export const viewerCounterId = (tournamentId: string): string => `tp_${tournamentId}`;
 /** spec x-websocket limits.maxSubscriptionsPerConnection */
 export const MAX_SUBSCRIPTIONS = 10;
 
@@ -83,6 +87,23 @@ export class ConnectionStore {
     }
   }
 
+  /** One replay per channel per `windowMs` on a connection (spec 01): false while the last one is too recent. */
+  async claimReplay(connectionId: string, channel: string, nowMs: number, windowMs: number): Promise<boolean> {
+    try {
+      await this.table.update({
+        Key: keys.wsConnection(connectionId),
+        UpdateExpression: 'SET #r = :now',
+        ConditionExpression: 'attribute_exists(PK) AND (attribute_not_exists(#r) OR #r < :cutoff)',
+        ExpressionAttributeNames: { '#r': `replayAt:${channel}` },
+        ExpressionAttributeValues: { ':now': nowMs, ':cutoff': nowMs - windowMs },
+      });
+      return true;
+    } catch (err) {
+      if (isConditionalCheckFailed(err)) return false;
+      throw err;
+    }
+  }
+
   async releaseTicket(ticketId: string): Promise<void> {
     try {
       await this.table.update({
@@ -138,7 +159,10 @@ export class ConnectionStore {
     for (const channel of channels) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
     if (!connection) return;
     await this.table.delete({ Key: keys.wsConnection(connectionId) });
-    if (connection.principal.kind === 'ticket') await this.releaseTicket(connection.principal.ticketId);
+    if (connection.principal.kind === 'ticket') {
+      await this.releaseTicket(connection.principal.ticketId);
+      if (!connection.principal.displayId) await this.releaseTicket(viewerCounterId(connection.principal.tournamentId));
+    }
   }
 
   /** Live subscribers of a channel (AP27). */
