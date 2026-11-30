@@ -75,7 +75,17 @@ describe('public live scores (spec 01 section 6.2)', () => {
     await store.open('spring-open');
     await flush();
     expect(readModels.createPublicLiveTicket).toHaveBeenCalledWith('spring-open', 'cmdk1_d1.secret');
+    // The key leaves the address bar (share links copy it) but survives a reload of the screen.
+    expect(window.location.hash).toBe('');
     store.close();
+
+    setActivePinia(createPinia());
+    const reloaded = useStore();
+    await reloaded.open('spring-open');
+    await flush();
+    expect(readModels.createPublicLiveTicket).toHaveBeenLastCalledWith('spring-open', 'cmdk1_d1.secret');
+    reloaded.close();
+    window.sessionStorage.clear();
   });
 
   it('patches pushed matches without a refetch, and an older poll never rolls a score back', async () => {

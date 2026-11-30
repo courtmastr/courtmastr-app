@@ -95,6 +95,31 @@ export const displayKeyFromHash = (hash: string): string | undefined => {
   return value && value.startsWith('cmdk1_') ? value : undefined;
 };
 
+/**
+ * Takes the display key out of the address bar so share links, recovery redirects and bug reports never copy it,
+ * and keeps it in this tab's sessionStorage so a reload of the venue screen still connects.
+ */
+export const takeDisplayKey = (slugOrId: string): string | undefined => {
+  if (typeof window === 'undefined') return undefined;
+  const storageKey = `courtmastr:displayKey:${slugOrId}`;
+  const fromHash = displayKeyFromHash(window.location.hash);
+  if (fromHash) {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    try {
+      window.sessionStorage.setItem(storageKey, fromHash);
+    } catch (err) {
+      logger.warn('Could not keep the display key for reloads:', err);
+    }
+    return fromHash;
+  }
+  try {
+    return displayKeyFromHash(`#dk=${window.sessionStorage.getItem(storageKey) ?? ''}`);
+  } catch (err) {
+    logger.warn('Could not read the kept display key:', err);
+    return undefined;
+  }
+};
+
 /** `categoryId|levelId` key of a scoped (bracket, standings) model. */
 export const scopeKey = (categoryId: string, levelId?: string | null): string => `${categoryId}|${levelId ?? ''}`;
 
@@ -513,7 +538,7 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
     stopTimers();
     stopLiveTicket();
     resetData();
-    displayKey = typeof window !== 'undefined' ? displayKeyFromHash(window.location.hash) : undefined;
+    displayKey = takeDisplayKey(slugOrId);
     slug.value = null;
     notFound.value = false;
     loading.value = true;
