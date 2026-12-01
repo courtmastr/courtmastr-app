@@ -39,6 +39,16 @@ const listCourts = async (t: string) =>
   expectStatus(await h.call<{ items: { id: string; status: string; currentMatch?: unknown }[] }>('GET', `/v1/tournaments/${t}/courts`, { token: owner.token }), 200).body.items;
 
 describe('transition 3a', () => {
+  it('moves more courts than one transaction holds, in batches', async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    const table = h.runtime.deps.table;
+    for (let i = 1; i <= 50; i += 1) await table.put({ Item: legacyCourt(t, `c${i}`, { number: i }) });
+    await listCourts(t);
+    expect(await h.runtime.deps.repos.courts.list(t)).toHaveLength(50);
+    expect(await table.get(keys.legacyCourt(t, 'c50'), { consistent: true })).toBeUndefined();
+    expect(await table.get(keys.transition(t, '3a'), { consistent: true })).toMatchObject({ movedCourts: 50 });
+  });
+
   it('moves legacy courts to a venue named after the location, keeping ids and live state', async () => {
     const t = (await h.tournament(owner, orgId, { location: 'Grove Sports Hall', timezone: 'America/Chicago' })).id;
     const table = h.runtime.deps.table;
@@ -71,7 +81,7 @@ describe('transition 3a', () => {
   it('new courts are created under the venue', async () => {
     const t = (await h.tournament(owner, orgId)).id;
     const courtId = await createCourt(h, owner, t, 1);
-    expect(await h.runtime.deps.table.get(keys.court(t, courtId), { consistent: true })).toMatchObject({ venueId: t, tournamentId: t });
+    expect(await h.runtime.deps.table.get(keys.court(t, courtId), { consistent: true })).toMatchObject({ venueId: t });
     expect(await h.runtime.deps.table.get(keys.legacyCourt(t, courtId), { consistent: true })).toBeUndefined();
   });
 

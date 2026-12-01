@@ -26,6 +26,7 @@ export * from './volunteer/sessions';
 export { fromMatchStateItem, matchToApi, outcomeOf, type MatchStateRecord } from './matches/match-state';
 export { computeStandings, phaseMatches, type StandingsInput } from './matches/standings';
 export { courtToApi } from './matches/courts';
+export { venueItems } from './workspace/venues';
 export { registrationName } from './workspace/stats';
 export { authenticate, bearerToken } from './middleware/authenticate';
 export { AuthzContext, authorize, resolveResource } from './middleware/authorize';
