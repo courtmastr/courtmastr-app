@@ -6,7 +6,7 @@
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { gsiKeys, keys } from '../data/keys';
-import type { RegistrationRecord } from '../data/repositories';
+import type { CategoryRecord, RegistrationRecord } from '../data/repositories';
 import type { TournamentRecord } from '../data/repositories/tournaments';
 import { transaction, type Transaction } from '../data/transaction';
 import { withIdempotency } from '../handler-support';
@@ -51,6 +51,12 @@ export const getCheckIn = async (ctx: RequestContext, tournamentId: string, day:
 };
 
 /** All check-ins of one day, by registration id (every registration with a recorded person). */
+/** Spec 05 decision 7: league fixture sides are not entries; every list, count and report leaves them out. */
+export const isListedRegistration = (r: Pick<RegistrationRecord, 'source'>): boolean => r.source !== 'league_fixture';
+
+/** A league session's hidden category is not a division in lists and reports (spec 05). */
+export const isListedCategory = (c: Pick<CategoryRecord, 'format'>): boolean => c.format !== 'league_session';
+
 export const checkInsOfDay = async (ctx: RequestContext, tournamentId: string, day: string): Promise<Map<string, CheckInRecord>> =>
   checkInsOfRegistrations(ctx, tournamentId, day, await ctx.deps.repos.registrations.list(tournamentId));
 

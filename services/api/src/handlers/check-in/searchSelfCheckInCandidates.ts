@@ -5,7 +5,7 @@ import { defineHandler } from '../../context';
 import { json, queryString } from '../../handler-support';
 import { loadTournament } from '../../matches/support';
 import { searchText, todayKey } from '../../workspace/common';
-import { checkInsOfDay, playersOf } from '../../workspace/registrations';
+import { checkInsOfDay, isListedRegistration, playersOf } from '../../workspace/registrations';
 
 const initials = (first: string, last: string): string => `${first} ${last.slice(0, 1)}.`.trim();
 
@@ -24,7 +24,7 @@ export default defineHandler('searchSelfCheckInCandidates', async (ctx) => {
   const today = await checkInsOfDay(ctx, tournamentId, await todayKey(ctx, tournament));
   // Same people count as the staff desk header (item 26): a no-show counts in the total and is never checked in.
   const checkInSummary = { checkedInPlayers: 0, totalPlayers: 0 };
-  for (const r of registrations) {
+  for (const r of registrations.filter(isListedRegistration)) {
     if (r.status !== 'approved' && r.status !== 'checked_in' && r.status !== 'no_show') continue;
     const people = playersOf(r);
     checkInSummary.totalPlayers += people.length;

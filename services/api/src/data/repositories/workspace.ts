@@ -297,6 +297,8 @@ export interface RegistrationRecord {
   readonly registeredBy: string;
   /** Registered by the player themselves (selfRegister): registeredBy is then the registrant's user id. */
   readonly selfRegistered?: boolean;
+  /** A league fixture side (spec 05 decision 5): hidden from registration lists, counts and reports. */
+  readonly source?: 'league_fixture';
   readonly registeredAt: string;
   readonly createdAt: string;
   readonly approvedAt?: string;

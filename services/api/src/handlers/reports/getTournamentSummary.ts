@@ -9,6 +9,7 @@ import { loadTournament } from '../../matches/support';
 import { personIdOf } from '../../workspace/persons';
 import { registrationName } from '../../workspace/stats';
 import { venueOf } from '../../workspace/venues';
+import { isListedCategory, isListedRegistration } from '../../workspace/registrations';
 
 const minutesBetween = (start?: string, end?: string): number | null => {
   if (!start || !end) return null;
@@ -20,7 +21,7 @@ export default defineHandler('getTournamentSummary', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
   const venueId = await venueOf(ctx, await loadTournament(ctx, tournamentId));
   const { repos, table } = ctx.deps;
-  const [registrations, categories, courts, players, matches, attendance, audit] = await Promise.all([
+  const [allRegistrations, allCategories, courts, players, matches, attendance, audit] = await Promise.all([
     repos.registrations.list(tournamentId),
     repos.categories.list(tournamentId),
     repos.courts.list(venueId),
@@ -35,6 +36,9 @@ export default defineHandler('getTournamentSummary', async (ctx) => {
       ExpressionAttributeValues: { ':pk': keys.tournamentLogPartition(tournamentId), ':prefix': keys.auditPrefix },
     }),
   ]);
+  // Spec 05: league fixture sides and session categories are not entries or divisions.
+  const registrations = allRegistrations.filter(isListedRegistration);
+  const categories = allCategories.filter(isListedCategory);
   // A finished match no longer carries its court: the last court assignment in the audit trail says where it ran.
   const courtOfMatch = new Map<string, string>();
   for (const entry of audit) {

@@ -18,6 +18,8 @@ export interface TournamentRecord {
   readonly description?: string;
   readonly sport?: string | null;
   readonly format: string;
+  /** `league` for a league (spec 05); absent means tournament. */
+  readonly kind?: 'tournament' | 'league';
   readonly status: TournamentStatus;
   readonly state: string;
   readonly startDate: string;
@@ -135,6 +137,7 @@ const toTournament = (item: Item): TournamentRecord => ({
   description: item.description as string | undefined,
   sport: item.sport as string | null | undefined,
   format: item.format as string,
+  ...(item.kind === 'league' ? { kind: 'league' as const } : {}),
   status: item.status as TournamentStatus,
   state: item.state as string,
   startDate: item.startDate as string,
