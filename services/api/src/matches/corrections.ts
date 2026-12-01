@@ -35,6 +35,7 @@ import {
   type RevisionItem,
 } from './results';
 import { commandAudit, loadCategory, loadTournament, resolveMatchRef, scoringConfigFor } from './support';
+import { sessionResultHook } from '../league/session';
 
 /** Spec 04 risk 1: void revisions ride in the finalize transaction, so a correction voids at most this many matches. */
 const MAX_VOIDS = 20;
@@ -451,12 +452,14 @@ export const correctMatchResult = async (ctx: RequestContext, tournamentId: stri
         redrawIds: redrawn,
       };
       const response = json(200, body, { etag: etag(projected.ver) });
+      const leagueHook = await sessionResultHook(ctx, tournamentId, category);
       await session.commit({
         now,
         opId: ctx.deps.ids.next(),
         decorate: (tx) => {
           release(tx);
           checks(tx);
+          leagueHook(tx);
           for (const r of [...backfill, revision, ...applied.voids]) putRevision(tx, tournamentId, r);
           tx.put(
             commandAudit(ctx, tournamentId, {
@@ -504,8 +507,11 @@ export const resetMatch = async (ctx: RequestContext, tournamentId: string, matc
       let applied = NOTHING_APPLIED;
       let impact: Impact | null = null;
       let voidOwn: RevisionItem[] = [];
+      // Spec 05 decision 8: withdrawing a league fixture's official result bumps its session counter too.
+      let leagueHook: (tx: Transaction) => void = () => undefined;
       if (final) {
         const category = await loadCategory(ctx, tournamentId, ms.categoryId);
+        leagueHook = await sessionResultHook(ctx, tournamentId, category);
         // A reset removes the winner: every holder downstream goes, and a grand-final reset is no longer needed
         // (the side that makes it needed did not win).
         impact = await impactOf(ctx, session, category, ms, {
@@ -541,6 +547,7 @@ export const resetMatch = async (ctx: RequestContext, tournamentId: string, matc
         decorate: (tx) => {
           release(tx);
           checks(tx);
+          leagueHook(tx);
           for (const r of [...voidOwn, ...applied.voids]) putRevision(tx, tournamentId, r);
           tx.put(
             commandAudit(ctx, tournamentId, {

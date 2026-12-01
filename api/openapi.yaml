@@ -66,6 +66,8 @@ tags:
   description: Organizations, members, branding and sponsors.
 - name: Tournaments
   description: Tournament CRUD, settings, lifecycle and branding.
+- name: Leagues
+  description: League sessions (staffed rotating doubles), lineups, close and standings.
 - name: Tournament staff
   description: Server-owned tournament memberships (organizer, scorekeeper, checkin).
 - name: Volunteer access
@@ -11511,6 +11513,325 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/league-sessions:
+    get:
+      operationId: listLeagueSessions
+      summary: List the sessions of a league
+      tags:
+      - Leagues
+      description: 'The sessions of a league (a tournament with kind league), by day.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:scorekeeper
+        - tournament:checkin
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueSessionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createLeagueSession
+      summary: Create a league session
+      tags:
+      - Leagues
+      description: 'Creates the session and its hidden category (format league_session) in one write. 409 NOT_A_LEAGUE on a tournament.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeagueSessionCreate'
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/league-sessions/{sessionId}:
+    get:
+      operationId: getLeagueSession
+      summary: Read a league session
+      tags:
+      - Leagues
+      description: 'The session with its lineup and names, the standby list (present or late and not in the lineup), the enrolled people not present, its fixtures and the people left over, and how many fixtures have no result yet.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:scorekeeper
+        - tournament:checkin
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/LeagueSessionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueSessionDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/league-sessions/{sessionId}/lineup:
+    post:
+      operationId: lockLeagueLineup
+      summary: Lock the lineup of a league session
+      tags:
+      - Leagues
+      description: 'Locks the lineup in the order given. Everyone must have present attendance for the session day. Copies the league scoring settings onto the session. 409 NOT_PRESENT or DUPLICATE_PERSON with `personIds`, 409 LINEUP_LOCKED. If-Match is the session version.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/LeagueSessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeagueLineupRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/league-sessions/{sessionId}/close:
+    post:
+      operationId: closeLeagueSession
+      summary: Close a league session
+      tags:
+      - Leagues
+      description: 'Stores the standings snapshot computed at `expectedCounter`. 409 STALE_COUNTER with `counter` when a result landed since, 409 ALREADY_CLOSED, 409 LINEUP_NOT_LOCKED.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/LeagueSessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeagueCloseRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/league-sessions/{sessionId}/reopen:
+    post:
+      operationId: reopenLeagueSession
+      summary: Reopen a closed league session
+      tags:
+      - Leagues
+      description: 'Reopens for a correction with a recorded reason; earlier snapshots are kept. 409 NOT_CLOSED, 422 REASON_REQUIRED.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/LeagueSessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeagueReopenRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/league-standings:
+    get:
+      operationId: getLeagueStandings
+      summary: Individual league standings
+      tags:
+      - Leagues
+      description: 'With `sessionId`, that session (live while open or locked, the latest snapshot once closed). Without, the season: the latest snapshot of each closed session, summed.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:scorekeeper
+        - tournament:checkin
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - name: sessionId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueStandings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     cognitoJwt:
@@ -11534,6 +11855,12 @@ components:
         request, so a revoked or rotated-out key is refused immediately (401 from the API function, or 403 when the gateway authorizer refuses
         it first, as an HTTP API simple-response deny is always 403).
   parameters:
+    LeagueSessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
     TournamentId:
       name: tournamentId
       in: path
@@ -11912,6 +12239,265 @@ components:
     NotModified:
       description: Not modified.
   schemas:
+    LeagueSessionState:
+      type: string
+      enum:
+      - open
+      - locked
+      - closed
+    LeagueSession:
+      type: object
+      required:
+      - id
+      - name
+      - day
+      - startAt
+      - endAt
+      - state
+      - counter
+      - lineup
+      - snapshotCount
+      - reopenReasons
+      - version
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        day:
+          $ref: '#/components/schemas/DateKey'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        state:
+          $ref: '#/components/schemas/LeagueSessionState'
+        counter:
+          type: integer
+          minimum: 0
+          description: Bumped by every official result; close names the counter it read.
+        lineup:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+        snapshotCount:
+          type: integer
+          minimum: 0
+        reopenReasons:
+          type: array
+          items:
+            type: string
+        lockedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        closedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        version:
+          type: integer
+      additionalProperties: false
+    LeagueSessionList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeagueSession'
+      additionalProperties: false
+    LeagueSessionCreate:
+      type: object
+      required:
+      - name
+      - day
+      - startAt
+      - endAt
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        day:
+          $ref: '#/components/schemas/DateKey'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    LeagueLineupRequest:
+      type: object
+      required:
+      - personIds
+      properties:
+        personIds:
+          type: array
+          minItems: 1
+          maxItems: 90
+          items:
+            $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    LeagueCloseRequest:
+      type: object
+      required:
+      - expectedCounter
+      properties:
+        expectedCounter:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    LeagueReopenRequest:
+      type: object
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    LeaguePerson:
+      type: object
+      required:
+      - personId
+      - name
+      properties:
+        personId:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        late:
+          type: boolean
+          description: 'Standby only: checked in after this session''s lineup was locked (derived on read, never stored).'
+      additionalProperties: false
+    LeagueFixture:
+      type: object
+      required:
+      - fixtureKey
+      - matchId
+      - group
+      - round
+      - sideA
+      - sideB
+      - status
+      properties:
+        fixtureKey:
+          type: string
+        matchId:
+          $ref: '#/components/schemas/Id'
+        group:
+          type: integer
+          minimum: 1
+        round:
+          type: integer
+          minimum: 1
+        sideA:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaguePerson'
+        sideB:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaguePerson'
+        courtId:
+          $ref: '#/components/schemas/Id'
+        plannedStartAt:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/MatchStatus'
+      additionalProperties: false
+    LeagueSessionDetail:
+      type: object
+      required:
+      - session
+      - lineup
+      - standby
+      - enrolledNotPresent
+      - fixtures
+      - incomplete
+      - pendingResults
+      properties:
+        session:
+          $ref: '#/components/schemas/LeagueSession'
+        lineup:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaguePerson'
+        standby:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaguePerson'
+        enrolledNotPresent:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaguePerson'
+        fixtures:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeagueFixture'
+        incomplete:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaguePerson'
+        pendingResults:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    LeagueStandingsRow:
+      type: object
+      required:
+      - personId
+      - name
+      - played
+      - won
+      - pointsFor
+      - pointsAgainst
+      - pointsDifference
+      - rank
+      properties:
+        personId:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        played:
+          type: integer
+        won:
+          type: integer
+        pointsFor:
+          type: integer
+        pointsAgainst:
+          type: integer
+        pointsDifference:
+          type: integer
+        rank:
+          type: integer
+      additionalProperties: false
+    LeagueStandings:
+      type: object
+      required:
+      - rows
+      - source
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeagueStandingsRow'
+        source:
+          type: string
+          enum:
+          - live
+          - snapshot
+      additionalProperties: false
     Id:
       type: string
       pattern: ^[A-Za-z0-9_-]{1,64}$
@@ -12978,6 +13564,21 @@ components:
       - double_elimination
       - round_robin
       - pool_to_elimination
+    CategoryFormat:
+      type: string
+      description: A category's format. `league_session` is the hidden category of a league session; it is never created or generated through the category and bracket routes.
+      enum:
+      - single_elimination
+      - double_elimination
+      - round_robin
+      - pool_to_elimination
+      - league_session
+    TournamentKind:
+      type: string
+      description: A league is a tournament record with kind league; absent means tournament.
+      enum:
+      - tournament
+      - league
     TournamentLifecycleState:
       type: string
       enum:
@@ -13119,6 +13720,9 @@ components:
           $ref: '#/components/schemas/RankingPresetId'
         progressionModeDefault:
           $ref: '#/components/schemas/RankingProgressionMode'
+        bibsEnabled:
+          type: boolean
+          description: Off skips the bib workflow. A league is created with bibs off (spec 05).
       additionalProperties: false
     TournamentSettingsUpdate:
       type: object
@@ -13224,6 +13828,8 @@ components:
           maxLength: 40
         format:
           $ref: '#/components/schemas/TournamentFormat'
+        kind:
+          $ref: '#/components/schemas/TournamentKind'
         status:
           $ref: '#/components/schemas/TournamentStatus'
         state:
@@ -13328,6 +13934,8 @@ components:
           maxLength: 40
         format:
           $ref: '#/components/schemas/TournamentFormat'
+        kind:
+          $ref: '#/components/schemas/TournamentKind'
         startDate:
           type: string
           format: date-time
@@ -13776,7 +14384,7 @@ components:
         ageGroup:
           $ref: '#/components/schemas/AgeGroup'
         format:
-          $ref: '#/components/schemas/TournamentFormat'
+          $ref: '#/components/schemas/CategoryFormat'
         maxParticipants:
           type: integer
           minimum: 2
@@ -16488,11 +17096,26 @@ components:
           - string
           - 'null'
           format: date-time
+        fixtureKey:
+          description: League fixture key `<sessionId>-G<group>-R<round>` (spec 05).
+          type: string
+          readOnly: true
+        group:
+          description: League fixture group.
+          type: integer
+          minimum: 1
+          readOnly: true
         calledCourtId:
           description: The court this match is called to as next up (on deck); the match is still `scheduled`.
           anyOf:
           - $ref: '#/components/schemas/Id'
           - type: 'null'
+        calledCourtName:
+          description: Name of the court in `calledCourtId`, where the reader resolves court names (the player's own matches). Players report to this court.
+          type:
+          - string
+          - 'null'
+          readOnly: true
         startedAt:
           type:
           - string
@@ -20442,6 +21065,17 @@ components:
           anyOf:
           - $ref: '#/components/schemas/PublicMatch'
           - type: 'null'
+        onDeckMatch:
+          description: The match called to this court (players report to this court), so a next-up board updates without a refetch.
+          anyOf:
+          - $ref: '#/components/schemas/PublicMatch'
+          - type: 'null'
+        calledAt:
+          description: When the on-deck match was called to this court.
+          type:
+          - string
+          - 'null'
+          format: date-time
       additionalProperties: false
     StandingsUpdatedEvent:
       type: object

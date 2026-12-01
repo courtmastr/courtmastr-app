@@ -14,7 +14,7 @@ import { assertVersion, etag } from '../middleware/conditional';
 import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, stampScoreEvent, writeMatchState, type MatchStateRecord } from './match-state';
 import { Floor, withFloorRetry } from './floor';
 import { commandAudit, loadMatchState, loadTournament } from './support';
-import { heldElsewhere, holderOf, venueOf } from '../workspace/venues';
+import { heldElsewhere, holderNameOf, holderOf, venueOf } from '../workspace/venues';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
@@ -24,7 +24,7 @@ const defined = <T extends object>(value: T): T => Object.fromEntries(Object.ent
  * The court as `tournamentId` sees it (spec 03 ruling): `tournamentId` comes from the route. Another tournament's
  * match at the shared venue shows as `in_use` plus `heldBy`, never as a match id.
  */
-export const courtToApi = (court: CourtRecord, tournamentId: string): Schema<'Court'> => {
+export const courtToApi = (court: CourtRecord, tournamentId: string, holderNames?: ReadonlyMap<string, string>): Schema<'Court'> => {
   const own = (r: CourtCurrentMatch | undefined): CourtCurrentMatch | undefined => (r && (holderOf(r, court) ?? tournamentId) === tournamentId ? r : undefined);
   const foreign = heldElsewhere(court, tournamentId);
   const current = own(court.currentMatch);
@@ -39,9 +39,11 @@ export const courtToApi = (court: CourtRecord, tournamentId: string): Schema<'Co
     currentMatchId: current?.matchId ?? null,
     onDeckMatchId: onDeck?.matchId ?? null,
     onDeckCalledAt: onDeck?.calledAt ?? null,
-    heldBy: foreign ? { holderName: foreign.holderName ?? 'Another event' } : undefined,
+    heldBy: foreign ? { holderName: holderNameOf(foreign, court, holderNames) } : undefined,
     maintenanceReason: court.maintenanceReason ?? null,
-    externalRefs: court.externalRefs?.length ? [...court.externalRefs] : undefined,
+    // Partner ids were claimed by the tournament that created the court on its own venue; on a shared court another
+    // event sees none of them.
+    externalRefs: court.externalRefs?.length && court.venueId === tournamentId ? [...court.externalRefs] : undefined,
     version: court.ver,
     createdAt: court.createdAt,
     updatedAt: court.updatedAt,
@@ -187,7 +189,7 @@ export const releaseCourt = async (ctx: RequestContext, tournamentId: string, co
     const court = await ctx.deps.repos.courts.get(venueId, courtId);
     if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
     if (court.currentMatch && heldElsewhere(court, tournamentId) === court.currentMatch) {
-      throw errors.conflict('COURT_HELD_ELSEWHERE', `${court.name} is in use by ${court.currentMatch.holderName ?? 'another event'} at this venue.`);
+      throw errors.conflict('COURT_HELD_ELSEWHERE', `${court.name} is in use by another event at this venue.`);
     }
     const tx = transaction(ctx.deps.table);
     const current = court.currentMatch;

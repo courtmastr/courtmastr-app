@@ -238,5 +238,5 @@ Planned; confirm the exact list at the start of each slice.
   scheduling handlers it backs (`generateSchedule`, `updateMatchSchedule`, `publishSchedule`, `unscheduleMatch`,
   `clearSchedule`), and the rest and court rules of `packages/domain/src/scheduling/timeScheduler.ts`.
 - **Slice 4:** the registration-keyed correction path in `services/api/src/matches/corrections.ts` and the
-  `correctMatchScore` and `replaceMatchScores` handlers.
+  `correctMatchResult` (was `correctMatchScore`) and `replaceMatchScores` handlers.
 - **Slice 6:** what is left after migration, including the `functions/` copies listed in `packages/domain/README.md`.

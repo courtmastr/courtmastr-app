@@ -48,6 +48,29 @@ This draft captures the known work that exists after the latest recorded product
 - Resetting a final match takes the result revision as `If-Match`, writes a void revision, and resets started downstream matches after confirmation instead of refusing.
 - Scoring rules are pinned at first play; a correction is judged by the rules the match was played under.
 
+## Official results, spec 04 clients
+
+- The correction dialog shows the result revision and its history. It lists started matches to confirm, offers "Reopen and redraw" or "Record and keep the draw" for a used draw, and on someone else's save shows the current result without resubmitting.
+- Completing a match, recording a walkover and saving manual scores no longer retry after a 412, on the web and in the mobile scorer: they reload and say "This match changed. Check the score."
+
+## API additions (floor screens follow-ups, spec 02)
+
+- `courtUpdated` realtime events carry `onDeckMatch` and `calledAt`; public pages patch the called match in place instead of refetching the courts.
+- `Match.calledCourtName` names the court a match is called to where names are resolved (`GET /me/matches`). The mobile card reads "On deck, Court 2".
+
+## API additions (league sessions, spec 05 5a-1)
+
+- A league is a tournament created with `kind: 'league'`; it starts with `settings.bibsEnabled: false`.
+- New routes under the tournament: `listLeagueSessions`, `createLeagueSession`, `getLeagueSession`, `lockLeagueLineup` (If-Match), `closeLeagueSession` (`expectedCounter`), `reopenLeagueSession` (reason), `getLeagueStandings` (one session or the season). Writes are organizer level; reads add scorekeeper and check-in.
+- Each session owns a hidden `league_session` category. The bracket and level routes refuse it with 409 `LEAGUE_CATEGORY`; it is left out of category lists, the summary report and public pages. Fixture-side registrations (`source: 'league_fixture'`) are left out of registration lists and counts.
+- A league fixture's finalise, correction or reset bumps its session counter and is refused once the session is closed (409 `SESSION_CLOSED`).
+- Late is derived on read, never stored: someone checked in after a session's lineup was locked, and not in it, shows under standby with `late: true`. A `late` or `standby` set by staff still blocks a lock.
+- Close is refused with 409 `FIXTURES_IN_PLAY` (`matchIds`) while a fixture is called, on court or in progress; unstarted fixtures do not block. After close, assign, call and start on the session's fixtures answer 409 `SESSION_CLOSED`.
+- The category, registration and import routes refuse a league session's category and fixture sides (409 `LEAGUE_CATEGORY`). Public read models leave out session categories, fixtures and fixture sides. A lineup holds at most 90 people.
+- `Match` gains `fixtureKey` and `group`.
+- Status changes (approve, reject, withdraw, reinstate, no-show), check-in, seeds and the check-in window also refuse league data (409 `LEAGUE_CATEGORY`). Realtime never sends a league fixture, its court card match or its standings to a public ticket, and replay skips them. Player history and stats leave out fixture sides.
+- Known gaps for 5a-2: the closed-session check on assign, call, replace call and start is a read before the write, not a condition in the same transaction, so a close that lands between them can let one floor write through (the result hook stays conditioned). A close that loses a fixture version check reports `FIXTURES_IN_PLAY` for that fixture, even when the concurrent write was not a call or start (retrying the close is then correct). `late` compares the attendance `updatedAt` with `lockedAt`, so re-recording an early arrival after the lock shows them as late.
+
 ## Verification
 
 - Repo state inspected on 2026-03-28:

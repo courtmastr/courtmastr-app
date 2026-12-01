@@ -3524,10 +3524,219 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/league-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sessions of a league
+         * @description The sessions of a league (a tournament with kind league), by day.
+         */
+        get: operations["listLeagueSessions"];
+        put?: never;
+        /**
+         * Create a league session
+         * @description Creates the session and its hidden category (format league_session) in one write. 409 NOT_A_LEAGUE on a tournament.
+         */
+        post: operations["createLeagueSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/league-sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a league session
+         * @description The session with its lineup and names, the standby list (present or late and not in the lineup), the enrolled people not present, its fixtures and the people left over, and how many fixtures have no result yet.
+         */
+        get: operations["getLeagueSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/league-sessions/{sessionId}/lineup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lock the lineup of a league session
+         * @description Locks the lineup in the order given. Everyone must have present attendance for the session day. Copies the league scoring settings onto the session. 409 NOT_PRESENT or DUPLICATE_PERSON with `personIds`, 409 LINEUP_LOCKED. If-Match is the session version.
+         */
+        post: operations["lockLeagueLineup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/league-sessions/{sessionId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a league session
+         * @description Stores the standings snapshot computed at `expectedCounter`. 409 STALE_COUNTER with `counter` when a result landed since, 409 ALREADY_CLOSED, 409 LINEUP_NOT_LOCKED.
+         */
+        post: operations["closeLeagueSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/league-sessions/{sessionId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a closed league session
+         * @description Reopens for a correction with a recorded reason; earlier snapshots are kept. 409 NOT_CLOSED, 422 REASON_REQUIRED.
+         */
+        post: operations["reopenLeagueSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/league-standings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Individual league standings
+         * @description With `sessionId`, that session (live while open or locked, the latest snapshot once closed). Without, the season: the latest snapshot of each closed session, summed.
+         */
+        get: operations["getLeagueStandings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        LeagueSessionState: "open" | "locked" | "closed";
+        LeagueSession: {
+            id: components["schemas"]["Id"];
+            name: string;
+            day: components["schemas"]["DateKey"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            categoryId?: components["schemas"]["Id"];
+            state: components["schemas"]["LeagueSessionState"];
+            /** @description Bumped by every official result; close names the counter it read. */
+            counter: number;
+            lineup: components["schemas"]["Id"][];
+            snapshotCount: number;
+            reopenReasons: string[];
+            /** Format: date-time */
+            lockedAt?: string | null;
+            /** Format: date-time */
+            closedAt?: string | null;
+            version: number;
+        };
+        LeagueSessionList: {
+            items: components["schemas"]["LeagueSession"][];
+        };
+        LeagueSessionCreate: {
+            name: string;
+            day: components["schemas"]["DateKey"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+        };
+        LeagueLineupRequest: {
+            personIds: components["schemas"]["Id"][];
+        };
+        LeagueCloseRequest: {
+            expectedCounter: number;
+        };
+        LeagueReopenRequest: {
+            reason: string;
+        };
+        LeaguePerson: {
+            personId: components["schemas"]["Id"];
+            name: string;
+            /** @description Standby only: checked in after this session's lineup was locked (derived on read, never stored). */
+            late?: boolean;
+        };
+        LeagueFixture: {
+            fixtureKey: string;
+            matchId: components["schemas"]["Id"];
+            group: number;
+            round: number;
+            sideA: components["schemas"]["LeaguePerson"][];
+            sideB: components["schemas"]["LeaguePerson"][];
+            courtId?: components["schemas"]["Id"];
+            /** Format: date-time */
+            plannedStartAt?: string;
+            status: components["schemas"]["MatchStatus"];
+        };
+        LeagueSessionDetail: {
+            session: components["schemas"]["LeagueSession"];
+            lineup: components["schemas"]["LeaguePerson"][];
+            standby: components["schemas"]["LeaguePerson"][];
+            enrolledNotPresent: components["schemas"]["LeaguePerson"][];
+            fixtures: components["schemas"]["LeagueFixture"][];
+            incomplete: components["schemas"]["LeaguePerson"][];
+            pendingResults: number;
+        };
+        LeagueStandingsRow: {
+            personId: components["schemas"]["Id"];
+            name: string;
+            played: number;
+            won: number;
+            pointsFor: number;
+            pointsAgainst: number;
+            pointsDifference: number;
+            rank: number;
+        };
+        LeagueStandings: {
+            rows: components["schemas"]["LeagueStandingsRow"][];
+            /** @enum {string} */
+            source: "live" | "snapshot";
+        };
         /** @description String identifier. All IDs are strings, including brackets-manager numeric IDs. The pattern is enforced on every path parameter so IDs cannot inject key paths (SEC-08, SEC-13). */
         Id: string;
         PartnerUsageDay: {
@@ -3940,6 +4149,16 @@ export interface components {
         TournamentStatus: "draft" | "registration" | "active" | "completed" | "cancelled";
         /** @enum {string} */
         TournamentFormat: "single_elimination" | "double_elimination" | "round_robin" | "pool_to_elimination";
+        /**
+         * @description A category's format. `league_session` is the hidden category of a league session; it is never created or generated through the category and bracket routes.
+         * @enum {string}
+         */
+        CategoryFormat: "single_elimination" | "double_elimination" | "round_robin" | "pool_to_elimination" | "league_session";
+        /**
+         * @description A league is a tournament record with kind league; absent means tournament.
+         * @enum {string}
+         */
+        TournamentKind: "tournament" | "league";
         /** @enum {string} */
         TournamentLifecycleState: "DRAFT" | "REG_OPEN" | "REG_CLOSED" | "SEEDING" | "BRACKET_GENERATED" | "BRACKET_LOCKED" | "LIVE" | "COMPLETED";
         /** @enum {string} */
@@ -3987,6 +4206,8 @@ export interface components {
             maxPoints: number | null;
             rankingPresetDefault?: components["schemas"]["RankingPresetId"];
             progressionModeDefault?: components["schemas"]["RankingProgressionMode"];
+            /** @description Off skips the bib workflow. A league is created with bibs off (spec 05). */
+            bibsEnabled?: boolean;
         };
         /** @description Partial settings update (merge). */
         TournamentSettingsUpdate: {
@@ -4021,6 +4242,7 @@ export interface components {
             description?: string;
             sport?: string | null;
             format: components["schemas"]["TournamentFormat"];
+            kind?: components["schemas"]["TournamentKind"];
             status: components["schemas"]["TournamentStatus"];
             state?: components["schemas"]["TournamentLifecycleState"];
             /** Format: date-time */
@@ -4062,6 +4284,7 @@ export interface components {
             description?: string;
             sport?: string | null;
             format: components["schemas"]["TournamentFormat"];
+            kind?: components["schemas"]["TournamentKind"];
             /** Format: date-time */
             startDate: string;
             /** Format: date-time */
@@ -4239,7 +4462,7 @@ export interface components {
             type: components["schemas"]["CategoryType"];
             gender: components["schemas"]["CategoryGender"];
             ageGroup: components["schemas"]["AgeGroup"];
-            format: components["schemas"]["TournamentFormat"];
+            format: components["schemas"]["CategoryFormat"];
             maxParticipants?: number;
             minParticipants?: number;
             minGamesGuaranteed?: number;
@@ -5228,8 +5451,14 @@ export interface components {
             queuedAt?: string | null;
             /** Format: date-time */
             calledAt?: string | null;
+            /** @description League fixture key `<sessionId>-G<group>-R<round>` (spec 05). */
+            readonly fixtureKey?: string;
+            /** @description League fixture group. */
+            readonly group?: number;
             /** @description The court this match is called to as next up (on deck); the match is still `scheduled`. */
             calledCourtId?: components["schemas"]["Id"] | null;
+            /** @description Name of the court in `calledCourtId`, where the reader resolves court names (the player's own matches). Players report to this court. */
+            readonly calledCourtName?: string | null;
             /** Format: date-time */
             startedAt?: string | null;
             /** Format: date-time */
@@ -6700,6 +6929,13 @@ export interface components {
             courtId: components["schemas"]["Id"];
             court: components["schemas"]["Court"];
             currentMatch?: components["schemas"]["PublicMatch"] | null;
+            /** @description The match called to this court (players report to this court), so a next-up board updates without a refetch. */
+            onDeckMatch?: components["schemas"]["PublicMatch"] | null;
+            /**
+             * Format: date-time
+             * @description When the on-deck match was called to this court.
+             */
+            calledAt?: string | null;
         };
         StandingsUpdatedEvent: {
             tournamentId: components["schemas"]["Id"];
@@ -6838,6 +7074,7 @@ export interface components {
         };
     };
     parameters: {
+        LeagueSessionId: components["schemas"]["Id"];
         TournamentId: components["schemas"]["Id"];
         CategoryId: components["schemas"]["Id"];
         LevelId: components["schemas"]["Id"];
@@ -15217,6 +15454,248 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listLeagueSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueSessionList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createLeagueSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeagueSessionCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueSession"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getLeagueSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                sessionId: components["parameters"]["LeagueSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueSessionDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    lockLeagueLineup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the match ("<version>") as last read. Missing returns 428; stale returns 412 with the current match in the problem body extension `current`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                sessionId: components["parameters"]["LeagueSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeagueLineupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueSession"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    closeLeagueSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                sessionId: components["parameters"]["LeagueSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeagueCloseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueSession"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    reopenLeagueSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                sessionId: components["parameters"]["LeagueSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeagueReopenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueSession"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getLeagueStandings: {
+        parameters: {
+            query?: {
+                sessionId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueStandings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

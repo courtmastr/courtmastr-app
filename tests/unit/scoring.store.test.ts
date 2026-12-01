@@ -213,6 +213,17 @@ describe('scoring store', () => {
     expect(completes[1].init.body).toEqual({ gameNumber: 1 });
   });
 
+  it('spec 04: a walkover refused with 412 is not resubmitted; it refetches and says the match changed', async () => {
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/walkover', () => problem(412, 'PRECONDITION_FAILED'));
+    api.handlers.set('GET /tournaments/{tournamentId}/matches/{matchId}', () => ({ status: 200, body: apiMatch({ version: 6 }) }));
+    const { scoringStore } = await setup();
+
+    await expect(scoringStore.recordWalkover('t1', 'm1', 'r1')).rejects.toThrow('This match changed. Check the score.');
+
+    expect(api.calls.filter((c) => c.path.endsWith('/walkover'))).toHaveLength(1);
+    expect(api.calls.filter((c) => c.path === 'GET /tournaments/{tournamentId}/matches/{matchId}').length).toBeGreaterThan(0);
+  });
+
   it('does not take a point after the current game is decided', async () => {
     const { matchStore, scoringStore } = await setup();
     matchStore.applyServerMatch(apiMatch({ version: 9, scores: [{ gameNumber: 1, score1: 21, score2: 10, isComplete: false }] }) as never);

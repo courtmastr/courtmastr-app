@@ -52,6 +52,7 @@ export const generateLevels = async (ctx: RequestContext, tournamentId: string, 
   const now = ctx.now.toISOString();
   const { levels: repo } = ctx.deps.repos;
   const category = await loadCategory(ctx, tournamentId, categoryId);
+  if (category.format === 'league_session') throw errors.conflict('LEAGUE_CATEGORY', 'This category belongs to a league session; use the league routes.');
   if (category.format !== 'pool_to_elimination' || !category.poolStageId) throw errors.unprocessable('POOL_STAGE_REQUIRED', 'Levels are generated from a completed pool stage.');
   // Elimination play lives either in the category scope or in level scopes, never both (CP-032).
   if (category.eliminationStageId) throw errors.conflict('ELIMINATION_EXISTS', 'Delete the elimination stage before generating levels.');

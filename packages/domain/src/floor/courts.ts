@@ -99,12 +99,16 @@ function livePlacements(state: FloorState, matchId: string, now: number): Placem
   const busy: Placement[] = Object.values(state.matches)
     .filter((m) => m.id !== matchId && (m.status === 'called' || m.status === 'on_court' || m.status === 'in_progress'))
     .map((m) => ({ matchId: m.id, courtId: m.status === 'called' ? null : (m.courtId ?? null), personIds: m.personIds, start: now, end: Infinity }));
+  // A court holding a match the state does not know (another competition at a shared venue) is busy too.
+  const held: Placement[] = Object.values(state.courts).flatMap((c) =>
+    c.current !== undefined && c.current !== matchId && state.matches[c.current] === undefined ? [{ matchId: c.current, courtId: c.id, personIds: [], start: now, end: Infinity }] : [],
+  );
   const rested: Placement[] = Object.entries(state.persons).flatMap(([personId, p]) =>
     p.lastFinishedAt === undefined
       ? []
       : [{ matchId: p.lastMatchId ?? `finished:${personId}`, courtId: null, personIds: [personId], start: p.lastFinishedAt - 1, end: p.lastFinishedAt }],
   );
-  return [...busy, ...rested];
+  return [...busy, ...held, ...rested];
 }
 
 /** A live placement has no planned end: probe the first minute against everything that is busy from now on. */

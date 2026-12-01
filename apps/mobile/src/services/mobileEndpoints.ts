@@ -26,6 +26,7 @@ export interface MyMatch {
   readonly courtName?: string | null;
   /** The court the match is called to (on deck, slice 2): the player should get ready to report there. */
   readonly calledCourtId?: string | null;
+  readonly calledCourtName?: string | null;
   readonly plannedStartAt?: string | null;
   readonly estimatedStartAt?: string | null;
   readonly queuePosition?: number | null;
@@ -58,6 +59,7 @@ export const toMyMatch = (item: ApiMyMatch, checkedIn?: boolean): MyMatch => {
     courtId: m.courtId ?? null,
     courtName: m.courtName ?? null,
     calledCourtId: m.calledCourtId ?? null,
+    calledCourtName: m.calledCourtName ?? null,
     // A draft time is not the player's to see (R-05): only a published schedule gives a planned time.
     plannedStartAt: m.scheduleStatus === 'published' ? (m.plannedStartAt ?? m.scheduledTime ?? null) : null,
     estimatedStartAt: item.estimatedStartAt,

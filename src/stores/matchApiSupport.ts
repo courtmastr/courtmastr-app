@@ -3,6 +3,7 @@
 import { useMatchStore } from '@/stores/matches';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { isApiErrorWith, newIdempotencyKey, volunteerAuth, type Schema } from '@/services/api';
+import type { Match } from '@/types';
 
 /**
  * Thrown when a volunteer scorekeeper's session has expired or been invalidated by a PIN rotation. The scoring UI
@@ -28,6 +29,19 @@ export const authHeadersFor = (tournamentId: string): Record<string, string> => 
   }
   return {};
 };
+
+/**
+ * Thrown when a finalising command (complete, walkover, manual scores) was refused because the match changed
+ * (412). It is never resubmitted: the scorer checks the current match first (spec 04). `current` is the refetched match.
+ */
+export class StaleMatchError extends Error {
+  readonly current?: Match;
+  constructor(current?: Match) {
+    super('This match changed. Check the score.');
+    this.name = 'StaleMatchError';
+    this.current = current;
+  }
+}
 
 /** The If-Match header value for a version. */
 export const ifMatch = (version: number): string => `"${version}"`;

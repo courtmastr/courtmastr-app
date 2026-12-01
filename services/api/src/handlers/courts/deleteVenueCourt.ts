@@ -5,6 +5,7 @@ import { keys } from '../../data/keys';
 import { transaction } from '../../data/transaction';
 import { json } from '../../handler-support';
 import { errors } from '../../http/problem';
+import { orgAudit } from '../../workspace/common';
 import { loadOrgVenue } from '../../workspace/venues';
 
 export default defineHandler('deleteVenueCourt', async (ctx) => {
@@ -16,6 +17,7 @@ export default defineHandler('deleteVenueCourt', async (ctx) => {
   if (court.currentMatch || court.onDeck || court.status === 'in_use') throw inUse();
   await transaction(ctx.deps.table)
     .delete(keys.court(venueId, courtId), { condition: 'attribute_exists(PK) AND attribute_not_exists(currentMatch) AND attribute_not_exists(onDeck) AND #status <> :inUse', names: { '#status': 'status' }, values: { ':inUse': 'in_use' } }, inUse)
+    .put(orgAudit(ctx, orgId, { action: 'venue_court_delete', entityType: 'court', entityId: courtId, description: `Deleted ${court.name} at venue ${venueId}`, metadata: { venueId } }))
     .commit();
   return json(204, undefined);
 });

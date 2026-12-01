@@ -13,6 +13,7 @@ import type {
   Registration,
   Tournament,
   TournamentSponsor,
+  TournamentFormat,
 } from '@/types';
 
 type ApiTournament = Schema<'Tournament'>;
@@ -69,7 +70,9 @@ export const mapCategory = (c: ApiCategory): Category => ({
   type: c.type,
   gender: c.gender,
   ageGroup: c.ageGroup,
-  format: c.format,
+  // A league session's hidden `league_session` category is left out of category lists (spec 05); the SPA's league
+  // screens (5b) read sessions, never categories, so a category the SPA maps always has a tournament format.
+  format: c.format as TournamentFormat,
   maxParticipants: c.maxParticipants,
   minParticipants: c.minParticipants,
   minGamesGuaranteed: c.minGamesGuaranteed,

@@ -302,10 +302,45 @@ describe('broadcaster', () => {
     await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...keys.court(tournamentId, 'c-held') }, newImage: image }]);
     const sent = poster.sent.find((s) => s.connectionId === 'h-a')?.message as { type: string; data: { court: Record<string, unknown>; currentMatch: unknown } };
     expect(sent.type).toBe('courtUpdated');
-    expect(sent.data.court).toMatchObject({ status: 'in_use', heldBy: { holderName: 'Fall Classic' } });
+    expect(sent.data.court).toMatchObject({ status: 'in_use', heldBy: { holderName: 'In use' } });
     expect(sent.data.court.currentMatch).toBeUndefined();
     expect(sent.data.currentMatch).toBeNull();
     await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
+  });
+
+  it('never sends a league session fixture to a public ticket: match, standings, court or replay (spec 05)', async () => {
+    const ws = await workspace(h, owner, tournamentId, 2);
+    const bracket = await generate(h, owner, ws);
+    const matchId = bracket.matches[0].id;
+    // The category becomes a hidden league session category, as createLeagueSession makes it.
+    await h.runtime.deps.table.update({ Key: keys.category(tournamentId, ws.categoryId), UpdateExpression: 'SET #f = :f', ExpressionAttributeNames: { '#f': 'format' }, ExpressionAttributeValues: { ':f': 'league_session' } });
+    const { gw, poster, store } = gateway();
+    await gw.connect('l-staff', owner.token);
+    await gw.connect('l-public', ticket());
+    for (const id of ['l-staff', 'l-public']) await gw.message(id, JSON.stringify({ action: 'subscribe', channel: `tournament/${tournamentId}` }));
+    poster.sent.length = 0;
+
+    const item = (await h.scanTable()).find((i) => i.type === 'MatchState' && i.apiMatchId === matchId) as Record<string, unknown>;
+    const done = { ...item, status: 'completed', winnerId: item.participant1Id, ver: Number(item.ver) + 1 };
+    const court = { ...keys.court(tournamentId, 'c-league'), type: 'Court', id: 'c-league', venueId: tournamentId, name: 'Court 7', number: 7, status: 'in_use', currentMatch: { scope: item.scope, matchId, bracketMatchId: item.bracketMatchId }, ver: 2, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' };
+    await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([
+      { keys: { PK: item.PK, SK: item.SK }, oldImage: item, newImage: done },
+      { keys: { ...keys.court(tournamentId, 'c-league') }, newImage: court },
+    ]);
+    const types = (id: string) => poster.sent.filter((s) => s.connectionId === id).map((s) => s.message.type);
+    expect(types('l-staff')).toEqual(expect.arrayContaining(['matchUpdated', 'standingsUpdated', 'courtUpdated']));
+    expect(types('l-public')).toEqual(['courtUpdated']);
+    const pubCourt = poster.sent.find((s) => s.connectionId === 'l-public')?.message as { data: { currentMatch: unknown } };
+    expect(pubCourt.data.currentMatch).toBeNull();
+
+    // A late public subscriber asking for a replay gets no fixture either; staff does.
+    poster.sent.length = 0;
+    const since = new Date(h.clock.now().getTime() - 60_000).toISOString();
+    await gw.connect('l-replay-pub', ticket());
+    await gw.connect('l-replay-staff', owner.token);
+    for (const id of ['l-replay-pub', 'l-replay-staff']) await gw.message(id, JSON.stringify({ action: 'subscribe', channel: `match/${tournamentId}/${matchId}`, since }));
+    expect(types('l-replay-pub')).toEqual(['subscribed']);
+    expect(types('l-replay-staff')).toEqual(['subscribed', 'matchUpdated']);
   });
 
   it('closes an expired-credential subscriber with 4401 instead of delivering to it (CP-126)', async () => {

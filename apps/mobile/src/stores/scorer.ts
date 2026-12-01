@@ -45,6 +45,9 @@ export interface TapOutcome {
   readonly gameDecided?: boolean;
 }
 
+/** A finalising command refused because the match changed (412): never resubmitted (spec 04). */
+export const STALE_MATCH_MESSAGE = 'This match changed. Check the score.';
+
 const problemField = (err: unknown, field: string): unknown => (isApiError(err) ? err.problem?.[field] : undefined);
 
 export const useScorerStore = defineStore('scorer', () => {
@@ -330,8 +333,11 @@ export const useScorerStore = defineStore('scorer', () => {
     return outbox.pendingCount(matchId) === 0;
   };
 
-  /** Runs an If-Match command with the held version; a 412 refetches once and retries. */
-  const versioned = async <T>(run: (version: number, h: Record<string, string>) => Promise<T>): Promise<T> => {
+  /**
+   * Runs an If-Match command with the held version; a 412 refetches once and retries. A finalising command
+   * (`retry: false`, spec 04) never resubmits: it reloads the match and asks the scorer to check the score.
+   */
+  const versioned = async <T>(run: (version: number, h: Record<string, string>) => Promise<T>, { retry = true }: { retry?: boolean } = {}): Promise<T> => {
     const id = activeMatchId.value;
     const tournamentId = activeTournamentId.value;
     if (!id || !tournamentId) throw new Error('No match open.');
@@ -345,6 +351,7 @@ export const useScorerStore = defineStore('scorer', () => {
       } catch (err) {
         if (!isApiError(err) || err.status !== 412) throw err;
         const fresh = await loadMatch(tournamentId, id);
+        if (!retry) throw new ApiError(412, { status: 412, code: 'MATCH_CHANGED', title: 'Match changed', detail: STALE_MATCH_MESSAGE });
         return await run(fresh.version, h);
       }
     } finally {
@@ -385,7 +392,7 @@ export const useScorerStore = defineStore('scorer', () => {
           body: { gameNumber: game.gameNumber },
         }),
       ),
-    );
+    { retry: false });
     putServer(result.match);
     history.value = { ...history.value, [matchId]: [] };
     // The game winner serves first in the next game, from the right court.
@@ -410,7 +417,7 @@ export const useScorerStore = defineStore('scorer', () => {
           body: { winnerId, reason, outcome },
         }),
       ),
-    );
+    { retry: false });
     putServer(result.match);
   };
 

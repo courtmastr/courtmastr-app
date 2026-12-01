@@ -645,9 +645,10 @@ export const helpTopics: HelpTopic[] = [
       {
         title: 'Save and verify',
         details: [
-          'Submit the correction.',
-          'Review match status and court state after saving.',
-          'Check leaderboard or bracket output if standings depend on the corrected score.',
+          'Give a reason and submit the correction. Each save is a new revision; earlier revisions are kept in the history.',
+          'If later matches have started, the dialog lists them. Check the list, then choose "Reset these matches and save".',
+          'If a later draw was made from these results, choose "Reopen and redraw" (only before any of its matches is called) or "Record and keep the draw".',
+          'Review match status, court state and the bracket after saving.',
         ],
       },
     ],
@@ -656,6 +657,14 @@ export const helpTopics: HelpTopic[] = [
       {
         problem: 'A correction changes the displayed winner unexpectedly.',
         fix: 'Recheck every game score before saving. Winner advancement depends on the corrected score data.',
+      },
+      {
+        problem: 'The dialog says "Someone else changed this result".',
+        fix: 'Another organizer saved first. Choose "Start again from the current result", check the scores, and save again.',
+      },
+      {
+        problem: 'After "Reopen and redraw" the draw is gone.',
+        fix: 'That is expected. Open the brackets page and generate the draw again from the corrected results.',
       },
     ],
     relatedTopics: ['score-matches', 'leaderboards-and-reports', 'control-matches'],

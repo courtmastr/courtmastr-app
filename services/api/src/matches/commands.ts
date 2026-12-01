@@ -32,6 +32,7 @@ import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, R
 import { nextRevision, pinRules, putRevision, sidesOf } from './results';
 import { actorOf, activityItem, commandAudit, loadMatchState, loadTournament, resolveMatchRef, scoringConfigFor } from './support';
 import { matchParticipantNames } from '../workspace/stats';
+import { sessionResultHook } from '../league/session';
 
 type MatchScoreResult = Schema<'MatchScoreResult'>;
 
@@ -268,6 +269,8 @@ const completeInScope = async (
     const skip = new Set([matchId, ...sync.releasedCourts.map((r) => r.apiMatchId)]);
     const staged = floor ? floor.stage(session, skip, now) : new Set<string>();
     const projected = { ...completed, ver: session.projectedVersion(completed.bracketMatchId) };
+    // Spec 05 decision 8: a league fixture's official result bumps its session counter (refused once closed).
+    const leagueHook = await sessionResultHook(ctx, tournamentId, scoring.category);
     const response = scoreResponse(projected, config, {
       gameCompleted: decision.gameCompleted,
       gameCompletable: false,
@@ -279,6 +282,7 @@ const completeInScope = async (
       opId: ctx.deps.ids.next(),
       decorate: (tx) => {
         floor?.write(tx, new Set([...skip, ...staged]));
+        leagueHook(tx);
         putRevision(tx, tournamentId, revision);
         tx.put(
           commandAudit(ctx, tournamentId, {

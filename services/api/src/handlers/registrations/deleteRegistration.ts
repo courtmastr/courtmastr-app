@@ -7,11 +7,12 @@ import { transaction } from '../../data/transaction';
 import { json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { tournamentAudit } from '../../workspace/common';
-import { inBracket, loadRegistration, playersOf, registrationNotFound } from '../../workspace/registrations';
+import { assertNotLeagueCategory, inBracket, loadRegistration, playersOf, registrationNotFound } from '../../workspace/registrations';
 
 export default defineHandler('deleteRegistration', async (ctx) => {
   const { tournamentId, registrationId } = ctx.request.pathParams;
   const reg = await loadRegistration(ctx, tournamentId, registrationId);
+  assertNotLeagueCategory(null, reg);
   if (await inBracket(ctx, reg)) throw errors.conflict('IN_BRACKET', 'The registration is in the bracket; withdraw it instead.');
   const tx = transaction(ctx.deps.table)
     .delete(keys.registration(tournamentId, registrationId), { condition: '#ver = :ver', names: { '#ver': 'ver' }, values: { ':ver': reg.ver } }, registrationNotFound)
