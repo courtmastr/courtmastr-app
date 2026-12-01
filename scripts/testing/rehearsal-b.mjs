@@ -292,7 +292,7 @@ export const runRehearsalB = async (options) => {
     rec.check('5.verify', 'standings read from the snapshot', { status: res.status, source: res.body.source }, res.status === 200 && res.body.source === 'snapshot', res.ms);
   });
 
-  return writeResults(options.out, { rehearsal: 'Rehearsal B', seed: options.seed, api: options.api, races: options.races, startedAt, day, orgId, leagueId: main.league.id, tournamentId: main.tournament.id }, rec.rows);
+  return writeResults(options.out, { rehearsal: 'Rehearsal B', seed: options.seed, api: options.api, races: options.races, startedAt, day, orgId, leagueId: main.league.id, tournamentId: main.tournament.id, throttled: client.stats.throttled }, rec.rows);
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

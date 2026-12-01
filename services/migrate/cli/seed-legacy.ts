@@ -9,8 +9,11 @@
 //   - feeds (activities, audit_logs, alerts, announcements, tbdSchedule) and root notifications, reviews,
 //     mergeRequests and bugReports; a Google-only and a password Auth account;
 //   - Storage objects: a tournament logo, a bug screenshot and a public snapshot (regenerated, not copied).
+// `--rehearsal-a [--day YYYY-MM-DD]` adds the Rehearsal A setup (rehearsal-a-legacy.ts) for
+// `scripts/testing/rehearsal-a.mjs --seed migrated --org rehearsalOrgA --tournament-slug rehearsal-a`.
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { flagString, requireFlag, type ParsedArgs } from './args';
+import { rehearsalADocs } from './rehearsal-a-legacy';
 import { resolveSecret } from './secrets';
 import { emulatorToken, FirestoreRest } from '../src/firestore/rest';
 import { encodeFields } from '../src/firestore/values';
@@ -144,7 +147,8 @@ export const runSeedLegacy = async (args: ParsedArgs): Promise<number> => {
   const bucket = flagString(args, 'bucket', `${projectId}.appspot.com`) as string;
   const pinSecret = (await resolveSecret(requireFlag(args, 'pin-secret'))) as string;
   const client = new FirestoreRest({ host: firestoreHost, projectId, token: emulatorToken });
-  const docs = legacyDocs(pinSecret, storageHost, bucket);
+  const day = flagString(args, 'day', new Date(Date.now() + 21 * 86_400_000).toISOString().slice(0, 10)) as string;
+  const docs = { ...legacyDocs(pinSecret, storageHost, bucket), ...(args.flags.has('rehearsal-a') ? await rehearsalADocs(ORGANIZER, day) : {}) };
   await client.commit(Object.entries(docs).map(([p, data]) => ({ update: { name: client.fullName(p), fields: encodeFields(data) } })));
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   await upload(storageHost, bucket, `tournaments/${T}/branding/logo.png`, png, 'image/png');
