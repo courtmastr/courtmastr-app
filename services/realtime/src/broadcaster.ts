@@ -33,7 +33,7 @@ import { envelope, errorEnvelope, type EnvelopeType } from './envelope';
 import { GoneConnection, POST_MAX_SOCKETS, type PostToConnection } from './post';
 
 /** Item types the broadcaster reacts to (the Lambda event filter uses the same list). */
-export const BROADCAST_TYPES: ReadonlySet<string> = new Set(['MatchState', 'Court']);
+export const BROADCAST_TYPES: ReadonlySet<string> = new Set(['MatchState', 'Court', 'Ledger']);
 /** Posts in flight at once: one per kept-alive socket, so a fan-out is one round, not waves (spec 01, 2 s gate). */
 export const POST_CONCURRENCY = POST_MAX_SOCKETS;
 /** Default public subscribers per event and channel (spec x-websocket limits.maxPublicFanoutPerEvent). */
@@ -210,7 +210,9 @@ export class Broadcaster {
     const image = change.newImage;
     const type = String((image ?? change.oldImage)?.type);
     if (!image) {
-      outgoing.push({ tournamentId, channels: [tournamentChannel(tournamentId)], type: 'resync', staff: { tournamentId, hint: `${type} removed` }, publicBody: async () => ({ tournamentId, hint: 'changed' }) });
+      // A removed ledger is staff data too: public tickets are not told about it.
+      const publicBody = async (): Promise<unknown> => (type === 'Ledger' ? null : { tournamentId, hint: 'changed' });
+      outgoing.push({ tournamentId, channels: [tournamentChannel(tournamentId)], type: 'resync', staff: { tournamentId, hint: `${type} removed` }, publicBody });
       return;
     }
     if (type === 'MatchState') {
@@ -254,6 +256,10 @@ export class Broadcaster {
       // Partner IDs (INT-03) are staff data: public-ticket connections get the court without them.
       const { externalRefs: _refs, ...publicCourt } = body.court;
       outgoing.push({ tournamentId, channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => ({ ...body, court: publicCourt }) });
+    } else if (type === 'Ledger') {
+      // Spec 03: a venue-day plan changed. Staff and volunteers reload that day; public tickets never get it.
+      const staff = { tournamentId, venueId: venueIdOfPk(String(change.keys.PK)), day: String(image.day), version: Number(image.ver) };
+      outgoing.push({ tournamentId, channels: [tournamentChannel(tournamentId)], type: 'scheduleUpdated', staff, publicBody: async () => null });
     }
   }
 

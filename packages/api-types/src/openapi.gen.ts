@@ -5829,7 +5829,7 @@ export interface components {
         };
         AssignmentBlocker: {
             /** @enum {string} */
-            code: "COURT_BUSY" | "COURT_MAINTENANCE" | "PLAYER_BUSY" | "REST_TIME" | "PARTICIPANT_MISSING" | "NOT_CHECKED_IN" | "ON_DECK_TAKEN" | "WRONG_STATE" | "PERSON_ON_COURT";
+            code: "COURT_BUSY" | "COURT_MAINTENANCE" | "PLAYER_BUSY" | "REST_TIME" | "PARTICIPANT_MISSING" | "NOT_CHECKED_IN" | "ON_DECK_TAKEN" | "WRONG_STATE" | "PERSON_ON_COURT" | "OUTSIDE_WINDOW";
             detail?: string;
             /** @description True when an organizer may override it (REST_TIME, NOT_CHECKED_IN). */
             soft: boolean;
@@ -5841,7 +5841,7 @@ export interface components {
             conflictingMatchId?: components["schemas"]["Id"] | null;
             /**
              * Format: date-time
-             * @description When the person is rested (REST_TIME).
+             * @description When the person is rested (REST_TIME), or when another holder's window on the court ends (OUTSIDE_WINDOW).
              */
             nextFreeAt?: string | null;
         };
@@ -7242,7 +7242,7 @@ export interface components {
         WsChannel: string;
         WsEnvelope: {
             /** @enum {string} */
-            type: "subscribed" | "unsubscribed" | "matchUpdated" | "courtUpdated" | "standingsUpdated" | "resync" | "error" | "pong";
+            type: "subscribed" | "unsubscribed" | "matchUpdated" | "courtUpdated" | "standingsUpdated" | "scheduleUpdated" | "resync" | "error" | "pong";
             channel?: components["schemas"]["WsChannel"];
             /** @description Per-channel monotonic sequence; a gap means the client should resync. */
             seq?: number;
@@ -7278,6 +7278,14 @@ export interface components {
             categoryId: components["schemas"]["Id"];
             levelId?: components["schemas"]["Id"] | null;
             standings: components["schemas"]["Standings"] | components["schemas"]["PublicStandings"];
+        };
+        /** @description A venue day's plan changed (spec 03). Sent on the tournament channel to every non-public connection the channel admits (organizers, org admins, scorekeepers and check-in staff, by account or volunteer PIN), never to a public ticket. Reload that venue day when `version` is higher than the one held. */
+        ScheduleUpdatedEvent: {
+            tournamentId: components["schemas"]["Id"];
+            venueId: components["schemas"]["Id"];
+            /** Format: date */
+            day: string;
+            version: number;
         };
         ResyncEvent: {
             tournamentId: components["schemas"]["Id"];

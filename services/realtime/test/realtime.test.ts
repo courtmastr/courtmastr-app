@@ -291,6 +291,30 @@ describe('broadcaster', () => {
     await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
   });
 
+  it('a ledger change is scheduleUpdated for staff of every tournament at the venue, never for a public ticket (spec 03)', async () => {
+    const other = (await h.tournament(owner, (await h.runtime.deps.repos.tournaments.get(tournamentId))?.orgId ?? '')).id;
+    await h.runtime.deps.table.put({ Item: { ...keys.venueUse(tournamentId, other), type: 'VenueUse', venueId: tournamentId, tournamentId: other, holderName: 'Other', status: 'active' } });
+    const { gw, poster, store } = gateway();
+    await gw.connect('s-a', owner.token);
+    await gw.connect('s-b', owner.token);
+    await gw.connect('s-public', ticket());
+    for (const [id, t] of [['s-a', tournamentId], ['s-b', other], ['s-public', tournamentId]]) await gw.message(id, JSON.stringify({ action: 'subscribe', channel: `tournament/${t}` }));
+    poster.sent.length = 0;
+    const ledgerKey = keys.ledger(tournamentId, '2026-12-05');
+    await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...ledgerKey }, newImage: { ...ledgerKey, type: 'Ledger', day: '2026-12-05', ver: 4, windowsVer: 1, slots: {}, windows: [] } }]);
+    const sentTo = (id: string) => poster.sent.filter((s) => s.connectionId === id).map((s) => s.message as { type: string; data: Record<string, unknown> });
+    expect(sentTo('s-a')).toMatchObject([{ type: 'scheduleUpdated', data: { tournamentId, venueId: tournamentId, day: '2026-12-05', version: 4 } }]);
+    expect(componentValidators.ScheduleUpdatedEvent(sentTo('s-a')[0].data)).toBe(true);
+    expect(sentTo('s-b')).toMatchObject([{ type: 'scheduleUpdated', data: { tournamentId: other, version: 4 } }]);
+    expect(sentTo('s-public')).toEqual([]);
+
+    poster.sent.length = 0;
+    await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...ledgerKey }, oldImage: { type: 'Ledger' } }]);
+    expect(sentTo('s-a')).toMatchObject([{ type: 'resync' }]);
+    expect(sentTo('s-public')).toEqual([]);
+    await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
+  });
+
   it("sends another event's court hold as in_use with heldBy and no match (slice 3)", async () => {
     const other = (await h.tournament(owner, (await h.runtime.deps.repos.tournaments.get(tournamentId))?.orgId ?? '')).id;
     await h.runtime.deps.table.put({ Item: { ...keys.venueUse(tournamentId, other), type: 'VenueUse', venueId: tournamentId, tournamentId: other, holderName: 'Fall Classic', status: 'active' } });

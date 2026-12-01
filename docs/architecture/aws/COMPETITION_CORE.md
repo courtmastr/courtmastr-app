@@ -200,6 +200,16 @@ court and no end time. A window never covers another owner's slot (409 `COURT_WI
 slot's end). A ledger save that grows the day past 500 windows or 1000 slots, or grows the stored item past 350 KB (UTF-8
 bytes, a moved slot or a long name included), answers 409 `VENUE_DAY_FULL`; a save that shrinks it always goes through.
 
+**Floor and windows (as built in 3b-4).** Assign and call read today's venue-day ledger (the venue-local date of now)
+and pass its windows to the floor domain. A court with no window today stays unmanaged. On a court that has windows, the
+tournament must hold the court now, else 409 `OUTSIDE_WINDOW` (not overridable). Another holder is named only by the
+venue-day policy (`holderNamer`: never an unpublished tournament or an outside group), and when its window ends
+(`nextFreeAt`) is given only to organizer-level callers, as the venue-day commands do. The floor transaction carries a ConditionCheck `windowsVer = :read` on that ledger item, so a
+window booked or released meanwhile cancels it and the floor retry decides again on fresh windows.
+Every ledger change reaches the broadcaster (`Ledger` is in its stream filter) and becomes `scheduleUpdated
+{tournamentId, venueId, day, version}` on the channel of each tournament using the venue, for staff and volunteers
+only; a public ticket gets neither that nor the resync of a removed ledger.
+
 **Org venue-day routes (as built in 3b-2).** Under `/orgs/{orgId}/venues/{venueId}/days/{day}` (org admins and
 organizers): `GET` (`getVenueDay`) shows every holder's windows with their stored holder and every slot as a busy block
 named for a tournament or league of the org, never people or match ids. `POST windows` (`bookVenueWindow`) books for a

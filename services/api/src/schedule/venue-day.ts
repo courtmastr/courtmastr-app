@@ -100,7 +100,9 @@ export const timeRange = (day: DayClock, startAt: string, endAt: string): { star
   return { start, end };
 };
 
-const OTHER = 'In use';
+/** What holderNamer shows for a holder it may not name. */
+export const UNNAMED_HOLDER = 'In use';
+const OTHER = UNNAMED_HOLDER;
 
 /**
  * Names holders by their token (spec 03, spec 07 7b): a league window of this tournament's org by its stored holder name,
