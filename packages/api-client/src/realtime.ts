@@ -21,6 +21,8 @@ export interface MatchUpdated {
   readonly version: number;
   readonly match: RealtimeMatch;
   readonly reason?: string;
+  /** When the server sent it (the envelope's `sentAt`): a reconnect replays from shortly before the last one. */
+  readonly sentAt?: string;
 }
 
 export interface CourtUpdated {
@@ -64,6 +66,8 @@ export interface RealtimeSubscription {
   readonly onResync?: () => void;
   /** The server refused the channel (FORBIDDEN_CHANNEL, TOO_MANY_SUBSCRIPTIONS). */
   readonly onError?: (code: string, detail?: string) => void;
+  /** Sent as `since` on every (re)subscribe: the server replays the match changes after it (spec WsSubscribe.since). */
+  readonly since?: () => string | undefined;
 }
 
 export interface RealtimeClientOptions {
@@ -108,21 +112,21 @@ const keyOf = (event: RealtimeEvent): string => {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Parses a server envelope into a typed event; unknown or malformed messages give null. */
-export const parseEnvelope = (raw: unknown): { type: string; channel?: string; data?: unknown } | null => {
+export const parseEnvelope = (raw: unknown): { type: string; channel?: string; sentAt?: string; data?: unknown } | null => {
   if (typeof raw !== 'string') return null;
   try {
     const value: unknown = JSON.parse(raw);
     if (!isRecord(value) || typeof value.type !== 'string') return null;
-    return { type: value.type, channel: typeof value.channel === 'string' ? value.channel : undefined, data: value.data };
+    return { type: value.type, channel: typeof value.channel === 'string' ? value.channel : undefined, sentAt: typeof value.sentAt === 'string' ? value.sentAt : undefined, data: value.data };
   } catch {
     return null;
   }
 };
 
-const toEvent = (type: string, channel: string, data: unknown): RealtimeEvent | null => {
+const toEvent = (type: string, channel: string, data: unknown, sentAt?: string): RealtimeEvent | null => {
   if (!isRecord(data) || typeof data.tournamentId !== 'string') return null;
   if (type === 'matchUpdated' && typeof data.matchId === 'string' && typeof data.version === 'number' && isRecord(data.match)) {
-    return { type, channel, tournamentId: data.tournamentId, matchId: data.matchId, version: data.version, match: data.match as unknown as RealtimeMatch, reason: typeof data.reason === 'string' ? data.reason : undefined };
+    return { type, channel, tournamentId: data.tournamentId, matchId: data.matchId, version: data.version, match: data.match as unknown as RealtimeMatch, reason: typeof data.reason === 'string' ? data.reason : undefined, sentAt };
   }
   if (type === 'courtUpdated' && typeof data.courtId === 'string' && isRecord(data.court)) {
     return { type, channel, tournamentId: data.tournamentId, courtId: data.courtId, court: data.court as unknown as RealtimeCourt };
@@ -301,7 +305,8 @@ export class RealtimeClient {
   private sendSubscribe(channel: string, state: ChannelState): void {
     if (!this.socket) return;
     state.subscribed = true;
-    this.socket.send(JSON.stringify({ action: 'subscribe', channel }));
+    const since = [...state.handlers].map((h) => h.since?.()).find((v): v is string => typeof v === 'string');
+    this.socket.send(JSON.stringify({ action: 'subscribe', channel, ...(since ? { since } : {}) }));
   }
 
   private handleMessage(raw: unknown): void {
@@ -324,7 +329,7 @@ export class RealtimeClient {
     if (!envelope.channel) return;
     const state = this.channels.get(envelope.channel);
     if (!state) return;
-    const event = toEvent(envelope.type, envelope.channel, envelope.data);
+    const event = toEvent(envelope.type, envelope.channel, envelope.data, envelope.sentAt);
     if (!event) return;
     if (event.type === 'matchUpdated') {
       // Each channel keeps its own high-water mark; a REST read sets a floor for every channel (noteVersion).

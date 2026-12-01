@@ -54,11 +54,16 @@ export interface InvocationContext {
   readonly awsRequestId?: string;
 }
 
+/** Live access per tournament (60 s), shared by warm gateway and broadcaster invocations. */
+let accessCache: LiveAccessCache | undefined;
+
 export const websocketHandler = async (event: WebSocketEvent, context?: InvocationContext): Promise<{ statusCode: number; body?: string }> => {
   beginInvocation(context, event.requestContext.requestId);
   runtime ??= coldStart();
+  accessCache ??= new LiveAccessCache(runtime.deps);
   const gateway = new RealtimeGateway({
     ...runtime,
+    accessCache,
     publicWsEnabled: liveTicketConfigFromEnv(process.env).publicWsEnabled,
     apiBaseUrl: process.env.API_BASE_URL ?? 'https://api.courtmastr.app/v1',
     publicBaseUrl: process.env.PUBLIC_BASE_URL ?? 'https://api.courtmastr.app/v1/public',
@@ -82,9 +87,8 @@ export const websocketHandler = async (event: WebSocketEvent, context?: Invocati
   return { statusCode: 200 };
 };
 
-/** Shared by warm broadcaster invocations: projection indexes (30 s) and live access per tournament (60 s). */
+/** Shared by warm broadcaster invocations: projection indexes (30 s). */
 const indexCache = new Map<string, { index: ProjectionIndex; loadedAtMs: number }>();
-let accessCache: LiveAccessCache | undefined;
 
 export const streamHandler = async (event: DynamoStreamEvent, context?: InvocationContext): Promise<StreamBatchResponse> => {
   beginInvocation(context);

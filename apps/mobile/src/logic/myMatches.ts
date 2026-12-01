@@ -61,3 +61,16 @@ export const STATUS_LABEL: Record<MyMatch['status'], string> = {
   walkover: 'Walkover',
   cancelled: 'Cancelled',
 };
+
+/** At most this many tournaments get a live connection at once (spec 01 section 7). */
+export const LIVE_TOURNAMENT_LIMIT = 3;
+
+/** Tournaments with live scores where the player still has a match to play: `{tournamentId: slug}`, at most three. */
+export const liveTournaments = (matches: readonly MyMatch[]): Map<string, string> => {
+  const out = new Map<string, string>();
+  for (const m of matches) {
+    if (out.size >= LIVE_TOURNAMENT_LIMIT) break;
+    if (m.liveScores && m.tournamentSlug && ACTIVE.has(m.status)) out.set(m.tournamentId, m.tournamentSlug);
+  }
+  return out;
+};

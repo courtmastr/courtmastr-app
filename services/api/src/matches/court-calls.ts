@@ -167,7 +167,8 @@ export const announceMatch = async (ctx: RequestContext, tournamentId: string, m
   const tournament = await loadTournament(ctx, tournamentId);
   const court = await ctx.deps.repos.courts.get(tournamentId, placedCourt);
   const tx = transaction(ctx.deps.table);
-  const written = putMatchState(tx, ms, { ...ms, calledAt: now, updatedAt: now }, ctx);
+  // A match already on court keeps its state; only a called match gets a fresh call time.
+  const written = putMatchState(tx, ms, { ...ms, ...(ms.courtId ? {} : { calledAt: now }), updatedAt: now }, ctx);
   await notifyCall(ctx, tx, tournament, ms, { id: placedCourt, name: court?.name ?? 'your court' });
   const response = json(200, matchToApi(written), { etag: etag(written.ver), ...deprecation });
   tx.put(commandAudit(ctx, tournamentId, { action: 'match.announced', entityType: 'match', entityId: matchId, description: `Players of match ${ms.round}.${ms.matchNumber} called again (deprecated announce).`, metadata: { courtId: placedCourt } }));
