@@ -197,8 +197,9 @@ export const publishCategory = (ledger: VenueDayLedger, categoryId: string, ctx:
 export const unpublishCategory = (ledger: VenueDayLedger, categoryId: string, ctx: LedgerContext): LedgerResult => withFlag(ledger, ofCategory(ledger, categoryId), 'P', false, ctx);
 
 /**
- * Court windows of different competitions never overlap on one court (adjacent is fine). A refusal names the
- * competition that holds the court and until when.
+ * Court windows of different competitions never overlap on one court (adjacent is fine), and a window never covers
+ * another competition's planned slot. A refusal names the competition that holds the court and until when. A slot with
+ * no owner (older test ledgers) belongs to no competition and does not block.
  */
 export function bookCourtWindow(
   ledger: VenueDayLedger,
@@ -206,6 +207,10 @@ export function bookCourtWindow(
 ): { ok: true; ledger: VenueDayLedger } | { ok: false; code: 'COURT_WINDOW_CONFLICT'; holder: string; courtId: string; until: number } {
   const clash = ledger.windows.find((w) => w.courtId === window.courtId && w.holder !== window.holder && intervalsOverlap(window.start, window.end, w.start, w.end));
   if (clash) return { ok: false, code: 'COURT_WINDOW_CONFLICT', holder: clash.holder, courtId: clash.courtId, until: clash.end };
+  const planned = Object.values(ledger.slots).find(
+    (s) => s.courtId === window.courtId && s.owner !== undefined && s.owner !== window.holder && intervalsOverlap(window.start, window.end, s.start, s.end),
+  );
+  if (planned?.owner) return { ok: false, code: 'COURT_WINDOW_CONFLICT', holder: planned.owner, courtId: planned.courtId, until: planned.end };
   return { ok: true, ledger: { ...ledger, version: ledger.version + 1, windows: [...ledger.windows, window], windowsVersion: ledger.windowsVersion + 1 } };
 }
 

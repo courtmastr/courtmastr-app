@@ -8,7 +8,8 @@ import { keys } from '../src/data/keys';
 import { transaction } from '../src/data/transaction';
 import { putMatchState } from '../src/matches/courts';
 import { loadMatchState } from '../src/matches/support';
-import { loadLedger, saveLedger, tournamentToken } from '../src/schedule/ledger-store';
+import { bracketKeys } from '../src/data/bracket/scope';
+import { loadLedger, MAX_LEDGER_SLOTS, saveLedger, tournamentToken, writePlanCopies } from '../src/schedule/ledger-store';
 import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
 import { cmd, expectStatus, generate, getMatch, playable, workspace } from './support/workspace';
 
@@ -123,6 +124,40 @@ describe('placeScheduleSlot', () => {
     expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' }), 200);
     expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: '2026-12-06T09:00:00.000Z' });
   });
+
+  it('holds the day claim without the plan copy, and a late copy from the old day cannot overwrite the new one', async () => {
+    const { t, venueId, courts, matches } = await setup();
+    const [a] = matches;
+    const table = h.runtime.deps.table;
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    const ledgerA = (await loadLedger(table, venueId, DAY)).ledger;
+    const ms = await loadMatchState(table, t, a!);
+    const key = bracketKeys.matchState(t, ms.scope, ms.bracketMatchId);
+    // The copy is not written yet (the window a check on the copy left open): the claim alone refuses the other day.
+    await table.update({ Key: key, UpdateExpression: 'REMOVE planDay, planVer, plannedStartAt, plannedEndAt, plannedCourtId, scheduleStatus' });
+    const next = `/v1/tournaments/${t}/venue-days/2026-12-06`;
+    const onB = { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' };
+    expect(expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, onB), 409).body.code).toBe('MATCH_PLANNED_ON_OTHER_DAY');
+
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 1), 200);
+    expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, onB), 200);
+    // Day A's copy of version 1 arrives late: day B holds the claim, so the copy is refused.
+    await writePlanCopies(table, ledgerA, ledgerA, [a!], new Date(at('00:00')), new Date().toISOString());
+    expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: '2026-12-06T09:00:00.000Z' });
+  });
+
+  it('refuses a new slot once the venue day holds the most it can', async () => {
+    const { t, venueId, courts, matches } = await setup();
+    const table = h.runtime.deps.table;
+    const read = await loadLedger(table, venueId, DAY);
+    const slots = Object.fromEntries(
+      Array.from({ length: MAX_LEDGER_SLOTS }, (_, i) => [`x${i}`, { courtId: courts[1]!, start: i, end: i + 1, flags: '', categoryId: 'c', personIds: [], owner: 'x:filler' }]),
+    );
+    const tx = transaction(table);
+    saveLedger(tx, read, { ...read.ledger, version: 1, slots }, read.holders, new Date().toISOString());
+    await tx.commit();
+    expect(expectStatus(await place(t, matches[0]!, 1, courts[0]!, '09:00', '09:30'), 409).body.code).toBe('VENUE_DAY_FULL');
+  });
 });
 
 describe('locks, publish and remove', () => {
@@ -234,5 +269,10 @@ describe('two tournaments at one venue', () => {
     expectStatus(await call('DELETE', `${base(first.t)}/schedule/slots/${first.matches[0]}`, 3), 200);
     const released = expectStatus(await call('DELETE', `${base(first.t)}/windows/${windowId}`, 4), 200);
     expect(released.body.windows.map((w) => w.own)).toEqual([false]);
+
+    // A window never covers another event's planned match.
+    expectStatus(await place(first.t, first.matches[1]!, 5, first.courts[1]!, '10:00', '10:30'), 200);
+    const covered = expectStatus(await call('POST', `${base(second.t)}/windows`, 6, { courtId: first.courts[1], startAt: at('09:00'), endAt: at('12:00') }), 409);
+    expect(covered.body).toMatchObject({ code: 'COURT_WINDOW_CONFLICT', holderName: 'In use', until: at('10:30') });
   });
 });

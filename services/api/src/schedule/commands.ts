@@ -19,7 +19,8 @@ import {
 } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import { keys } from '../data/keys';
-import { transaction } from '../data/transaction';
+import { bracketKeys } from '../data/bracket/scope';
+import { transaction, type Transaction } from '../data/transaction';
 import { body, json, withIdempotency } from '../handler-support';
 import { ApiError, errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
@@ -29,8 +30,8 @@ import { restMinutes } from '../matches/schedule';
 import { commandAudit, loadCategory, type AuditDetails } from '../matches/support';
 import { assertVersion, etag } from '../middleware/conditional';
 import { personsOfRegistrations } from '../workspace/persons';
-import { loadLedger, minutesToIso, reconcilePlanCopies, saveLedger, tournamentToken, writePlanCopies, type StoredLedger, type WindowHolder } from './ledger-store';
-import { holderNamer, venueDayContext, venueDayView, type VenueDayContext } from './venue-day';
+import { loadLedger, minutesToIso, PLAN_CLAIM_ATTRIBUTE, reconcilePlanCopies, saveLedger, tournamentToken, writePlanCopies, type StoredLedger, type WindowHolder } from './ledger-store';
+import { holderNamer, timeRange, venueDayContext, venueDayView, type VenueDayContext } from './venue-day';
 
 interface CommandInput {
   readonly day: VenueDayContext;
@@ -47,6 +48,8 @@ interface CommandChange {
   readonly changed: readonly string[];
   readonly holders?: Readonly<Record<string, WindowHolder>>;
   readonly audit: Omit<AuditDetails, 'entityType'>;
+  /** More writes for the same transaction (the plan claim on a match). */
+  readonly extra?: (tx: Transaction) => void;
 }
 
 const isLive = (ms: MatchStateRecord): boolean => !isFinal(ms.status) && (ms.status === 'in_progress' || Boolean(ms.courtId) || Boolean(ms.calledCourtId));
@@ -83,29 +86,34 @@ const runLedgerCommand = async (ctx: RequestContext, decide: (input: CommandInpu
       metadata: { ...change.audit.metadata, venueId: day.venueId, day: dayParam, versionBefore: read.ledger.version, versionAfter: next.version },
     }),
   );
+  change.extra?.(tx);
   withIdempotency(ctx, response)(tx);
   await tx.commit();
   await writePlanCopies(ctx.deps.table, read.ledger, next, change.changed, day.dayStart, now);
   return response;
 };
 
-/** Ledger minutes of an instant on the venue day; whole minutes inside the day only. */
-const minutesOf = (day: VenueDayContext, iso: string, pointer: string): number => {
-  const minutes = (Date.parse(iso) - day.dayStart.getTime()) / 60_000;
-  if (!Number.isInteger(minutes)) throw errors.unprocessable('INVALID_TIME', `${pointer} must be a whole minute.`);
-  if (minutes < 0 || minutes > day.dayMinutes) throw errors.unprocessable('OUTSIDE_VENUE_DAY', `${pointer} is not on venue day ${day.day}.`);
-  return minutes;
-};
-
-const timeRange = (day: VenueDayContext, startAt: string, endAt: string): { start: number; end: number } => {
-  const start = minutesOf(day, startAt, 'startAt');
-  const end = minutesOf(day, endAt, 'endAt');
-  if (end <= start) throw errors.unprocessable('INVALID_TIME_RANGE', 'endAt must be after startAt.');
-  return { start, end };
-};
-
 const loadVenueCourt = async (ctx: RequestContext, venueId: string, courtId: string): Promise<void> => {
   if (!(await ctx.deps.repos.courts.get(venueId, courtId))) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
+};
+
+const otherDay = (matchId: string): Error => errors.conflict('MATCH_PLANNED_ON_OTHER_DAY', `Match ${matchId} is planned on another venue day; remove it there first.`);
+
+/** Claims the match for this venue day in the ledger's transaction: refused while another day plans it. No ver bump. */
+const claimMatch = (tx: Transaction, ms: MatchStateRecord, day: string): void => {
+  tx.update(bracketKeys.matchState(ms.tournamentId, ms.scope, ms.bracketMatchId), 'SET #claim = :day', {
+    condition: 'attribute_exists(PK) AND (attribute_not_exists(#claim) OR #claim = :day)',
+    names: { '#claim': PLAN_CLAIM_ATTRIBUTE },
+    values: { ':day': day },
+  }, () => otherDay(ms.apiMatchId));
+};
+
+const releaseClaim = (tx: Transaction, ms: MatchStateRecord, day: string): void => {
+  tx.update(bracketKeys.matchState(ms.tournamentId, ms.scope, ms.bracketMatchId), 'REMOVE #claim', {
+    condition: 'attribute_exists(PK) AND (attribute_not_exists(#claim) OR #claim = :day)',
+    names: { '#claim': PLAN_CLAIM_ATTRIBUTE },
+    values: { ':day': day },
+  }, () => otherDay(ms.apiMatchId));
 };
 
 const ownSlot = (input: CommandInput, matchId: string): void => {
@@ -202,10 +210,6 @@ export const placeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
     const existing = input.read.ledger.slots[matchId];
     if (existing && existing.owner !== input.own) throw errors.notFound('MATCH_NOT_FOUND', 'Match not found.');
     if (isFinal(ms.status)) throw errors.conflict('MATCH_NOT_PLAYABLE', 'A finished match cannot be scheduled.');
-    // One venue day per match: a plan on another day is removed there first, or the two copies would fight.
-    if (ms.planDay && ms.planDay !== input.day.day && ms.plannedStartAt) {
-      throw errors.conflict('MATCH_PLANNED_ON_OTHER_DAY', `Match ${matchId} is planned on ${ms.planDay}; remove it there first.`);
-    }
     await loadVenueCourt(ctx, input.day.venueId, request.courtId);
     const { start, end } = timeRange(input.day, request.startAt, request.endAt);
     if (existing && existing.courtId === request.courtId && existing.start === start && existing.end === end) return null;
@@ -231,6 +235,8 @@ export const placeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
         description: `Match ${matchId} planned on court ${request.courtId} at ${request.startAt}.`,
         metadata: { courtId: request.courtId, startAt: request.startAt, endAt: request.endAt, overrideReason: override?.reason ?? null, overridden: result.overridden.map((c) => c.code) },
       },
+      // One venue day per match: a plan on another day is removed there first, or the two copies would fight.
+      extra: (tx) => claimMatch(tx, ms, input.day.day),
     };
   });
 
@@ -239,7 +245,14 @@ export const removeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
     const { matchId } = ctx.request.pathParams;
     ownSlot(input, matchId);
     const result = await applied(ctx, input, applyLedgerChanges(input.read.ledger, { [matchId]: null }, input.rules));
-    return { next: result.ledger, changed: result.changed, audit: { action: 'schedule.slot_removed', entityId: matchId, description: `Match ${matchId} unplanned.` } };
+    const ms = input.states.find((m) => m.apiMatchId === matchId);
+    return {
+      next: result.ledger,
+      changed: result.changed,
+      audit: { action: 'schedule.slot_removed', entityId: matchId, description: `Match ${matchId} unplanned.` },
+      // A match deleted since it was planned has no claim to release.
+      ...(ms ? { extra: (tx: Transaction) => releaseClaim(tx, ms, input.day.day) } : {}),
+    };
   });
 
 export const setLocks = (ctx: RequestContext): Promise<ApiResponse> =>
