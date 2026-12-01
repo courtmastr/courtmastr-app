@@ -3,5 +3,5 @@
 import type { RequestValidator } from './types';
 import type { ReadModelOperationId } from './readmodels.gen';
 export declare const readModelValidators: Record<ReadModelOperationId, RequestValidator>;
-export type ComponentValidatorName = 'WsSubscribe' | 'WsUnsubscribe' | 'WsPing' | 'WsEnvelope' | 'WsError' | 'MatchUpdatedEvent' | 'CourtUpdatedEvent' | 'StandingsUpdatedEvent' | 'ResyncEvent' | 'TournamentSnapshot' | 'PublicMatch' | 'LiveTicket';
+export type ComponentValidatorName = 'WsSubscribe' | 'WsUnsubscribe' | 'WsPing' | 'WsEnvelope' | 'WsError' | 'MatchUpdatedEvent' | 'CourtUpdatedEvent' | 'StandingsUpdatedEvent' | 'ScheduleUpdatedEvent' | 'ResyncEvent' | 'TournamentSnapshot' | 'PublicMatch' | 'LiveTicket';
 export declare const componentValidators: Record<ComponentValidatorName, RequestValidator>;
