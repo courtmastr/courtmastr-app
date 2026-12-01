@@ -456,6 +456,7 @@ const transformCourts = (t: TournamentSource, matches: readonly MatchStateRecord
     const rec: CourtRecord = defined({
       id,
       tournamentId: t.id,
+      venueId: t.id,
       name: str(data.name) ?? `Court ${num(data.number) ?? ''}`.trim(),
       number: num(data.number) ?? 0,
       status,
@@ -465,6 +466,8 @@ const transformCourts = (t: TournamentSource, matches: readonly MatchStateRecord
       createdAt,
       updatedAt: updatedAtOf(doc, createdAt),
     });
+    // The venue of a migrated tournament has the tournament's id, as transition 3a gives it; the API's first court read
+    // runs the transition, which writes the venue, listing and use items and sets tournament.venueId.
     state.add({ ...keys.court(t.id, id), type: 'Court', ...rec }, doc.path);
     state.mark(doc.path, 'mapped');
   }

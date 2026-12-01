@@ -19,6 +19,7 @@ import { fromMatchStateItem, isFinal, isQueued, matchToApi, type MatchStateRecor
 import { bracketKeys } from '../data/bracket/scope';
 import { activityItem, commandAudit, loadMatchState, loadTournament } from './support';
 import type { CourtRecord, TournamentRecord } from '../data/repositories';
+import { venueOf } from '../workspace/venues';
 
 type Mode = 'call' | 'replace';
 
@@ -120,7 +121,7 @@ const BOARD_WAITING = 50;
 export const getCourtBoard = async (ctx: RequestContext, tournamentId: string): Promise<ApiResponse> => {
   await ensureFloorTransition(ctx, await loadTournament(ctx, tournamentId));
   const tournament = await loadTournament(ctx, tournamentId);
-  const courts = (await ctx.deps.repos.courts.list(tournamentId)).sort((a, b) => a.number - b.number);
+  const courts = (await ctx.deps.repos.courts.list(await venueOf(ctx, tournament))).sort((a, b) => a.number - b.number);
   const refs = courts.flatMap((c) => [c.currentMatch, c.onDeck]).filter((r): r is NonNullable<CourtRecord['currentMatch']> => Boolean(r));
   const held = refs.length > 0 ? await ctx.deps.table.batchGet(refs.map((r) => bracketKeys.matchState(tournamentId, r.scope, r.bracketMatchId)), { consistent: true }) : [];
   const byId = new Map(held.map(fromMatchStateItem).map((ms) => [ms.apiMatchId, ms]));
@@ -165,7 +166,7 @@ export const announceMatch = async (ctx: RequestContext, tournamentId: string, m
     return { ...called, body: result.match, headers: { ...called.headers, ...deprecation } };
   }
   const tournament = await loadTournament(ctx, tournamentId);
-  const court = await ctx.deps.repos.courts.get(tournamentId, placedCourt);
+  const court = await ctx.deps.repos.courts.get(await venueOf(ctx, tournament), placedCourt);
   const tx = transaction(ctx.deps.table);
   const written = putMatchState(tx, ms, { ...ms, calledAt: now, updatedAt: now }, ctx);
   await notifyCall(ctx, tx, tournament, ms, { id: placedCourt, name: court?.name ?? 'your court' });

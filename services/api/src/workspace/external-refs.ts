@@ -8,6 +8,7 @@ import { keys, type ExternalEntityKey } from '../data/keys';
 import type { Item } from '../data/table';
 import type { Transaction } from '../data/transaction';
 import { errors } from '../http/problem';
+import { venueOf } from './venues';
 
 export type ExternalRef = Schema<'ExternalRef'>;
 export type ExternalEntityType = ExternalEntityKey;
@@ -58,7 +59,7 @@ const targetExists = async (ctx: RequestContext, claim: ExternalRefTargetRecord)
     case 'tournament':
       return (await ctx.deps.repos.tournaments.get(claim.entityId, { consistent: true })) !== null;
     case 'court':
-      return claim.tournamentId ? (await ctx.deps.repos.courts.get(claim.tournamentId, claim.entityId)) !== null : false;
+      return claim.tournamentId ? (await ctx.deps.repos.courts.get(await venueOf(ctx, claim.tournamentId), claim.entityId)) !== null : false;
     case 'registration':
       return claim.tournamentId ? (await ctx.deps.repos.registrations.get(claim.tournamentId, claim.entityId)) !== null : false;
     case 'player':

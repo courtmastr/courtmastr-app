@@ -8,6 +8,7 @@ import { listMatchStates } from '../../matches/match-list';
 import { loadTournament } from '../../matches/support';
 import { personIdOf } from '../../workspace/persons';
 import { registrationName } from '../../workspace/stats';
+import { venueOf } from '../../workspace/venues';
 
 const minutesBetween = (start?: string, end?: string): number | null => {
   if (!start || !end) return null;
@@ -17,12 +18,12 @@ const minutesBetween = (start?: string, end?: string): number | null => {
 
 export default defineHandler('getTournamentSummary', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
-  await loadTournament(ctx, tournamentId);
+  const venueId = await venueOf(ctx, await loadTournament(ctx, tournamentId));
   const { repos, table } = ctx.deps;
   const [registrations, categories, courts, players, matches, attendance, audit] = await Promise.all([
     repos.registrations.list(tournamentId),
     repos.categories.list(tournamentId),
-    repos.courts.list(tournamentId),
+    repos.courts.list(venueId),
     repos.players.list(tournamentId),
     listMatchStates(ctx, tournamentId, {}),
     table.queryAll({

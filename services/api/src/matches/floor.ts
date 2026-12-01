@@ -42,6 +42,7 @@ import type { BracketSession } from './bracket-session';
 import { withScopeRetry } from './bracket-session';
 import { andNotBulkLeased, fromMatchStateItem, isFinal, refreshQueue, toMatchStateItem, type MatchStateRecord } from './match-state';
 import { isOrganizerLevel, loadTournament } from './support';
+import { venueOf } from '../workspace/venues';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
@@ -180,6 +181,8 @@ export class Floor {
   private constructor(
     readonly ctx: RequestContext,
     readonly tournament: TournamentRecord,
+    /** The venue that owns the courts (slice 3). */
+    private readonly venueId: string,
     private readonly claimPk: string,
     readonly day: string,
     readonly enforceAttendance: boolean,
@@ -198,10 +201,11 @@ export class Floor {
 
   static async load(ctx: RequestContext, tournament: TournamentRecord, input: FloorLoadInput): Promise<Floor> {
     const t = tournament.id;
+    const venueId = await venueOf(ctx, tournament);
     const records = new Map(input.matches.map((ms) => [ms.apiMatchId, ms]));
     const courtIds = new Set<string>(input.courtIds ?? []);
     for (const ms of input.matches) for (const c of [ms.courtId, ms.calledCourtId]) if (c) courtIds.add(c);
-    const courtItems = courtIds.size > 0 ? await ctx.deps.table.batchGet([...courtIds].map((c) => keys.court(t, c)), { consistent: true }) : [];
+    const courtItems = courtIds.size > 0 ? await ctx.deps.table.batchGet([...courtIds].map((c) => keys.court(venueId, c)), { consistent: true }) : [];
     const courts = new Map(courtItems.map((item) => withoutKeys(item) as unknown as CourtRecord).map((c) => [c.id, c]));
     const refs = [...courts.values()].flatMap((c) => [c.currentMatch, c.onDeck]).filter((r): r is NonNullable<CourtRecord['currentMatch']> => Boolean(r) && !records.has((r as { matchId: string }).matchId));
     if (refs.length > 0) {
@@ -219,7 +223,7 @@ export class Floor {
     const liveCourtNames = new Map<string, string>();
     const others: MatchStateRecord[] = [];
     if (placing.length > 0) {
-      const live = (await ctx.deps.repos.courts.list(t)).flatMap((c) =>
+      const live = (await ctx.deps.repos.courts.list(venueId)).flatMap((c) =>
         [c.currentMatch, c.onDeck].filter((r): r is NonNullable<CourtRecord['currentMatch']> => Boolean(r) && !records.has((r as { matchId: string }).matchId)).map((r) => ({ r, name: c.name })),
       );
       if (live.length > 0) {
@@ -306,7 +310,7 @@ export class Floor {
     }
     const state: FloorState = { courts: floorCourts, matches, persons, attendance };
     const rules: FloorRules = { restMinutes: minutes(tournament, 'minRestTimeMinutes') * 60_000 };
-    return new Floor(ctx, tournament, claimPk, day, enforceAttendance, state, courts, records, resolved, names, claimCourtNames, rules, hiddenMatches);
+    return new Floor(ctx, tournament, venueId, claimPk, day, enforceAttendance, state, courts, records, resolved, names, claimCourtNames, rules, hiddenMatches);
   }
 
   private get now(): number {
@@ -653,7 +657,7 @@ export class Floor {
       if (current !== undefined) clauses.push(current === null ? 'attribute_not_exists(currentMatch)' : `currentMatch.matchId = ${e.value(current)}`);
       if (onDeck !== undefined) clauses.push(onDeck === null ? 'attribute_not_exists(onDeck)' : `onDeck.matchId = ${e.value(onDeck)}`);
       if (!changed) {
-        tx.conditionCheck(keys.court(t, courtId), { condition: clauses.join(' AND '), names: e.names, values: e.values });
+        tx.conditionCheck(keys.court(this.venueId, courtId), { condition: clauses.join(' AND '), names: e.names, values: e.values });
         continue;
       }
       const sets = [`updatedAt = ${e.value(now)}`];
@@ -673,7 +677,7 @@ export class Floor {
         else removes.push('onDeck');
       }
       const update = `SET ${sets.join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''} ADD ${e.name('ver')} ${e.value(1)}`;
-      tx.update(keys.court(t, courtId), update, { condition: clauses.join(' AND '), names: e.names, values: e.values });
+      tx.update(keys.court(this.venueId, courtId), update, { condition: clauses.join(' AND '), names: e.names, values: e.values });
     }
 
     const personIds = new Set([...Object.keys(this.state.persons), ...Object.keys(this.initial.persons)]);

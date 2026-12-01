@@ -5,15 +5,17 @@ import { keys } from '../../data/keys';
 import { transaction } from '../../data/transaction';
 import { json } from '../../handler-support';
 import { errors } from '../../http/problem';
+import { venueOf } from '../../workspace/venues';
 
 export default defineHandler('deleteCourt', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
-  const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
+  const venueId = await venueOf(ctx, tournamentId);
+  const court = await ctx.deps.repos.courts.get(venueId, courtId);
   if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
   const inUse = (): Error => errors.conflict('COURT_IN_USE', 'A match is assigned to this court; release it first.');
   if (court.currentMatch || court.onDeck || court.status === 'in_use') throw inUse();
   await transaction(ctx.deps.table)
-    .delete(keys.court(tournamentId, courtId), { condition: 'attribute_exists(PK) AND attribute_not_exists(currentMatch) AND attribute_not_exists(onDeck) AND #status <> :inUse', names: { '#status': 'status' }, values: { ':inUse': 'in_use' } }, inUse)
+    .delete(keys.court(venueId, courtId), { condition: 'attribute_exists(PK) AND attribute_not_exists(currentMatch) AND attribute_not_exists(onDeck) AND #status <> :inUse', names: { '#status': 'status' }, values: { ':inUse': 'in_use' } }, inUse)
     .commit();
   return json(204, undefined);
 });

@@ -84,6 +84,7 @@ export const websocketHandler = async (event: WebSocketEvent, context?: Invocati
 
 /** Shared by warm broadcaster invocations: projection indexes (30 s) and live access per tournament (60 s). */
 const indexCache = new Map<string, { index: ProjectionIndex; loadedAtMs: number }>();
+const venueUseCache = new Map<string, { tournamentIds: string[]; loadedAtMs: number }>();
 let accessCache: LiveAccessCache | undefined;
 
 export const streamHandler = async (event: DynamoStreamEvent, context?: InvocationContext): Promise<StreamBatchResponse> => {
@@ -95,6 +96,7 @@ export const streamHandler = async (event: DynamoStreamEvent, context?: Invocati
     ...runtime,
     logger: runtime.deps.logger,
     indexCache,
+    venueUseCache,
     accessCache,
     publicFanoutCap: Number.isInteger(cap) && cap > 0 ? cap : PUBLIC_FANOUT_CAP,
   }).handle(changesOf(event));

@@ -43,6 +43,8 @@ export interface TournamentRecord {
   readonly externalRefs?: readonly { readonly system: string; readonly externalId: string }[];
   /** Paid-feature overrides (spec 01); null or absent inherits the org's value. Platform admins write it. */
   readonly entitlements?: { readonly liveScores?: boolean | null; readonly freeDisplayLimit?: number | null };
+  /** The venue whose courts the tournament plays on (slice 3); set by transition 3a or setTournamentVenue. */
+  readonly venueId?: string;
   readonly organizerCount: number;
   readonly ownerCount: number;
   readonly ver: number;
