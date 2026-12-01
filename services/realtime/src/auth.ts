@@ -1,6 +1,6 @@
 // Connection authentication ($connect) and channel authorization (subscribe), as the spec's x-websocket declares:
 // the token arrives in the query string and is one of a Cognito access token, a volunteer session token, or (only
-// when PUBLIC_WS_ENABLED is on) a public live ticket bound to one tournament. Channels carry their tournament id,
+// when PUBLIC_WS_ENABLED is on) a public live ticket bound to one tournament, of a venue display when it carries `d`. Channels carry their tournament id,
 // so authorization is the same tournament-scoped check as the HTTP routes (AuthzContext), plus `public-ticket`.
 import type { AuthzTerm, OperationAuthz } from '@courtmastr/api-schema';
 import {
@@ -101,7 +101,11 @@ export const authenticateConnection = async (deps: AppDeps, token: string | unde
     if (!options.publicWsEnabled) throw new ConnectionRejected(4401, 'Public live tickets are not enabled.');
     try {
       const claims = verifyLiveTicket(token, [await deps.secrets.get('volunteerSessionKey')], options.nowMs);
-      return { kind: 'public', principal: { kind: 'ticket', tournamentId: claims.tournamentId, ticketId: claims.ticketId }, credentialExpiresAtMs: null };
+      return {
+        kind: 'public',
+        principal: { kind: 'ticket', tournamentId: claims.tournamentId, ticketId: claims.ticketId, ...(claims.displayId ? { displayId: claims.displayId } : {}) },
+        credentialExpiresAtMs: null,
+      };
     } catch (err) {
       if (err instanceof InvalidLiveTicket) throw new ConnectionRejected(4401, 'The live ticket is invalid or expired.');
       throw err;

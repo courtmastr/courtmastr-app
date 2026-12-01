@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick, reactive } from 'vue';
+import { nextTick as vueNextTick, reactive } from 'vue';
 import { shallowMount, type VueWrapper } from '@vue/test-utils';
 import type { Match } from '@/types';
 import MatchControlView from '@/features/tournaments/views/MatchControlView.vue';
@@ -9,6 +9,12 @@ vi.mock('vuetify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vuetify')>()),
   useDisplay: () => ({ xs: { value: false } }),
 }));
+
+// The auto-assign watcher awaits the court board before assigning: let pending promises settle after each tick.
+const nextTick = async (): Promise<void> => {
+  await vueNextTick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 const runtimeState = reactive({
   matches: [] as Match[],
@@ -32,6 +38,7 @@ const mockDeps = vi.hoisted(() => ({
   showToast: vi.fn(),
   logActivity: vi.fn(),
   assignCourt: vi.fn(),
+  fetchCourtBoard: vi.fn(),
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
   openDialog: vi.fn(),
@@ -98,6 +105,7 @@ vi.mock('@/stores/matches', () => ({
     publishMatchSchedule: vi.fn(),
     assignCourt: mockDeps.assignCourt,
     assignMatchToCourt: mockDeps.assignCourt,
+    fetchCourtBoard: mockDeps.fetchCourtBoard,
     unscheduleMatch: mockDeps.unscheduleMatch,
     unassignMatchCourt: mockDeps.unassignMatchCourt,
     completeMatch: vi.fn(),
@@ -296,6 +304,8 @@ describe('MatchControlView auto-assign reactivity', () => {
     mockDeps.showToast.mockReset();
     mockDeps.logActivity.mockReset();
     mockDeps.assignCourt.mockReset().mockResolvedValue(undefined);
+    // The server's court board: every match waits with no blocker unless a test says otherwise.
+    mockDeps.fetchCourtBoard.mockReset().mockImplementation(async () => ({ courts: [], waiting: runtimeState.matches.map((m) => ({ match: { id: m.id }, blockers: [] })) }));
     mockDeps.openDialog.mockReset();
     mockDeps.closeDialog.mockReset();
     mockDeps.isDialogOpen.mockReset().mockReturnValue(false);
@@ -375,9 +385,29 @@ describe('MatchControlView auto-assign reactivity', () => {
       'match-1',
       'court-1',
       'cat-1',
-      undefined
+      undefined,
+      { quietConflicts: true }
     );
     expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Auto-assigned to Court 1');
+  });
+
+  it('waits for the floor repair before auto-assigning (players of a legacy live match get their claims first)', async () => {
+    let finishRepair: () => void = () => {};
+    mockDeps.checkAndFixConsistency.mockImplementation(() => new Promise<null>((resolve) => { finishRepair = () => resolve(null); }));
+    runtimeState.matches[0].scheduleStatus = 'published';
+    runtimeState.matches[0].publishedAt = new Date();
+    runtimeState.registrations[0].status = 'checked_in';
+    runtimeState.registrations[1].status = 'checked_in';
+    activeWrapper = mountView();
+    await nextTick();
+    await nextTick();
+    expect(mockDeps.checkAndFixConsistency).toHaveBeenCalledWith('t1');
+    expect(mockDeps.assignCourt).not.toHaveBeenCalled();
+
+    finishRepair();
+    await nextTick();
+    await nextTick();
+    expect(mockDeps.assignCourt).toHaveBeenCalledTimes(1);
   });
 
   it('does not auto-assign a match the organizer put on hold (T-18)', async () => {
@@ -414,6 +444,34 @@ describe('MatchControlView auto-assign reactivity', () => {
 
     expect(mockDeps.assignCourt).toHaveBeenCalledTimes(1);
     finish();
+  });
+
+  it('does not auto-assign a match the server court board lists with a blocker (slice 2a)', async () => {
+    mockDeps.fetchCourtBoard.mockReset().mockResolvedValue({ courts: [], waiting: [{ match: { id: 'match-1' }, blockers: [{ code: 'PLAYER_BUSY', soft: false }] }] });
+    runtimeState.matches[0].scheduleStatus = 'published';
+    runtimeState.matches[0].publishedAt = new Date();
+    runtimeState.registrations[0].status = 'checked_in';
+    runtimeState.registrations[1].status = 'checked_in';
+    activeWrapper = mountView();
+    await nextTick();
+    await nextTick();
+    expect(mockDeps.fetchCourtBoard).toHaveBeenCalled();
+    expect(mockDeps.assignCourt).not.toHaveBeenCalled();
+  });
+
+  it('treats a lost race (409) as a normal skip: no error toast', async () => {
+    const { ApiError } = await import('@/services/api');
+    mockDeps.assignCourt.mockReset().mockRejectedValue(new ApiError(409, { status: 409, code: 'COURT_BUSY', title: 'Conflict', type: 'about:blank' }));
+    runtimeState.matches[0].scheduleStatus = 'published';
+    runtimeState.matches[0].publishedAt = new Date();
+    runtimeState.registrations[0].status = 'checked_in';
+    runtimeState.registrations[1].status = 'checked_in';
+    activeWrapper = mountView();
+    await nextTick();
+    await nextTick();
+    expect(mockDeps.assignCourt).toHaveBeenCalledTimes(1);
+    expect(mockDeps.showToast).not.toHaveBeenCalledWith('error', expect.anything());
+    expect(mockDeps.showToast).not.toHaveBeenCalledWith('success', expect.anything());
   });
 
   it('skips blocked due matches and auto-assigns the next eligible due match with a warning', async () => {
@@ -458,7 +516,8 @@ describe('MatchControlView auto-assign reactivity', () => {
       'match-eligible',
       'court-1',
       'cat-1',
-      undefined
+      undefined,
+      { quietConflicts: true }
     );
     expect(mockDeps.showToast).toHaveBeenCalledWith(
       'warning',
@@ -532,7 +591,8 @@ describe('MatchControlView auto-assign reactivity', () => {
       'match-eligible',
       'court-1',
       'cat-1',
-      undefined
+      undefined,
+      { quietConflicts: true }
     );
     expect(mockDeps.showToast).toHaveBeenCalledWith(
       'warning',

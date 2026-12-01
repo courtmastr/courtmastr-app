@@ -14,7 +14,8 @@ const main = async (): Promise<void> => {
     tableName: process.env.TABLE_NAME ?? 'courtmastr-dev',
     issuerUrl: `http://localhost:${port}/__dev`,
     logger,
-    realtime: { publicDir: process.env.PUBLIC_DIR, publicWsEnabled: liveTicketConfigFromEnv(process.env).publicWsEnabled },
+    // On by default, as on staging (spec 01); PUBLIC_WS_ENABLED=false turns it off.
+    realtime: { publicDir: process.env.PUBLIC_DIR, publicWsEnabled: process.env.PUBLIC_WS_ENABLED === undefined || liveTicketConfigFromEnv(process.env).publicWsEnabled },
   });
   const realtime = runtime.realtime;
   const server = await listen(

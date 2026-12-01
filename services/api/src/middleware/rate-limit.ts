@@ -98,13 +98,17 @@ export const enforceRateLimit = async (
 ): Promise<void> => {
   // `counts: failures`: the handler counts failed attempts itself (PIN exchange lockout buckets).
   if (!limit || limit.counts === 'failures') return;
+  await enforceSubjectRateLimit(operationId, limit, rateLimitSubject(limit.key, principal, request, deps.ipHashSalt), deps);
+};
+
+/** One fixed-window counter for an explicit subject (handlers that limit by something only they can see, e.g. a display key). */
+export const enforceSubjectRateLimit = async (bucket: string, limit: RateLimit, subject: string, deps: AppDeps): Promise<void> => {
   const nowSeconds = Math.floor(deps.clock.now().getTime() / 1000);
   const windowStart = Math.floor(nowSeconds / limit.windowSeconds) * limit.windowSeconds;
   const windowEnd = windowStart + limit.windowSeconds;
-  const subject = rateLimitSubject(limit.key, principal, request, deps.ipHashSalt);
   try {
     await deps.table.update({
-      Key: { ...keys.rateCounter(operationId, subject, windowStart) },
+      Key: { ...keys.rateCounter(bucket, subject, windowStart) },
       UpdateExpression: 'ADD #n :one SET #exp = :exp, #type = :type',
       ConditionExpression: 'attribute_not_exists(#n) OR #n < :limit',
       ExpressionAttributeNames: { '#n': 'n', '#exp': 'expiresAt', '#type': 'type' },

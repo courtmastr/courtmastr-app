@@ -64,7 +64,7 @@ const NON_NULLABLE_CATEGORY_FIELDS = new Set<string>([
 ]);
 
 const SETTINGS_FIELDS = [
-  'minRestTimeMinutes', 'matchDurationMinutes', 'bufferMinutes', 'allowSelfRegistration', 'requireApproval', 'allowSelfCheckIn',
+  'minRestTimeMinutes', 'matchDurationMinutes', 'bufferMinutes', 'allowSelfRegistration', 'requireApproval', 'allowSelfCheckIn', 'requireCheckIn',
   'autoAssignEnabled', 'autoStartEnabled', 'autoReadyLeadMinutes', 'emergencyScheduleBufferMinutes',
   'autoAssignDueWindowMinutes', 'autoAssignHeldMatchIds', 'gamesPerMatch', 'pointsToWin', 'mustWinBy', 'maxPoints', 'rankingPresetDefault',
   'progressionModeDefault',

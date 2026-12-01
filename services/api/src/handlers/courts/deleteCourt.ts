@@ -11,9 +11,9 @@ export default defineHandler('deleteCourt', async (ctx) => {
   const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
   if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
   const inUse = (): Error => errors.conflict('COURT_IN_USE', 'A match is assigned to this court; release it first.');
-  if (court.currentMatch || court.status === 'in_use') throw inUse();
+  if (court.currentMatch || court.onDeck || court.status === 'in_use') throw inUse();
   await transaction(ctx.deps.table)
-    .delete(keys.court(tournamentId, courtId), { condition: 'attribute_exists(PK) AND attribute_not_exists(currentMatch) AND #status <> :inUse', names: { '#status': 'status' }, values: { ':inUse': 'in_use' } }, inUse)
+    .delete(keys.court(tournamentId, courtId), { condition: 'attribute_exists(PK) AND attribute_not_exists(currentMatch) AND attribute_not_exists(onDeck) AND #status <> :inUse', names: { '#status': 'status' }, values: { ':inUse': 'in_use' } }, inUse)
     .commit();
   return json(204, undefined);
 });

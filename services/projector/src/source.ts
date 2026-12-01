@@ -45,6 +45,7 @@ export interface OrgSource {
   readonly logo?: { url: string } | null;
   readonly banner?: { url: string } | null;
   readonly sponsors?: readonly { name: string; logoUrl: string; website?: string; displayOrder: number }[];
+  readonly entitlements?: { readonly liveScores?: boolean; readonly freeDisplayLimit?: number };
 }
 
 export interface TournamentSource {

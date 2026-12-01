@@ -437,6 +437,8 @@ describe('the partner allow-list in the contract', () => {
     'listExternalRefs', 'resolveExternalRef',
     // ARCH-09, ARCH-10
     'listOrgEvents', 'listCourtBlocks',
+    // Competition core, slice 2a
+    'getCourtBoard',
   ];
   // ARCH-02: what a facility sync needs. Everything else a partner may write is `manage` (opt-in, organizer-equivalent).
   const SYNC: OperationId[] = [
@@ -447,6 +449,7 @@ describe('the partner allow-list in the contract', () => {
     'importRegistrations', 'upsertOrgPlayers',
   ];
   const MANAGE: OperationId[] = [
+    // announceMatch stays as a deprecated alias of callCourtMatch for partners (slice 2a, R7).
     'announceMatch', 'assignMatchCourt', 'checkInRegistration', 'clearSchedule', 'completeGame', 'completeMatch', 'correctMatchScore', 'createTbdScheduleEntry',
     'delayMatch', 'deleteBracket', 'deleteCategory', 'deleteCourt', 'deleteEliminationStage', 'deleteLevelBracket', 'deleteRegistration', 'deleteTbdScheduleEntry',
     'deleteTournament', 'deleteTournamentPlayer', 'generateBracket', 'generateEliminationFromPool', 'generateLevelBracket', 'generateLevels', 'generateSchedule',
@@ -454,6 +457,8 @@ describe('the partner allow-list in the contract', () => {
     'replaceMatchScores', 'resetMatch', 'resetQueue', 'scorePoint', 'setCategoryCheckInWindow', 'setCategorySeeds', 'startMatch', 'submitScoreEvents',
     'transitionTournamentState', 'unassignMatchCourt', 'undoCheckIn', 'undoNoShow', 'unscheduleMatch', 'updateMatchSchedule', 'updateTbdScheduleEntry',
     'updateTournamentSettings',
+    // Competition core, slice 2a
+    'callCourtMatch', 'changePlayerBib', 'claimPlayerBib', 'recordPlayerAttendance', 'releasePlayerBib', 'replaceCourtCall', 'undoCourtCall',
   ];
   const WRITE: OperationId[] = [...SYNC, ...MANAGE];
 

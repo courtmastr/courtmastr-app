@@ -3,7 +3,7 @@
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
 import { formatResultLine } from '@courtmastr/domain';
-import { computeStandings, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
+import { computeStandings, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
 type PublicMatch = Schema<'PublicMatch'>;
@@ -133,6 +133,7 @@ export const toMatchSnapshot = (m: PublicMatch): MatchSnapshot => ({
   ...optional('winnerId', m.winnerId),
   ...optional('poolLabel', m.poolLabel),
   ...optional('round', m.round),
+  ...optional('version', m.version),
 });
 
 /** Matches a viewer can see: not BYEs, not cancelled. */
@@ -178,6 +179,7 @@ export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTourna
       })),
     lastPublishedAt: t.publicSnapshot?.pushedAt ? isoDateTime(t.publicSnapshot.pushedAt) : null,
     registrationDeadline: t.registrationDeadline ? isoDateTime(t.registrationDeadline) : null,
+    liveScores: liveScoresEnabled(t, org),
   };
 };
 
@@ -243,6 +245,7 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
       .sort((a, b) => a.number - b.number || a.name.localeCompare(b.name))
       .map((court) => {
         const current = court.currentMatch ? byApiId.get(court.currentMatch.matchId) : undefined;
+        const onDeck = court.onDeck ? byApiId.get(court.onDeck.matchId) : undefined;
         const next = matches
           .filter((ms) => ms.status === 'scheduled' && ms.scheduleStatus === 'published' && ms.plannedCourtId === court.id && ms.plannedStartAt)
           .sort((a, b) => (a.plannedStartAt ?? '').localeCompare(b.plannedStartAt ?? ''))[0];
@@ -253,6 +256,8 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
           status: court.status,
           currentMatch: current ? toPublicMatch(index, current) : null,
           nextMatch: next ? toPublicMatch(index, next) : null,
+          onDeckMatch: onDeck ? toPublicMatch(index, onDeck) : null,
+          calledAt: onDeck ? (court.onDeck?.calledAt ?? null) : null,
         };
       }),
     updatedAt,

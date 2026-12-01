@@ -67,7 +67,7 @@ vi.mock('@/stores/registrations', () => ({
     },
     checkInRegistration: vi.fn(),
     undoCheckInRegistration: vi.fn(),
-    assignBibNumber: vi.fn(),
+    claimPlayerBib: vi.fn(),
   }),
 }));
 
@@ -238,7 +238,7 @@ describe('FrontDeskCheckInView', () => {
     await vm.handleUndoLatestShortcut();
 
     expect(mockDeps.undoLatest).toHaveBeenCalledTimes(1);
-    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Last check-in undone');
+    expect(mockDeps.showToast).toHaveBeenCalledWith('success', 'Last check-in undone: the player is absent in all their events today');
   });
 
   it('opens with one task line and the counts, not a hero card (#254)', () => {

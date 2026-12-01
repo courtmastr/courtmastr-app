@@ -52,6 +52,12 @@ const email = (value: string): string => check('email', EMAIL_KEY_PATTERN, value
 /** Check-in day keys (YYYY-MM-DD in the tournament timezone, O17). */
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const dateKey = (value: string): string => check('date key', DATE_KEY_PATTERN, value);
+
+/** Bib numbers are positive integers; the key pads them so BIB# items sort by number. */
+const bibNumber = (n: number): string => {
+  if (!Number.isInteger(n) || n < 1 || n > 99999) throw new KeyPartError('bib', String(n));
+  return String(n).padStart(5, '0');
+};
 /** GSI3 directory bucket: the first letter of the lower-cased last name, or '#' for anything else (AP16). */
 export const directoryLetter = (lastName: string): string => {
   const first = lastName.normalize('NFKD').trim().charAt(0).toLowerCase();
@@ -145,9 +151,24 @@ export const keys = {
   regLink: (t: string, r: string, p: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `REGLINK#${id(r)}#${id(p)}` }),
   regLinkPrefix: (r: string): string => `REGLINK#${id(r)}#`,
   /** One check-in item per registration per tournament-local day (COR-07, COR-15). */
-  checkIn: (t: string, day: string, r: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `CHECKIN#${dateKey(day)}#${id(r)}` }),
-  checkInDayPrefix: (day: string): string => `CHECKIN#${dateKey(day)}#`,
-  checkInPrefix: 'CHECKIN#',
+  /** One attendance item per person (global player) per tournament-local day: the only check-in authority (slice 2a). */
+  attendance: (t: string, day: string, personId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `ATT#${dateKey(day)}#${id(personId)}` }),
+  attendanceDayPrefix: (day: string): string => `ATT#${dateKey(day)}#`,
+  attendancePrefix: 'ATT#',
+  /** Marks a one-time data transition as done for the tournament (e.g. `2a`: legacy check-ins and bibs moved). */
+  transition: (t: string, name: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `TRANSITION#${id(name)}` }),
+  /** When the players of a match were last notified of a call (dedupe of match_ready per match). */
+  callNotice: (t: string, matchId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `CALLNOTICE#${id(matchId)}` }),
+  /** BIB#n names the person holding bib n in the tournament; PERSONBIB#p is the reverse (one bib per person). */
+  bib: (t: string, n: number): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `BIB#${bibNumber(n)}` }),
+  bibPrefix: 'BIB#',
+  personBib: (t: string, personId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `PERSONBIB#${id(personId)}` }),
+  /** A venue display (spec 01): label, SHA-256 of its key, revocation. */
+  display: (t: string, displayId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `DISPLAY#${id(displayId)}` }),
+  displayPrefix: 'DISPLAY#',
+  /** Active display count of a tournament, conditioned against the free limit on create. */
+  displayCounter: (t: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: 'DISPLAYS' }),
+  personBibPrefix: 'PERSONBIB#',
   announcement: (t: string, a: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `ANN#${id(a)}` }),
   announcementPrefix: 'ANN#',
   /** TBD placeholder rows of the public schedule (DDB section 1: `tournaments/{t}/tbdSchedule/{id}`). */
@@ -217,6 +238,11 @@ export const keys = {
   orgMember: (o: string, u: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `MEMBER#${id(u)}` }),
   orgSlug: (s: string): TableKey => ({ PK: `OSLUG#${slug(s)}`, SK: 'CLAIM' }),
   orgPartition: (o: string): string => `ORG#${id(o)}`,
+  /**
+   * The person claim (slice 2a): the match a person is called to or playing, in any competition of the organization,
+   * and their last finish. Org-less legacy tournaments (O20) keep their claims in the tournament partition.
+   */
+  personClaim: (partition: string, personId: string): TableKey => ({ PK: partition, SK: `CLAIM#${id(personId)}` }),
   /** Org-level audit entries (org membership changes); same shape as the tournament AuditEntry. */
   orgAuditEntry: (o: string, at: string, entryId: string): TableKey => ({ PK: `ORG#${id(o)}#LOG`, SK: `AUDIT#${time(at)}#${id(entryId)}` }),
   orgLogPartition: (o: string): string => `ORG#${id(o)}#LOG`,

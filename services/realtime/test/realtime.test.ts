@@ -12,7 +12,7 @@ import { ChangeFeed } from '@courtmastr/ddb-local-fake';
 import { batchItemFailures } from '@courtmastr/services-projector';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseYaml } from '@redocly/openapi-core';
-import { cmd, expectStatus, generate, workspace } from '../../api/test/support/workspace';
+import { cmd, entitle, expectStatus, generate, workspace } from '../../api/test/support/workspace';
 import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
 import { acceptKey, decodeFrame, encodeFrame, ProtocolError } from '../../api/dev/ws-server';
 import { StreamPump } from '../../api/dev/stream-pump';
@@ -48,6 +48,7 @@ beforeAll(async () => {
   tournamentId = (await h.tournament(owner, orgId)).id;
   expectStatus(await h.call('POST', `/v1/tournaments/${tournamentId}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
   sessionKey = await h.runtime.deps.secrets.get('volunteerSessionKey');
+  await entitle(h, tournamentId);
 });
 
 afterAll(async () => {

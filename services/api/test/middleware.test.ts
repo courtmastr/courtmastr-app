@@ -175,8 +175,10 @@ describe('validation', () => {
   it('answers 428 PRECONDITION_REQUIRED (not 400) on every operation whose spec requires If-Match', async () => {
     const required = (Object.keys(OPERATIONS) as OperationId[]).filter((id) => OPERATIONS[id].ifMatch === 'required');
     expect(required.length).toBeGreaterThan(0);
+    // Query parameters are checked first; undoCourtCall names its match in the query.
+    const queries: Partial<Record<OperationId, Record<string, string>>> = { undoCourtCall: { matchId: 'm1' } };
     for (const id of required) {
-      await expect(validateRequest(id, request({ pathParams: {} })), id).rejects.toMatchObject({ status: 428, code: 'PRECONDITION_REQUIRED' });
+      await expect(validateRequest(id, request({ pathParams: {}, query: queries[id] ?? {} })), id).rejects.toMatchObject({ status: 428, code: 'PRECONDITION_REQUIRED' });
     }
   });
 

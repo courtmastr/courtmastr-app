@@ -30,7 +30,9 @@ export { registrationName } from './workspace/stats';
 export { authenticate, bearerToken } from './middleware/authenticate';
 export { AuthzContext, authorize, resolveResource } from './middleware/authorize';
 export { LOCAL_WORKSPACE_CONFIG, liveTicketConfigFromEnv, workspaceConfigFromEnv, type WorkspaceConfig } from './integrations';
+export * from './realtime/entitlements';
 export * from './realtime/live-ticket';
+export { MAX_CONNECTIONS_PER_DISPLAY } from './workspace/displays';
 export * from './realtime/visibility';
 // Item builders the Firestore ETL (services/migrate, E11) reuses, so migrated items have exactly the API's shape.
 export { orgMemberItem, tournamentMemberItem } from './data/repositories/memberships';

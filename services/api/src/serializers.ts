@@ -4,6 +4,7 @@ import type { Schema } from '@courtmastr/api-types';
 import type { UserPrincipal } from './auth/principal';
 import type { OrgMembership, TournamentMembership, TournamentRecord, UserProfile, VolunteerSecretRecord } from './data/repositories';
 import type { TournamentSponsorRecord } from './data/repositories/tournaments';
+import { tournamentEntitlementsToApi } from './realtime/entitlements';
 
 type User = Schema<'User'>;
 type Tournament = Schema<'Tournament'>;
@@ -57,6 +58,7 @@ export const tournamentToApi = (t: TournamentRecord): Tournament =>
     slug: t.slug,
     publicSnapshot: t.publicSnapshot === undefined ? undefined : t.publicSnapshot ? defined({ pushedAt: t.publicSnapshot.pushedAt, pushedBy: t.publicSnapshot.pushedBy, storageUrl: t.publicSnapshot.storageUrl }) : null,
     externalRefs: t.externalRefs?.length ? [...t.externalRefs] : undefined,
+    entitlements: tournamentEntitlementsToApi(t),
     version: t.ver,
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,

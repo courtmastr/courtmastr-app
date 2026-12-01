@@ -393,9 +393,28 @@ export const useRegistrationStore = defineStore('registrations', () => {
     remember(mapRegistration(updated));
   };
 
-  async function assignBibNumber(tournamentId: string, registrationId: string, bibNumber: number): Promise<void> {
+  /**
+   * Gives the player's person a bib, decided on the server (slice 2a): the bib they already hold, else the smallest free
+   * number at or above `from`. One bib per person per tournament, so every registration of the player shows it.
+   */
+  async function claimPlayerBib(tournamentId: string, playerId: string, from?: number): Promise<number> {
     try {
-      await patchRegistration(tournamentId, registrationId, { bibNumber }, 'Failed to assign bib number');
+      const result = await call(
+        api.POST('/tournaments/{tournamentId}/players/{playerId}/bib', {
+          params: { path: { tournamentId, playerId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+          body: from ? { from } : {},
+          headers: volunteerHeaders(tournamentId),
+        }),
+        { toast: 'Failed to assign bib number' },
+      );
+      const bib = result.bib;
+      if (bib === null) throw new Error('The server issued no bib number.');
+      registrations.value = registrations.value.map((r) =>
+        r.playerId === playerId || r.partnerPlayerId === playerId
+          ? { ...r, participantBibs: { ...r.participantBibs, [playerId]: bib }, ...(r.playerId === playerId ? { bibNumber: bib } : {}) }
+          : r,
+      );
+      return bib;
     } catch (err) {
       logger.error('Error assigning bib number:', err);
       throw err;
@@ -705,7 +724,7 @@ export const useRegistrationStore = defineStore('registrations', () => {
     getPlayerById,
     markNoShowRegistration,
     undoNoShowRegistration,
-    assignBibNumber,
+    claimPlayerBib,
     unsubscribeAll,
   };
 });

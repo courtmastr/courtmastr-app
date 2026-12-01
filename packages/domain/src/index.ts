@@ -14,7 +14,6 @@ export * from './scoring/commands';
 export * from './scoring/serving';
 
 // Match operations
-export * from './matches/assignmentGate';
 export * from './matches/startEstimate';
 
 // Brackets: seeding arrays, brackets-manager status and winner mapping

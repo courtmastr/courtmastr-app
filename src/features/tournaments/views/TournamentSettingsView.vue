@@ -106,6 +106,7 @@ interface RegistrationSettingsForm {
   allowSelfRegistration: boolean;
   requireApproval: boolean;
   allowSelfCheckIn: boolean;
+  requireCheckIn: boolean;
 }
 
 const cloneScoringConfig = (config: ScoringConfig): ScoringConfig => ({
@@ -191,6 +192,7 @@ const settings = ref({
   allowSelfRegistration: true,
   requireApproval: true,
   allowSelfCheckIn: true,
+  requireCheckIn: false,
   // Scoring settings with defaults
   gamesPerMatch: 3,
   pointsToWin: 21,
@@ -491,6 +493,7 @@ const getRegistrationSettingsForm = (): RegistrationSettingsForm => ({
   allowSelfRegistration: settings.value.allowSelfRegistration,
   requireApproval: settings.value.requireApproval,
   allowSelfCheckIn: settings.value.allowSelfCheckIn,
+  requireCheckIn: settings.value.requireCheckIn,
 });
 
 const isBasicInfoEqual = (left: BasicInfoForm | null, right: BasicInfoForm | null): boolean => (
@@ -516,7 +519,8 @@ const isRegistrationSettingsEqual = (
 ): boolean => (
   left?.allowSelfRegistration === right?.allowSelfRegistration &&
   left?.requireApproval === right?.requireApproval &&
-  left?.allowSelfCheckIn === right?.allowSelfCheckIn
+  left?.allowSelfCheckIn === right?.allowSelfCheckIn &&
+  left?.requireCheckIn === right?.requireCheckIn
 );
 
 const areScoringOverrideRecordsEqual = (
@@ -602,6 +606,7 @@ const buildTournamentSettingsUpdate = (
     requireApproval: currentSettings.requireApproval ?? true,
     // PD-4: self check-in is on unless the organizer turned it off.
     allowSelfCheckIn: currentSettings.allowSelfCheckIn !== false,
+    requireCheckIn: currentSettings.requireCheckIn === true,
     gamesPerMatch: normalizedScoringConfig.gamesPerMatch,
     pointsToWin: normalizedScoringConfig.pointsToWin,
     mustWinBy: normalizedScoringConfig.mustWinBy,
@@ -638,6 +643,7 @@ const hydrateFormState = (): void => {
     allowSelfRegistration: tournament.value.settings.allowSelfRegistration ?? true,
     requireApproval: tournament.value.settings.requireApproval ?? true,
     allowSelfCheckIn: tournament.value.settings.allowSelfCheckIn !== false,
+    requireCheckIn: tournament.value.settings.requireCheckIn === true,
     gamesPerMatch: normalizedScoringConfig.gamesPerMatch,
     pointsToWin: normalizedScoringConfig.pointsToWin,
     mustWinBy: normalizedScoringConfig.mustWinBy,
@@ -887,6 +893,7 @@ async function saveRegistrationSection(): Promise<void> {
         allowSelfRegistration: settings.value.allowSelfRegistration,
         requireApproval: settings.value.requireApproval,
         allowSelfCheckIn: settings.value.allowSelfCheckIn,
+        requireCheckIn: settings.value.requireCheckIn,
       }),
     });
     initialRegistrationSettings.value = getRegistrationSettingsForm();
@@ -1870,6 +1877,14 @@ async function confirmDelete() {
               persistent-hint
               color="primary"
               data-testid="allow-self-check-in-switch"
+            />
+            <v-switch
+              v-model="settings.requireCheckIn"
+              label="Require check-in before a match"
+              hint="Players must be checked in today before they are called or put on a court. An organizer can still override with a reason."
+              persistent-hint
+              color="primary"
+              data-testid="require-check-in-switch"
             />
           </v-card-text>
           <v-card-actions class="px-4 pb-4">

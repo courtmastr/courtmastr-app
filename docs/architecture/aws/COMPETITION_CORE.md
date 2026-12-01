@@ -1,8 +1,8 @@
 # Competition core: command contract (design)
 
-> **Not in `api/openapi.yaml` yet.** These routes are a design. They are not added to the spec in slice 1 because a
-> spec entry without a handler breaks CI: route generation, the authz matrix and the drift check all expect a handler
-> for every operation. Each slice adds its own routes to the spec together with their handlers.
+> **Slice 2a is in `api/openapi.yaml`** (see "Slice 2a as built" below); the other slices' routes are still a design.
+> A spec entry without a handler breaks CI (route generation, the authz matrix and the drift check all expect a
+> handler for every operation), so each slice adds its own routes to the spec together with their handlers.
 
 Slice 1 delivers the rules as pure functions in `packages/domain` (planning, floor, results, league). This document
 says how later slices expose them: per command, the route, `operationId`, request and response, authz role,
@@ -82,6 +82,73 @@ spike measured about 58 write units for 400 slots, and `estimateLedgerBytes` kee
 
 Not built in slice 1: the email-proposed, staff-confirmed person merge (no rule beyond "never on name alone").
 
+### Slice 2a as built (server side)
+
+Where the build differs from the table above, the build wins:
+
+- **Routes.** `POST|PUT|DELETE /tournaments/{t}/courts/{c}/call` (`callCourtMatch`, `replaceCourtCall`,
+  `undoCourtCall`, the last with `?matchId=`), `GET /tournaments/{t}/court-board` (`getCourtBoard`),
+  `PUT /tournaments/{t}/players/{p}/attendance` (`recordPlayerAttendance`, body `{disposition, dateKey?}`) and
+  `POST|PUT|DELETE /tournaments/{t}/players/{p}/bib` (`claimPlayerBib`, `changePlayerBib`, `releasePlayerBib`). They take
+  the roster player id and resolve the person on the server. Court assignment stays
+  `PUT /matches/{m}/court-assignment` with `force` plus a required, non-blank `overrideReason` (`force` without one is
+  `422 OVERRIDE_REASON_REQUIRED`). Call, replace and undo need `If-Match` (428 without it). `POST /matches/{m}/announce`
+  (`announceMatch`) was partner-exposed, so it stays as a deprecated alias (`Deprecation`, `Sunset: 2027-05-29`): it
+  re-notifies a placed or called match, calls a match with a planned court to that court, and answers
+  `409 NO_COURT` otherwise. The call sends the `match_ready` notifications, at most once per match in two minutes
+  (`TOURN#t / CALLNOTICE#m`, TTL one day). The eight floor routes carry a per-credential rate limit.
+- **Person.** `globalPlayerId ?? tournamentPlayerId` (`services/api/src/workspace/persons.ts`). Every roster entry made
+  from slice 2a has a global player (an unclaimed one when there is no email; a self-registered partner is created in
+  the registration transaction). Legacy rows without one use the roster id, so they are not unique across
+  competitions (open item R3 below).
+- **Items.** Courts stay `TOURN#t / COURT#c` until slice 3 (venue courts). The match keeps the server `MatchState`:
+  called = `scheduled` + `calledCourtId`, on court = `ready` + `courtId`; it stores `personIds` once placed. Claims
+  are `ORG#o / CLAIM#p` (`TOURN#t / CLAIM#p` for an org-less tournament). Attendance is `TOURN#t / ATT#<day>#p`;
+  bibs `TOURN#t / BIB#<00000n>` and `PERSONBIB#p`.
+- **One release function.** `Floor.release` in `services/api/src/matches/floor.ts` frees courts, on-deck calls and
+  claims on every path (complete, walkover, reset, correction, unassign, release court, delay, undo and replace call,
+  bracket delete or regenerate, repair). `services/api/test/floor-release-paths.test.ts` fails on a court or claim
+  write anywhere else.
+- **Blockers.** The API maps the domain codes: `PLAYER_OVERLAP` to `PLAYER_BUSY`, `COURT_OVERLAP` to `COURT_BUSY`
+  (both never overridable, admin `force` included), `PLAYER_REST` to `REST_TIME` and `NOT_PRESENT` to
+  `NOT_CHECKED_IN` (soft, organizer override with a reason, written to the audit). Each blocker carries `personId`,
+  `personName`, `courtId`, `courtName`, `conflictingMatchId` and `nextFreeAt`. A write that keeps losing races
+  answers `409 FLOOR_CHANGED` (`BIB_CHANGED` for bibs) after six attempts.
+- **Starting.** `startMatch` always claims its players and runs the person blockers, with or without a court; the
+  override is organizer-only (`force` + `overrideReason`). A match called with an override walks on without a second
+  one. `releaseCourt` on a match in progress frees the court and keeps the claims (it keeps playing courtless).
+- **Corrections and roster swaps.** A correction that changes a winner releases the downstream match placed on a court
+  (court, call and claims). Changing the player of an entry while it is called, on court or playing is
+  `409 ENTRY_ON_FLOOR`.
+- **Attendance gate (R2).** `settings.requireCheckIn` (default off). When on, assign, call and start refuse a person
+  not checked in today (tournament timezone) with the soft `NOT_CHECKED_IN` blocker. The transition turns it on for a
+  tournament that already took attendance today, so it behaves as before. Undoing a check-in is per person: the person
+  is absent in every event. `PUT /players/{p}/attendance` takes today or a tournament day only
+  (`422 DATE_OUT_OF_RANGE`). The registration check-in routes are views over the person items; their `If-Match` is a
+  condition of the write, and their answers carry `bibNumber` and `participantBibs`.
+- **Bibs.** Numbers 1 to 99999 (`409 NO_BIB_FREE` past the end). A check-in volunteer may claim a bib but not change or
+  release one (staff only). The bib audit is written in the bib transaction.
+- **Privacy (R6).** A person busy in another competition of the org shows only as "busy in another competition" (no
+  court, match or free time) unless the caller is an org admin or platform admin.
+- **Floor-clear guard (R5).** Completing, archiving or deleting a tournament is `409 MATCHES_ON_FLOOR` while a match is
+  called, on court or in progress; the problem names up to ten matches and lists their ids.
+- **Rest** is stamped on the claim when a placed match is played to the end or a player retires, and also when a match
+  scored without a court finishes. A match on court from before slice 2a (no `personIds`) completes and frees its
+  court, and stamps no rest.
+- **Transition (R4).** `POST /matches/consistency-check?repair=true` creates missing claims for live matches
+  (`MISSING_PERSON_CLAIM`), reports `PERSON_CLAIM_CONFLICT` without taking a claim, frees claims whose match is final,
+  missing or not theirs (`STALE_PERSON_CLAIM`), turns every `CHECKIN#` item into `ATT#` items and deletes it
+  (`LEGACY_CHECK_IN`), sets `requireCheckIn` (`CHECK_IN_SETTING`), and moves registration bibs to person bibs and
+  removes the registration field (`LEGACY_BIB`, `BIB_CONFLICT`). It is idempotent, and the attendance and bib parts
+  also run once per tournament on the first registration list, match list or court board (`TOURN#t / TRANSITION#2a`).
+  Nothing reads `CHECKIN#` items or the registration `bibNumber` any more; `services/migrate` writes `ATT#`, `BIB#` and
+  `PERSONBIB#` items.
+- **Open items.** R3: legacy roster rows without a global player keep the roster id as the person, so the same person
+  in two competitions is two people until their rows are linked. The reverse delta
+  (`services/migrate/src/reverse-delta.ts`) still reads legacy `CHECKIN#` items and does not carry `ATT#` items back to
+  Firestore. The REST `conflictingMatchId` of a rest blocker may name another competition's last match for an org
+  admin (by design of R6).
+
 ## Slice 3: venue courts, windows and the ledger
 
 | Command (domain function) | Route, `operationId` | Request / response | Authz | Items and conditions |
@@ -118,7 +185,10 @@ Every applied change, a lock or publish included, bumps the ledger version by on
 
 Planned; confirm the exact list at the start of each slice.
 
-- **Slice 2:** the registration-level check-in handlers (`services/api/src/handlers/check-in/checkInRegistration.ts`,
+- **Slice 2** (2a deleted the registration-keyed court checks in `matches/courts.ts`, the client next-bib logic, the
+  `CHECKIN#` key helpers and readers, the migration's `CHECKIN#` writer and the domain `evaluateAssignmentBlockers`;
+  `announceMatch` is a deprecated alias until its sunset; the registration check-in handlers now write person
+  attendance; left for 2b: the items below): the registration-level check-in handlers (`services/api/src/handlers/check-in/checkInRegistration.ts`,
   `undoCheckIn.ts`, `markNoShow.ts`, `undoNoShow.ts`, `selfCheckIn.ts`, `submitSelfCheckIn.ts`) and
   `packages/domain/src/checkin/presence.ts` give way to per-person attendance. The registration-keyed court checks in
   `services/api/src/matches/courts.ts` (`restBlockers`, the check-in gate) and

@@ -39,7 +39,9 @@ import {
   rotatingDoublesFixtures,
   seasonStandings,
   startMatch,
+  startWithoutCourt,
   undoCall,
+  vacateCourt,
   type AttendanceBook,
   type FloorState,
   type LedgerSlot,
@@ -223,6 +225,14 @@ describe('attendance and bibs', () => {
     // Another desk gave quinn bib 5 meanwhile: bib 2 is still free, but quinn already holds one.
     expect(bibConditionHolds(must(claimBib(book, 'quinn', 5)).book, quinn.condition!)).toBe(false);
     expect(bibConditionHolds(book, quinn.condition!)).toBe(true);
+  });
+
+  it('starts the next free bib at a desk range when asked', () => {
+    let book = { byNumber: {} as Record<number, string>, byPerson: {} as Record<string, number> };
+    book = must(claimBib(book, 'pat', undefined, 100)).book;
+    expect(book.byPerson.pat).toBe(100);
+    expect(must(claimBib(book, 'quinn', undefined, 100)).bib).toBe(101);
+    expect(must(claimBib(book, 'quinn')).bib).toBe(1);
   });
 });
 
@@ -541,6 +551,63 @@ describe('review fixes: floor', () => {
     expect(must(resetMatch(assigned.state, { matchId: 'm3' })).conditions).toContainEqual(expect.objectContaining(people));
     const called = must(callToCourt(playing(), { matchId: 'm3', courtId: 'C1', now: 630 }, rules, { reason: 'organizer' })).state;
     expect(must(undoCall(called, { matchId: 'm3', courtId: 'C1' })).conditions).toContainEqual(expect.objectContaining(people));
+  });
+});
+
+describe('slice 2a review fixes: play without a court, vacating a court, walking on after an override', () => {
+  const rules = { restMinutes: 15 };
+  const floor = (): FloorState => ({
+    courts: { C1: { id: 'C1' } },
+    matches: {
+      m1: { id: 'm1', personIds: ['a', 'b'], status: 'ready' },
+      m2: { id: 'm2', personIds: ['a', 'c'], status: 'ready' },
+      m3: { id: 'm3', personIds: ['d', 'e'], status: 'ready' },
+    },
+    persons: {},
+    attendance: present('a', 'b', 'c', 'd'),
+  });
+
+  it('starting with no court claims the people and runs the person blockers; the claim has no court', () => {
+    const started = must(startWithoutCourt(floor(), { matchId: 'm1', now: 600 }, rules));
+    expect(started.state.matches.m1).toEqual({ id: 'm1', personIds: ['a', 'b'], status: 'in_progress' });
+    expect([started.state.persons.a, started.state.persons.b]).toEqual([{ matchId: 'm1' }, { matchId: 'm1' }]);
+    expect(started.conditions).toContainEqual({ item: 'person', personId: 'a', matchId: null, finishedBy: 600 - 15 });
+    expect(started.conditions.some((c) => c.item === 'court')).toBe(false);
+    expect(floorInvariantViolations(started.state)).toEqual([]);
+    // A person playing without a court is busy for every other placement, and never overridable.
+    expect(assignToCourt(started.state, { matchId: 'm2', courtId: 'C1', now: 601 }, rules, { reason: 'go' })).toMatchObject({ ok: false, conflicts: [{ code: 'PLAYER_OVERLAP', personId: 'a', conflictingMatchId: 'm1', overridable: false }] });
+    expect(startWithoutCourt(started.state, { matchId: 'm2', now: 601 }, rules, { reason: 'go' })).toMatchObject({ ok: false, conflicts: [{ code: 'PLAYER_OVERLAP' }] });
+    // Attendance and rest are soft: lifted only with a reason.
+    expect(startWithoutCourt(floor(), { matchId: 'm3', now: 600 }, rules)).toMatchObject({ ok: false, conflicts: [{ code: 'NOT_PRESENT', personId: 'e', overridable: true }] });
+    expect(must(startWithoutCourt(floor(), { matchId: 'm3', now: 600 }, rules, { reason: 'on the way' })).overridden.map((c) => c.code)).toEqual(['NOT_PRESENT']);
+    // Completion releases the people and starts their rest.
+    const done = must(completeMatch(started.state, { matchId: 'm1', now: 640 }));
+    expect([done.state.persons.a, done.state.matches.m1.status]).toEqual([{ lastFinishedAt: 640, lastMatchId: 'm1' }, 'done']);
+    expect(floorInvariantViolations(done.state)).toEqual([]);
+  });
+
+  it('vacating the court of a match in play frees the court and keeps its people claimed until it completes', () => {
+    let s = must(assignToCourt(floor(), { matchId: 'm1', courtId: 'C1', now: 600 }, rules)).state;
+    s = must(startMatch(s, { matchId: 'm1', courtId: 'C1' })).state;
+    const vacated = must(vacateCourt(s, { matchId: 'm1' }));
+    expect(vacated.state.courts.C1).toEqual({ id: 'C1' });
+    expect(vacated.state.matches.m1).toEqual({ id: 'm1', personIds: ['a', 'b'], status: 'in_progress' });
+    expect(vacated.state.persons.a).toEqual({ matchId: 'm1' });
+    expect(vacated.conditions).toContainEqual({ item: 'court', courtId: 'C1', current: 'm1' });
+    expect(floorInvariantViolations(vacated.state)).toEqual([]);
+    expect(vacateCourt(floor(), { matchId: 'm1' }).ok).toBe(false);
+    expect(must(assignToCourt(vacated.state, { matchId: 'm3', courtId: 'C1', now: 601 }, rules, { reason: 'e on the way' })).state.courts.C1.current).toBe('m3');
+    expect(assignToCourt(vacated.state, { matchId: 'm2', courtId: 'C1', now: 601 }, rules).ok).toBe(false);
+  });
+
+  it('a call made with an override walks onto its empty court without the lifted blocker being checked again', () => {
+    const called = must(callToCourt(floor(), { matchId: 'm3', courtId: 'C1', now: 600 }, rules, { reason: 'e on the way' })).state;
+    const walked = must(assignToCourt(called, { matchId: 'm3', courtId: 'C1', now: 601 }, rules));
+    expect(walked.state.courts.C1).toEqual({ id: 'C1', current: 'm3' });
+    expect(walked.overridden.map((c) => c.code)).toEqual(['NOT_PRESENT']);
+    // Without a recorded override the walk-on checks attendance as usual.
+    const plain = { ...called, matches: { ...called.matches, m3: { id: 'm3', personIds: ['d', 'e'], status: 'called' as const, courtId: 'C1' } } };
+    expect(assignToCourt(plain, { matchId: 'm3', courtId: 'C1', now: 601 }, rules)).toMatchObject({ ok: false, conflicts: [{ code: 'NOT_PRESENT' }] });
   });
 });
 

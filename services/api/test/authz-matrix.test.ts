@@ -295,6 +295,14 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   deleteTbdScheduleEntry: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/tbd-schedule/no-entry` }),
   markMatchReady: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/ready` }),
   announceMatch: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/announce` }),
+  callCourtMatch: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/call`, body: { matchId: 'no-match' } }),
+  replaceCourtCall: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/call`, body: { matchId: 'no-match' } }),
+  undoCourtCall: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/call?matchId=no-match` }),
+  getCourtBoard: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/court-board` }),
+  recordPlayerAttendance: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/players/no-player/attendance`, body: { disposition: 'present' } }),
+  claimPlayerBib: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/players/no-player/bib`, body: {} }),
+  changePlayerBib: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/players/no-player/bib`, body: { bib: 7 } }),
+  releasePlayerBib: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/players/no-player/bib` }),
   delayMatch: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/delay`, body: { minutes: 5 } }),
   reorderQueue: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/queue`, body: { matchIds: ['no-match'] } }),
   resetQueue: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/queue/reset`, body: { mode: 'fifo', categoryId: 'no-category' } }),
@@ -309,6 +317,12 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   }),
   // ---- E7: public live tickets (flag off by default: 404 for every caller, never 401/403)
   createLiveTicket: async () => ({ method: 'POST', path: '/v1/public/tournaments/no-such-slug/live-tickets' }),
+  // ---- Spec 01: entitlements (platform admins) and venue displays (revoke names a display that does not exist)
+  setOrgEntitlements: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/entitlements`, body: { liveScores: false } }),
+  setTournamentEntitlements: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/entitlements`, body: { liveScores: null } }),
+  listDisplays: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/displays` }),
+  createDisplay: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/displays`, body: { label: 'Matrix board' } }),
+  revokeDisplay: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/displays/no-display` }),
   // ---- Me: notifications (self-scoped; the ids do not exist)
   listMyNotifications: async () => ({ method: 'GET', path: '/v1/me/notifications' }),
   markNotificationRead: async () => ({ method: 'POST', path: '/v1/me/notifications/no-notification/read' }),

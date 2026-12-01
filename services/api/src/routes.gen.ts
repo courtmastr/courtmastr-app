@@ -12,10 +12,13 @@ export const routes = {
   approveMergeRequest: () => import('./handlers/merge-requests/approveMergeRequest').then((m) => m.default),
   approveRegistration: () => import('./handlers/registrations/approveRegistration').then((m) => m.default),
   assignMatchCourt: () => import('./handlers/match-commands/assignMatchCourt').then((m) => m.default),
+  callCourtMatch: () => import('./handlers/match-commands/callCourtMatch').then((m) => m.default),
   changeOrgSlug: () => import('./handlers/organizations/changeOrgSlug').then((m) => m.default),
+  changePlayerBib: () => import('./handlers/check-in/changePlayerBib').then((m) => m.default),
   checkInRegistration: () => import('./handlers/check-in/checkInRegistration').then((m) => m.default),
   checkMatchConsistency: () => import('./handlers/matches/checkMatchConsistency').then((m) => m.default),
   checkOrgSlug: () => import('./handlers/organizations/checkOrgSlug').then((m) => m.default),
+  claimPlayerBib: () => import('./handlers/check-in/claimPlayerBib').then((m) => m.default),
   claimPlayerIdentity: () => import('./handlers/players/claimPlayerIdentity').then((m) => m.default),
   clearCourtMaintenance: () => import('./handlers/courts/clearCourtMaintenance').then((m) => m.default),
   clearSchedule: () => import('./handlers/scheduling/clearSchedule').then((m) => m.default),
@@ -28,6 +31,7 @@ export const routes = {
   createCategory: () => import('./handlers/categories/createCategory').then((m) => m.default),
   createCourt: () => import('./handlers/courts/createCourt').then((m) => m.default),
   createCourtScorerLink: () => import('./handlers/courts/createCourtScorerLink').then((m) => m.default),
+  createDisplay: () => import('./handlers/tournaments/createDisplay').then((m) => m.default),
   createLiveTicket: () => import('./handlers/public/createLiveTicket').then((m) => m.default),
   createMergeRequest: () => import('./handlers/merge-requests/createMergeRequest').then((m) => m.default),
   createMyProfile: () => import('./handlers/me/createMyProfile').then((m) => m.default),
@@ -66,6 +70,7 @@ export const routes = {
   getCategory: () => import('./handlers/categories/getCategory').then((m) => m.default),
   getCategoryStandings: () => import('./handlers/standings/getCategoryStandings').then((m) => m.default),
   getCourt: () => import('./handlers/courts/getCourt').then((m) => m.default),
+  getCourtBoard: () => import('./handlers/courts/getCourtBoard').then((m) => m.default),
   getCurrentVolunteerSession: () => import('./handlers/volunteer-access/getCurrentVolunteerSession').then((m) => m.default),
   getLeaderboard: () => import('./handlers/standings/getLeaderboard').then((m) => m.default),
   getLevelBracket: () => import('./handlers/brackets/getLevelBracket').then((m) => m.default),
@@ -106,6 +111,7 @@ export const routes = {
   listCourtBlocks: () => import('./handlers/scheduling/listCourtBlocks').then((m) => m.default),
   listCourtMatches: () => import('./handlers/matches/listCourtMatches').then((m) => m.default),
   listCourts: () => import('./handlers/courts/listCourts').then((m) => m.default),
+  listDisplays: () => import('./handlers/tournaments/listDisplays').then((m) => m.default),
   listExternalRefs: () => import('./handlers/organizations/listExternalRefs').then((m) => m.default),
   listLevelAssignments: () => import('./handlers/levels/listLevelAssignments').then((m) => m.default),
   listLevels: () => import('./handlers/levels/listLevels').then((m) => m.default),
@@ -140,6 +146,7 @@ export const routes = {
   publishPublicSnapshot: () => import('./handlers/public-pages-admin/publishPublicSnapshot').then((m) => m.default),
   publishSchedule: () => import('./handlers/scheduling/publishSchedule').then((m) => m.default),
   putMyDevice: () => import('./handlers/me/putMyDevice').then((m) => m.default),
+  recordPlayerAttendance: () => import('./handlers/check-in/recordPlayerAttendance').then((m) => m.default),
   recordWalkover: () => import('./handlers/match-commands/recordWalkover').then((m) => m.default),
   redeemPlayerCode: () => import('./handlers/me/redeemPlayerCode').then((m) => m.default),
   refreshVolunteerSession: () => import('./handlers/volunteer-access/refreshVolunteerSession').then((m) => m.default),
@@ -148,6 +155,7 @@ export const routes = {
   rejectMergeRequest: () => import('./handlers/merge-requests/rejectMergeRequest').then((m) => m.default),
   rejectRegistration: () => import('./handlers/registrations/rejectRegistration').then((m) => m.default),
   releaseCourt: () => import('./handlers/courts/releaseCourt').then((m) => m.default),
+  releasePlayerBib: () => import('./handlers/check-in/releasePlayerBib').then((m) => m.default),
   removeOrgMember: () => import('./handlers/organizations/removeOrgMember').then((m) => m.default),
   removeOrgSponsor: () => import('./handlers/organizations/removeOrgSponsor').then((m) => m.default),
   removeTournamentMember: () => import('./handlers/tournament-staff/removeTournamentMember').then((m) => m.default),
@@ -156,12 +164,14 @@ export const routes = {
   reorderOrgSponsors: () => import('./handlers/organizations/reorderOrgSponsors').then((m) => m.default),
   reorderQueue: () => import('./handlers/scheduling/reorderQueue').then((m) => m.default),
   reorderTournamentSponsors: () => import('./handlers/tournaments/reorderTournamentSponsors').then((m) => m.default),
+  replaceCourtCall: () => import('./handlers/match-commands/replaceCourtCall').then((m) => m.default),
   replaceMatchScores: () => import('./handlers/match-commands/replaceMatchScores').then((m) => m.default),
   reportClientErrors: () => import('./handlers/public/reportClientErrors').then((m) => m.default),
   resetMatch: () => import('./handlers/match-commands/resetMatch').then((m) => m.default),
   resetQueue: () => import('./handlers/scheduling/resetQueue').then((m) => m.default),
   resolveAppLink: () => import('./handlers/public/resolveAppLink').then((m) => m.default),
   resolveExternalRef: () => import('./handlers/organizations/resolveExternalRef').then((m) => m.default),
+  revokeDisplay: () => import('./handlers/tournaments/revokeDisplay').then((m) => m.default),
   revokePartnerCredential: () => import('./handlers/organizations/revokePartnerCredential').then((m) => m.default),
   revokeVolunteerSessions: () => import('./handlers/volunteer-access/revokeVolunteerSessions').then((m) => m.default),
   rotatePartnerCredential: () => import('./handlers/organizations/rotatePartnerCredential').then((m) => m.default),
@@ -174,6 +184,8 @@ export const routes = {
   setCategoryCheckInWindow: () => import('./handlers/categories/setCategoryCheckInWindow').then((m) => m.default),
   setCategorySeeds: () => import('./handlers/registrations/setCategorySeeds').then((m) => m.default),
   setCourtMaintenance: () => import('./handlers/courts/setCourtMaintenance').then((m) => m.default),
+  setOrgEntitlements: () => import('./handlers/organizations/setOrgEntitlements').then((m) => m.default),
+  setTournamentEntitlements: () => import('./handlers/tournaments/setTournamentEntitlements').then((m) => m.default),
   setUserPlatformRole: () => import('./handlers/users/setUserPlatformRole').then((m) => m.default),
   setVolunteerPin: () => import('./handlers/volunteer-access/setVolunteerPin').then((m) => m.default),
   startMatch: () => import('./handlers/match-commands/startMatch').then((m) => m.default),
@@ -186,6 +198,7 @@ export const routes = {
   transitionTournamentState: () => import('./handlers/tournaments/transitionTournamentState').then((m) => m.default),
   unassignMatchCourt: () => import('./handlers/match-commands/unassignMatchCourt').then((m) => m.default),
   undoCheckIn: () => import('./handlers/check-in/undoCheckIn').then((m) => m.default),
+  undoCourtCall: () => import('./handlers/match-commands/undoCourtCall').then((m) => m.default),
   undoNoShow: () => import('./handlers/check-in/undoNoShow').then((m) => m.default),
   unscheduleMatch: () => import('./handlers/scheduling/unscheduleMatch').then((m) => m.default),
   unsuspendOrganization: () => import('./handlers/organizations/unsuspendOrganization').then((m) => m.default),
@@ -214,9 +227,9 @@ export const routes = {
   withdrawRegistration: () => import('./handlers/registrations/withdrawRegistration').then((m) => m.default),
 } as const satisfies RouteLoaders;
 
-export const IMPLEMENTED_OPERATIONS = ["addOrgMember","addOrgSponsor","addTournamentMember","addTournamentSponsor","announceMatch","approveMergeRequest","approveRegistration","assignMatchCourt","changeOrgSlug","checkInRegistration","checkMatchConsistency","checkOrgSlug","claimPlayerIdentity","clearCourtMaintenance","clearSchedule","completeGame","completeMatch","completeUpload","correctMatchScore","createAlert","createAnnouncement","createCategory","createCourt","createCourtScorerLink","createLiveTicket","createMergeRequest","createMyProfile","createOrganization","createPartnerCredential","createPlayerLinkCode","createRegistration","createTbdScheduleEntry","createTournament","createTournamentPlayer","createUpload","createVenueCheckInCode","delayMatch","deleteAnnouncement","deleteBracket","deleteCategory","deleteCourt","deleteEliminationStage","deleteLevelBracket","deleteMyDevice","deleteNotification","deleteRegistration","deleteTbdScheduleEntry","deleteTournament","deleteTournamentPlayer","endVolunteerSession","executeMerge","findOrCreatePlayer","generateBracket","generateEliminationFromPool","generateLevelBracket","generateLevels","generateSchedule","getBracket","getBugReport","getCategory","getCategoryStandings","getCourt","getCurrentVolunteerSession","getLeaderboard","getLevelBracket","getLevelConfig","getMatch","getMe","getMergeRequest","getMyCheckIn","getMyNotificationPreferences","getOperation","getOrganization","getOrgDashboard","getPartnerCredentialUsage","getPlatformOperation","getPlatformOverview","getPlayer","getPlayerContact","getPlayerHistory","getPlayerStats","getPublicPlayer","getRegistration","getSchedule","getTournament","getTournamentSummary","getUpload","getUser","getVolunteerAccess","healthCheck","importRegistrations","issueVolunteerSession","listActivities","listAlerts","listAnnouncements","listAuditLogs","listBugReports","listCategories","listCategoryMatches","listCourtBlocks","listCourtMatches","listCourts","listExternalRefs","listLevelAssignments","listLevels","listMatchCorrections","listMatches","listMatchEvents","listMergeRequests","listMyMatches","listMyNotifications","listMyRegistrations","listOrganizations","listOrgEvents","listOrgMembers","listOrgPlayers","listOrgTournaments","listPartnerCredentials","listPublicReviews","listRegistrations","listReviews","listTbdSchedule","listTournamentMembers","listTournamentPlayers","listTournaments","listUsers","markAllNotificationsRead","markMatchReady","markNoShow","markNotificationRead","moderateReview","overrideLevelAssignment","previewPoolCut","publishPublicSnapshot","publishSchedule","putMyDevice","recordWalkover","redeemPlayerCode","refreshVolunteerSession","regeneratePools","reinstateRegistration","rejectMergeRequest","rejectRegistration","releaseCourt","removeOrgMember","removeOrgSponsor","removeTournamentMember","removeTournamentSponsor","reorderAnnouncements","reorderOrgSponsors","reorderQueue","reorderTournamentSponsors","replaceMatchScores","reportClientErrors","resetMatch","resetQueue","resolveAppLink","resolveExternalRef","revokePartnerCredential","revokeVolunteerSessions","rotatePartnerCredential","scorePoint","searchPlayers","searchPublicPlayers","searchSelfCheckInCandidates","selfCheckIn","selfRegister","setCategoryCheckInWindow","setCategorySeeds","setCourtMaintenance","setUserPlatformRole","setVolunteerPin","startMatch","submitBugReport","submitPublicReview","submitReview","submitScoreEvents","submitSelfCheckIn","suspendOrganization","transitionTournamentState","unassignMatchCourt","undoCheckIn","undoNoShow","unscheduleMatch","unsuspendOrganization","updateAlert","updateAnnouncement","updateCategory","updateCourt","updateMatchSchedule","updateMyNotificationPreferences","updateMyProfile","updateOrganization","updateOrgBranding","updateOrgMember","updateOrgSponsor","updatePlayer","updateRegistration","updateTbdScheduleEntry","updateTournament","updateTournamentBranding","updateTournamentMember","updateTournamentPlayer","updateTournamentSettings","updateTournamentSponsor","updateUser","upsertOrgPlayers","withdrawRegistration"] as const;
+export const IMPLEMENTED_OPERATIONS = ["addOrgMember","addOrgSponsor","addTournamentMember","addTournamentSponsor","announceMatch","approveMergeRequest","approveRegistration","assignMatchCourt","callCourtMatch","changeOrgSlug","changePlayerBib","checkInRegistration","checkMatchConsistency","checkOrgSlug","claimPlayerBib","claimPlayerIdentity","clearCourtMaintenance","clearSchedule","completeGame","completeMatch","completeUpload","correctMatchScore","createAlert","createAnnouncement","createCategory","createCourt","createCourtScorerLink","createDisplay","createLiveTicket","createMergeRequest","createMyProfile","createOrganization","createPartnerCredential","createPlayerLinkCode","createRegistration","createTbdScheduleEntry","createTournament","createTournamentPlayer","createUpload","createVenueCheckInCode","delayMatch","deleteAnnouncement","deleteBracket","deleteCategory","deleteCourt","deleteEliminationStage","deleteLevelBracket","deleteMyDevice","deleteNotification","deleteRegistration","deleteTbdScheduleEntry","deleteTournament","deleteTournamentPlayer","endVolunteerSession","executeMerge","findOrCreatePlayer","generateBracket","generateEliminationFromPool","generateLevelBracket","generateLevels","generateSchedule","getBracket","getBugReport","getCategory","getCategoryStandings","getCourt","getCourtBoard","getCurrentVolunteerSession","getLeaderboard","getLevelBracket","getLevelConfig","getMatch","getMe","getMergeRequest","getMyCheckIn","getMyNotificationPreferences","getOperation","getOrganization","getOrgDashboard","getPartnerCredentialUsage","getPlatformOperation","getPlatformOverview","getPlayer","getPlayerContact","getPlayerHistory","getPlayerStats","getPublicPlayer","getRegistration","getSchedule","getTournament","getTournamentSummary","getUpload","getUser","getVolunteerAccess","healthCheck","importRegistrations","issueVolunteerSession","listActivities","listAlerts","listAnnouncements","listAuditLogs","listBugReports","listCategories","listCategoryMatches","listCourtBlocks","listCourtMatches","listCourts","listDisplays","listExternalRefs","listLevelAssignments","listLevels","listMatchCorrections","listMatches","listMatchEvents","listMergeRequests","listMyMatches","listMyNotifications","listMyRegistrations","listOrganizations","listOrgEvents","listOrgMembers","listOrgPlayers","listOrgTournaments","listPartnerCredentials","listPublicReviews","listRegistrations","listReviews","listTbdSchedule","listTournamentMembers","listTournamentPlayers","listTournaments","listUsers","markAllNotificationsRead","markMatchReady","markNoShow","markNotificationRead","moderateReview","overrideLevelAssignment","previewPoolCut","publishPublicSnapshot","publishSchedule","putMyDevice","recordPlayerAttendance","recordWalkover","redeemPlayerCode","refreshVolunteerSession","regeneratePools","reinstateRegistration","rejectMergeRequest","rejectRegistration","releaseCourt","releasePlayerBib","removeOrgMember","removeOrgSponsor","removeTournamentMember","removeTournamentSponsor","reorderAnnouncements","reorderOrgSponsors","reorderQueue","reorderTournamentSponsors","replaceCourtCall","replaceMatchScores","reportClientErrors","resetMatch","resetQueue","resolveAppLink","resolveExternalRef","revokeDisplay","revokePartnerCredential","revokeVolunteerSessions","rotatePartnerCredential","scorePoint","searchPlayers","searchPublicPlayers","searchSelfCheckInCandidates","selfCheckIn","selfRegister","setCategoryCheckInWindow","setCategorySeeds","setCourtMaintenance","setOrgEntitlements","setTournamentEntitlements","setUserPlatformRole","setVolunteerPin","startMatch","submitBugReport","submitPublicReview","submitReview","submitScoreEvents","submitSelfCheckIn","suspendOrganization","transitionTournamentState","unassignMatchCourt","undoCheckIn","undoCourtCall","undoNoShow","unscheduleMatch","unsuspendOrganization","updateAlert","updateAnnouncement","updateCategory","updateCourt","updateMatchSchedule","updateMyNotificationPreferences","updateMyProfile","updateOrganization","updateOrgBranding","updateOrgMember","updateOrgSponsor","updatePlayer","updateRegistration","updateTbdScheduleEntry","updateTournament","updateTournamentBranding","updateTournamentMember","updateTournamentPlayer","updateTournamentSettings","updateTournamentSponsor","updateUser","upsertOrgPlayers","withdrawRegistration"] as const;
 /** Served by CloudFront from projector-written S3 objects (no Lambda); the dev runner serves the same files. */
 export const READ_MODEL_OPERATIONS = ["getPublicBracket","getPublicChampions","getPublicCourtBoard","getPublicLiveMatches","getPublicMatch","getPublicOrganization","getPublicParticipantSchedule","getPublicSchedule","getPublicSnapshot","getPublicStandings","getPublicTournament","listPublicAnnouncements","listPublicOrgTournaments","listPublicParticipants"] as const;
-export const OPERATION_COUNT = 222;
+export const OPERATION_COUNT = 235;
 /** Operations with neither a handler nor a read model (501 after authn/authz). --require-handlers fails while > 0. */
 export const MISSING_HANDLER_COUNT = 0;

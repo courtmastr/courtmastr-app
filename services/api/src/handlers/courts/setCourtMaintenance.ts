@@ -17,10 +17,10 @@ export default defineHandler('setCourtMaintenance', async (ctx) => {
     load: () => ctx.deps.repos.courts.get(tournamentId, courtId),
     notFound: () => errors.notFound('COURT_NOT_FOUND', 'Court not found.'),
     build: (court) => {
-      if (court.currentMatch || court.status === 'in_use') throw errors.conflict('COURT_IN_USE', 'Release the match on this court before maintenance.');
+      if (court.currentMatch || court.onDeck || court.status === 'in_use') throw errors.conflict('COURT_IN_USE', 'Release the match on this court (and undo its call) before maintenance.');
       return {
         changes: { status: 'maintenance', maintenanceReason: reason || null },
-        extraCondition: 'attribute_not_exists(currentMatch)',
+        extraCondition: 'attribute_not_exists(currentMatch) AND attribute_not_exists(onDeck)',
         decorate: (tx) =>
           tx.put(tournamentAudit(ctx, tournamentId, { action: 'court_maintenance_set', entityType: 'court', entityId: courtId, description: `${court.name} in maintenance${reason ? `: ${reason}` : ''}` })),
         respond: (next) => json(200, courtToApi(next), { etag: etag(next.ver) }),

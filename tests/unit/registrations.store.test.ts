@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Player, VolunteerSession } from '@/types';
+import { mapRegistration } from '@/services/apiMappers';
 import { apiOk } from '../setup/mockApi';
 
 const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
@@ -233,15 +234,16 @@ describe('registration store', () => {
     expect(store.checkInSummary).toBeNull();
   });
 
-  it('assigns a bib number with PATCH', async () => {
-    api.PATCH.mockResolvedValueOnce(apiOk(apiRegistration({ bibNumber: 42 })));
+  it('claims the player bib on the server and shows it on the player registrations', async () => {
+    api.POST.mockResolvedValueOnce(apiOk({ playerId: 'p1', personId: 'gp1', bib: 42, created: true }));
     const store = await loadStore();
+    store.registrations.splice(0, store.registrations.length, mapRegistration(apiRegistration() as Parameters<typeof mapRegistration>[0]));
 
-    await store.assignBibNumber('t1', 'reg-1', 42);
+    expect(await store.claimPlayerBib('t1', 'p1', 40)).toBe(42);
 
-    expect(api.PATCH).toHaveBeenCalledWith('/tournaments/{tournamentId}/registrations/{registrationId}', {
-      params: { path: { tournamentId: 't1', registrationId: 'reg-1' } },
-      body: { bibNumber: 42 },
+    expect(api.POST).toHaveBeenCalledWith('/tournaments/{tournamentId}/players/{playerId}/bib', {
+      params: { path: { tournamentId: 't1', playerId: 'p1' }, header: { 'Idempotency-Key': expect.any(String) } },
+      body: { from: 40 },
       headers: undefined,
     });
     expect(store.registrations[0].bibNumber).toBe(42);

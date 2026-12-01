@@ -20,6 +20,24 @@ This draft captures the known work that exists after the latest recorded product
   - match control redesign
   - SmartBracketView redesign
   - live scoring view and release-gate hardening
+- A player in a match that is live on a court can no longer be put on a second court, by hand or by auto-assign, even when that match was placed before person claims existed (slice 2a). Match Control also waits for the floor repair before it auto-assigns.
+
+## API changes (competition core slice 2a)
+
+- `force` without a non-blank `overrideReason` on court assignment or match start is now `422 OVERRIDE_REASON_REQUIRED` (it was accepted before).
+- `POST /tournaments/{t}/matches/{m}/announce` is deprecated in favour of `POST /tournaments/{t}/courts/{c}/call`; it answers with `Deprecation` and `Sunset: Sat, 29 May 2027` headers.
+- Call, replace and undo of a court call require `If-Match` (`428` without it).
+- New tournament setting `requireCheckIn` (default off): players must be checked in today before they are called or put on a court. Tournaments that already took attendance today get it turned on.
+- Undoing a check-in is per person: the player is absent in every event that day.
+- Completing, archiving or deleting a tournament is refused (`409 MATCHES_ON_FLOOR`) while a match is called, on court or in progress.
+
+## API changes (live scores, spec 01 server)
+
+- Live push to public viewers is a paid entitlement: `POST /public/tournaments/{slug}/live-tickets` answers `404 LIVE_SCORES_NOT_ENABLED` unless the org or the tournament has `liveScores` on. Viewers without it keep polling the public read model.
+- Platform admins set entitlements with `PUT /orgs/{orgId}/entitlements` and `PUT /tournaments/{tournamentId}/entitlements` (a tournament value of `null` inherits the org's). `Organization`, `Tournament`, `PublicTournament` and `MyMatch` tournaments now carry them (`liveScores`).
+- Venue displays: `GET`/`POST /tournaments/{t}/displays` and `DELETE /tournaments/{t}/displays/{d}`. A display key (`cmdk1_…`, shown once) earns a live ticket on its own tournament even without live scores; without live scores a tournament allows 2 active displays (`409 DISPLAY_LIMIT`). Each display allows 4 WebSocket connections.
+- `WsSubscribe.since` replays match changes from the last 15 minutes (up to 200) after `subscribed`; older or larger answers `resync`. `MatchSnapshot` carries `version`.
+- Public live and court-board reads cache for 2 seconds (was 5); the live-ticket route allows 120 requests per minute per IP. Staging turns `PUBLIC_WS_ENABLED` on; production is unchanged.
 
 ## Verification
 

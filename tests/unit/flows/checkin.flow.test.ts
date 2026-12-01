@@ -44,9 +44,10 @@ describe('check-in integration workflow', () => {
       const registration = registrations.value.find((item) => item.id === registrationId);
       if (registration) registration.status = 'approved';
     });
-    const assignBibNumber = vi.fn(async (registrationId: string, bibNumber: number): Promise<void> => {
-      const registration = registrations.value.find((item) => item.id === registrationId);
-      if (registration) registration.bibNumber = bibNumber;
+    const claimBib = vi.fn(async (playerId: string, from: number): Promise<number> => {
+      const registration = registrations.value.find((item) => item.playerId === playerId);
+      if (registration) registration.bibNumber = from;
+      return from;
     });
 
     let workflow: ReturnType<typeof useFrontDeskCheckInWorkflow> | null = null;
@@ -59,7 +60,7 @@ describe('check-in integration workflow', () => {
           getCategoryName: () => 'Category 1',
           checkInRegistration,
           undoCheckInRegistration,
-          assignBibNumber,
+          claimBib,
         });
         return () => null;
       },

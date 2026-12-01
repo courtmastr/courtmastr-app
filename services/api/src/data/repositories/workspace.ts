@@ -173,6 +173,11 @@ export interface CourtCurrentMatch {
   readonly bracketMatchId: string;
 }
 
+/** The match called to the court as next up (Call to Court); it walks on when the current match completes. */
+export interface CourtOnDeck extends CourtCurrentMatch {
+  readonly calledAt: string;
+}
+
 export interface CourtRecord {
   readonly id: string;
   readonly tournamentId: string;
@@ -180,6 +185,7 @@ export interface CourtRecord {
   readonly number: number;
   readonly status: 'available' | 'in_use' | 'maintenance';
   readonly currentMatch?: CourtCurrentMatch;
+  readonly onDeck?: CourtOnDeck;
   readonly maintenanceReason?: string | null;
   /** Partner IDs (INT-03), set at create. Each has an ExternalRefClaim item. */
   readonly externalRefs?: readonly ExternalRefRecord[];

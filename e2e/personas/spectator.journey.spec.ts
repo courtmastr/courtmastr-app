@@ -27,7 +27,7 @@ test('anonymous spectator: public pages, and no PII in any network response', as
   }, {}, [200, 201, 202]);
   await t.client.send('POST', '/schedule/publish', { categoryIds: [t.categoryId], scheduleVersion: draft.scheduleVersion }, {}, [200]);
   // One match is live on Court 1 with a score.
-  await t.client.command('PUT', playable[0].id, '/court-assignment', { courtId: t.courtIds[0], force: true });
+  await t.client.command('PUT', playable[0].id, '/court-assignment', { courtId: t.courtIds[0], force: true, overrideReason: 'E2E fixture setup' });
   await t.client.command('POST', playable[0].id, '/start', {});
   await t.client.command('PUT', playable[0].id, '/scores', { scores: [{ gameNumber: 1, score1: 7, score2: 4 }], complete: false });
   // The organizer pushes the public tournament page (the dashboard's "Push Update").
