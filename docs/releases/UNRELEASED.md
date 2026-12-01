@@ -121,3 +121,9 @@ This draft captures the known work that exists after the latest recorded product
 
 - The current package version is still `1.1.0`, so the next production release must bump the version before deploy.
 - This draft mixes pushed and local-only work; trim it into a concrete release scope before the next production deployment.
+
+## Theme pass and shared patterns (spec 06 6a)
+
+- Vuetify defaults: buttons are filled without a shadow (`flat`), cards are flat with a 1px outline, chips are tonal and small, tabs use the primary colour, data tables are comfortable with a sticky header. An outlined card without a colour now draws its line in the theme's border colour instead of near-black.
+- New shared components in `src/components/common/`: `StatusBandCard` (coloured top band with a state label), `CountChipStrip` (count chips that filter; selecting the active chip clears it), `PageHeader` (title, one primary action, overflow menu). `EmptyState` now follows the theme (surface background, medium-emphasis text) instead of fixed grey and black.
+- The five screens adopt these in 6b and 6c.

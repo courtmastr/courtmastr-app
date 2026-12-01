@@ -28,7 +28,7 @@ withDefaults(defineProps<Props>(), {
   icon: 'mdi-inbox-outline',
   message: undefined,
   action: undefined,
-  color: 'grey-lighten-1'
+  color: 'surface'
 });
 </script>
 
@@ -43,7 +43,7 @@ withDefaults(defineProps<Props>(), {
       <v-icon
         :icon="icon"
         size="64"
-        class="empty-state-icon"
+        class="empty-state-icon text-medium-emphasis"
       />
 
       <!-- Title -->
@@ -54,7 +54,7 @@ withDefaults(defineProps<Props>(), {
       <!-- Message -->
       <p
         v-if="message"
-        class="empty-state-message"
+        class="empty-state-message text-medium-emphasis"
       >
         {{ message }}
       </p>
@@ -63,7 +63,6 @@ withDefaults(defineProps<Props>(), {
       <v-btn
         v-if="action"
         color="primary"
-        variant="elevated"
         class="mt-4"
         @click="action.handler"
       >
@@ -90,7 +89,6 @@ withDefaults(defineProps<Props>(), {
 }
 
 .empty-state-icon {
-  color: rgba(0, 0, 0, 0.38);
   margin-bottom: 1rem;
 }
 
@@ -98,12 +96,10 @@ withDefaults(defineProps<Props>(), {
   font-size: 1.25rem;
   font-weight: 500;
   margin: 0 0 0.5rem 0;
-  color: rgba(0, 0, 0, 0.87);
 }
 
 .empty-state-message {
   font-size: 0.875rem;
-  color: rgba(0, 0, 0, 0.6);
   margin: 0.5rem 0 0 0;
   line-height: 1.5;
 }
