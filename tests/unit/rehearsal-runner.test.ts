@@ -3,11 +3,17 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiClient, createRecorder, optionsFrom, parseArgs, race, writeResults, zonedInstant } from '../../scripts/testing/rehearsal-runner.mjs';
+import { apiClient, createRecorder, jsonDiff, optionsFrom, parseArgs, race, writeResults, zonedInstant } from '../../scripts/testing/rehearsal-runner.mjs';
 
 describe('rehearsal runner (spec 07 7b)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('jsonDiff ignores key order and names the paths that differ', () => {
+    expect(jsonDiff({ a: 1, b: { c: [1, 2], d: null } }, { b: { d: null, c: [1, 2] }, a: 1 })).toEqual([]);
+    expect(jsonDiff({ a: 1, b: { c: [1, 2] } }, { a: 2, b: { c: [1] } })).toEqual(['.a: 1 vs 2', '.b.c: length 2 vs 1']);
+    expect(jsonDiff({ at: '10:00' }, { at: '10:01', extra: true })).toEqual(['.at: "10:00" vs "10:01"', '.extra: undefined vs true']);
   });
 
   it('parses flags and never takes a token on the command line', () => {

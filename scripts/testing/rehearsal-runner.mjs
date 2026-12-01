@@ -100,6 +100,31 @@ export const loadTokens = async (options, client, roles) => {
   return out;
 };
 
+/**
+ * Paths where two JSON values differ, ignoring object key order (a body stored in DynamoDB comes back with its map
+ * keys in another order). Empty when they are equal. At most `limit` paths.
+ */
+export const jsonDiff = (a, b, limit = 10) => {
+  const out = [];
+  const walk = (x, y, path) => {
+    if (out.length >= limit) return;
+    if (x === y) return;
+    const kind = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+    if (kind(x) !== kind(y) || (kind(x) !== 'object' && kind(x) !== 'array')) {
+      out.push(`${path || '$'}: ${JSON.stringify(x)} vs ${JSON.stringify(y)}`);
+      return;
+    }
+    if (kind(x) === 'array') {
+      if (x.length !== y.length) out.push(`${path}: length ${x.length} vs ${y.length}`);
+      for (let i = 0; i < Math.min(x.length, y.length); i++) walk(x[i], y[i], `${path}[${i}]`);
+      return;
+    }
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk(x[k], y[k], `${path}.${k}`);
+  };
+  walk(a, b, '');
+  return out;
+};
+
 /** The step log. `check` records pass or fail; `gap` records what cannot be exercised yet. */
 export const createRecorder = () => {
   const rows = [];

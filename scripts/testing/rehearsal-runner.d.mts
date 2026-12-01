@@ -93,4 +93,5 @@ export function loadTokens(options: RehearsalOptions, client: ApiClient, roles: 
 export function createRecorder(): Recorder;
 export function race<C, R extends RaceResponse>(input: RaceInput<C, R>): Promise<RaceResult>;
 export function writeResults(out: string, meta: ResultMeta, rows: StepRow[]): Promise<RehearsalResult>;
+export function jsonDiff(a: unknown, b: unknown, limit?: number): string[];
 export function zonedInstant(day: string, hhmm: string, timeZone: string): string;
