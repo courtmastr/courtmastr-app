@@ -18,9 +18,11 @@ import { resolveSecret } from './secrets';
 import { emulatorToken, FirestoreRest } from '../src/firestore/rest';
 import { encodeFields } from '../src/firestore/values';
 
-const T = 'legacyShapesT01';
+export const LEGACY_TOURNAMENT = 'legacyShapesT01';
+const T = LEGACY_TOURNAMENT;
 const C = 'legacyCatSingles';
-const ORGANIZER = 'legacyOrganizer01';
+export const LEGACY_ORGANIZER = 'legacyOrganizer01';
+const ORGANIZER = LEGACY_ORGANIZER;
 const GOOGLE_USER = 'legacyGoogleUser01';
 
 export const encryptLegacyPin = (pin: string, secret: string): string => {

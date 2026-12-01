@@ -49,6 +49,54 @@ Then spot check through the API:
 - `POST /v1/public/volunteer-sessions` with the migrated 6-digit PIN, which opens a session;
 - the same call for the 4-digit role, which stays disabled.
 
+## 7d dry run (spec 07 section 4)
+
+One command chains every stage: preflight, extract, transform (the validators run inside it), load, parity, Rehearsal A
+and B on fresh data, Rehearsal A and B on the migrated data, and the acceptance report. All four rehearsals run at the
+same commit, so the report never mixes commits.
+
+```bash
+# No credentials: the legacy seed (seed-legacy shapes plus the Rehearsal A setup), built in memory, into an
+# in-process API over the in-memory DynamoDB fake. Nothing leaves the machine.
+npm run migrate:dry-run -- --out ~/cm-dry-run/seed --races 1
+
+# The real run (7d steps 1, 2 and 4), where the owner inputs live:
+npm run migrate:dry-run -- --source firebase --target staging --out ~/cm-dry-run/$(date +%F) \
+  --project <prod> --bucket courtmaster-v2.firebasestorage.app --auth-export users.json \
+  --approved-admins approved-admins.txt --org <org id> --tournament-slug <slug> \
+  --api https://api.staging… --asset-base-url https://assets… --races 50 [--manual manual.json]
+```
+
+**Inputs.** Preflight checks all of them first and lists each missing one by flag, environment variable or file path.
+It never prints a value, and nothing runs until the list is empty.
+
+| Source or target | Input | Default reference |
+| --- | --- | --- |
+| `--source firebase` | read-only Firebase token | `--token env:FIREBASE_RO_TOKEN` |
+| | legacy PIN secret | `--pin-secret env:VOLUNTEER_PIN_SECRET` |
+| | `--project`, `--bucket`, `--auth-export FILE`, `--approved-admins FILE` | none |
+| | the migrated tournament the rehearsals use | `--org ID --tournament-slug SLUG` (`--organizer-uid` too on `--target local`) |
+| `--target staging` | `--api` (https origin, without `/v1`), `--asset-base-url` | none |
+| | the known staging API origin; `--api` must have the same host, and a production host is always refused | `STAGING_API_ORIGIN` |
+| | new PIN pepper | `--pin-pepper env:VOLUNTEER_PIN_PEPPER` |
+| | parity service user token | `--parity-token env:PARITY_TOKEN` |
+| | rehearsal tokens, role to token JSON | `--tokens-env REHEARSAL_TOKENS_JSON` |
+| | staging AWS credentials | the AWS profile in the environment |
+
+`--target` accepts `local` or `staging` only. The staging load writes only `courtmastr-staging` (or `--table
+courtmastr-staging-<suffix>`) and never overwrites: a changed item is a conflict.
+
+**Reports.** Each stage writes under `--out`: `extract/`, `transform/` (report.md, report.json), `load/load.json`,
+`parity/parity.json`, `rehearsal-<a|b>-<fresh|migrated>/` (result.json, result.md) and `acceptance/acceptance-<commit>.md`.
+`summary.json` lists every stage with pass or blocked. `--out` must be outside the repository; real-snapshot reports go
+to the project files, never into git.
+
+**What blocks.** The run stops at the first blocking stage and names it: a transform with blocking findings (no
+items file is written), any load conflict or failure, any parity mismatch, any failed rehearsal step. Warnings and gaps
+do not block. The acceptance report reads "incomplete" until the manual values (`--manual`: reconciliations, idle cost,
+staff delay) and the latency files are added; rerun `scripts/testing/acceptance-report.mjs` with them.
+Exit codes: 0 pass, 1 preflight, 2 blocked.
+
 ## Rehearsal 1 (staging, data shape)
 
 Goal: a full run against a production snapshot, with no cutover pressure. It finds every reject and warning while
