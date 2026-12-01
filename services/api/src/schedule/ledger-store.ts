@@ -61,6 +61,22 @@ const MAX_LEDGER_BYTES = 350_000;
  */
 export const PLAN_CLAIM_ATTRIBUTE = 'planClaim';
 
+const ledgerItem = (ledger: VenueDayLedger, holders: Readonly<Record<string, WindowHolder>>, now: string): Item => ({
+  ...keys.ledger(ledger.venueId, ledger.day),
+  type: 'Ledger',
+  venueId: ledger.venueId,
+  day: ledger.day,
+  ver: ledger.version,
+  windowsVer: ledger.windowsVersion,
+  slots: Object.fromEntries(Object.entries(ledger.slots).map(([id, s]) => [id, encodeLedgerSlot(s)])),
+  windows: ledger.windows.map((w) => {
+    const holder = w.id ? holders[w.id] : undefined;
+    if (!w.id || !holder) throw new Error(`ledger window without a stored holder: ${w.id ?? '(no id)'}`);
+    return { id: w.id, courtId: w.courtId, holder, start: w.start, end: w.end };
+  }),
+  updatedAt: now,
+});
+
 /**
  * Adds the conditional save of `next` to a command transaction: conditioned on the version read (or on the item not
  * existing yet), so a racing command fails with 409 STALE_WRITE. `holders` must name every window of `next`.
@@ -69,25 +85,14 @@ export const saveLedger = (tx: Transaction, read: StoredLedger, next: VenueDayLe
   if (next.version !== read.ledger.version + 1 || next.venueId !== read.ledger.venueId || next.day !== read.ledger.day) {
     throw new Error(`ledger save out of step: read ${read.ledger.venueId}/${read.ledger.day} v${read.ledger.version}, next ${next.venueId}/${next.day} v${next.version}`);
   }
-  const windows = next.windows.map((w) => {
-    const holder = w.id ? holders[w.id] : undefined;
-    if (!w.id || !holder) throw new Error(`ledger window without a stored holder: ${w.id ?? '(no id)'}`);
-    return { id: w.id, courtId: w.courtId, holder, start: w.start, end: w.end };
-  });
-  const item: Item = {
-    ...keys.ledger(next.venueId, next.day),
-    type: 'Ledger',
-    venueId: next.venueId,
-    day: next.day,
-    ver: next.version,
-    windowsVer: next.windowsVersion,
-    slots: Object.fromEntries(Object.entries(next.slots).map(([id, s]) => [id, encodeLedgerSlot(s)])),
-    windows,
-    updatedAt: now,
-  };
-  // Shrinking is always allowed, so a day already over a cap can still be cleaned up.
+  const item = ledgerItem(next, holders, now);
+  // Shrinking is always allowed, so a day already over a cap can still be cleaned up; bytes are checked whenever the
+  // stored item grows (a moved slot or a long name can grow it without adding anything).
+  const bytes = (i: Item): number => Buffer.byteLength(JSON.stringify(i), 'utf8');
   const grows = next.windows.length > read.ledger.windows.length || Object.keys(next.slots).length > Object.keys(read.ledger.slots).length;
-  if (grows && (next.windows.length > MAX_LEDGER_WINDOWS || Object.keys(next.slots).length > MAX_LEDGER_SLOTS || JSON.stringify(item).length > MAX_LEDGER_BYTES)) {
+  const tooMany = grows && (next.windows.length > MAX_LEDGER_WINDOWS || Object.keys(next.slots).length > MAX_LEDGER_SLOTS);
+  const tooBig = bytes(item) > MAX_LEDGER_BYTES && bytes(item) > bytes(ledgerItem(read.ledger, read.holders, now));
+  if (tooMany || tooBig) {
     throw errors.conflict('VENUE_DAY_FULL', `This venue day holds the most windows (${MAX_LEDGER_WINDOWS}) or matches (${MAX_LEDGER_SLOTS}) it can.`);
   }
   const stale = (): Error => errors.conflict('STALE_WRITE', 'The schedule changed while saving. Reload and try again.');

@@ -99,21 +99,28 @@ const loadVenueCourt = async (ctx: RequestContext, venueId: string, courtId: str
 
 const otherDay = (matchId: string): Error => errors.conflict('MATCH_PLANNED_ON_OTHER_DAY', `Match ${matchId} is planned on another venue day; remove it there first.`);
 
-/** Claims the match for this venue day in the ledger's transaction: refused while another day plans it. No ver bump. */
+/**
+ * Claims the match for this venue day in the ledger's transaction: refused while another day plans it. No ver bump.
+ * A match planned before claims existed has a plan copy (`planDay` with a planned time) but no claim; that copy then
+ * stands in for the claim.
+ */
 const claimMatch = (tx: Transaction, ms: MatchStateRecord, day: string): void => {
   tx.update(bracketKeys.matchState(ms.tournamentId, ms.scope, ms.bracketMatchId), 'SET #claim = :day', {
-    condition: 'attribute_exists(PK) AND (attribute_not_exists(#claim) OR #claim = :day)',
+    condition: 'attribute_exists(PK) AND (#claim = :day OR (attribute_not_exists(#claim) AND (attribute_not_exists(planDay) OR planDay = :day OR attribute_not_exists(plannedStartAt))))',
     names: { '#claim': PLAN_CLAIM_ATTRIBUTE },
     values: { ':day': day },
   }, () => otherDay(ms.apiMatchId));
 };
 
-const releaseClaim = (tx: Transaction, ms: MatchStateRecord, day: string): void => {
-  tx.update(bracketKeys.matchState(ms.tournamentId, ms.scope, ms.bracketMatchId), 'REMOVE #claim', {
-    condition: 'attribute_exists(PK) AND (attribute_not_exists(#claim) OR #claim = :day)',
-    names: { '#claim': PLAN_CLAIM_ATTRIBUTE },
-    values: { ':day': day },
-  }, () => otherDay(ms.apiMatchId));
+/**
+ * Releases this day's claim when the slot goes. A claim naming another day (or none) is left alone: removing this day's
+ * slot is never refused for it. The claim cannot move to another day while this one holds it, so the read is safe.
+ */
+const releaseClaim = async (ctx: RequestContext, ms: MatchStateRecord, day: string): Promise<((tx: Transaction) => void) | undefined> => {
+  const key = bracketKeys.matchState(ms.tournamentId, ms.scope, ms.bracketMatchId);
+  const item = await ctx.deps.table.get(key, { consistent: true });
+  if (item?.[PLAN_CLAIM_ATTRIBUTE] !== day) return undefined;
+  return (tx) => tx.update(key, 'REMOVE #claim', { condition: '#claim = :day', names: { '#claim': PLAN_CLAIM_ATTRIBUTE }, values: { ':day': day } });
 };
 
 const ownSlot = (input: CommandInput, matchId: string): void => {
@@ -246,12 +253,13 @@ export const removeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
     ownSlot(input, matchId);
     const result = await applied(ctx, input, applyLedgerChanges(input.read.ledger, { [matchId]: null }, input.rules));
     const ms = input.states.find((m) => m.apiMatchId === matchId);
+    // A match deleted since it was planned has no claim to release.
+    const release = ms ? await releaseClaim(ctx, ms, input.day.day) : undefined;
     return {
       next: result.ledger,
       changed: result.changed,
       audit: { action: 'schedule.slot_removed', entityId: matchId, description: `Match ${matchId} unplanned.` },
-      // A match deleted since it was planned has no claim to release.
-      ...(ms ? { extra: (tx: Transaction) => releaseClaim(tx, ms, input.day.day) } : {}),
+      ...(release ? { extra: release } : {}),
     };
   });
 

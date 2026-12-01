@@ -233,3 +233,20 @@ describe('getTournamentVenueDay', () => {
     expectStatus(await h.call('GET', `/v1/tournaments/${t}/venue-days/2026-13-01`, { token: owner.token }), 400);
   });
 });
+
+describe('saveLedger size guard', () => {
+  it('refuses a save that grows an oversized item, even without a new slot, and lets it shrink', () => {
+    // About 360 KB of slots with long person ids: over the guard, under the item limit.
+    const person = 'p'.repeat(60);
+    const slots = Object.fromEntries(
+      Array.from({ length: 700 }, (_, i) => [`m${i}`, { courtId: 'c1', start: 1, end: 2, flags: '', categoryId: 'c', personIds: Array.from({ length: 8 }, (_, k) => `${person}${k}`), owner: 't:t1' }]),
+    );
+    const read: StoredLedger = { ledger: { ...createLedger('v-big', DAY), version: 3, slots }, holders: {}, exists: true };
+    const tx = transaction(h.runtime.deps.table);
+    // Moving one slot to a later minute adds characters, not slots.
+    const moved = { ...read.ledger, version: 4, slots: { ...slots, m0: { ...slots.m0!, start: 1000, end: 1030 } } };
+    expect(() => saveLedger(tx, read, moved, {}, now())).toThrow(expect.objectContaining({ code: 'VENUE_DAY_FULL' }));
+    const { m0: _gone, ...fewer } = slots;
+    expect(() => saveLedger(tx, read, { ...read.ledger, version: 4, slots: fewer }, {}, now())).not.toThrow();
+  });
+});

@@ -146,6 +146,30 @@ describe('placeScheduleSlot', () => {
     expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: '2026-12-06T09:00:00.000Z' });
   });
 
+  it('treats a plan copy from before claims as the claim, and never strands a slot on removal', async () => {
+    const { t, courts, matches } = await setup();
+    const [a, b] = matches;
+    const table = h.runtime.deps.table;
+    const keyOf = async (id: string) => {
+      const ms = await loadMatchState(table, t, id);
+      return bracketKeys.matchState(t, ms.scope, ms.bracketMatchId);
+    };
+    const next = `/v1/tournaments/${t}/venue-days/2026-12-06`;
+    const onB = { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' };
+    // Planned under PR 346: a copy for day A, no claim.
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    await table.update({ Key: await keyOf(a!), UpdateExpression: 'REMOVE planClaim' });
+    expect(expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, onB), 409).body.code).toBe('MATCH_PLANNED_ON_OTHER_DAY');
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 1), 200);
+    expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, onB), 200);
+
+    // A claim naming another day never blocks removing this day's slot, and is left as it is.
+    expectStatus(await place(t, b!, 2, courts[1]!, '09:00', '09:30'), 200);
+    await table.update({ Key: await keyOf(b!), UpdateExpression: 'SET planClaim = :d', ExpressionAttributeValues: { ':d': '2026-12-07' } });
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${b}`, 3), 200);
+    expect((await table.get(await keyOf(b!), { consistent: true }))?.planClaim).toBe('2026-12-07');
+  });
+
   it('refuses a new slot once the venue day holds the most it can', async () => {
     const { t, venueId, courts, matches } = await setup();
     const table = h.runtime.deps.table;
@@ -305,15 +329,22 @@ describe('org venue day', () => {
     const booked = expectStatus(await orgCall('POST', `${day}/windows`, 2, { ...club, startAt: at('12:00') }), 200);
     expect(booked.headers.get('etag')).toBe('"3"');
     const clubWindow = booked.body.windows.find((w) => w.holder.kind === 'external')!;
-    expect(clubWindow.holder).toEqual({ kind: 'external', id: 'river-club', name: 'River Club' });
+    expect(clubWindow.holder).toMatchObject({ kind: 'external', name: 'River Club' });
+    // A group with a similar name is another holder, and may not overlap the first; the first rebooks by its id.
+    const lookalike = { courtId: courts[1], startAt: at('14:00'), endAt: at('16:00'), holder: { kind: 'external', name: 'river club!' } };
+    expectStatus(await orgCall('POST', `${day}/windows`, 3, lookalike), 200);
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 4, { ...lookalike, startAt: at('15:00'), endAt: at('17:00'), holder: { kind: 'external', id: clubWindow.holder.id } }), 409).body.code).toBe('COURT_WINDOW_CONFLICT');
+    const rebooked = expectStatus(await orgCall('POST', `${day}/windows`, 4, { ...lookalike, startAt: at('16:00'), endAt: at('17:00'), holder: { kind: 'external', id: clubWindow.holder.id } }), 200);
+    expect(rebooked.body.windows.filter((w) => w.holder.id === clubWindow.holder.id)).toHaveLength(2);
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 5, { ...lookalike, startAt: at('18:00'), endAt: at('19:00'), holder: { kind: 'external', id: 'made-up' } }), 422).body.code).toBe('INVALID_HOLDER');
     // The tournament sees the outside group only as "In use".
-    expect(expectStatus(await call('POST', `${base(t)}/windows`, 3, { courtId: courts[0], startAt: at('12:30'), endAt: at('14:00') }), 409).body).toMatchObject({ holderName: 'In use' });
+    expect(expectStatus(await call('POST', `${base(t)}/windows`, 5, { courtId: courts[0], startAt: at('12:30'), endAt: at('14:00') }), 409).body).toMatchObject({ holderName: 'In use' });
 
-    expect(expectStatus(await orgCall('POST', `${day}/windows`, 3, { ...club, courtId: courts[1], holder: { kind: 'league', id: t } }), 422).body.code).toBe('INVALID_HOLDER');
-    expect(expectStatus(await orgCall('DELETE', `${day}/windows/${own}`, 3), 409).body.code).toBe('WINDOW_HELD_BY_TOURNAMENT');
-    expectStatus(await orgCall('DELETE', `${day}/windows/no-window`, 3), 404);
-    const released = expectStatus(await orgCall('DELETE', `${day}/windows/${clubWindow.id}`, 3), 200);
-    expect(released.body.windows.map((w) => w.id)).toEqual([own]);
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 5, { ...club, courtId: courts[1], holder: { kind: 'league', id: t } }), 422).body.code).toBe('INVALID_HOLDER');
+    expect(expectStatus(await orgCall('DELETE', `${day}/windows/${own}`, 5), 409).body.code).toBe('WINDOW_HELD_BY_TOURNAMENT');
+    expectStatus(await orgCall('DELETE', `${day}/windows/no-window`, 5), 404);
+    const released = expectStatus(await orgCall('DELETE', `${day}/windows/${clubWindow.id}`, 5), 200);
+    expect(released.body.windows.map((w) => w.id)).not.toContain(clubWindow.id);
   });
 
   it('books a window for a league of the org under the league name', async () => {

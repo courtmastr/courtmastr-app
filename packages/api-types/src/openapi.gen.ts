@@ -4823,7 +4823,7 @@ export interface components {
              * @description After startAt and on the same venue day.
              */
             endAt: string;
-            /** @description A league of the org (`id` is the league id; its own name is used) or an external group (`name` required; its slug comes from the name). */
+            /** @description A league of the org (`id` is the league id; its own name is used) or an external group. A new one needs `name` and gets a generated id, and `id` alone rebooks an external holder already booked that day. */
             holder: {
                 /** @enum {string} */
                 kind: "league" | "external";

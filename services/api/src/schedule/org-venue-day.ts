@@ -95,18 +95,22 @@ const runWindowCommand = async (ctx: RequestContext, decide: (day: OrgDay, read:
   return response;
 };
 
-/** An external holder's slug: the token `x:<slug>` stays inside the Id pattern and holds no ledger separator. */
-const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'external';
-
-const holderOf = async (ctx: RequestContext, orgId: string, input: Schema<'VenueWindowRequest'>['holder']): Promise<WindowHolder> => {
+const holderOf = async (ctx: RequestContext, orgId: string, stored: StoredLedger, input: Schema<'VenueWindowRequest'>['holder']): Promise<WindowHolder> => {
   if (input.kind === 'league') {
     const league = input.id ? await ctx.deps.repos.tournaments.get(input.id) : null;
     if (!league || league.kind !== 'league' || league.orgId !== orgId) throw errors.unprocessable('INVALID_HOLDER', 'holder.id must name a league of this org.');
     return { kind: 'league', id: league.id, name: league.name };
   }
+  // A new external holder gets its own id, so two groups with similar names never share a token (and so never pass as
+  // one holder that may overlap itself). Rebooking the same group that day sends back the id it was given.
+  if (input.id) {
+    const known = Object.values(stored.holders).find((h) => h.kind === 'external' && h.id === input.id);
+    if (!known) throw errors.unprocessable('INVALID_HOLDER', 'holder.id must name an external holder already booked on this venue day.');
+    return known;
+  }
   const name = input.name?.trim();
   if (!name) throw errors.unprocessable('INVALID_HOLDER', 'An external holder needs a name.');
-  return { kind: 'external', id: input.id ?? slugOf(name), name };
+  return { kind: 'external', id: ctx.deps.ids.next(), name };
 };
 
 export const bookVenueWindow = (ctx: RequestContext): Promise<ApiResponse> =>
@@ -114,7 +118,7 @@ export const bookVenueWindow = (ctx: RequestContext): Promise<ApiResponse> =>
     const request = body<Schema<'VenueWindowRequest'>>(ctx);
     if (!(await ctx.deps.repos.courts.get(day.venue.id, request.courtId))) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
     const { start, end } = timeRange(day, request.startAt, request.endAt);
-    const holder = await holderOf(ctx, day.orgId, request.holder);
+    const holder = await holderOf(ctx, day.orgId, read, request.holder);
     const id = ctx.deps.ids.next();
     const result = bookCourtWindow(read.ledger, { id, courtId: request.courtId, holder: holderToken(holder), start, end });
     if (!result.ok) {
