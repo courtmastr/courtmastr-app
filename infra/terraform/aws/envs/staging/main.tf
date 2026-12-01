@@ -54,6 +54,9 @@ module "courtmastr" {
 
   api_throttling_rate_limit  = 50
   api_throttling_burst_limit = 100
-  ws_throttling_rate_limit   = 50
-  ws_throttling_burst_limit  = 100
+  # The stage throttle also counts the broadcaster's PostToConnection calls: one score fans out to every live
+  # subscriber at once (up to the 1,500 viewer cap plus displays), so the burst must cover a whole fan-out.
+  # Pay-per-message, no idle cost; stays under the account's 10,000 rps / 5,000 burst.
+  ws_throttling_rate_limit  = 1000
+  ws_throttling_burst_limit = 2000
 }

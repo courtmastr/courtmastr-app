@@ -187,6 +187,10 @@ export class Broadcaster {
     const result = await this.deliver(outgoing, now, nowSeconds);
     const created = changes.map((c) => (c.createdAt ? Date.parse(c.createdAt) : NaN)).filter((t) => !Number.isNaN(t));
     this.options.logger?.info('broadcast batch', {
+      // Which stream records fed this batch (item type and version only, no keys): tells a doubled broadcast per
+      // score apart (two versions of one match) from a redelivered record (the same version twice).
+      records: changes.length,
+      items: changes.slice(0, 10).map((c) => `${String((c.newImage ?? c.oldImage)?.type ?? '')}@${String((c.newImage ?? c.oldImage)?.ver ?? '')}`),
       events: result.events,
       sent: result.sent,
       // Every planned post is sent, gone, expired or failed: a gap in `sent` is accounted for here.
