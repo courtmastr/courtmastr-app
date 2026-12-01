@@ -105,7 +105,7 @@ Run Rehearsal B on staging as written, with the tournament of Rehearsal A holdin
 
 ## 7. Risks
 
-- **One-match stages.** Decision 5 leans on brackets-manager accepting a two-entry single elimination stage many times in one scope. The first task of 5a-1 proves it. The scope limit is 200 matches, which is 66 groups.
+- **One-match stages: proven on the fake (builder, 2026-12-01).** `addFixtureStage` in `bracket-service.ts` is idempotent by stage name; complete, correct and reset work with no downstream effect. A fresh fixture match reads `scheduled` (the server's `ready` means on a court); nothing in this spec depends on `ready`. Original note: decision 5 leans on brackets-manager accepting a two-entry single elimination stage many times in one scope. The first task of 5a-1 proves it. The scope limit is 200 matches, which is 66 groups.
 - **Hidden registrations leak** into a count or a report. One predicate, one test per list site.
 - **Three registrations per person per session** feed person-keyed code only. Anything still keyed on registrations (legacy stats) will count a person three times. Exclude `league_fixture` registrations from player stats until slice 6.
 - **League as a tournament** will not fit seasons with divisions or team leagues. That is accepted for the pilot; the session and fixture items do not depend on it.
