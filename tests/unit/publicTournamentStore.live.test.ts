@@ -113,6 +113,38 @@ expect(store.scheduledMatches[0]).toMatchObject({ version: 5, score: '11-3' });
     store.close();
   });
 
+  it('keeps a pushed score on a snapshot-only page until a snapshot poll catches up (dropped live updates)', async () => {
+    // /t/:slug tracks only the snapshot. A push also lands in the untracked live list; that copy must not count as
+    // "the polls caught up", or a stale CDN snapshot fetched later rolls the score back with nothing to re-apply.
+    const snap = (version: number, score: string) => ({
+      meta: { tournamentId: 't1', slug: 'spring-open', name: 'Spring Open', startDate: '2026-11-30', endDate: '2026-11-30', pushedAt: '2026-11-30T09:00:00.000Z' },
+      categories: [{ id: 'cat-1', name: "Men's Singles", format: 'single_elimination', schedule: [{ id: 'm1', player1: 'Alex Kim', player2: 'Blake Lee', status: 'in_progress', score, version }], pools: [], standings: [] }],
+    }) as never;
+    const scoreOf = (store: Store): string | undefined => store.snapshot?.categories[0].schedule[0].score;
+    publicFixtures.tournament = makePublicTournament({ liveScores: true });
+    publicFixtures.snapshot = snap(1, '1-0');
+    const store = useStore();
+    await store.open('spring-open');
+    await store.track(['snapshot', 'participants']);
+    await flush();
+
+    realtime.sub?.onEvents([pushed(2, { status: 'in_progress', courtId: 'c1', score: '2-0' } as never)]);
+    expect(scoreOf(store)).toBe('2-0');
+    // Another model's poll lands (it carries no matches): the held score stays.
+    await store.refresh(['participants']);
+    // The snapshot poll still returns the stale CDN copy: the pushed score is re-applied.
+    await store.refresh(['snapshot']);
+    expect(scoreOf(store)).toBe('2-0');
+    // The snapshot catches up, and a later stale copy may win again only after that.
+    publicFixtures.snapshot = snap(2, '2-0');
+    await store.refresh(['snapshot']);
+    expect(scoreOf(store)).toBe('2-0');
+    publicFixtures.snapshot = snap(3, '3-0');
+    await store.refresh(['snapshot']);
+    expect(scoreOf(store)).toBe('3-0');
+    store.close();
+  });
+
   it('stops asking for a ticket when live scores are off, and retries other failures with backoff', async () => {
     vi.useFakeTimers();
     publicFixtures.tournament = makePublicTournament({ liveScores: true });
