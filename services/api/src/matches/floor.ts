@@ -596,7 +596,7 @@ export class Floor {
       WRONG_STATE: 'The match cannot do that from its current state.',
       PERSON_ON_COURT: `${who} is called or on court; undo the call first.`,
       OUTSIDE_WINDOW: c.holder
-        ? `${where} is held by ${this.windows?.names.get(c.holder) ?? 'another event'} until ${iso(c.nextFreeAt) ?? 'later'}.`
+        ? `${where} is held by ${(isOrganizerLevel(this.ctx) && this.windows?.names.get(c.holder)) || 'another event'} until ${iso(c.nextFreeAt) ?? 'later'}.`
         : `${where} is outside this tournament's court time now.`,
     };
     return {
