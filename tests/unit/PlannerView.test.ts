@@ -8,10 +8,21 @@ const deps = vi.hoisted(() => ({
   store: null as null | Record<string, unknown>,
   showToast: vi.fn(),
   unwatch: vi.fn(),
+  matchStore: {
+    matches: [] as Array<Record<string, unknown>>,
+    fetchMatches: vi.fn().mockResolvedValue(undefined),
+    subscribeAllMatches: vi.fn(),
+    unsubscribeAll: vi.fn(),
+  },
 }));
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { tournamentId: 't1' } }) }));
 vi.mock('@/stores/schedule', () => ({ useMatchScheduleStore: () => deps.store }));
+vi.mock('@/stores/matches', () => ({ useMatchStore: () => deps.matchStore }));
+vi.mock('@/stores/registrations', () => ({
+  useRegistrationStore: () => ({ subscribeRegistrations: vi.fn(), subscribePlayers: vi.fn(), unsubscribeAll: vi.fn() }),
+}));
+vi.mock('@/composables/useParticipantResolver', () => ({ useParticipantResolver: () => ({ getParticipantName: (id?: string) => id ?? 'TBD' }) }));
 vi.mock('@/stores/notifications', () => ({ useNotificationStore: () => ({ showToast: deps.showToast }) }));
 vi.mock('@/stores/tournaments', () => ({
   useTournamentStore: () => ({
@@ -28,6 +39,12 @@ const venueDay = (version: number) => ({ venueId: 'v1', day: '2026-12-05', versi
 
 const Pass = defineComponent({ inheritAttrs: false, template: '<div v-bind="$attrs"><slot name="prepend" /><slot /><slot name="append" /></div>' });
 const Btn = defineComponent({ inheritAttrs: false, emits: ['click'], template: '<button v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>' });
+const Grid = defineComponent({
+  name: 'ScheduleGridView',
+  props: { matches: { type: Array, default: () => [] }, ghostIds: { type: Set, default: () => new Set() } },
+  emits: ['toggle-lock'],
+  template: '<div data-testid="grid-stub" />',
+});
 const Item = defineComponent({ props: { title: { type: String, default: '' }, subtitle: { type: String, default: '' } }, template: '<div class="item">{{ title }}|{{ subtitle }}<slot name="append" /></div>' });
 
 const mountView = () =>
@@ -36,7 +53,7 @@ const mountView = () =>
       stubs: {
         'v-container': Pass, 'v-row': Pass, 'v-col': Pass, 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-card-actions': Pass,
         'v-list': Pass, 'v-list-item': Item, 'v-alert': Pass, 'v-chip': Pass, 'v-btn': Btn, 'v-btn-toggle': Pass,
-        'v-text-field': true, 'v-select': true, 'v-spacer': true,
+        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid,
       },
     },
   });
@@ -58,7 +75,12 @@ describe('PlannerView', () => {
         recommendations: [{ type: 'borrow_idle_courts', message: 'Let the singles borrow idle courts', affectedCategoryIds: ['ws'], affectedMatchIds: ['m9'], confidence: 'high' }],
       }),
       generateDay: vi.fn().mockResolvedValue({ venueDay: venueDay(3), unscheduled: [] }),
+      setLocks: vi.fn().mockResolvedValue(venueDay(3)),
     });
+    deps.matchStore.matches = [
+      { id: 'm1', categoryId: 'ms', courtId: 'c2', plannedStartAt: new Date('2026-12-05T14:00:00.000Z') },
+      { id: 'm2', categoryId: 'ms' },
+    ];
   });
 
   it('opens on the tournament start day, follows the channel, and stops following on leave', async () => {
@@ -67,8 +89,10 @@ describe('PlannerView', () => {
     const store = deps.store as { loadVenueDay: ReturnType<typeof vi.fn>; watchVenueDay: ReturnType<typeof vi.fn> };
     expect(store.loadVenueDay).toHaveBeenCalledWith('t1', '2026-12-05');
     expect(store.watchVenueDay).toHaveBeenCalledWith('t1');
+    expect(deps.matchStore.subscribeAllMatches).toHaveBeenCalledWith('t1');
     wrapper.unmount();
     expect(deps.unwatch).toHaveBeenCalled();
+    expect(deps.matchStore.unsubscribeAll).toHaveBeenCalled();
   });
 
   it('previews every category in order and lists what could not be planned, with the reason', async () => {
@@ -106,5 +130,23 @@ describe('PlannerView', () => {
     await flushPromises();
     expect(wrapper.get('[data-testid="planner-notice"]').text()).toContain('re-checked and refused');
     expect(deps.showToast).not.toHaveBeenCalled();
+  });
+
+  it('draws the day from the ledger, puts preview ghosts on the grid, and toggles a lock', async () => {
+    const store = deps.store as Record<string, unknown> & { setLocks: ReturnType<typeof vi.fn> };
+    store.venueDay = { ...venueDay(2), slots: [{ matchId: 'm1', categoryId: 'ms', courtId: 'c1', startAt: '2026-12-05T15:00:00.000Z', endAt: '2026-12-05T15:30:00.000Z', locked: false, published: false, people: [] }], unscheduled: ['m2'] };
+    const wrapper = mountView();
+    await flushPromises();
+    const grid = () => wrapper.getComponent(Grid);
+    expect((grid().props('matches') as Array<{ id: string; courtId?: string }>).map((m) => [m.id, m.courtId])).toEqual([['m1', 'c1'], ['m2', undefined]]);
+
+    await wrapper.get('[data-testid="planner-preview"]').trigger('click');
+    await flushPromises();
+    expect([...(grid().props('ghostIds') as Set<string>)]).toEqual(['m1']);
+    expect((grid().props('matches') as Array<{ id: string }>).map((m) => m.id)).toEqual(['m2', 'm1']);
+
+    grid().vm.$emit('toggle-lock', 'm1', true);
+    await flushPromises();
+    expect(store.setLocks).toHaveBeenCalledWith('t1', '2026-12-05', ['m1'], true);
   });
 });
