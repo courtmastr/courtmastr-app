@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TEST_SCRYPT_COST } from '@courtmastr/services-api';
 import { parseArgs } from '../cli/args';
-import { preflight, runPlan, type DryRunSummary } from '../cli/dry-run';
+import { preflight, runPlan, stagingApiProblem, type DryRunSummary } from '../cli/dry-run';
 
 const args = (...argv: string[]): ReturnType<typeof parseArgs> => parseArgs(['dry-run', ...argv]);
 const none = async (): Promise<boolean> => false;
@@ -39,6 +39,21 @@ describe('dry-run preflight (spec 07 7d)', () => {
   it('refuses a staging table that is not courtmastr-staging', async () => {
     const check = await preflight(args('--target', 'staging', '--table', 'courtmastr-prod', '--out', await mkdtemp(path.join(tmpdir(), 'dry-run-pre-'))), {}, none);
     expect(check.missing.join('\n')).toContain('not courtmastr-staging');
+  });
+
+  it('refuses a staging --api that is not https or not the STAGING_API_ORIGIN host, and any production host', async () => {
+    const env = { STAGING_API_ORIGIN: 'https://api.staging.courtmastr.app' };
+    expect(stagingApiProblem('https://api.staging.courtmastr.app/v1', env)).toBeUndefined();
+    expect(stagingApiProblem('https://api.staging.courtmastr.app', env)).toBeUndefined();
+    expect(stagingApiProblem('http://api.staging.courtmastr.app', env)).toContain('https');
+    expect(stagingApiProblem('https://api.courtmastr.app', env)).toContain('production');
+    expect(stagingApiProblem('https://api.courtmastr.app', { STAGING_API_ORIGIN: 'https://api.courtmastr.app' })).toContain('production');
+    expect(stagingApiProblem('https://d111.cloudfront.net', env)).toContain('not the staging origin');
+    expect(stagingApiProblem('https://api.staging.courtmastr.app', {})).toContain('STAGING_API_ORIGIN');
+    // Preflight lists it with the other missing inputs, so nothing runs.
+    const check = await preflight(args('--target', 'staging', '--api', 'https://api.courtmastr.app', '--out', await mkdtemp(path.join(tmpdir(), 'dry-run-pre-'))), env, none);
+    expect(check.plan).toBeUndefined();
+    expect(check.missing.join('\n')).toContain('production');
   });
 
   it('needs nothing for the seed on the local target', async () => {

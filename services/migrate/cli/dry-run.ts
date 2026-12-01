@@ -109,6 +109,38 @@ export const fileExists = async (file: string): Promise<boolean> => {
   }
 };
 
+/** Production hosts the dry run never talks to, whatever STAGING_API_ORIGIN says. */
+const PROD_HOSTS = new Set(['courtmastr.app', 'www.courtmastr.app', 'api.courtmastr.app', 'app.courtmastr.app']);
+
+/**
+ * The staging --api guard: the rehearsals write through it and the tokens go to it, so it must be https and its host
+ * must equal the host of STAGING_API_ORIGIN (set where the staging credentials live). A production host is refused
+ * outright. Returns the problem, or undefined when the origin is the known staging one.
+ */
+export const stagingApiProblem = (api: string | undefined, env: NodeJS.ProcessEnv): string | undefined => {
+  if (!api) return '--api URL (the staging API origin, without /v1)';
+  let url: URL;
+  try {
+    url = new URL(api);
+  } catch {
+    return `--api is not a URL`;
+  }
+  if (url.protocol !== 'https:') return '--api must be an https origin';
+  const host = url.hostname.toLowerCase();
+  if (PROD_HOSTS.has(host)) return `--api ${host} is production: the dry run is refused there`;
+  const known = env.STAGING_API_ORIGIN;
+  if (!known) return 'environment variable STAGING_API_ORIGIN (the staging API origin that --api must match)';
+  let knownHost: string;
+  try {
+    knownHost = new URL(known).hostname.toLowerCase();
+  } catch {
+    return 'environment variable STAGING_API_ORIGIN is not a URL';
+  }
+  if (PROD_HOSTS.has(knownHost)) return 'environment variable STAGING_API_ORIGIN names a production host: refused';
+  if (host !== knownHost) return `--api ${host} is not the staging origin in STAGING_API_ORIGIN`;
+  return undefined;
+};
+
 /** Checks every input the chosen source and target need, before anything runs. */
 export const preflight = async (args: ParsedArgs, env: NodeJS.ProcessEnv = process.env, exists = fileExists, now = new Date()): Promise<Preflight> => {
   const missing: string[] = [];
@@ -154,7 +186,8 @@ export const preflight = async (args: ParsedArgs, env: NodeJS.ProcessEnv = proce
     if (target === 'local' && !flag(flags, 'organizer-uid')) missing.push('--organizer-uid (the migrated organizer the local dev token signs in as)');
   }
   if (target === 'staging') {
-    if (!flag(flags, 'api')) missing.push('--api URL (the staging API origin, without /v1)');
+    const apiProblem = stagingApiProblem(flag(flags, 'api'), env);
+    if (apiProblem) missing.push(apiProblem);
     if (!flag(flags, 'asset-base-url')) missing.push('--asset-base-url URL (the staging assets origin)');
     const table = flag(flags, 'table') ?? STAGING_TABLE;
     try {
@@ -327,7 +360,11 @@ export const runPlan = async (plan: DryRunPlan, options: RunOptions = {}): Promi
     // load (never overwrites: a changed item is a conflict and blocks)
     current = 'load';
     target = plan.target === 'local' ? await localTarget(options.scryptCost) : stagingTarget(plan);
-    if (!target.local) assertLoadTarget(target.tableName, { env: 'staging' });
+    if (!target.local) {
+      assertLoadTarget(target.tableName, { env: 'staging' });
+      const apiProblem = stagingApiProblem(flag(plan.flags, 'api'), env);
+      if (apiProblem) throw new Error(apiProblem);
+    }
     const items = await readAll<Item>(path.join(transformDir, 'items.jsonl'));
     const summary: LoadSummary = await loadItems(new Table(target.client, target.tableName), items, { execute: true });
     await mkdir(dir('load'), { recursive: true });

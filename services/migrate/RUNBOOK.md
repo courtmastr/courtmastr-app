@@ -76,7 +76,8 @@ It never prints a value, and nothing runs until the list is empty.
 | | legacy PIN secret | `--pin-secret env:VOLUNTEER_PIN_SECRET` |
 | | `--project`, `--bucket`, `--auth-export FILE`, `--approved-admins FILE` | none |
 | | the migrated tournament the rehearsals use | `--org ID --tournament-slug SLUG` (`--organizer-uid` too on `--target local`) |
-| `--target staging` | `--api` (origin, without `/v1`), `--asset-base-url` | none |
+| `--target staging` | `--api` (https origin, without `/v1`), `--asset-base-url` | none |
+| | the known staging API origin; `--api` must have the same host, and a production host is always refused | `STAGING_API_ORIGIN` |
 | | new PIN pepper | `--pin-pepper env:VOLUNTEER_PIN_PEPPER` |
 | | parity service user token | `--parity-token env:PARITY_TOKEN` |
 | | rehearsal tokens, role to token JSON | `--tokens-env REHEARSAL_TOKENS_JSON` |
