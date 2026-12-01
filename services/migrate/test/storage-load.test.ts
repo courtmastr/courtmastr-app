@@ -10,7 +10,7 @@ import { createFakeDocumentClient } from '@courtmastr/ddb-local-fake';
 import { connectDynamo, ensureTable, keys, scopeOf, bracketKeys, Table, type Item } from '@courtmastr/services-api';
 import { buildStorageManifest, copyObjects, mapStoragePath, rewriteAssetUrl, storagePathOfUrl, type ManifestEntry, type UrlRewrite } from '../src/storage';
 import { directorySink, gcsSource, s3Sink } from '../src/storage-io';
-import { diffItems, loadItems, readCheckpoint, writeCheckpoint } from '../src/load';
+import { assertLoadTarget, diffItems, loadItems, readCheckpoint, writeCheckpoint } from '../src/load';
 import { importParts, marshallItem, marshallValue } from '../src/ddb-json';
 import { buildCognitoExport, COGNITO_CSV_HEADER } from '../src/cognito';
 import { buildReverseDelta, fieldSegment, toCommitBatches } from '../src/reverse-delta';
@@ -291,5 +291,21 @@ describe('reverse delta (O10)', () => {
     expect(fieldSegment('a`b\\c')).toBe('`a\\`b\\\\c`');
     expect(() => buildReverseDelta([], 'yesterday')).toThrow('invalid cutover');
     expect(buildReverseDelta([{ ...bracketKeys.matchState('t1', 'S#_#_', '1'), type: 'MatchState', tournamentId: 't1', scope: 'S#_#_', bracketMatchId: '1', updatedAt: after }], cut).writes[0].path).toBe('tournaments/t1/match_scores/1');
+  });
+});
+
+describe('load --execute target guard', () => {
+  it('allows DynamoDB Local and refuses a remote endpoint', () => {
+    expect(() => assertLoadTarget('anything', { endpoint: 'http://localhost:8000' })).not.toThrow();
+    expect(() => assertLoadTarget('anything', { endpoint: 'https://dynamodb.us-east-1.amazonaws.com' })).toThrow(/DynamoDB Local/);
+  });
+
+  it('needs the environment named for a real table, and the table must belong to it', () => {
+    expect(() => assertLoadTarget('courtmastr-staging', {})).toThrow(/--env staging/);
+    expect(() => assertLoadTarget('courtmastr-staging', { env: 'staging' })).not.toThrow();
+    expect(() => assertLoadTarget('courtmastr-prod', { env: 'staging' })).toThrow(/not courtmastr-staging/);
+    expect(() => assertLoadTarget('courtmastr-prod', { confirmEnv: 'prod' })).not.toThrow();
+    expect(() => assertLoadTarget('courtmastr-shadow-2026-12-01', { confirmEnv: 'shadow' })).not.toThrow();
+    expect(() => assertLoadTarget('courtmastr-staging', { env: 'staging', confirmEnv: 'prod' })).toThrow(/disagree/);
   });
 });

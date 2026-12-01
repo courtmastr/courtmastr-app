@@ -1,7 +1,7 @@
 // courtmastr-migrate: the E11 ETL CLI (DDB section 10). Every command that writes somewhere other than a local
 // output directory is a dry run unless --execute is passed. Secrets are env:/file: references only.
 //   npm run migrate -w @courtmastr/services-migrate -- <command> [flags]
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { flagBool, flagString, parseArgs, requireFlag, type ParsedArgs } from './args';
 import { resolveSecret } from './secrets';
@@ -26,7 +26,8 @@ const USAGE = `courtmastr-migrate <command> [flags]
   transform        --snapshot DIR --out DIR [--asset-base-url URL] [--pin-secret REF --pin-pepper REF]
                    [--approved-admins FILE] [--timezone TZ] [--run-at ISO]     (exit 2 when blocked)
                    [--stale-score-event-days N]   (failed pending score events older than N days: default 7)
-  load             --items FILE --table NAME [--endpoint URL] [--checkpoint FILE] [--execute]
+  load             --items FILE --table NAME [--endpoint URL] [--checkpoint FILE]
+                   [--execute (local --endpoint, or --env staging | --confirm-env NAME)]
   import-files     --items FILE --out DIR                (DynamoDB ImportTable gzip NDJSON parts)
   cognito-export   --snapshot DIR --out DIR [--approved-admins FILE] [--include-password-users]
   cognito split-check --user-pool-id ID --table NAME --out DIR [--region R] [--endpoint URL]
@@ -110,7 +111,9 @@ const transformCommand = async (args: ParsedArgs): Promise<number> => {
   const validation = validate(result, snapshot.docs);
   const report = buildReport(result, snapshot.docs, validation, runAt);
   await mkdir(out, { recursive: true });
-  await writeJsonl(path.join(out, 'items.jsonl'), result.items);
+  // A blocked run leaves no items file, so nothing loadable exists until the blocking findings are resolved.
+  if (report.ok) await writeJsonl(path.join(out, 'items.jsonl'), result.items);
+  else await rm(path.join(out, 'items.jsonl'), { force: true });
   await writeJsonl(path.join(out, 'storage-manifest.jsonl'), result.storageManifest);
   await writeJsonl(path.join(out, 'url-rewrites.jsonl'), result.urlRewrites);
   await writeFile(path.join(out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);

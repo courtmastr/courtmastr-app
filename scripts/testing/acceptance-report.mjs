@@ -137,7 +137,9 @@ const transformSection = (report) => {
       ['warnings', sum(report.warningsByCode)],
       ['possible_duplicate (people)', Array.isArray(people.possible_duplicate) ? people.possible_duplicate.length : 0],
       ['past calendar breaks', breaks ? sum(breaks.past) : 'not in the transform report'],
-      ['future calendar breaks', breaks ? breaks.future.length : 'not in the transform report'],
+      // Planner ruling: a future time with no court lands unplanned and is re-planned, not a blocking break.
+      ['future calendar breaks', breaks ? breaks.future.filter((b) => b.code !== 'COURT_UNSET').length : 'not in the transform report'],
+      ['matches to re-plan on the planner', breaks ? breaks.future.filter((b) => b.code === 'COURT_UNSET').length : 'not in the transform report'],
       ['blocking validation findings', (report.validation?.findings ?? []).filter((f) => f.blocking).length],
     ]),
   ];

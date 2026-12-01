@@ -133,6 +133,15 @@ describe('parity through the API', () => {
     expect([...listedPersonsFromReport({ sections: { mergedPlayers: [{ survivorId: 'gpS' }], people: { possible_duplicate: [{ personId: 'gp_a', otherPersonId: 'gp_b' }] } } })]).toEqual(['gpS', 'gp_a', 'gp_b']);
   });
 
+  it('reads each planned match back as its venue-day slot (spec 07 decision 4)', async () => {
+    const clean = await checkParity(snapshot.docs, api, { excludePaths: rejected, rosterAliases, tournaments: ['t1'] });
+    expect(clean.mismatches).toEqual([]);
+    expect(clean.checksByName).toMatchObject({ venue_day_http: 1, venue_day_slot: 1 });
+    // The legacy plan named another court: the slot read back differs.
+    const moved = snapshot.docs.map((d) => (d.path === 'tournaments/t1/categories/c1/match_scores/0' ? { ...d, data: { ...d.data, plannedCourtId: 'court2' } } : d));
+    expect((await checkParity(moved, api, { excludePaths: rejected, rosterAliases, tournaments: ['t1'] })).mismatches.map((m) => m.check)).toEqual(['venue_day_slot']);
+  });
+
   it('pages list endpoints and stops on errors', async () => {
     expect((await listAll(api, '/tournaments/t1/players')).items).toHaveLength(5);
     expect((await listAll(api, '/tournaments/nope/players')).status).toBe(404);
