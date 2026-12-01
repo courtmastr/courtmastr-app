@@ -102,6 +102,23 @@ describe('pending org invites', () => {
     expect((await inviteItems()).some((i) => i.email === 'from.demoted@club.example.test')).toBe(false);
   });
 
+  it('grants nothing when the inviter was removed from the org', async () => {
+    const leaving = await h.user('inv-leaving-admin');
+    await h.call('POST', `/v1/orgs/${orgId}/members`, { token: orgAdmin.token, body: { userId: leaving.id, role: 'admin' } });
+    expect((await invite(leaving, 'from.removed@club.example.test', 'admin')).status).toBe(202);
+    expect((await h.call('DELETE', `/v1/orgs/${orgId}/members/${leaving.id}`, { token: orgAdmin.token })).status).toBe(204);
+    const invitee = await signUp('inv-from-removed', 'from.removed@club.example.test');
+    expect(await roleIn(invitee.id)).toBeUndefined();
+    expect((await inviteItems()).some((i) => i.email === 'from.removed@club.example.test')).toBe(false);
+  });
+
+  it('honours an invite from a platform admin who is not an org member', async () => {
+    const platform = await h.user('inv-platform', { groups: ['admin'] });
+    expect((await invite(platform, 'from.platform@club.example.test', 'admin')).status).toBe(202);
+    const invitee = await signUp('inv-from-platform', 'from.platform@club.example.test');
+    expect(await roleIn(invitee.id)).toBe('admin');
+  });
+
   it('keeps an existing member’s role and drops the invite', async () => {
     const member = await h.user('inv-member');
     await h.call('POST', `/v1/orgs/${orgId}/members`, { token: orgAdmin.token, body: { userId: member.id, role: 'organizer' } });
@@ -154,6 +171,15 @@ describe('pending org invites', () => {
     expect(await roleIn(late.id)).toBeUndefined();
   });
 
+  it('an org admin cannot remove another org’s invite', async () => {
+    const created = await invite(orgAdmin, 'cross.org@club.example.test');
+    const otherAdmin = await h.user('inv-cross-admin');
+    const otherOrg = await h.org(otherAdmin);
+    expect((await h.call('DELETE', `/v1/orgs/${otherOrg}/member-invites/${created.body.id}`, { token: otherAdmin.token })).status).toBe(404);
+    expect((await h.call('DELETE', `/v1/orgs/${orgId}/member-invites/${created.body.id}`, { token: otherAdmin.token })).status).toBe(403);
+    expect((await members(orgAdmin)).body.pendingInvites?.some((i) => i.id === created.body.id)).toBe(true);
+  });
+
   it('an invite for one org never grants another', async () => {
     const otherAdmin = await h.user('inv-other-admin');
     const otherOrg = await h.org(otherAdmin);
@@ -171,6 +197,17 @@ describe('pending org invites', () => {
     expect(over.status).toBe(409);
     expect(codeOf(over.body)).toBe('TOO_MANY_PENDING_INVITES');
     expect((await invite(capAdmin, 'cap7@club.example.test', 'admin', capOrg)).status).toBe(202);
+  });
+
+  it('the cap is soft: two concurrent invites at 49 can both land', async () => {
+    const raceAdmin = await h.user('inv-cap-race-admin');
+    const raceOrg = await h.org(raceAdmin);
+    for (let n = 0; n < 49; n += 1) await invite(raceAdmin, `race${n}@club.example.test`, 'organizer', raceOrg);
+    const both = await Promise.all([invite(raceAdmin, 'race-a@club.example.test', 'organizer', raceOrg), invite(raceAdmin, 'race-b@club.example.test', 'organizer', raceOrg)]);
+    expect(both.every((r) => r.status === 202 || codeOf(r.body) === 'TOO_MANY_PENDING_INVITES')).toBe(true);
+    const live = (await members(raceAdmin, raceOrg)).body.pendingInvites ?? [];
+    expect(live.length).toBeGreaterThanOrEqual(50);
+    expect(live.length).toBeLessThanOrEqual(51);
   });
 });
 

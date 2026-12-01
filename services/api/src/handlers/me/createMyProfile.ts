@@ -20,7 +20,6 @@ export default defineHandler('createMyProfile', async (ctx) => {
     ctx.deps.membershipCache.invalidate(cacheKeys.userIdForSub(principal.sub));
     await autoLinkQuietly(ctx, principal.userId, principal.email);
     await claimOrgInvitesQuietly(ctx, principal.userId, principal.email);
-  await claimOrgInvitesQuietly(ctx, principal.userId, principal.email);
     return json(200, await loadMe(ctx, principal, principal.userId));
   }
   if (!principal.email) throw errors.unprocessable('EMAIL_CLAIM_MISSING', 'The access token carries no verified email.');

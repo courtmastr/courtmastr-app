@@ -16,6 +16,7 @@ import { scopedAuditFor } from '../views/audit';
 import { normalizeEmailAddress } from './common';
 
 export const ORG_INVITE_TTL_SECONDS = 14 * 24 * 60 * 60;
+/** Soft cap: checked before the write, so two concurrent invites at 49 can both land (at most a few over). */
 export const ORG_INVITE_CAP = 50;
 
 export interface OrgInvite {
@@ -173,8 +174,15 @@ const claimOne = async (ctx: RequestContext, invite: OrgInvite, userId: string):
       condition: 'attribute_exists(PK) AND inviteId = :id AND expiresAt > :now',
       values: { ':id': invite.inviteId, ':now': nowSeconds(ctx) },
     })
-    .put(orgMemberItem({ orgId: invite.orgId, userId, role: invite.role, addedBy: invite.addedBy, now }), { condition: 'attribute_not_exists(PK)' });
+    .put(orgMemberItem({ orgId: invite.orgId, userId, role: invite.role, addedBy: invite.addedBy, now }), { condition: 'attribute_not_exists(PK)' })
+    // The profile must exist (getMe never writes a member row for a uid without one), like orgs.addMember.
+    .conditionCheck(keys.user(userId), { condition: 'attribute_exists(PK)' });
+  // The read above is advisory; the inviter's admin role is re-checked inside the transaction so a concurrent demotion wins.
+  if (!invite.addedByPlatformAdmin) {
+    tx.conditionCheck(keys.orgMember(invite.orgId, invite.addedBy), { condition: '#role = :admin', names: { '#role': 'role' }, values: { ':admin': 'admin' } });
+  }
   if (invite.role === 'admin') tx.update(keys.org(invite.orgId), 'ADD adminCount :one', { condition: 'attribute_exists(PK)', values: { ':one': 1 } });
+  else tx.conditionCheck(keys.org(invite.orgId), { condition: 'attribute_exists(PK)' });
   tx.put(orgAuditItem(invite.orgId, audit));
   await tx.commit();
   ctx.deps.membershipCache.invalidate(cacheKeys.orgMember(invite.orgId, userId));
