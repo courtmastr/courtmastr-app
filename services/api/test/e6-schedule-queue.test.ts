@@ -151,9 +151,22 @@ describe('schedule', () => {
     const planned = async (id: string) => (await getMatch(h, owner, t, id)).plannedStartAt as string;
     expect(await planned(semi1.id)).toBe('2026-12-05T15:45:00.000Z');
     expect(await planned(semi2.id)).toBe('2026-12-05T15:45:00.000Z');
-    // Both semis end 16:15, plus 15 minutes of rest: 16:30 at the earliest. The planner books court slots of match plus
-    // buffer (35 minutes from 15:45), so the final takes the next one at 16:55.
+    // Both semis end 16:15, plus 15 minutes of rest: 16:30 at the earliest. Since spec 03 the planner books real court
+    // slots of match plus buffer (35 minutes from 15:45), so the final takes the next free one at 16:55, not 16:30.
     expect(await planned(final.id)).toBe('2026-12-05T16:55:00.000Z');
+    // The invariants behind that time: the final starts after both semis end plus rest, no court holds two slots at
+    // once, and no participant is in two slots at once.
+    const rows = await Promise.all([semi1, semi2, final].map(async (m) => {
+      const v = await getMatch(h, owner, t, m.id);
+      return { court: v.plannedCourtId, start: Date.parse(v.plannedStartAt as string), end: Date.parse(v.plannedEndAt as string), who: [v.participant1Id, v.participant2Id].filter(Boolean) };
+    }));
+    const [s1, s2, f] = rows;
+    expect(f.start).toBeGreaterThanOrEqual(Math.max(s1.end, s2.end) + 15 * 60_000);
+    for (const [a, b] of [[s1, s2], [s1, f], [s2, f]] as const) {
+      const overlap = a.start < b.end && b.start < a.end;
+      if (overlap) expect(a.court).not.toBe(b.court);
+      if (overlap) expect(a.who.some((p) => b.who.includes(p))).toBe(false);
+    }
 
     // Semi-final 2 is finished and semi-final 1 is on court now: the final waits for semi-final 1's estimated end
     // (now + 30 min) plus the rest time, even though the run starts now and a court is free.

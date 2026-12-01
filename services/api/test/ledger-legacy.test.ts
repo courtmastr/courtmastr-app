@@ -79,6 +79,8 @@ describe('deprecated schedule routes over venue days', () => {
     expect(moved).toMatchObject({ plannedStartAt: `${D2}T10:01:00.000Z`, plannedCourtId: courts[1], lockedTime: true });
     expect(await ownSlots(venueId, D1, t)).not.toContain(matches[0]);
     expect(await ownSlots(venueId, D2, t)).toContain(matches[0]);
+    // A court alone on a planned match keeps its time and moves the court.
+    expect(expectStatus(await patch(t, matches[0]!, { plannedCourtId: courts[0] }), 200).body).toMatchObject({ plannedStartAt: `${D2}T10:01:00.000Z`, plannedCourtId: courts[0] });
   });
 
   it('clears every day, published slots only with includePublished', async () => {
