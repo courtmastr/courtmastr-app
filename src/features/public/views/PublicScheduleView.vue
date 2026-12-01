@@ -13,6 +13,8 @@ import { buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayId
 import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
 import LiveBadge from '@/components/common/LiveBadge.vue';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
+import CalledCourtsPanel from '@/features/public/components/CalledCourtsPanel.vue';
+import { wallClock } from '@/features/public/utils/calledCourts';
 import { publicScopeKey, toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { PublicMatch } from '@/services/publicReadModels';
 import type { Match } from '@/types';
@@ -619,6 +621,9 @@ const tickerLoopItems = computed<string[]>(() => {
   return [...tickerItems.value, ...tickerItems.value];
 });
 
+/** The display's wall clock (spec 02 section 4.5). */
+const wallClockLabel = computed(() => wallClock(nowTimestamp.value));
+
 const lastUpdatedLabel = computed(() => {
   if (!lastUpdatedAt.value) return 'Last updated --';
   return `Last updated ${lastUpdatedAt.value.toLocaleTimeString([], {
@@ -700,6 +705,10 @@ onUnmounted(() => {
       </div>
 
       <div class="display-mode__header-actions">
+        <time
+          class="display-mode__clock"
+          data-testid="display-clock"
+        >{{ wallClockLabel }}</time>
         <figure
           v-if="publicPageQr"
           class="display-mode__qr"
@@ -799,6 +808,10 @@ onUnmounted(() => {
       </section>
 
       <aside class="display-mode__side">
+        <CalledCourtsPanel
+          :courts="publicStore.courts"
+          class="mb-3"
+        />
         <v-card
           variant="outlined"
           class="display-side-card"
@@ -1833,6 +1846,15 @@ onUnmounted(() => {
   font-size: 0.82rem;
   font-weight: 700;
   color: #7ed957;
+}
+
+.display-mode__clock {
+  font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  margin-right: 8px;
 }
 
 .display-mode__header-actions {

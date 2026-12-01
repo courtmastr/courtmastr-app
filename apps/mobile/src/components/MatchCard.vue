@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { IonBadge } from '@ionic/vue';
 import type { MyMatch } from '../services/mobileEndpoints';
 import { matchWait } from '../logic/wait';
-import { STATUS_LABEL } from '../logic/myMatches';
+import { matchHeadline, STATUS_LABEL } from '../logic/myMatches';
 
 const props = defineProps<{ match: MyMatch; accent?: boolean }>();
 
@@ -13,13 +13,7 @@ const when = computed(() => {
   const iso = props.match.plannedStartAt;
   return iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : null;
 });
-const headline = computed(() => {
-  const m = props.match;
-  if (m.status === 'in_progress') return `Live on ${m.courtName ?? 'court'}`;
-  if (m.courtName && m.status === 'ready') return `Go to ${m.courtName}`;
-  if (m.status === 'completed' || m.status === 'walkover') return m.won === true ? 'Won' : m.won === false ? 'Lost' : 'Final';
-  return when.value ? `Planned ${when.value}` : 'Time to be set';
-});
+const headline = computed(() => matchHeadline(props.match, when.value));
 </script>
 
 <template>
