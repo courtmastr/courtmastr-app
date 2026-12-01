@@ -143,6 +143,22 @@ describe('PlannerView', () => {
     expect(wrapper.get('[data-testid="planner-result"]').text()).toContain('version 3');
   });
 
+  it('drops the run result once the day changes after it (a move, take off the plan, or court time)', async () => {
+    const store = deps.store as { venueDay: unknown; generateDay: ReturnType<typeof vi.fn> };
+    store.generateDay.mockResolvedValueOnce({ venueDay: venueDay(3), unscheduled: [{ matchId: 'm9', categoryId: 'ws', reason: 'NO_ELIGIBLE_SLOT' }] });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-testid="planner-apply"]').trigger('click');
+    store.venueDay = venueDay(3);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="planner-result"]').text()).toContain('version 3');
+    expect(wrapper.find('[data-testid="planner-unplaced"]').exists()).toBe(true);
+    store.venueDay = venueDay(4);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="planner-result"]').text()).not.toContain('version 3');
+    expect(wrapper.find('[data-testid="planner-unplaced"]').exists()).toBe(false);
+  });
+
   it('shows the re-check banner from the store and no second toast when a raced apply is refused', async () => {
     const store = deps.store as Record<string, unknown>;
     store.generateDay = vi.fn().mockImplementation(async () => {

@@ -234,6 +234,13 @@ onBeforeUnmount(() => {
   registrationStore.unsubscribeAll();
 });
 
+// A run result describes one version of the day; any later change (a move, take off the plan, court time, another
+// organizer) makes it stale.
+watch(() => scheduleStore.venueDay?.version, (version) => {
+  if (applied.value && version !== applied.value.venueDay.version) applied.value = null;
+  if (preview.value && version !== preview.value.basedOnVersion) preview.value = null;
+});
+
 watch(day, () => {
   preview.value = null;
   applied.value = null;
