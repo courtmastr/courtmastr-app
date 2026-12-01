@@ -101,13 +101,13 @@ SPA unit: lineup grouping and leftover; close with a stale counter; publish refu
 
 ## 6. Staging gate (slice exit)
 
-Run Rehearsal B on staging as written, with the tournament of Rehearsal A holding the first court. Record the commit, each step's result, the standings tables and any gap. Check on a phone: a lineup player sees court, round, partner and opponents; the late arrival sees standby. If any step fails, fix or roll back before slice 6.
+Run Rehearsal B on staging as written, with the tournament of Rehearsal A holding the first court. Record the commit, each step's result, the standings tables and any gap. Check on a phone: a lineup player sees court, round, partner and opponents; the late arrival sees standby. If any step fails, fix or roll back before slice 7.
 
 ## 7. Risks
 
 - **One-match stages: proven on the fake (builder, 2026-12-01).** `addFixtureStage` in `bracket-service.ts` is idempotent by stage name; complete, correct and reset work with no downstream effect. A fresh fixture match reads `scheduled` (the server's `ready` means on a court); nothing in this spec depends on `ready`. Original note: decision 5 leans on brackets-manager accepting a two-entry single elimination stage many times in one scope. The first task of 5a-1 proves it. The scope limit is 200 matches, which is 66 groups.
 - **Hidden registrations leak** into a count or a report. One predicate, one test per list site.
-- **Three registrations per person per session** feed person-keyed code only. Anything still keyed on registrations (legacy stats) will count a person three times. Exclude `league_fixture` registrations from player stats until slice 6.
+- **Three registrations per person per session** feed person-keyed code only. Anything still keyed on registrations (legacy stats) will count a person three times. Exclude `league_fixture` registrations from player stats until slice 7.
 - **League as a tournament** will not fit seasons with divisions or team leagues. That is accepted for the pilot; the session and fixture items do not depend on it.
 
 ## 8. Out of scope

@@ -35,7 +35,7 @@ Done when: Rehearsal A steps 4 and 5 pass on staging, and all of Rehearsal A pas
 3. **`MatchState` stays the derived copy** of the current official revision (`status`, `winnerId`, `scores`). Standings, brackets and public pages keep reading `MatchState`. They are equal by construction, because both are written in one transaction. `services/api/src/matches/consistency.ts` gains a check that proves it (section 7). This avoids one read per match on every standings request.
 4. **The bracket engine stays brackets-manager.** The domain functions decide. The existing mechanics apply the decision.
 5. **`If-Match` on correct and reset carries the result revision**, not the match `ver`. Missing header is `428`. A mismatch is `412 STALE_REVISION` with `currentRevision` in the problem body. The client gets the number from `Match.resultRevision`. Finalise keeps `If-Match` on the match `ver` as today.
-6. **Matches finalised before this slice have no revision item.** The first correction or reset of such a match writes revision 1 (from the stored state, `source: 'backfill'`) and the new revision in the same transaction. `Match.resultRevision` reads as 1 for a final, non-bye match with no stored number. Slice 6 migration writes revision 1 for every final match; do not write a backfill job here.
+6. **Matches finalised before this slice have no revision item.** The first correction or reset of such a match writes revision 1 (from the stored state, `source: 'backfill'`) and the new revision in the same transaction. `Match.resultRevision` reads as 1 for a final, non-bye match with no stored number. Slice 7 migration writes revision 1 for every final match; do not write a backfill job here.
 7. **Byes carry no revision.** An automatic bye advance (`bye: true`) is never finalised, corrected or reset.
 8. **A reason is needed only to replace an official revision or to void.** Finalising again after a void (a replay) needs none. This is a small change to `appendRevision`: today it asks for a reason whenever a revision exists. Change the domain function and its test first.
 9. **Deleting or regenerating a bracket deletes its revision items** with the match items (same bulk flush and journal). A new bracket starts clean.
@@ -202,4 +202,4 @@ If any step fails, fix or roll back before slice 5 starts.
 
 ## 10. Out of scope
 
-League fixture results and session close (slice 5, which reuses `results.ts`). Self-reported scores awaiting approval. A point event log. Correcting a walkover in place. Migration backfill of revision 1 (slice 6). Billing.
+League fixture results and session close (slice 5, which reuses `results.ts`). Self-reported scores awaiting approval. A point event log. Correcting a walkover in place. Migration backfill of revision 1 (slice 7). Billing.

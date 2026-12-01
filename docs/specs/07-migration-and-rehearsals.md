@@ -1,6 +1,6 @@
-# Spec 06: Slice 6, migration, both rehearsals, and deleting the old paths
+# Spec 07: Slice 7, migration, both rehearsals, and deleting the old paths
 
-Planner spec for the builder and the verifier. Base: `master` with slices 3, 4 and 5 merged.
+Planner spec for the builder and the verifier. Base: `master` with slices 3, 4 and 5 merged (slice 6, screen polish, is independent). This file was first saved as spec 06; the approved delivery plan numbers migration as slice 7.
 Read first: `services/migrate/README.md` and `RUNBOOK.md`, the proposal file section "Migration and reconciliation" and both rehearsals, and `docs/architecture/aws/COMPETITION_CORE.md` ("Registration-keyed code each slice deletes").
 Facts were read on `master` at ad1cb44 on 2026-12-01. Re-check section 2 when this slice starts, because slices 3b, 4b and 5 change the transform.
 
@@ -45,7 +45,7 @@ Done when the acceptance report of section 7 exists with every line green or wit
 
 ## 4. Pull requests
 
-### 6a. Transform, validators, parity
+### 7a. Transform, validators, parity
 
 - `services/migrate/src/transform/identity.ts`, `tournaments.ts`: decision 2. Report section "People": created, shared, `possible_duplicate` pairs (ids only).
 - `transform/brackets.ts`: decisions 3, 6, 7.
@@ -61,7 +61,7 @@ Done when the acceptance report of section 7 exists with every line green or wit
 - Tests: extend `test/transform.test.ts`, `parity.test.ts`, `migrated-play.test.ts`. `migrated-play` gains: correct a migrated final match (revision 2, no backfill write needed); move a migrated planned match on the calendar; check a person in and call a migrated match.
 - Docs: `README.md` ("What the transform does", "Parity"), `RUNBOOK.md` (reverse-delta limits).
 
-### 6b. Rehearsal scripts
+### 7b. Rehearsal scripts
 
 - `scripts/testing/rehearsal-a.mjs` and `rehearsal-b.mjs`. Arguments: `--api URL`, token references by env name (never a raw token on the command line), `--seed fresh|migrated`, `--races N` (default 10, 50 for acceptance), `--out DIR`.
 - Each script: seeds its setup through the API (fresh) or finds the migrated tournament by slug (migrated); runs the steps in order; asserts every "Expect" and every "Verify, API" line of the proposal; runs each **Race** case N times on freshly seeded copies with requests built first and released together; writes `result.json` and `result.md` (step, expectation, observed, pass or fail, timings).
@@ -71,7 +71,7 @@ Done when the acceptance report of section 7 exists with every line green or wit
 - Both scripts run against the local API in CI at `--races 3` as one job. They replace no existing test.
 - Reuse `scripts/testing/live-latency.mjs` and `calendar-checkpoint.mjs` helpers for sign-in and timing.
 
-### 6c. Delete what nothing uses
+### 7c. Delete what nothing uses
 
 Confirm each by grep before deleting; a file with a remaining caller stays and is listed in the PR.
 
@@ -82,7 +82,7 @@ Confirm each by grep before deleting; a file with a remaining caller stays and i
 - `announceMatch` stays until its sunset date. The lazy transitions `2a` and `3a` stay until after cutover.
 - `packages/domain/README.md`: update the table of copies. The `functions/` copies stay (decision 12).
 
-### 6d. Dry run and acceptance (verifier, with RamC's inputs)
+### 7d. Dry run and acceptance (verifier, with RamC's inputs)
 
 Needs the owner inputs listed in `RUNBOOK.md` ("Inputs the owner provides"). It runs where those credentials already live. Steps:
 
@@ -99,7 +99,7 @@ Covered inside each PR above. Add one cross-check: `npm run test:integration` ru
 
 ## 6. Staging gate (slice exit)
 
-Section 4, 6d, steps 2 to 5 are the gate. A failing rehearsal step is fixed and the whole of 6d step 4 runs again at the new commit. Results from two different commits are not combined.
+Section 4, 7d, steps 2 to 5 are the gate. A failing rehearsal step is fixed and the whole of 7d step 4 runs again at the new commit. Results from two different commits are not combined.
 
 ## 7. Acceptance report
 
@@ -120,7 +120,7 @@ Only when this report is clean does the planner propose cutover to RamC.
 
 - **Real data breaks a rule on a future day.** Decision 5 blocks. The fix is made in the legacy site before the final snapshot, or the slot is dropped with a report line; RamC chooses per case.
 - **Person merge mistakes.** Decision 2 never merges on name alone and reports every near miss. A wrong split is fixable later by the merge tool; a wrong merge is not.
-- **Staging holds real personal data after 6d step 2.** Access to staging stays as it is today. Delete the loaded tournaments from staging after acceptance if RamC asks.
+- **Staging holds real personal data after 7d step 2.** Access to staging stays as it is today. Delete the loaded tournaments from staging after acceptance if RamC asks.
 - **Rehearsal scripts drift from the proposal.** Each assertion carries the step number from the proposal, so a reviewer can tick them off.
 - **Deletion removes a route a partner uses.** No partner is live; the PR still lists every removed operation under breaking changes.
 
