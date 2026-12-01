@@ -76,6 +76,12 @@ describe('ScoringQrDialog', () => {
     );
   });
 
+  it('builds the QR code when mounted already open (CP-049, issue 158)', async () => {
+    mountDialog({ modelValue: true });
+    await nextTick();
+    expect(mockDeps.toDataURL).toHaveBeenCalledTimes(1);
+  });
+
   it('copies the volunteer scoring access link', async () => {
     const wrapper = mountDialog();
 

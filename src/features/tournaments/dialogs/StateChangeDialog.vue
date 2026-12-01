@@ -39,7 +39,7 @@ const confirmDisabled = computed(() => copy.value.requiresAcknowledgement && !ac
 
 watch(() => props.modelValue, (open) => {
   if (open) acknowledged.value = false;
-});
+}, { immediate: true });
 
 const close = (): void => {
   emit('update:modelValue', false);

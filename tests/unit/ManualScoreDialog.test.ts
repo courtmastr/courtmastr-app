@@ -109,9 +109,9 @@ const match = {
   updatedAt: new Date('2026-04-18T09:00:00.000Z'),
 } as Match;
 
-const mountDialog = (overrides: Partial<Match> = {}) => shallowMount(ManualScoreDialog, {
+const mountDialog = (overrides: Partial<Match> = {}, modelValue = false) => shallowMount(ManualScoreDialog, {
   props: {
-    modelValue: false,
+    modelValue,
     match: { ...match, ...overrides } as Match,
     tournamentId: 't1',
     tournament,
@@ -177,6 +177,11 @@ describe('ManualScoreDialog', () => {
   };
 
   const saveButton = (wrapper: Awaited<ReturnType<typeof open>>) => wrapper.findAll('button').find((b) => b.text() === 'Save Scores');
+
+  it('fills the score rows when mounted already open (CP-049, issue 158)', () => {
+    const wrapper = mountDialog({ scores: [{ score1: 21, score2: 15, isComplete: true }] } as Partial<Match>, true);
+    expect((wrapper.find('input[aria-label="Game 1, Player One"]').element as HTMLInputElement).value).toBe('21');
+  });
 
   it('opens the end-match-early dialog from the shared manual scoring actions', async () => {
     const wrapper = await open();

@@ -32,7 +32,7 @@ async function generateQr() {
 
 watch(() => props.modelValue, (open) => {
   if (open) generateQr();
-});
+}, { immediate: true });
 
 async function copyLink() {
   await navigator.clipboard.writeText(scoringUrl.value);
