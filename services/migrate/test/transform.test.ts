@@ -578,7 +578,7 @@ describe('calendar (spec 07 decisions 4 and 5)', () => {
     const base = planned();
     return { ...base, docs: base.docs.map((d) => (d.path === ms2 ? { ...d, data: { ...d.data, ...data } } : d)) };
   };
-  type Calendar = { reconcile: { plannedIn: number; slots: number; skipped: number }; breaks: { past: Record<string, number>; future: { matchId: string; code: string }[] } };
+  type Calendar = { reconcile: { plannedIn: number; slots: number; skipped: number }; pastUnslotted: number; breaks: { past: Record<string, number>; future: { matchId: string; code: string }[] } };
 
   it('reports a plan with a start but no court (time-only legacy plan) and keeps the reconcile whole', () => {
     const base = planned();
@@ -591,10 +591,22 @@ describe('calendar (spec 07 decisions 4 and 5)', () => {
     expect(calendar.reconcile).toEqual({ plannedIn: 2, slots: 1, skipped: 1 });
     expect(validate(past, snapshot.docs).findings.find((f) => f.check === 'calendar_plans_unaccounted')).toBeUndefined();
 
+    // History: a past time-only plan keeps its copy and published time, with no slot.
+    expect(calendar.pastUnslotted).toBe(1);
+    expect(matchState(past, '2')).toMatchObject({ plannedStartAt: '2026-05-02T13:20:00.000Z', publishedAt: expect.any(String) });
+    expect(matchState(past, '2')).not.toHaveProperty('planVer');
+
+    // Planner ruling: a future one is reported as a match to re-plan, lands unplanned, and does not block (exit 0).
     const future = transform(snapshot, { ...OPTIONS, runAt: '2026-05-01T00:00:00.000Z' });
     const m2 = String(matchState(future, '2')?.apiMatchId);
     expect((future.sections.calendar as Calendar).breaks.future).toEqual([{ matchId: m2, code: 'COURT_UNSET' }]);
-    expect(validate(future, snapshot.docs).findings.find((f) => f.check === 'calendar_future_break')).toMatchObject({ blocking: true, count: 1 });
+    expect((future.sections.calendar as Calendar).pastUnslotted).toBe(0);
+    for (const field of ['plannedStartAt', 'plannedEndAt', 'plannedCourtId', 'publishedAt', 'publishedStartAt', 'scheduleStatus']) expect(matchState(future, '2')).not.toHaveProperty(field);
+    const v = validate(future, snapshot.docs);
+    expect(v.findings.find((f) => f.check === 'calendar_replan')).toMatchObject({ blocking: false, count: 1 });
+    expect(v.findings.find((f) => f.check === 'calendar_future_break')).toBeUndefined();
+    // The fixture carries unrelated blocking rejects (email and slug collisions); no calendar finding blocks.
+    expect(v.findings.filter((f) => f.blocking && f.check.startsWith('calendar'))).toEqual([]);
   });
 
   it('keeps a draft time a draft when a stale publishedAt is left on it', () => {

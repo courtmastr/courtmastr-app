@@ -45,6 +45,8 @@ export interface CalendarSection {
   slotsPerVenueDay: Record<string, number>;
   /** Every planned match is either a written slot or a skip: plannedIn = slots + skipped, over all tournaments. */
   reconcile: { plannedIn: number; slots: number; skipped: number };
+  /** Skips on days before the run day: their plan copy and published time stay as migrated (history), with no slot. */
+  pastUnslotted: number;
   breaks: {
     /** Days before the run day: counted by code only. */
     past: Partial<Record<BreakCode, number>>;
@@ -54,7 +56,7 @@ export interface CalendarSection {
 }
 
 export const calendarSection = (state: TransformState): CalendarSection =>
-  state.section<CalendarSection>('calendar', () => ({ slotsPerVenueDay: {}, reconcile: { plannedIn: 0, slots: 0, skipped: 0 }, breaks: { past: {}, future: [] } }));
+  state.section<CalendarSection>('calendar', () => ({ slotsPerVenueDay: {}, reconcile: { plannedIn: 0, slots: 0, skipped: 0 }, pastUnslotted: 0, breaks: { past: {}, future: [] } }));
 
 const validTimeZone = (timeZone: string): boolean => {
   try {
@@ -98,6 +100,14 @@ export const transformLedger = (input: LedgerInput, state: TransformState): void
   const skip = (day: string, matchId: string, code: SkipCode): void => {
     record(day, { matchId, code });
     section.reconcile.skipped += 1;
+    if (day < today) section.pastUnslotted += 1;
+  };
+  /** The match lands unplanned: no plan copy and no published time, so the planner shows it as one to re-plan. */
+  const unplan = (ms: MatchStateRecord, day: string): void => {
+    const k = bracketKeys.matchState(t, ms.scope, ms.bracketMatchId);
+    const item = state.get(k.PK, k.SK);
+    if (!item) return;
+    for (const field of Object.keys(planFields(undefined, venueDayStart(day, timeZone)))) delete item[field];
   };
   const duration = durationMinutes(input.settings);
   const owner = tournamentToken(t);
@@ -109,6 +119,9 @@ export const transformLedger = (input: LedgerInput, state: TransformState): void
     const day = dayOfInstant(startAt, timeZone);
     if (!courtId) {
       skip(day, ms.apiMatchId, 'COURT_UNSET');
+      // Planner ruling (spec 07 decision 5): a future time-only plan is the normal legacy shape. It is reported, not
+      // blocking, and the match is migrated unplanned. A past one keeps its copy as history.
+      if (day >= today) unplan(ms, day);
       continue;
     }
     if (!state.has(keys.court(t, courtId).PK, keys.court(t, courtId).SK)) {

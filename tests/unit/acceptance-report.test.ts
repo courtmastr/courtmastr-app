@@ -89,7 +89,7 @@ describe('acceptance report (spec 07 section 7)', () => {
   });
 
   it('reads pass only when every check passed and every required value is recorded', () => {
-    const calendarTransform = { ...transform, sections: { ...transform.sections, calendar: { breaks: { past: { court_missing: 2 }, future: [{ matchId: 'm7', code: 'slot_conflict' }] } } } };
+    const calendarTransform = { ...transform, sections: { ...transform.sections, calendar: { breaks: { past: { court_missing: 2 }, future: [{ matchId: 'm7', code: 'slot_conflict' }, { matchId: 'm8', code: 'COURT_UNSET' }] } } } };
     const latency = [{ name: 'screens', report: { screens: { tv: { p95: 900, max: 2100 } } } }];
     const manual = { table: 'courtmastr-staging', ranBy: 'verifier', calendarStaffDelayMs: 800, publicPageMs: 1200, idleCost: { zero: true }, reconciliations: [{ name: 'standings', pass: true }] };
     const complete = { results: results(), transform: calendarTransform, parity, latency, manual };
@@ -99,6 +99,8 @@ describe('acceptance report (spec 07 section 7)', () => {
     expect(markdown).toContain('| past calendar breaks | 2 |');
     expect(markdown).toContain('| court_missing | 2 |');
     expect(markdown).toContain('| m7 | slot_conflict |');
+    expect(markdown).toContain('| future calendar breaks | 1 |');
+    expect(markdown).toContain('| matches to re-plan on the planner | 1 |');
 
     const failed = { ...results(), 'a-migrated': result({ totals: { pass: 2, fail: 1, warn: 0, gap: 0 } }) };
     expect(incompleteReasons({ ...complete, results: failed })).toEqual(['Rehearsal A migrated has 1 fail']);

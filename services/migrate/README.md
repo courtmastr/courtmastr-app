@@ -124,6 +124,12 @@ a plan with no court (`COURT_UNSET`, the legacy time-only plans), a court the to
 of that tournament as `BAD_TIME_ZONE` (blocking). `sections.calendar.slotsPerVenueDay` counts slots per day.
 `sections.calendar.reconcile` holds `plannedIn`, `slots` and `skipped`. The validator blocks
 (`calendar_plans_unaccounted`) unless plannedIn = slots + skipped. Parity compares slot times at whole minutes.
+Planner rulings (spec 07 decision 5):
+- A past-day plan with no slot keeps its plan copy and published time as history. These are counted in
+  `sections.calendar.pastUnslotted`.
+- A future `COURT_UNSET` plan is report-only (`calendar_replan`, never blocking). The match lands unplanned, with plan
+  fields and published time cleared, and the acceptance report counts it as "matches to re-plan on the planner".
+- Every other future break still blocks (exit code 2).
 
 ## Parity
 
