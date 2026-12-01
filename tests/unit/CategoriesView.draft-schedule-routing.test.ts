@@ -116,7 +116,7 @@ describe('CategoriesView draft schedule routing', () => {
     mockDeps.unsubscribeAllMatches.mockReset();
   });
 
-  it('routes to Match Control schedule draft filter when draft schedule view is requested', async () => {
+  it('routes to the planner when draft schedule view is requested', async () => {
     const wrapper = shallowMount(CategoriesView, {
       global: {
         stubs: {
@@ -141,14 +141,6 @@ describe('CategoriesView draft schedule routing', () => {
 
     await wrapper.get('[data-testid="view-draft-schedule"]').trigger('click');
 
-    expect(mockDeps.routerPush).toHaveBeenCalledWith({
-      path: '/tournaments/t-1/match-control',
-      query: {
-        view: 'schedule',
-        category: 'cat-1',
-        publicState: 'draft',
-        scheduleLayout: 'full',
-      },
-    });
+    expect(mockDeps.routerPush).toHaveBeenCalledWith('/tournaments/t-1/planner');
   });
 });

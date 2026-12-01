@@ -16,6 +16,11 @@ const deps = vi.hoisted(() => ({
   },
 }));
 
+const download = vi.hoisted(() => vi.fn());
+vi.mock('@/features/tournaments/utils/scheduleExport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/tournaments/utils/scheduleExport')>()),
+  downloadScheduleAsExcel: download,
+}));
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { tournamentId: 't1' } }) }));
 vi.mock('@/stores/schedule', () => ({ useMatchScheduleStore: () => deps.store }));
 vi.mock('@/stores/matches', () => ({ useMatchStore: () => deps.matchStore }));
@@ -156,6 +161,20 @@ describe('PlannerView', () => {
     grid().vm.$emit('toggle-lock', 'm1', true);
     await flushPromises();
     expect(store.setLocks).toHaveBeenCalledWith('t1', '2026-12-05', ['m1'], true);
+  });
+
+  it('exports the day as it stands in the ledger, not the preview', async () => {
+    (deps.store as Record<string, unknown>).venueDay = {
+      ...venueDay(2),
+      slots: [{ matchId: 'm1', categoryId: 'ms', courtId: 'c1', startAt: '2026-12-05T15:00:00.000Z', endAt: '2026-12-05T15:30:00.000Z', locked: false, published: false, people: [] }],
+    };
+    download.mockReset();
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-testid="planner-export"]').trigger('click');
+    expect(download).toHaveBeenCalledOnce();
+    const [rows] = download.mock.calls[0] as [Array<{ courtName: string }>];
+    expect(rows.map((r) => r.courtName)).toEqual(['Court 1']);
   });
 
   it('opens on today when the tournament started in the past', async () => {

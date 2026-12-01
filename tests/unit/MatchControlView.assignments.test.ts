@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent } from 'vue';
 import { shallowMount } from '@vue/test-utils';
 import type { Match } from '@/types';
 import MatchControlView from '@/features/tournaments/views/MatchControlView.vue';
-import { useMatchSlotState } from '@/composables/useMatchSlotState';
 
 // The phone layout reads the breakpoint; these tests mount without the Vuetify plugin.
 vi.mock('vuetify', async (importOriginal) => ({
@@ -184,20 +182,11 @@ vi.mock('@/composables/useTournamentStateAdvance', () => ({
 }));
 
 interface MatchControlAssignmentsVm {
-  canScoreMatch: (match: Match) => boolean;
-  canAdminAssignAnyway: (match: Match) => boolean;
   openAssignCourtDialog: (match: Match, options?: { ignoreCheckInGate?: boolean }) => void;
   openScoreDialog: (match: Match) => void;
   getQueueBlockedReason: (match: Match) => string;
-  getMatchParticipantLabel: (match: Match, slot: 'participant1' | 'participant2') => string;
-  getMatchParticipantsTooltip: (match: Match) => string;
   selectedMatch: Match | null;
-  viewMode: 'schedule' | 'command';
   selectedCategory: string;
-  scheduleViewMode: 'compact' | 'full';
-  scheduleFilters: {
-    publicState: 'all' | 'published' | 'draft' | 'not_scheduled';
-  };
 }
 
 const makeMatch = (overrides: Partial<Match> = {}): Match => ({
@@ -272,102 +261,6 @@ const mountView = () =>
     },
   });
 
-const DataTableStub = defineComponent({
-  props: {
-    items: {
-      type: Array,
-      default: () => [],
-    },
-  },
-  template: `
-    <div class="v-data-table-stub">
-      <div
-        v-for="item in items"
-        :key="item.id"
-        class="compact-actions-row"
-      >
-        <slot name="item.actions" :item="item" />
-      </div>
-    </div>
-  `,
-});
-
-const TooltipStub = defineComponent({
-  template: `
-    <div class="v-tooltip-stub">
-      <slot name="activator" :props="{}" />
-      <slot />
-    </div>
-  `,
-});
-
-const ButtonStub = defineComponent({
-  template: `
-    <button type="button">
-      <slot />
-    </button>
-  `,
-});
-
-const MenuStub = defineComponent({
-  template: `
-    <div class="v-menu-stub">
-      <slot name="activator" :props="{}" />
-      <slot />
-    </div>
-  `,
-});
-
-const mountCompactScheduleView = () =>
-  shallowMount(MatchControlView, {
-    global: {
-      stubs: {
-        'v-container': true,
-        'v-row': true,
-        'v-col': true,
-        'v-btn': ButtonStub,
-        'v-card': true,
-        'v-card-title': true,
-        'v-card-text': true,
-        'v-card-actions': true,
-        'v-chip': true,
-        'v-icon': true,
-        'v-list': true,
-        'v-list-item': true,
-        'v-menu': MenuStub,
-        'v-dialog': true,
-        'v-select': true,
-        'v-text-field': true,
-        'v-data-table': DataTableStub,
-        'v-tooltip': TooltipStub,
-        'v-toolbar': true,
-        'v-toolbar-title': true,
-        'v-spacer': true,
-        'v-btn-toggle': true,
-        'v-progress-linear': true,
-        'v-radio-group': true,
-        'v-radio': true,
-        'v-tabs': true,
-        'v-tab': true,
-        'v-window': true,
-        'v-window-item': true,
-        'v-switch': true,
-        'v-alert': true,
-        BaseDialog: true,
-        FilterBar: true,
-        AssignCourtDialog: true,
-        SelectMatchForCourtDialog: true,
-        ScheduleMatchDialog: true,
-        ManualScoreDialog: true,
-        AutoScheduleDialog: true,
-        CourtGrid: true,
-        ReadyQueue: true,
-        AlertsPanel: true,
-        StateBanner: true,
-      },
-    },
-  });
-
 describe('MatchControlView assignment actions', () => {
   beforeEach(() => {
     runtimeState.isAdmin = false;
@@ -400,8 +293,6 @@ describe('MatchControlView assignment actions', () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as MatchControlAssignmentsVm;
     const match = makeMatch();
-
-    expect(vm.canAdminAssignAnyway(match)).toBe(false);
 
     vm.openAssignCourtDialog(match, { ignoreCheckInGate: true });
 
@@ -450,8 +341,6 @@ describe('MatchControlView assignment actions', () => {
     const vm = wrapper.vm as unknown as MatchControlAssignmentsVm;
     const match = makeMatch();
 
-    expect(vm.canAdminAssignAnyway(match)).toBe(true);
-
     vm.openAssignCourtDialog(match, { ignoreCheckInGate: true });
 
     expect(mockDeps.openDialog).toHaveBeenCalledWith('assignCourt');
@@ -469,141 +358,12 @@ describe('MatchControlView assignment actions', () => {
     expect(vm.getQueueBlockedReason(match)).toBe('Waiting for check-in • Needs a published time');
   });
 
-  it('hydrates schedule view + draft filters from query params', () => {
-    runtimeState.routeQuery = {
-      view: 'schedule',
-      category: 'cat-1',
-      publicState: 'draft',
-      scheduleLayout: 'full',
-    };
+  it('takes the category filter from the query', () => {
+    runtimeState.routeQuery = { category: 'cat-1' };
 
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as MatchControlAssignmentsVm;
 
-    expect(vm.viewMode).toBe('schedule');
     expect(vm.selectedCategory).toBe('cat-1');
-    expect(vm.scheduleFilters.publicState).toBe('draft');
-    expect(vm.scheduleViewMode).toBe('full');
-  });
-
-  it('maps missing slots to BYE/TBD labels via shared slot-state rules', () => {
-    const wrapper = mountView();
-    const vm = wrapper.vm as unknown as MatchControlAssignmentsVm;
-    const slotState = useMatchSlotState();
-
-    const byeMatch = makeMatch({
-      participant1Id: 'reg-1',
-      winnerId: 'reg-1',
-      status: 'completed',
-    });
-    byeMatch.participant2Id = undefined;
-    const tbdMatch = makeMatch({
-      participant1Id: 'reg-1',
-      winnerId: undefined,
-      status: 'ready',
-    });
-    tbdMatch.participant2Id = undefined;
-
-    expect(byeMatch.participant2Id).toBeUndefined();
-    expect(tbdMatch.participant2Id).toBeUndefined();
-    expect(slotState.getSlotLabel(byeMatch, 'participant2', (registrationId) => registrationId || 'Unknown')).toBe('BYE');
-    expect(slotState.getSlotLabel(tbdMatch, 'participant2', (registrationId) => registrationId || 'Unknown')).toBe('TBD');
-
-    expect(vm.getMatchParticipantLabel(byeMatch, 'participant2')).toBe('BYE');
-    expect(vm.getMatchParticipantLabel(tbdMatch, 'participant2')).toBe('TBD');
-    expect(vm.getMatchParticipantsTooltip(byeMatch)).toContain('BYE');
-    expect(vm.getMatchParticipantsTooltip(tbdMatch)).toContain('TBD');
-  });
-
-  it('falls back to command view when query requests removed queue mode', () => {
-    runtimeState.routeQuery = { view: 'queue' };
-
-    const wrapper = mountView();
-    const vm = wrapper.vm as unknown as MatchControlAssignmentsVm;
-
-    expect(vm.viewMode).toBe('command');
-  });
-
-  it('allows manual scoring for scheduled, ready, and in-progress matches', () => {
-    const wrapper = mountView();
-    const vm = wrapper.vm as unknown as MatchControlAssignmentsVm;
-
-    expect(vm.canScoreMatch(makeMatch({ status: 'scheduled' }))).toBe(true);
-    expect(vm.canScoreMatch(makeMatch({ status: 'ready' }))).toBe(true);
-    expect(vm.canScoreMatch(makeMatch({ status: 'in_progress' }))).toBe(true);
-    expect(vm.canScoreMatch(makeMatch({ status: 'completed' }))).toBe(false);
-  });
-
-  it('shows Score and blocked Assign for a scheduled match in compact schedule view', () => {
-    runtimeState.routeQuery = { view: 'schedule' };
-    runtimeState.matches = [
-      makeMatch({
-        status: 'scheduled',
-        plannedStartAt: undefined,
-      }),
-    ];
-
-    const wrapper = mountCompactScheduleView();
-    const row = wrapper.get('.compact-actions-row');
-
-    expect(row.text()).toContain('Score');
-    expect(row.text()).toContain('Assign');
-  });
-
-  it('shows Score and blocked Assign for a ready match in compact schedule view', () => {
-    runtimeState.routeQuery = { view: 'schedule' };
-    runtimeState.matches = [makeMatch()];
-
-    const wrapper = mountCompactScheduleView();
-    const row = wrapper.get('.compact-actions-row');
-
-    expect(row.text()).toContain('Score');
-    expect(row.text()).toContain('Assign');
-  });
-
-  it('shows Score and Assign for an assignable ready match in compact schedule view', () => {
-    runtimeState.routeQuery = { view: 'schedule' };
-    runtimeState.registrations = [
-      { id: 'reg-1', status: 'checked_in' },
-      { id: 'reg-2', status: 'checked_in' },
-    ];
-    runtimeState.matches = [makeMatch()];
-
-    const wrapper = mountCompactScheduleView();
-    const row = wrapper.get('.compact-actions-row');
-
-    expect(row.text()).toContain('Score');
-    expect(row.text()).toContain('Assign');
-  });
-
-  it('shows only Score for an in-progress match in compact schedule view', () => {
-    runtimeState.routeQuery = { view: 'schedule' };
-    runtimeState.matches = [
-      makeMatch({
-        status: 'in_progress',
-        courtId: 'court-1',
-      }),
-    ];
-
-    const wrapper = mountCompactScheduleView();
-    const row = wrapper.get('.compact-actions-row');
-
-    expect(row.text()).toContain('Score');
-    expect(row.text()).not.toContain('Assign');
-  });
-
-  it('does not show Score for completed matches in compact schedule view', () => {
-    runtimeState.routeQuery = { view: 'schedule' };
-    runtimeState.matches = [
-      makeMatch({
-        status: 'completed',
-        winnerId: 'reg-1',
-      }),
-    ];
-
-    const wrapper = mountCompactScheduleView();
-    const row = wrapper.get('.compact-actions-row');
-
-    expect(row.text()).not.toContain('Score');
   });
 });

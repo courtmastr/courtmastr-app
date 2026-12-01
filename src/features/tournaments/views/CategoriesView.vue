@@ -158,16 +158,9 @@ function viewPublicSchedule(category: Category): void {
   });
 }
 
-function viewDraftSchedule(category: Category): void {
-  router.push({
-    path: `/tournaments/${tournamentId.value}/match-control`,
-    query: {
-      view: 'schedule',
-      category: category.id,
-      publicState: 'draft',
-      scheduleLayout: 'full',
-    },
-  });
+// The planner owns draft times now (spec 03 PR 3c).
+function viewDraftSchedule(): void {
+  router.push(`/tournaments/${tournamentId.value}/planner`);
 }
 
 function confirmRegenerateBracket(categoryId: string): void {

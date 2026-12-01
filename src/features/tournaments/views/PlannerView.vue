@@ -25,6 +25,7 @@ import {
   type PlannerMode,
 } from '@/features/tournaments/utils/plannerRequest';
 import { ghostMatches, ledgerMatches } from '@/features/tournaments/utils/venueDayGrid';
+import { buildScheduleExportRows, downloadScheduleAsExcel } from '@/features/tournaments/utils/scheduleExport';
 
 const route = useRoute();
 const scheduleStore = useMatchScheduleStore();
@@ -92,6 +93,16 @@ const gridMatches = computed(() => {
   if (!preview.value) return placed;
   return [...placed.filter((m) => !ghostIds.value.has(m.id)), ...ghostMatches(matchStore.matches, preview.value.assignments)];
 });
+
+const exportDay = (): void => {
+  const venueDay = scheduleStore.venueDay;
+  if (!venueDay) return;
+  const courtName = (id: string | undefined): string => courts.value.find((c) => c.id === id)?.name ?? '';
+  const rows = buildScheduleExportRows(ledgerMatches(matchStore.matches, venueDay), categoryName, getParticipantName, courtName, {
+    allMatches: matchStore.matches,
+  });
+  downloadScheduleAsExcel(rows, `${tournamentStore.currentTournament?.name ?? 'tournament'} ${venueDay.day}`);
+};
 
 const failure = (err: unknown, fallback: string): string => (isApiError(err) ? err.userMessage : fallback);
 
@@ -520,8 +531,18 @@ watch(day, () => {
       class="mt-4"
       data-testid="planner-grid"
     >
-      <v-card-title class="text-subtitle-1">
+      <v-card-title class="text-subtitle-1 d-flex align-center">
         {{ preview ? 'Preview' : 'Plan' }} for {{ scheduleStore.venueDay.day }}
+        <v-spacer />
+        <v-btn
+          variant="text"
+          size="small"
+          prepend-icon="mdi-microsoft-excel"
+          data-testid="planner-export"
+          @click="exportDay"
+        >
+          Export to Excel
+        </v-btn>
       </v-card-title>
       <v-card-text class="pa-0 overflow-auto">
         <ScheduleGridView
