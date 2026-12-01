@@ -70,7 +70,9 @@ const blockerLines = (match: Match): string[] => (entryOf(match)?.blockers ?? []
 const isHardBlocked = (match: Match): boolean => Boolean(entryOf(match)?.hardBlocked);
 const isClear = (match: Match): boolean => (entryOf(match)?.blockers.length ?? 0) === 0;
 const showOverride = (match: Match): boolean => props.canOverride && Boolean(entryOf(match)?.overridable) && props.callableCourts.length > 0;
-const showCallMenu = (match: Match): boolean => usesBoard.value && !isHeld(match) && isClear(match);
+// The page's own gates (a published time, registration check-in) still apply on top of the server's blockers.
+const passesPageGate = (match: Match): boolean => (props.canAssignMatch ? props.canAssignMatch(match) : true);
+const showCallMenu = (match: Match): boolean => usesBoard.value && !isHeld(match) && isClear(match) && passesPageGate(match);
 
 // Override: an organizer picks a court and gives the reason the server records in the audit.
 const OVERRIDE_REASON_MAX = 500;
@@ -148,13 +150,12 @@ function isHeld(match: Match): boolean {
 function showAssignButton(match: Match): boolean {
   if (!isQueuedForCourt(match) || props.enableAssign === false) return false;
   if (isHeld(match)) return false;
-  if (usesBoard.value) return isClear(match);
+  if (usesBoard.value) return isClear(match) && passesPageGate(match);
   if (!props.canAssignMatch) return true;
   return props.canAssignMatch(match);
 }
 
 function getBlockedReason(match: Match): string {
-  if (usesBoard.value) return '';
   if (!props.getAssignBlockedReason) return '';
   return props.getAssignBlockedReason(match);
 }
@@ -324,7 +325,7 @@ function getBlockedReason(match: Match): string {
               >
                 Override
               </v-btn>
-              <template v-else-if="isHeld(match)">
+              <template v-if="isHeld(match)">
                 <v-chip
                   size="x-small"
                   variant="tonal"
@@ -344,7 +345,7 @@ function getBlockedReason(match: Match): string {
                 </v-btn>
               </template>
               <span
-                v-else-if="isQueuedForCourt(match) && getBlockedReason(match)"
+                v-if="!isHeld(match) && !showAssignButton(match) && isQueuedForCourt(match) && getBlockedReason(match)"
                 class="text-caption text-warning mt-1 ready-queue__blocked-reason"
               >
                 {{ getBlockedReason(match) }}

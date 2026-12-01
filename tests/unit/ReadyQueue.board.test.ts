@@ -111,3 +111,15 @@ describe('ReadyQueue with the court board', () => {
     expect(wrapper.find('[data-testid="queue-call"]').attributes('disabled')).toBeDefined();
   });
 });
+
+describe('ReadyQueue with the court board and page gates', () => {
+  it('a match the server clears but the page blocks (no published time) shows the reason and offers no Call or Assign', () => {
+    const wrapper = mountQueue([entry('m1')], {
+      canAssignMatch: () => false,
+      getAssignBlockedReason: () => 'Needs a published time',
+    });
+    expect(wrapper.text()).toContain('Needs a published time');
+    expect(wrapper.find('[data-testid="queue-call"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Assign');
+  });
+});
