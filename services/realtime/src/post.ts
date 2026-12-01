@@ -10,6 +10,9 @@ import { ApiGatewayManagementApiClient, DeleteConnectionCommand, PostToConnectio
  */
 export const POST_MAX_SOCKETS = 256;
 
+/** A connection id API Gateway never issues (ids are 16 base64 characters ending in '='), used only to open sockets. */
+export const WARM_CONNECTION_ID = 'courtmastr-warmup';
+
 export class GoneConnection extends Error {
   constructor(readonly connectionId: string) {
     super(`Connection ${connectionId} is gone`);
@@ -88,6 +91,24 @@ export class ApiGatewayPoster implements PostToConnection {
         await this.timing.sleep(delay);
       }
     }
+  }
+
+  /**
+   * Opens up to `sockets` kept-alive TLS connections to the Management API before the first fan-out needs them. A
+   * cold broadcaster otherwise pays every handshake inside its first broadcast (1.5 s for 200 viewers on staging, vs
+   * 0.66 s warm). Each request names a connection that cannot exist, so API Gateway answers it (410 or 400) without
+   * reaching any viewer; the answer is ignored. One attempt each, no throttle retries: warming is best effort.
+   */
+  async warm(sockets: number): Promise<void> {
+    const probe = new TextEncoder().encode('{}');
+    await Promise.all(
+      Array.from({ length: sockets }, () =>
+        this.client.send(new PostToConnectionCommand({ ConnectionId: WARM_CONNECTION_ID, Data: probe })).then(
+          () => undefined,
+          () => undefined,
+        ),
+      ),
+    );
   }
 
   /** API Gateway has no close code on DeleteConnection; clients see 1006 and reconnect with a fresh token. */
