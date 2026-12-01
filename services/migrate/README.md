@@ -99,13 +99,26 @@ registration that pairs two merged duplicates, and items over 380 KB. The valida
 
 Report-only checks (spec 07 7a) list, without blocking: one person on two courts at once, a person holding two bibs,
 attendance for a person not on the roster, a played final without revision 1, and a revision whose winner differs
-from its MatchState, and attendance items that differ from the legacy check-ins (past days included). The slot check waits for the calendar transform (spec 03 3b-3).
+from its MatchState, attendance items that differ from the legacy check-ins (past days included), and a ledger slot
+whose match was not imported (`ledger_slot_without_match`).
 
 People (spec 07 decision 2): every roster row gets a person (an unclaimed global player). Rows share a person when
 the scope (org, or the tournament without one), the email and the normalized name match. The report's People section
 counts created and shared persons and lists `possible_duplicate` pairs by id. A played final gets revision 1 from the
 API's backfill builder (decision 3), category headers carry `usedStages` (decision 6), and transition 2a is marked done
 when no match is live (decision 7).
+
+Calendar (spec 07 decisions 4 and 5, `transform/ledger.ts`): each match with a planned start (`plannedStartAt`, else
+`scheduledTime`) and a court of the tournament (`plannedCourtId`, else `courtId`) becomes a slot of its venue day's
+ledger, `VENUE#<t> / LEDGER#<day>` at version 1, owner `t:<tournamentId>`, with its people and its locked (`lockedTime`)
+and published (`scheduleStatus` or `publishedAt`) flags. A plan without an end takes the tournament's match duration.
+The item comes from the API's own `ledgerItem`. No windows are written, so courts stay unmanaged. Each planned
+MatchState gets the plan copy, `planVer`, `planDay` and the plan claim of version 1, so `reconcilePlanCopies` has nothing
+to do. Rule breaks (court overlap, person overlap, rest) on a day before the run day are counted by code in
+`sections.calendar.breaks.past`. On the run day or later they are listed by match id in `sections.calendar.breaks.future`,
+and each one is a blocking validator finding (`calendar_future_break`). A plan on a court the tournament does not have
+(`COURT_MISSING`), one that does not fit one venue day (`OUTSIDE_VENUE_DAY`) or a day over the ledger cap
+(`VENUE_DAY_FULL`) gets no slot and is counted the same way. `sections.calendar.slotsPerVenueDay` counts slots per day.
 
 ## Parity
 
@@ -124,7 +137,9 @@ the transform, the load and the API's read mapping. Per tournament, it compares:
 - attendance on the API's current check-in day: the people present equal the legacy check-ins of that day.
   Past-day attendance: checked on the item set, not read back. The validator compares every `ATT#<day>#<person>`
   item with the legacy check-ins of that person's registrations on that day and reports mismatches by id;
-- each played final has exactly one revision (`listMatchRevisions`), number 1, with the `match_scores` winner and games.
+- each played final has exactly one revision (`listMatchRevisions`), number 1, with the `match_scores` winner and games;
+- each planned match on a court of the tournament is a slot of its venue day (`getTournamentVenueDay`) at its planned
+  court, start and end.
 
 Pass `--report report.json` so that documents the dry run rejected are not expected. `--check-public` also requests
 `/public/tournaments/{slug}`. That page is a projector read model, so it exists only after the projector has run.

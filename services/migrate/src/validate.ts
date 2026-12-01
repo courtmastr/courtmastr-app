@@ -1,6 +1,6 @@
 // Validators (DDB 10.2 step 4): checks over the transformed items that must hold before anything is written. A
 // blocking finding fails the dry run (exit code 2); warnings are printed in the report and need a human decision.
-import { formatCheckInDateKey } from '@courtmastr/domain';
+import { decodeLedgerSlot, formatCheckInDateKey } from '@courtmastr/domain';
 import { bracketKeys, keys, type Item } from '@courtmastr/services-api';
 import type { SourceDoc } from './snapshot';
 import { BLOCKING_REJECTS, isValidId, maskKey, shownId } from './transform/common';
@@ -102,13 +102,14 @@ export const validate = (result: TransformResult, docs: readonly SourceDoc[]): V
   }
   if (!byKey.has(`${keys.platformCounters.PK}|${keys.platformCounters.SK}`)) out.hit('platform_counters_missing', true, 'PLATFORM|COUNTERS');
   peopleChecks(result.items, byKey, out);
+  calendarChecks(result, out);
   attendanceAgainstSource(result, docs, out);
   return out.result();
 };
 
 /**
  * Spec 07 7a: report-only checks on people, bibs, attendance and revisions. They never block: a hit needs a human
- * decision, and the slot check waits for the calendar transform (spec 03 3b-3).
+ * decision. The slot checks are in calendarChecks.
  */
 const peopleChecks = (items: readonly Item[], byKey: ReadonlyMap<string, Item>, out: Collector): void => {
   const tp = (t: string, id: string): string => `${t}|${id}`;
@@ -162,6 +163,26 @@ const peopleChecks = (items: readonly Item[], byKey: ReadonlyMap<string, Item>, 
       if (!rosterPeople.get(t)?.has(String(item.personId))) out.hit('attendance_person_not_on_roster', false, key);
     }
   }
+};
+
+/**
+ * Spec 07 7a (decisions 4 and 5): a slot of a migrated tournament whose match is not imported is reported; a rule break
+ * on the run day or later (sections.calendar, from transform/ledger.ts) blocks, because the calendar would refuse the
+ * next edit of that day. Breaks on earlier days are only counted in the report.
+ */
+const calendarChecks = (result: TransformResult, out: Collector): void => {
+  const matches = new Set<string>();
+  for (const item of result.items) if (item.type === 'MatchState') matches.add(`${String(item.tournamentId)}|${String(item.apiMatchId)}`);
+  for (const item of result.items) {
+    if (item.type !== 'Ledger') continue;
+    for (const [matchId, value] of Object.entries((item.slots as Record<string, string> | undefined) ?? {})) {
+      const owner = decodeLedgerSlot(value).owner;
+      const tournamentId = owner?.startsWith('t:') ? owner.slice(2) : null;
+      if (tournamentId && !matches.has(`${tournamentId}|${matchId}`)) out.hit('ledger_slot_without_match', false, `${itemKey(item)} -> ${shownId(matchId)}`);
+    }
+  }
+  const future = (result.sections.calendar as { breaks?: { future?: { matchId: string; code: string }[] } } | undefined)?.breaks?.future ?? [];
+  for (const b of future) out.hit('calendar_future_break', true, `${shownId(b.matchId)} (${b.code})`);
 };
 
 const REGISTRATION_DOC = /^tournaments\/([^/]+)\/registrations\/([^/]+)$/;

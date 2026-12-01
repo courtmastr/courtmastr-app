@@ -507,3 +507,77 @@ describe('usedStages and transition 2a (spec 07 decisions 6, 7)', () => {
     expect(Boolean(get(keys.transition('t1', '2a')))).toBe(!live);
   });
 });
+
+describe('calendar (spec 07 decisions 4 and 5)', () => {
+  const ms0 = 'tournaments/t1/categories/c1/match_scores/0';
+  const ms2 = 'tournaments/t1/categories/c1/match_scores/2';
+  /** Match 0 planned 09:00-09:30 New York on court1, locked and published; match 2 on court1 at 09:20 (both hold r1). */
+  const planned = (): ReturnType<typeof fixtureSnapshot> => {
+    const base = fixtureSnapshot();
+    const docs = base.docs.map((d) => {
+      if (d.path === ms0) return { ...d, data: { ...d.data, plannedStartAt: '2026-05-02T13:00:00.000Z', plannedEndAt: '2026-05-02T13:30:00.000Z', lockedTime: true, scheduleStatus: 'published' } };
+      if (d.path === ms2) return { ...d, data: { ...d.data, plannedStartAt: '2026-05-02T13:20:00.000Z', plannedCourtId: 'court1' } };
+      return d;
+    });
+    return { ...base, docs };
+  };
+  const matchState = (r: TransformResult, id: string): Item | undefined => r.items.find((i) => i.type === 'MatchState' && i.scope === scopeOf('c1', null) && i.bracketMatchId === id);
+
+  it('writes one ledger day per venue day with owner, people and flags, and the plan claim on each match', () => {
+    const r = transform(planned(), OPTIONS);
+    const ledger = r.items.find((i) => i.PK === keys.ledger('t1', '2026-05-02').PK && i.SK === keys.ledger('t1', '2026-05-02').SK);
+    const m0 = matchState(r, '0');
+    const m2 = matchState(r, '2');
+    expect(ledger).toMatchObject({ type: 'Ledger', venueId: 't1', day: '2026-05-02', ver: 1, windowsVer: 0, windows: [] });
+    const slots = ledger?.slots as Record<string, string>;
+    expect(slots[String(m0?.apiMatchId)]).toBe('court1|540|570|LP|c1|gp1,gp2|t:t1');
+    // Match 2 takes publishedAt from the merged legacy root document, so it was published.
+    expect(slots[String(m2?.apiMatchId)]).toMatch(/^court1\|560\|590\|P\|c1\|gp1,gp_[0-9a-f]+\|t:t1$/);
+    expect(m0).toMatchObject({ planVer: 1, planDay: '2026-05-02', planClaim: '2026-05-02@1', scheduleStatus: 'published', lockedTime: true, plannedEndAt: '2026-05-02T13:30:00.000Z', publishedCourtId: 'court1' });
+    // No end in the legacy plan: the tournament's match duration (30 minutes).
+    expect(m2).toMatchObject({ planVer: 1, plannedCourtId: 'court1', plannedEndAt: '2026-05-02T13:50:00.000Z', scheduleStatus: 'published' });
+    expect(m2).not.toHaveProperty('lockedTime');
+  });
+
+  it('counts breaks on past days by code and never blocks on them', () => {
+    const snapshot = planned();
+    const r = transform(snapshot, OPTIONS);
+    const calendar = r.sections.calendar as { slotsPerVenueDay: Record<string, number>; breaks: { past: Record<string, number>; future: unknown[] } };
+    expect(calendar.slotsPerVenueDay).toEqual({ 't1|2026-05-02': 2 });
+    expect(calendar.breaks.past).toEqual({ COURT_OVERLAP: 1, PLAYER_OVERLAP: 1 });
+    expect(calendar.breaks.future).toEqual([]);
+    expect(validate(r, snapshot.docs).findings.find((f) => f.check === 'calendar_future_break')).toBeUndefined();
+  });
+
+  it('lists breaks on the run day or later by match id, and the validator blocks on them', () => {
+    const snapshot = planned();
+    const r = transform(snapshot, { ...OPTIONS, runAt: '2026-05-01T00:00:00.000Z' });
+    const m0 = String(matchState(r, '0')?.apiMatchId);
+    const m2 = String(matchState(r, '2')?.apiMatchId);
+    const calendar = r.sections.calendar as { breaks: { past: Record<string, number>; future: { matchId: string; code: string; conflictingMatchId?: string }[] } };
+    expect(calendar.breaks.past).toEqual({});
+    expect(calendar.breaks.future).toEqual([
+      { matchId: m0, code: 'COURT_OVERLAP', conflictingMatchId: m2 },
+      { matchId: m0, code: 'PLAYER_OVERLAP', conflictingMatchId: m2 },
+    ]);
+    const v = validate(r, snapshot.docs);
+    expect(v.findings.find((f) => f.check === 'calendar_future_break')).toMatchObject({ blocking: true, count: 2 });
+    expect(v.ok).toBe(false);
+  });
+
+  it('writes no slot on a court the tournament does not have, and counts it', () => {
+    const base = planned();
+    const r = transform({ ...base, docs: base.docs.map((d) => (d.path === ms2 ? { ...d, data: { ...d.data, plannedCourtId: 'court404' } } : d)) }, OPTIONS);
+    expect((r.sections.calendar as { breaks: { past: Record<string, number> } }).breaks.past).toEqual({ COURT_MISSING: 1 });
+    expect(matchState(r, '2')).not.toHaveProperty('planVer');
+  });
+
+  it('reports a slot whose match is missing', () => {
+    const snapshot = planned();
+    const r = transform(snapshot, OPTIONS);
+    const ledger = r.items.find((i) => i.type === 'Ledger') as Item;
+    const withGhost = { ...r, items: r.items.map((i) => (i === ledger ? { ...ledger, slots: { ...(ledger.slots as Record<string, string>), ghost1: 'court1|600|630||c1||t:t1' } } : i)) };
+    expect(validate(withGhost, snapshot.docs).findings.find((f) => f.check === 'ledger_slot_without_match')).toMatchObject({ blocking: false, count: 1 });
+    expect(validate(r, snapshot.docs).findings.find((f) => f.check === 'ledger_slot_without_match')).toBeUndefined();
+  });
+});

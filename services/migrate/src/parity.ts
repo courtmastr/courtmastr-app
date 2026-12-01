@@ -9,10 +9,14 @@
 //   - standings: wins and losses per registrationId from the completed source matches;
 //   - people (spec 07 7a): every roster player has a person, and a person never carries two names unless listed;
 //   - attendance on the API's check-in day: the people present equal the legacy check-ins of that day;
-//   - revisions: each played final match has exactly one revision (number 1) with the match_scores winner and games.
+//   - revisions: each played final match has exactly one revision (number 1) with the match_scores winner and games;
+//   - calendar: each planned match on a court of the tournament is a slot of its venue day (getTournamentVenueDay).
 // Attendance of earlier days has no API read path; only the current check-in day is compared.
 import { formatCheckInDateKey } from "@courtmastr/domain";
 import type { SourceData, SourceDoc } from "./snapshot";
+import { dayOfInstant } from "@courtmastr/services-api";
+import { mergeLegacyMatchScore } from "./transform/brackets";
+import { iso } from "./transform/common";
 import { indexSnapshot, type BracketSource } from "./transform/source-index";
 
 export interface ApiResponse {
@@ -453,6 +457,41 @@ export const checkParity = async (
       }
     }
     expect(t.id, "count_matches", t.id, expectedCount, apiMatches.length);
+
+    // Calendar (spec 07 decision 4): each planned match on a court of the tournament is a slot of its venue day, at its
+    // planned court, start and end (the match duration when no end was planned), read back through getTournamentVenueDay.
+    const settings = obj(data.settings);
+    const duration = typeof settings.matchDurationMinutes === "number" && settings.matchDurationMinutes >= 1 ? settings.matchDurationMinutes : 30;
+    const courtIds = new Set(live(t.courts).map(docId));
+    const root = [...t.brackets.values()].find((b) => !b.categoryId);
+    const rootScores = new Map(live(root?.matchScores ?? []).map((d) => [docId(d), d.data as SourceData]));
+    const wanted = new Map<string, { key: string; matchId: string; slot: [string, string, string] }[]>();
+    for (const b of t.brackets.values()) {
+      if (!b.categoryId || !liveCategories.includes(b.categoryId)) continue;
+      for (const d of live(b.matchScores)) {
+        const legacy = b.levelId ? undefined : rootScores.get(docId(d));
+        const plan = legacy && strOf(legacy.categoryId) === b.categoryId ? mergeLegacyMatchScore(d.data, legacy).data : (d.data as SourceData);
+        const startAt = iso(plan.plannedStartAt) ?? iso(plan.scheduledTime);
+        const courtId = strOf(plan.plannedCourtId) ?? strOf(plan.courtId);
+        const key = `${b.categoryId}/${b.levelId ?? "_"}/${docId(d)}`;
+        const m = byKey.get(key);
+        if (!startAt || !courtId || !courtIds.has(courtId) || !m) continue;
+        const end = iso(plan.plannedEndAt);
+        const endAt = end && Date.parse(end) > Date.parse(startAt) ? end : new Date(Date.parse(startAt) + duration * 60_000).toISOString();
+        const day = dayOfInstant(startAt, zone);
+        if (dayOfInstant(new Date(Date.parse(endAt) - 60_000).toISOString(), zone) !== day) continue;
+        wanted.set(day, [...(wanted.get(day) ?? []), { key, matchId: String(m.id), slot: [courtId, startAt, endAt] }]);
+      }
+    }
+    for (const [day, slots] of [...wanted].sort(([a], [b]) => a.localeCompare(b))) {
+      const res = await api.get(`/tournaments/${t.id}/venue-days/${day}`);
+      expect(t.id, "venue_day_http", `${t.id}/${day}`, 200, res.status);
+      const got = new Map(arr(obj(res.body).slots).map(obj).map((s) => [String(s.matchId), s]));
+      for (const w of slots) {
+        const s = got.get(w.matchId);
+        expect(t.id, "venue_day_slot", w.key, w.slot, s ? [strOf(s.courtId), iso(s.startAt), iso(s.endAt)] : null);
+      }
+    }
   }
   return {
     ok: mismatches.length === 0,

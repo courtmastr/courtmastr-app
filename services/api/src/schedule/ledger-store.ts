@@ -89,7 +89,8 @@ export const parseClaim = (value: unknown): { day: string; version: number } | n
   return { day, version: Number(version ?? 0) || 0 };
 };
 
-const ledgerItem = (ledger: VenueDayLedger, holders: Readonly<Record<string, WindowHolder>>, now: string): Item => ({
+/** The stored item of a ledger (also the calendar transform's encoder, spec 07 decision 1). */
+export const ledgerItem = (ledger: VenueDayLedger, holders: Readonly<Record<string, WindowHolder>>, now: string): Item => ({
   ...keys.ledger(ledger.venueId, ledger.day),
   type: 'Ledger',
   venueId: ledger.venueId,
