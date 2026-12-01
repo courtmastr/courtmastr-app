@@ -751,7 +751,8 @@ async function handleLogout(): Promise<void> {
     font-weight: 800;
     letter-spacing: 0.07em;
     text-transform: uppercase;
-    color: #a855f7;
+    // Purple 700: 6.6:1 on the badge tint (Purple 500 measured 3.6:1, #303).
+    color: #7e22ce;
   }
 
   &--rail {

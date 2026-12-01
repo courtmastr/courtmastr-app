@@ -20,9 +20,13 @@
 //   SCAN_JSON_OUT         optional raw JSON results path
 //   SCAN_ONLY             optional comma list of page-name fragments to scan (for example "registrations,match")
 //   SCAN_LABEL            heading for the report run (default "scan")
+//   SCAN_HEIGHT           optional viewport height (default 844 under 600px wide, else 900)
+//   SCAN_SHOTS_DIR        optional folder for a full-page PNG of every page view
+//   SCAN_LEAGUE_ID        optional league (a tournament with kind 'league') for the league staff screens
+//   SCAN_LEAGUE_SESSION   optional session id in that league for the session screen
 //   PW_CHROMIUM_PATH      Chromium binary; defaults to /opt/pw-browsers/chromium when that file exists
 // Credentials are read from the environment only and never written to the report.
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const env = (name, fallback = '') => (process.env[name] ?? '').trim() || fallback;
@@ -280,9 +284,18 @@ const pageList = (id) => {
         { name: 'Match Control', path: `/tournaments/${id}/match-control` },
         { name: 'Check-in', path: `/tournaments/${id}/checkin` },
         { name: 'Leaderboard', path: `/tournaments/${id}/leaderboard` },
+        { name: 'Brackets', path: `/tournaments/${id}/brackets` },
         // The only screens on the dark theme (TournamentPublicShell); the app has no dark mode switch.
         { name: 'Public player view (dark shell)', path: `/tournaments/${id}/player`, as: 'anon' },
         { name: 'Hall of champions (dark shell)', path: `/tournaments/${id}/champions`, as: 'anon' },
+      ]
+    : [];
+  const leagueId = env('SCAN_LEAGUE_ID');
+  const session = env('SCAN_LEAGUE_SESSION');
+  const league = leagueId
+    ? [
+        { name: 'League home', path: `/tournaments/${leagueId}/league` },
+        ...(session ? [{ name: 'League session', path: `/tournaments/${leagueId}/league/sessions/${session}` }] : []),
       ]
     : [];
   return [
@@ -290,6 +303,9 @@ const pageList = (id) => {
     ...pub,
     { name: 'Tournament list', path: '/tournaments' },
     ...staff,
+    ...league,
+    { name: 'Players', path: '/players' },
+    { name: 'Organization staff', path: '/org/profile', tab: 'org-tab-staff' },
     { name: 'Account (staff)', path: '/profile' },
     { name: 'Player dashboard', path: '/dashboard', as: 'player' },
     { name: 'Account (player)', path: '/profile', as: 'player' },
@@ -302,6 +318,8 @@ const run = async () => {
   const playerEmail = env('SCAN_PLAYER_EMAIL');
   const playerPassword = env('SCAN_PLAYER_PASSWORD', staffPassword);
   const id = await tournamentId();
+  const shots = env('SCAN_SHOTS_DIR');
+  if (shots) mkdirSync(shots, { recursive: true });
   const browser = await chromium.launch({ executablePath });
   const results = [];
   try {
@@ -309,7 +327,7 @@ const run = async () => {
       const contexts = {};
       const contextFor = async (as) => {
         if (contexts[as]) return contexts[as];
-        const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, colorScheme: 'light' });
+        const context = await browser.newContext({ viewport: { width, height: Number(env('SCAN_HEIGHT')) || (width < 600 ? 844 : 900) }, colorScheme: 'light' });
         const page = await context.newPage();
         if (as === 'staff' && staffEmail) await signIn(page, staffEmail, staffPassword);
         if (as === 'player' && playerEmail) await signIn(page, playerEmail, playerPassword);
@@ -324,6 +342,10 @@ const run = async () => {
         const page = await contextFor(as);
         await page.goto(`${BASE}${entry.path}`);
         await settle(page);
+        if (entry.tab) {
+          await page.getByTestId(entry.tab).click();
+          await settle(page);
+        }
         const landed = new URL(page.url()).pathname;
         if (landed.startsWith('/login') && !entry.path.startsWith('/login')) {
           // A scan of the sign-in screen in place of the page would report the wrong page as clean.
@@ -331,7 +353,11 @@ const run = async () => {
         }
         const probe = await page.evaluate(probePage);
         const unnamed = await unnamedControls(page);
-        results.push({ page: entry.name, path: entry.path.replace(id, '<id>'), width, theme: probe.dark ? 'dark' : 'light', ...probe, unnamed });
+        if (shots) {
+          const file = `${entry.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${width}.png`;
+          await page.screenshot({ path: `${shots}/${file}`, fullPage: true });
+        }
+        results.push({ page: entry.name, path: [[id, '<id>'], [env('SCAN_LEAGUE_ID'), '<league>'], [env('SCAN_LEAGUE_SESSION'), '<session>']].reduce((p, [v, k]) => (v ? p.split(v).join(k) : p), entry.path), width, theme: probe.dark ? 'dark' : 'light', ...probe, unnamed });
         process.stderr.write(`${entry.name} @${width}: ${probe.fails.length} contrast, ${unnamed.filter((u) => !u.disabled).length} unnamed, h1=${probe.h1.length}\n`);
       }
       await Promise.all(Object.values(contexts).map((p) => p.context().close()));

@@ -669,8 +669,11 @@ onUnmounted(() => {
 }
 
 @media (max-width: 599px) {
+  /* The title shared the free width with the spacer and was cut to "CHECK-" at 360px (#303). */
   .frontdesk-checkin__toolbar-title {
     gap: 0;
+    flex: 0 0 auto;
+    margin-inline-start: 8px;
   }
 
   .frontdesk-checkin__toolbar-subheading {

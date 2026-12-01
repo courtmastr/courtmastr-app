@@ -75,6 +75,9 @@ watch(selectedCategory, async (categoryId) => {
 
 <template>
   <v-container fluid>
+    <h1 class="text-h5 font-weight-bold mb-4">
+      Brackets
+    </h1>
     <!-- Selectors row -->
     <v-row class="mb-2">
       <v-col

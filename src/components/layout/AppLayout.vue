@@ -836,8 +836,9 @@ async function submitBugReport() {
     margin-right: 4px !important;
   }
 
+  // 44px tap target on phones (#303); 36px was under R4.
   .app-language-toggle :deep(.v-btn) {
-    min-width: 36px;
+    min-width: 44px;
     padding-inline: 6px;
   }
 

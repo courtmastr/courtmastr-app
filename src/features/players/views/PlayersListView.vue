@@ -85,6 +85,11 @@ const possibleDuplicates = computed((): number =>
 const canMerge = computed((): boolean => PLAYER_IDENTITY_V2 && authStore.isAdmin);
 const isSharedName = (p: GlobalPlayer): boolean => p.identityStatus !== 'merged' && sharedNames.value.has(nameKey(p));
 const tellApart = (p: GlobalPlayer): string => p.email || clubOf(p.id) || p.phone || p.id;
+/** The tell-apart line, unless it only repeats the club line a platform admin already sees (#303). */
+const tellApartLine = (p: GlobalPlayer): string => {
+  const line = tellApart(p);
+  return authStore.isSuperAdmin && line === clubOf(p.id) ? '' : line;
+};
 
 const summary = computed((): string => {
   const all = playersStore.players;
@@ -225,11 +230,11 @@ onMounted(load);
                 </v-icon>
               </div>
               <div
-                v-if="isSharedName(player)"
+                v-if="isSharedName(player) && tellApartLine(player)"
                 class="text-caption text-medium-emphasis"
                 data-testid="player-tell-apart"
               >
-                {{ tellApart(player) }}
+                {{ tellApartLine(player) }}
               </div>
               <div
                 v-if="authStore.isSuperAdmin && clubOf(player.id)"

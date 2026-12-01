@@ -854,7 +854,9 @@ onMounted(loadOrg);
               <tr>
                 <th>Name</th>
                 <th>Role</th>
-                <th>Status</th>
+                <th class="org-staff-status">
+                  Status
+                </th>
                 <th class="org-staff-joined">
                   Joined
                 </th>
@@ -878,7 +880,7 @@ onMounted(loadOrg);
                   </div>
                   <div
                     v-if="m.email"
-                    class="text-caption text-medium-emphasis"
+                    class="org-staff-email text-caption text-medium-emphasis"
                   >
                     {{ m.email }}
                   </div>
@@ -888,7 +890,7 @@ onMounted(loadOrg);
                     {{ orgMemberRoleLabel(m.role) }}
                   </v-chip>
                 </td>
-                <td>
+                <td class="org-staff-status">
                   <v-chip color="success">
                     Active
                   </v-chip>
@@ -905,6 +907,7 @@ onMounted(loadOrg);
                     icon="mdi-account-remove-outline"
                     variant="text"
                     size="small"
+                    class="org-staff-action"
                     :aria-label="`Remove ${m.displayName}`"
                     @click="removingMember = { uid: m.uid, displayName: m.displayName }"
                   />
@@ -927,8 +930,15 @@ onMounted(loadOrg);
                   <v-chip :color="i.role === 'admin' ? 'primary' : undefined">
                     {{ orgMemberRoleLabel(i.role) }}
                   </v-chip>
+                  <!-- Phones drop the Status column (#303); a pending invite keeps its state under the role. -->
+                  <v-chip
+                    color="warning"
+                    class="org-staff-status-inline mt-1"
+                  >
+                    Pending
+                  </v-chip>
                 </td>
-                <td>
+                <td class="org-staff-status">
                   <v-chip color="warning">
                     Pending
                   </v-chip>
@@ -941,6 +951,7 @@ onMounted(loadOrg);
                     icon="mdi-close"
                     variant="text"
                     size="small"
+                    class="org-staff-action"
                     :aria-label="`Remove invite for ${i.email}`"
                     data-testid="org-invite-remove"
                     @click="removingInvite = i"
@@ -1203,7 +1214,24 @@ onMounted(loadOrg);
 }
 
 @media (max-width: 599.98px) {
-  .org-staff-joined {
+  /* At 360px the Name, Role and Status columns did not fit and the role chip was cut (#303). */
+  .org-staff-joined,
+  .org-staff-status {
+    display: none;
+  }
+
+  .org-staff-email {
+    overflow-wrap: anywhere;
+  }
+
+  .org-staff-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 600px) {
+  .org-staff-status-inline {
     display: none;
   }
 }
