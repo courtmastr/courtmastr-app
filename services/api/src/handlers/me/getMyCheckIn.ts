@@ -46,6 +46,8 @@ export default defineHandler('getMyCheckIn', async (ctx) => {
       checkedInAt: checkedIn ? (checkIn?.checkedInAt ?? null) : null,
       // The caller's own person bib (slice 2a): the first of their slots that has one.
       bibNumber: mine.map((p) => bibs.get(p)).find((b): b is number => b !== undefined) ?? null,
+      // The partner in this entry only: present or not for the day, derived from their person attendance.
+      ...(partnerId ? { partnerPresent: checkIn?.presence[partnerId] === true } : {}),
     });
   }
   const result: Schema<'MyCheckIn'> = {
