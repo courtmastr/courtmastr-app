@@ -7707,3 +7707,36 @@ const peopleOf = (ms) => participantsOf(ms).flatMap((r) => personsByRegistration
 ```bash
 npx vitest run services/api/test/floor-2a-edges.test.ts services/api/test/floor-2a.test.ts services/api/test/floor-release-paths.test.ts
 ```
+
+---
+
+### CP-175: A secondary line must not repeat a line already on the row
+
+| Field | Value |
+|-------|-------|
+| **Category** | UI |
+| **Added** | 2026-12-01 |
+| **Source Bug** | #303 phone pass: on Players, a platform admin saw "Summit Smash Badminton Club" twice under a shared name. The tell-apart line fell back to the club when the player had no email, and the club line below it showed the same club. |
+| **Severity** | Low (noise, longer rows on phones) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<div v-if="isSharedName(player)">{{ tellApart(player) }}</div>   <!-- email || club || phone -->
+<div v-if="isSuperAdmin && clubOf(player.id)">{{ clubOf(player.id) }}</div>
+```
+
+**Correct Pattern (✅):**
+```typescript
+const tellApartLine = (p) => {
+  const line = tellApart(p);
+  return authStore.isSuperAdmin && line === clubOf(p.id) ? '' : line; // the club line already says it
+};
+```
+
+**Rule:** When a row shows a fallback line next to other optional lines, drop the fallback when it would equal a line that is already shown.
+
+**Detection:**
+```bash
+npx vitest run tests/unit/PlayersListView.test.ts
+```
