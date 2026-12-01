@@ -143,7 +143,7 @@ describe('double elimination and round robin', () => {
     const correct = async (m: MatchView, winner: 'participant1' | 'participant2'): Promise<void> => {
       const current = (await view(m.categoryId as string)).matches.find((x) => x.id === m.id) as MatchView;
       const scores = [1, 2].map((gameNumber) => (winner === 'participant1' ? { gameNumber, score1: 21, score2: 5 } : { gameNumber, score1: 5, score2: 21 }));
-      expectStatus(await h.call('POST', `/v1/tournaments/${tournamentId}/matches/${m.id}/corrections`, { token: owner.token, body: { scores, reason: 'swap' }, headers: cmd(current.version) }), 200);
+      expectStatus(await h.call('POST', `/v1/tournaments/${tournamentId}/matches/${m.id}/corrections`, { token: owner.token, body: { scores, reason: 'swap' }, headers: cmd(current.resultRevision as number) }), 200);
     };
 
     it('the winners-bracket champion wins GF1: GF2 is cancelled and refuses a result', async () => {

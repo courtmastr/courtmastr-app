@@ -2343,14 +2343,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List score corrections of a match
-         * @description Organizer-only audit trail (SEC-15).
-         */
-        get: operations["listMatchCorrections"];
+        get?: never;
         put?: never;
-        /** Correct the score of a completed match */
-        post: operations["correctMatchScore"];
+        /**
+         * Correct the official result of a completed match
+         * @description Appends a numbered result revision; earlier revisions are kept. `If-Match` carries the result revision (`Match.resultRevision`), not the match version. Problem extensions: 409 DOWNSTREAM_STARTED has `choices: [confirm_reset]` and `affected` (AffectedMatch[]); 409 RESULTS_USED has `choices: [reopen_and_redraw, record_and_keep_draw]` and `affectedDraws`; 409 LATER_STAGE_STARTED has `affected`; 412 STALE_REVISION has `currentRevision` and `current` (ResultRevision).
+         */
+        post: operations["correctMatchResult"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2366,8 +2365,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reset a match to scheduled */
+        /**
+         * Reset a match to scheduled
+         * @description For a final match `If-Match` carries the result revision and the reset writes a void revision; started downstream matches need `confirmedAffected` (409 DOWNSTREAM_STARTED) and a used stage needs `choice` (409 RESULTS_USED). For a match not yet final `If-Match` stays the match version.
+         */
         post: operations["resetMatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/matches/{matchId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the result revisions of a match
+         * @description Organizer-only result history, newest first. No paging (a chain is short).
+         */
+        get: operations["listMatchRevisions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3510,6 +3532,15 @@ export interface components {
                 code?: string;
                 detail?: string;
             }[];
+            /** @description Result corrections (409 DOWNSTREAM_STARTED, RESULTS_USED). The choices the organizer may send back. */
+            choices?: components["schemas"]["CorrectionChoice"][];
+            /** @description Result corrections (409 DOWNSTREAM_STARTED, LATER_STAGE_STARTED). Matches the correction would change. */
+            affected?: components["schemas"]["AffectedMatch"][];
+            /** @description Result corrections (409 RESULTS_USED). Draws built from these results. */
+            affectedDraws?: components["schemas"]["AffectedDraw"][];
+            /** @description Result corrections (412 STALE_REVISION). The current result revision number. */
+            currentRevision?: number;
+            current?: components["schemas"]["ResultRevision"];
         };
         /**
          * @description Platform role, derived from Cognito groups. Only `admin` grants platform-wide authority. The others are informational and grant NO tournament access; tournament access comes from server-owned membership items (SEC-01, SEC-06). Never accepted from clients except on the platform-admin role endpoint.
@@ -4980,6 +5011,8 @@ export interface components {
             loserNextMatchSlot?: "participant1" | "participant2" | null;
             corrected?: boolean;
             correctionCount?: number;
+            /** @description Number of the current result revision (official or void); null when the match never had one. Send it as If-Match to correct or reset a final match. */
+            readonly resultRevision?: number | null;
             categoryName?: string;
             /** @description Display string, e.g. '21-15, 19-21, 21-18'; '21-18, 11-9 ret.' for a retirement and 'W/O' for a walkover. */
             score?: string;
@@ -5149,36 +5182,64 @@ export interface components {
             outcome?: "walkover" | "retired";
             note?: string;
         };
-        /** @description Correction reverses only this match's own advancement (scoped by levelId), writes the audit entry in the same transaction and refreshes downstream matches (COR-01, COR-08). */
-        ScoreCorrectionRequest: {
+        /** @description Corrects the official result by appending a revision. When the change reaches started or used matches the server answers 409 with the choices to send back. */
+        ResultCorrectionRequest: {
             scores: components["schemas"]["GameScoreInput"][];
             reason: string;
-            /**
-             * @description If the winner changes and downstream matches already started, cascade=false returns 409 DOWNSTREAM_STARTED.
-             * @default false
-             */
-            cascade: boolean;
+            choice?: components["schemas"]["CorrectionChoice"];
+            /** @description Echo of the `affected` match ids from 409 DOWNSTREAM_STARTED; refused when the list changed. */
+            confirmedAffected?: components["schemas"]["Id"][];
         };
-        ScoreCorrection: {
-            id: components["schemas"]["Id"];
-            matchId: components["schemas"]["Id"];
-            before: {
-                scores?: components["schemas"]["GameScore"][];
-                winnerId?: components["schemas"]["Id"] | null;
-            };
-            after: {
-                scores?: components["schemas"]["GameScore"][];
-                winnerId?: components["schemas"]["Id"] | null;
-            };
-            reason: string;
-            correctedBy: components["schemas"]["Id"];
+        /** @enum {string} */
+        CorrectionChoice: "confirm_reset" | "reopen_and_redraw" | "record_and_keep_draw";
+        ResultRevision: {
+            number: number;
+            /** @enum {string} */
+            kind: "official" | "void";
+            replaces: number | null;
+            winnerId?: components["schemas"]["Id"] | null;
+            games?: components["schemas"]["GameScore"][];
+            /** @enum {string} */
+            outcome?: "played" | "walkover" | "retired";
+            reason?: string;
+            choice?: components["schemas"]["CorrectionChoice"];
+            affectedMatchIds: components["schemas"]["Id"][];
+            /** @enum {string} */
+            source: "finalise" | "correction" | "reset" | "backfill";
+            recordedBy: components["schemas"]["Id"];
             /** Format: date-time */
-            correctedAt: string;
-            affectedMatchIds?: components["schemas"]["Id"][];
+            recordedAt: string;
         };
-        ScoreCorrectionResult: {
+        ResultRevisionList: {
+            /** @description Newest first. */
+            items: components["schemas"]["ResultRevision"][];
+        };
+        ResultCorrectionResult: {
             match: components["schemas"]["Match"];
-            correction: components["schemas"]["ScoreCorrection"];
+            revision: components["schemas"]["ResultRevision"];
+            resetMatchIds: components["schemas"]["Id"][];
+            voidMatchIds: components["schemas"]["Id"][];
+            activateMatchIds: components["schemas"]["Id"][];
+            /** @description Draws removed by reopen_and_redraw (AffectedDraw ids); the organizer generates them again. */
+            redrawIds: components["schemas"]["Id"][];
+        };
+        /** @description A match a correction would change, for the confirmation list (problem extension `affected`). */
+        AffectedMatch: {
+            matchId: components["schemas"]["Id"];
+            label: string;
+            /** @enum {string} */
+            status: "ready" | "called" | "on_court" | "in_progress" | "completed";
+            courtName?: string;
+            score?: string;
+            bye?: boolean;
+        };
+        /** @description A draw built from these results (problem extension `affectedDraws`). */
+        AffectedDraw: {
+            /** @description elim-<stageId> for an elimination stage, levels-<categoryId> for level brackets. */
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            kind: "elimination" | "levels";
+            name: string;
         };
         MatchResetRequest: {
             reason: string;
@@ -5189,6 +5250,9 @@ export interface components {
              * @default true
              */
             revertBracket: boolean;
+            choice?: components["schemas"]["CorrectionChoice"];
+            /** @description Echo of the `affected` match ids from 409 DOWNSTREAM_STARTED. */
+            confirmedAffected?: components["schemas"]["Id"][];
         };
         MatchDelayRequest: {
             minutes: number;
@@ -6279,12 +6343,6 @@ export interface components {
         /** @description Cursor page of Match. */
         MatchPage: {
             items: components["schemas"]["Match"][];
-            /** @description Opaque cursor for the next page; null when there are no more items. */
-            nextCursor: string | null;
-        };
-        /** @description Cursor page of ScoreCorrection. */
-        ScoreCorrectionPage: {
-            items: components["schemas"]["ScoreCorrection"][];
             /** @description Opaque cursor for the next page; null when there are no more items. */
             nextCursor: string | null;
         };
@@ -12388,40 +12446,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    listMatchCorrections: {
-        parameters: {
-            query?: {
-                cursor?: components["parameters"]["Cursor"];
-                limit?: components["parameters"]["Limit"];
-            };
-            header?: never;
-            path: {
-                tournamentId: components["parameters"]["TournamentId"];
-                /** @description API match ID (globally unique). */
-                matchId: components["parameters"]["MatchId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ScoreCorrectionPage"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    correctMatchScore: {
+    correctMatchResult: {
         parameters: {
             query?: never;
             header: {
@@ -12439,7 +12464,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ScoreCorrectionRequest"];
+                "application/json": components["schemas"]["ResultCorrectionRequest"];
             };
         };
         responses: {
@@ -12450,7 +12475,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScoreCorrectionResult"];
+                    "application/json": components["schemas"]["ResultCorrectionResult"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -12505,6 +12530,36 @@ export interface operations {
             412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["UnprocessableContent"];
             428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listMatchRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description API match ID (globally unique). */
+                matchId: components["parameters"]["MatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultRevisionList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
