@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeEpochs, computeFeeders, scheduleTimes, type FeederMatchInput, type SchedulableMatch } from '../src';
+import { computeFeeders, type FeederMatchInput } from '../src';
 
 const ko = (id: string, round: number, matchNumber: number, opts: Partial<FeederMatchInput> = {}): FeederMatchInput => ({
   id,
@@ -59,60 +59,3 @@ describe('computeFeeders (T-09)', () => {
   });
 });
 
-describe('scheduleTimes with feeders (T-09)', () => {
-  const config = {
-    startTime: new Date('2026-11-28T15:45:00Z'),
-    matchDurationMinutes: 30,
-    bufferMinutes: 5,
-    concurrency: 4,
-    minRestTimeMinutes: 15,
-  };
-  const at = (plan: ReturnType<typeof scheduleTimes>, id: string) => plan.planned.find((p) => p.matchId === id)!;
-
-  it('never plans a semi-final or final at or before its feeders, and uses the free courts', () => {
-    // A four-team knockout: two semi-finals with players, a TBD final (the T-09 report: all at 15:45).
-    const matches: SchedulableMatch[] = [
-      { id: 'f', round: 2, matchNumber: 1, feederIds: ['sf1', 'sf2'] },
-      { id: 'sf1', round: 1, matchNumber: 1, participant1Id: 'a', participant2Id: 'b' },
-      { id: 'sf2', round: 1, matchNumber: 2, participant1Id: 'c', participant2Id: 'd' },
-    ];
-    const plan = scheduleTimes(computeEpochs(matches), config);
-    expect(plan.unscheduled).toEqual([]);
-    expect(at(plan, 'sf1').plannedStartAt.toISOString()).toBe('2026-11-28T15:45:00.000Z');
-    expect(at(plan, 'sf2').plannedStartAt.toISOString()).toBe('2026-11-28T15:45:00.000Z');
-    // Semi-finals end 16:15, plus 15 min rest.
-    expect(at(plan, 'f').plannedStartAt.toISOString()).toBe('2026-11-28T16:30:00.000Z');
-    expect(plan.stats.waitedForFeeders).toBe(1);
-  });
-
-  it('waits for a feeder that is on court now (known end time)', () => {
-    const plan = scheduleTimes(
-      [{ id: 'f', round: 2, matchNumber: 1, feederIds: ['sf-on-court'] }],
-      { ...config, knownEndTimes: new Map([['sf-on-court', new Date('2026-11-28T16:05:00Z')]]) },
-    );
-    expect(at(plan, 'f').plannedStartAt.toISOString()).toBe('2026-11-28T16:20:00.000Z');
-  });
-
-  it('leaves a match unplaced when a feeder could not be placed before the end of the day', () => {
-    const plan = scheduleTimes(
-      [
-        { id: 'sf1', round: 1, matchNumber: 1, participant1Id: 'a', participant2Id: 'b' },
-        { id: 'f', round: 2, matchNumber: 1, feederIds: ['sf1'] },
-      ],
-      { ...config, endTime: new Date('2026-11-28T16:00:00Z') },
-    );
-    expect(plan.planned).toEqual([]);
-    expect(plan.unscheduled.map((u) => u.matchId)).toEqual(['sf1', 'f']);
-  });
-
-  it('plans a feeder first even when the scheduler would otherwise reach the dependent first', () => {
-    const plan = scheduleTimes(
-      [
-        { id: 'f', round: 1, matchNumber: 1, schedulingEpoch: 0, feederIds: ['sf'] },
-        { id: 'sf', round: 1, matchNumber: 2, schedulingEpoch: 3, participant1Id: 'a', participant2Id: 'b' },
-      ],
-      config,
-    );
-    expect(at(plan, 'f').plannedStartAt.getTime()).toBeGreaterThan(at(plan, 'sf').plannedEndAt.getTime());
-  });
-});

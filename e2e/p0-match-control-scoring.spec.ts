@@ -52,7 +52,7 @@ test.describe('P0 - Match Control and Scoring', () => {
     const scenario = await seedAutoAssignScenario();
 
     await page.goto(`/tournaments/${scenario.tournamentId}/match-control`);
-    await expect(page.getByRole('button', { name: /Command Center/i })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId('open-schedule-planner')).toBeVisible({ timeout: 30000 });
 
     await expect(page.getByText(scenario.blockedCheckInTeamName)).toBeVisible({ timeout: 30000 });
     await expect(page.getByText(scenario.blockedAbsentTeamName)).toBeVisible({ timeout: 30000 });

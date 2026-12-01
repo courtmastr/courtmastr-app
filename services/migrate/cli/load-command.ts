@@ -7,7 +7,7 @@ import { connectDynamo, ensureTable, Table, type DocumentSender, type Item } fro
 import { flagBool, flagString, requireFlag, type ParsedArgs } from './args';
 import { readAll } from '../src/snapshot';
 import { importParts } from '../src/ddb-json';
-import { loadItems, readCheckpoint, writeCheckpoint, type LoadSummary } from '../src/load';
+import { assertLoadTarget, loadItems, readCheckpoint, writeCheckpoint, type LoadSummary } from '../src/load';
 import { maskKey } from '../src/transform/common';
 
 export const printLoadSummary = (summary: LoadSummary): void => {
@@ -33,10 +33,12 @@ export const runLoad = async (args: ParsedArgs): Promise<number> => {
   const itemsFile = path.resolve(requireFlag(args, 'items'));
   const tableName = requireFlag(args, 'table');
   const endpoint = flagString(args, 'endpoint') ?? process.env.DDB_ENDPOINT;
+  const execute = flagBool(args, 'execute');
+  if (execute && !flagBool(args, 'fake')) assertLoadTarget(tableName, { endpoint, env: flagString(args, 'env'), confirmEnv: flagString(args, 'confirm-env') });
   const items = await readAll<Item>(itemsFile);
   const client = flagBool(args, 'fake') ? createFakeDocumentClient() : connectDynamo({ endpoint, region: flagString(args, 'region') }).client;
   const summary = await loadInto(client, tableName, items, {
-    execute: flagBool(args, 'execute'),
+    execute,
     checkpoint: flagString(args, 'checkpoint'),
     itemsFile,
     // Only local tables are created here; Terraform owns staging and production tables.

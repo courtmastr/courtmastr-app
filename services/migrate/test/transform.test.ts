@@ -2,10 +2,12 @@
 // Transform unit tests over the legacy fixture (test/fixtures.ts): every rule of DDB 10.1 and the O-decisions it
 // implements, plus determinism (reruns produce identical items) and the dry-run report.
 import { describe, expect, it } from 'vitest';
-import { bracketKeys, keys, createPinHasher, migratedMatchId, scopeOf, type Item } from '@courtmastr/services-api';
+import { bracketKeys, keys, createPinHasher, MAX_LEDGER_SLOTS, migratedMatchId, scopeOf, type Item, type MatchStateRecord } from '@courtmastr/services-api';
 import { transform, type TransformResult } from '../src/transform';
 import { generateSlug } from '../src/transform/tournaments';
+import { transformLedger } from '../src/transform/ledger';
 import { mergeLegacyMatchScore, usedStagesOf } from '../src/transform/brackets';
+import type { SourceData } from '../src/snapshot';
 import { TransformState, iso, maskEmail, maskKey, plain, idString } from '../src/transform/common';
 import { decryptLegacyPin, transformVolunteerAccess } from '../src/transform/volunteer';
 import { validate } from '../src/validate';
@@ -505,5 +507,164 @@ describe('usedStages and transition 2a (spec 07 decisions 6, 7)', () => {
   it('writes TRANSITION#2a only when no match is live', () => {
     const live = result.items.some((i) => i.type === 'MatchState' && i.tournamentId === 't1' && i.status === 'in_progress');
     expect(Boolean(get(keys.transition('t1', '2a')))).toBe(!live);
+  });
+});
+
+describe('calendar (spec 07 decisions 4 and 5)', () => {
+  const ms0 = 'tournaments/t1/categories/c1/match_scores/0';
+  const ms2 = 'tournaments/t1/categories/c1/match_scores/2';
+  /** Match 0 planned 09:00-09:30 New York on court1, locked and published; match 2 on court1 at 09:20 (both hold r1). */
+  const planned = (): ReturnType<typeof fixtureSnapshot> => {
+    const base = fixtureSnapshot();
+    const docs = base.docs.map((d) => {
+      if (d.path === ms0) return { ...d, data: { ...d.data, plannedStartAt: '2026-05-02T13:00:00.000Z', plannedEndAt: '2026-05-02T13:30:00.000Z', lockedTime: true, scheduleStatus: 'published' } };
+      if (d.path === ms2) return { ...d, data: { ...d.data, plannedStartAt: '2026-05-02T13:20:00.000Z', plannedCourtId: 'court1' } };
+      return d;
+    });
+    return { ...base, docs };
+  };
+  const matchState = (r: TransformResult, id: string): Item | undefined => r.items.find((i) => i.type === 'MatchState' && i.scope === scopeOf('c1', null) && i.bracketMatchId === id);
+
+  it('writes one ledger day per venue day with owner, people and flags, and the plan claim on each match', () => {
+    const r = transform(planned(), OPTIONS);
+    const ledger = r.items.find((i) => i.PK === keys.ledger('t1', '2026-05-02').PK && i.SK === keys.ledger('t1', '2026-05-02').SK);
+    const m0 = matchState(r, '0');
+    const m2 = matchState(r, '2');
+    expect(ledger).toMatchObject({ type: 'Ledger', venueId: 't1', day: '2026-05-02', ver: 1, windowsVer: 0, windows: [] });
+    const slots = ledger?.slots as Record<string, string>;
+    expect(slots[String(m0?.apiMatchId)]).toBe('court1|540|570|LP|c1|gp1,gp2|t:t1');
+    // Match 2 takes publishedAt from the merged legacy root document, so it was published.
+    expect(slots[String(m2?.apiMatchId)]).toMatch(/^court1\|560\|590\|P\|c1\|gp1,gp_[0-9a-f]+\|t:t1$/);
+    expect(m0).toMatchObject({ planVer: 1, planDay: '2026-05-02', planClaim: '2026-05-02@1', scheduleStatus: 'published', lockedTime: true, plannedEndAt: '2026-05-02T13:30:00.000Z', publishedCourtId: 'court1' });
+    // No end in the legacy plan: the tournament's match duration (30 minutes).
+    expect(m2).toMatchObject({ planVer: 1, plannedCourtId: 'court1', plannedEndAt: '2026-05-02T13:50:00.000Z', scheduleStatus: 'published' });
+    expect(m2).not.toHaveProperty('lockedTime');
+  });
+
+  it('counts breaks on past days by code and never blocks on them', () => {
+    const snapshot = planned();
+    const r = transform(snapshot, OPTIONS);
+    const calendar = r.sections.calendar as { slotsPerVenueDay: Record<string, number>; breaks: { past: Record<string, number>; future: unknown[] } };
+    expect(calendar.slotsPerVenueDay).toEqual({ 't1|2026-05-02': 2 });
+    expect(calendar.breaks.past).toEqual({ COURT_OVERLAP: 1, PLAYER_OVERLAP: 1 });
+    expect(calendar.breaks.future).toEqual([]);
+    expect(validate(r, snapshot.docs).findings.find((f) => f.check === 'calendar_future_break')).toBeUndefined();
+  });
+
+  it('lists breaks on the run day or later by match id, and the validator blocks on them', () => {
+    const snapshot = planned();
+    const r = transform(snapshot, { ...OPTIONS, runAt: '2026-05-01T00:00:00.000Z' });
+    const m0 = String(matchState(r, '0')?.apiMatchId);
+    const m2 = String(matchState(r, '2')?.apiMatchId);
+    const calendar = r.sections.calendar as { breaks: { past: Record<string, number>; future: { matchId: string; code: string; conflictingMatchId?: string }[] } };
+    expect(calendar.breaks.past).toEqual({});
+    expect(calendar.breaks.future).toEqual([
+      { matchId: m0, code: 'COURT_OVERLAP', conflictingMatchId: m2 },
+      { matchId: m0, code: 'PLAYER_OVERLAP', conflictingMatchId: m2 },
+    ]);
+    const v = validate(r, snapshot.docs);
+    expect(v.findings.find((f) => f.check === 'calendar_future_break')).toMatchObject({ blocking: true, count: 2 });
+    expect(v.ok).toBe(false);
+  });
+
+  it('writes no slot on a court the tournament does not have, and counts it', () => {
+    const base = planned();
+    const r = transform({ ...base, docs: base.docs.map((d) => (d.path === ms2 ? { ...d, data: { ...d.data, plannedCourtId: 'court404' } } : d)) }, OPTIONS);
+    expect((r.sections.calendar as { breaks: { past: Record<string, number> } }).breaks.past).toEqual({ COURT_MISSING: 1 });
+    expect(matchState(r, '2')).not.toHaveProperty('planVer');
+  });
+
+  const withMs2 = (data: SourceData): ReturnType<typeof fixtureSnapshot> => {
+    const base = planned();
+    return { ...base, docs: base.docs.map((d) => (d.path === ms2 ? { ...d, data: { ...d.data, ...data } } : d)) };
+  };
+  type Calendar = { reconcile: { plannedIn: number; slots: number; skipped: number }; pastUnslotted: number; breaks: { past: Record<string, number>; future: { matchId: string; code: string }[] } };
+
+  it('reports a plan with a start but no court (time-only legacy plan) and keeps the reconcile whole', () => {
+    const base = planned();
+    // The root document supplies plannedCourtId court2 for match 2; drop it on both copies.
+    const docs = base.docs.map((d) => (d.path === ms2 || d.path === 'tournaments/t1/match_scores/2' ? { ...d, data: { ...d.data, plannedCourtId: null, courtId: null } } : d));
+    const snapshot = { ...base, docs };
+    const past = transform(snapshot, OPTIONS);
+    const calendar = past.sections.calendar as Calendar;
+    expect(calendar.breaks.past).toEqual({ COURT_UNSET: 1 });
+    expect(calendar.reconcile).toEqual({ plannedIn: 2, slots: 1, skipped: 1 });
+    expect(validate(past, snapshot.docs).findings.find((f) => f.check === 'calendar_plans_unaccounted')).toBeUndefined();
+
+    // History: a past time-only plan keeps its copy and published time, with no slot.
+    expect(calendar.pastUnslotted).toBe(1);
+    expect(matchState(past, '2')).toMatchObject({ plannedStartAt: '2026-05-02T13:20:00.000Z', publishedAt: expect.any(String) });
+    expect(matchState(past, '2')).not.toHaveProperty('planVer');
+
+    // Planner ruling: a future one is reported as a match to re-plan, lands unplanned, and does not block (exit 0).
+    const future = transform(snapshot, { ...OPTIONS, runAt: '2026-05-01T00:00:00.000Z' });
+    const m2 = String(matchState(future, '2')?.apiMatchId);
+    expect((future.sections.calendar as Calendar).breaks.future).toEqual([{ matchId: m2, code: 'COURT_UNSET' }]);
+    expect((future.sections.calendar as Calendar).pastUnslotted).toBe(0);
+    for (const field of ['plannedStartAt', 'plannedEndAt', 'plannedCourtId', 'publishedAt', 'publishedStartAt', 'scheduleStatus']) expect(matchState(future, '2')).not.toHaveProperty(field);
+    const v = validate(future, snapshot.docs);
+    expect(v.findings.find((f) => f.check === 'calendar_replan')).toMatchObject({ blocking: false, count: 1 });
+    expect(v.findings.find((f) => f.check === 'calendar_future_break')).toBeUndefined();
+    // The fixture carries unrelated blocking rejects (email and slug collisions); no calendar finding blocks.
+    expect(v.findings.filter((f) => f.blocking && f.check.startsWith('calendar'))).toEqual([]);
+  });
+
+  it('keeps a draft time a draft when a stale publishedAt is left on it', () => {
+    const r = transform(withMs2({ scheduleStatus: 'draft', publishedAt: '2026-04-30T12:00:00.000Z' }), OPTIONS);
+    const ledger = r.items.find((i) => i.type === 'Ledger') as Item;
+    const m2 = matchState(r, '2');
+    expect((ledger.slots as Record<string, string>)[String(m2?.apiMatchId)]).toMatch(/^court1\|560\|590\|\|c1\|/);
+    expect(m2).toMatchObject({ scheduleStatus: 'draft' });
+    expect(m2).not.toHaveProperty('publishedStartAt');
+    expect(m2).not.toHaveProperty('publishedAt');
+  });
+
+  it('skips a plan that crosses the end of its venue day', () => {
+    const r = transform(withMs2({ plannedStartAt: '2026-05-03T03:50:00.000Z', plannedEndAt: '2026-05-03T04:20:00.000Z' }), OPTIONS);
+    expect((r.sections.calendar as Calendar).breaks.past).toEqual({ OUTSIDE_VENUE_DAY: 1 });
+    expect((r.sections.calendar as Calendar).reconcile).toEqual({ plannedIn: 2, slots: 1, skipped: 1 });
+  });
+
+  it('skips a plan whose slot fields hold a separator', () => {
+    const state = Object.assign(new TransformState(OPTIONS), { has: () => true });
+    const plans = [{ apiMatchId: 'm1', scope: 'x', bracketMatchId: '1', plannedStartAt: '2026-05-02T13:00:00.000Z', plannedCourtId: 'court1', categoryId: 'c|1' }] as unknown as MatchStateRecord[];
+    transformLedger({ tournamentId: 't1', timeZone: 'America/New_York', settings: undefined, matchStates: plans, personsOf: () => [], createdAt: OPTIONS.runAt }, state);
+    expect((state.sections.calendar as Calendar).breaks.past).toEqual({ BAD_SLOT_FIELD: 1 });
+    expect((state.sections.calendar as Calendar).reconcile).toEqual({ plannedIn: 1, slots: 0, skipped: 1 });
+  });
+
+  it('skips every plan of a venue day that holds more slots than one ledger item can', () => {
+    expect((transform(planned(), OPTIONS).sections.calendar as Calendar).reconcile.skipped).toBe(0);
+    const many = Array.from({ length: MAX_LEDGER_SLOTS + 1 }, (_, i) => ({
+      apiMatchId: `m${i}`, scope: 'x', bracketMatchId: String(i), plannedStartAt: '2026-05-02T13:00:00.000Z', plannedCourtId: 'court1', categoryId: 'c1',
+    })) as unknown as MatchStateRecord[];
+    const state = Object.assign(new TransformState(OPTIONS), { has: () => true });
+    transformLedger(
+      { tournamentId: 't1', timeZone: 'America/New_York', settings: undefined, matchStates: many, personsOf: () => [], createdAt: OPTIONS.runAt },
+      state,
+    );
+    const calendar = state.sections.calendar as Calendar;
+    expect(calendar.breaks.past).toEqual({ VENUE_DAY_FULL: MAX_LEDGER_SLOTS + 1 });
+    expect(calendar.reconcile).toEqual({ plannedIn: MAX_LEDGER_SLOTS + 1, slots: 0, skipped: MAX_LEDGER_SLOTS + 1 });
+  });
+
+  it('lists every plan of a tournament whose time zone is invalid, without throwing', () => {
+    const state = new TransformState(OPTIONS);
+    const plans = [{ apiMatchId: 'm1', scope: 'x', bracketMatchId: '1', plannedStartAt: '2026-05-02T13:00:00.000Z', plannedCourtId: 'court1' }] as unknown as MatchStateRecord[];
+    transformLedger(
+      { tournamentId: 't1', timeZone: 'Mars/Olympus', settings: undefined, matchStates: plans, personsOf: () => [], createdAt: OPTIONS.runAt },
+      state,
+    );
+    expect((state.sections.calendar as Calendar).breaks.future).toEqual([{ matchId: 'm1', code: 'BAD_TIME_ZONE' }]);
+    expect((state.sections.calendar as Calendar).reconcile).toEqual({ plannedIn: 1, slots: 0, skipped: 1 });
+  });
+
+  it('reports a slot whose match is missing', () => {
+    const snapshot = planned();
+    const r = transform(snapshot, OPTIONS);
+    const ledger = r.items.find((i) => i.type === 'Ledger') as Item;
+    const withGhost = { ...r, items: r.items.map((i) => (i === ledger ? { ...ledger, slots: { ...(ledger.slots as Record<string, string>), ghost1: 'court1|600|630||c1||t:t1' } } : i)) };
+    expect(validate(withGhost, snapshot.docs).findings.find((f) => f.check === 'ledger_slot_without_match')).toMatchObject({ blocking: false, count: 1 });
+    expect(validate(r, snapshot.docs).findings.find((f) => f.check === 'ledger_slot_without_match')).toBeUndefined();
   });
 });

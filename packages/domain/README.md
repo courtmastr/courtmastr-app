@@ -22,7 +22,7 @@ Pure CourtMastr business rules, extracted from the SPA under ADR-001 epic E4
 | `src/brackets/` | Deterministic seeding arrays, pool group count, brackets-manager status mapping, winner resolution through `participant.name`. |
 | `src/standings/` | Leaderboard types, ranking presets, effective ranking config, pool standings, leaderboard aggregation and BWF 16.2 tie-breakers. |
 | `src/pools/` | Pool assignment (serpentine, seeded RNG), pool leveling (summaries, ranking, recommended mode, band and position assignment), pool-to-elimination cut (`nearestBracketSize` and related). |
-| `src/scheduling/` | Scheduling rules and constants, time-first scheduler (`computeEpochs`, `scheduleTimes`). |
+| `src/scheduling/` | Scheduling rules and constants, and the `UnscheduledMatch` shape. |
 | `src/checkin/` | Check-in day key (timezone parameter, default `America/Chicago`), daily reset window and targets, presence computation. |
 | `src/planning/` | Competition core. `validatePlacement` (court overlap, person overlap, symmetric rest, court windows, locked or published slots, rest-only override with a reason); the planner, constraints and recommendations ported from the platform; the venue-day ledger (generate, regenerate a category, move, lock, publish, court windows, stored slot shape, size estimate). |
 | `src/floor/` | Competition core. Attendance per person per occurrence, one bib per person per tournament (`claimBib` takes the smallest free number at or above `from`, so a desk can keep its own range), and live court control as state transitions that return their write conditions (assign, call, undo, replace, start, complete with release and on-deck promotion, reset). |
@@ -50,7 +50,7 @@ Pure CourtMastr business rules, extracted from the SPA under ADR-001 epic E4
 | `DEFAULT_LEVEL_NAMES`, `getDefaultLevelNames`, `getSuggestedGlobalBands`, `buildPoolSummaries`, `isCompletedPoolMatch`, `buildResolvedPoolMatches`, `rankPools`, `recommendMode`, `buildDefaultPoolMappings`, `assignByPoolPosition`, `assignByGlobalBands`, the leveling participant name resolver (now `resolvePoolParticipantName`), `PoolSummary`, `PoolMapping`, `PoolLevelParticipant`, `PoolLevelPreview`, `PoolAssignmentResult` (now `LevelAssignmentResult`) | `src/composables/usePoolLeveling.ts` | `src/pools/leveling.ts` |
 | `suggestBracketFormat`, `quickPickSizes`, `nearestBracketSize`, `sortByGlobalTopN`, `sortByPoolFirstGlobal`, `sortByTopNPerPool`, `computeEliminationPreview` | `src/composables/usePoolElimination.ts` (file moved) | `src/pools/elimination.ts` |
 | `SCHEDULE_DEFAULTS`, `SCHEDULE_CONSTRAINTS`, `SCHEDULE_FIELDS`, `SCHEDULE_STATUS`, `SCHEDULE_RULES`, `ScheduleStatus` | `src/scheduling/scheduleRules.ts` (file moved; still re-exported from `src/scheduling/index.ts`) | `src/scheduling/rules.ts` |
-| `computeEpochs`, `scheduleTimes`, `SchedulableMatch`, `TimeScheduleConfig`, `PlannedMatch`, `TimeScheduleResult` | `src/composables/useTimeScheduler.ts` | `src/scheduling/timeScheduler.ts` |
+| `computeEpochs`, `scheduleTimes` and their types | `src/composables/useTimeScheduler.ts` | removed in spec 07 7c part 2 (no caller after the venue-day ledger) |
 | `UnscheduledMatch` | `src/composables/useMatchScheduler.ts` | `src/scheduling/timeScheduler.ts` |
 | `formatCheckInDateKey`, which gains an optional `timeZone` parameter (default `DEFAULT_CHECKIN_TIMEZONE` = `America/Chicago`) | `src/features/checkin/utils/checkInDateKey.ts` (deleted) | `src/checkin/dayKey.ts` |
 | `formatDateKey`, `getTodayKey`, `getTodayWindowUTC`, `computeResetTargets`, `MatchForReset` (copy) | `functions/src/dailyCheckIn.ts` | `src/checkin/dayKey.ts` |
@@ -89,14 +89,7 @@ pure and not yet called by the API or the SPA, so the running app behaves exactl
 that will expose them is `docs/architecture/aws/COMPETITION_CORE.md`. Times are minutes (the planner keeps the
 platform's Dates); every time-and-place rule is keyed on person ids.
 
-**How this relates to `src/scheduling/timeScheduler.ts`.** `timeScheduler.ts` stays and still runs the live
-scheduling path. Until slice 3 switches scheduling to the venue-day ledger, each rule lives in one place for each
-path: the live path keeps using `timeScheduler.ts` for rest, court capacity, locked obstacles and the knockout
-feeder rule (a match never starts before its feeders end plus rest). The new path uses `validatePlacement` for
-court overlap, person overlap, rest, court windows and locked or published slots, and the ported planner for
-choosing slots. The feeder rule exists only in `timeScheduler.ts` today, which is why the ported planner leaves a
-knockout match with unknown players unscheduled (`PLACEHOLDER_PARTICIPANTS`). Slice 3 moves the feeder rule onto
-the new path and deletes the duplicated rest and court rules from `timeScheduler.ts`.
+**How this relates to `src/scheduling/timeScheduler.ts`.** Scheduling runs on the venue-day ledger (spec 03 slice 3): `validatePlacement` holds court overlap, person overlap, rest, court windows and locked or published slots, the ported planner chooses slots, and `services/api/src/schedule/generate.ts` applies the knockout feeder rule through `computeFeeders`. The old time-first scheduler (`scheduleTimes`, `computeEpochs`) had no caller left and was removed in spec 07 7c part 2. `timeScheduler.ts` keeps only `UnscheduledMatch`, which the SPA schedule views read.
 
 Changes from the platform code that was ported (`courtmastr-platform` scheduling planner): rest is checked on both
 sides of a commitment (the platform checked only after it), the planner's own one-empty-slot rule is gone (rest and

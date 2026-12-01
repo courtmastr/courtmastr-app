@@ -114,7 +114,7 @@ const categoryDocs = (categoryId: string, rows: Map<string, Row[]>, fields: Reco
   ];
 };
 
-const CATEGORIES = ['se', 'de', 'pe', 'mf'] as const;
+const CATEGORIES = ['se', 'de', 'pe', 'mf', 'pl'] as const;
 
 /** Spec 07 7a: a legacy single elimination whose first semi-final already has a result in match_scores. */
 const legacyFinishedSnapshot = async (categoryId: string): Promise<SourceDoc[]> => {
@@ -131,6 +131,29 @@ const legacyFinishedSnapshot = async (categoryId: string): Promise<SourceDoc[]> 
       winnerId: side(semi.data?.opponent1),
       scores: [{ gameNumber: 1, score1: 21, score2: 10, isComplete: true }, { gameNumber: 2, score1: 21, score2: 12, isComplete: true }],
       completedAt: '2026-05-02T10:00:00.000Z',
+      // Played on a court the snapshot no longer has: a past plan with no slot keeps its published time (history).
+      plannedStartAt: '2026-05-02T14:00:00.000Z',
+      plannedEndAt: '2026-05-02T14:30:00.000Z',
+      plannedCourtId: 'k9',
+      scheduleStatus: 'published',
+      publishedAt: '2026-05-01T12:00:00.000Z',
+    }),
+  ];
+};
+
+/** Spec 07 7a: a legacy single elimination whose first semi-final was planned on court k1, 10:00-10:30 Chicago. */
+const PLANNED_DAY = '2026-05-02';
+const legacyPlannedSnapshot = async (categoryId: string): Promise<SourceDoc[]> => {
+  const docs = await legacySnapshot(categoryId, 'single_elimination');
+  const semi = docs.find((d) => d.path.includes('/match/') && (d.data?.opponent1 as { id?: unknown } | null)?.id != null && (d.data?.opponent2 as { id?: unknown } | null)?.id != null) as SourceDoc;
+  return [
+    ...docs,
+    doc(`tournaments/t1/categories/${categoryId}/match_scores/${String(semi.data?.id)}`, {
+      status: 'scheduled',
+      plannedStartAt: '2026-05-02T15:00:00.000Z',
+      plannedEndAt: '2026-05-02T15:30:00.000Z',
+      plannedCourtId: 'k1',
+      scheduleStatus: 'draft',
     }),
   ];
 };
@@ -148,7 +171,9 @@ beforeAll(async () => {
     ...(await legacySnapshot('de', 'double_elimination')),
     ...(await legacyPoolSnapshot('pe')),
     ...(await legacyFinishedSnapshot('mf')),
+    ...(await legacyPlannedSnapshot('pl')),
     doc('tournaments/t1/courts/k1', { name: 'Court 1', number: 1, status: 'available' }),
+    doc('tournaments/t1/courts/k2', { name: 'Court 2', number: 2, status: 'available' }),
   ];
   const snapshot: Snapshot = { docs, auth: [], storage: [] };
   const result = transform(snapshot, { ...OPTIONS, pinPepper: LOCAL_DEV_SECRETS.volunteerPinPepper });
@@ -287,6 +312,37 @@ describe('spec 07 7a: migrated results and the floor', () => {
     expect(corrected.status, JSON.stringify(corrected.body)).toBe(200);
     const after = await call<{ items: { number: number; source: string }[] }>('GET', `/matches/${done.id}/revisions`);
     expect(after.body.items.map((r) => [r.number, r.source])).toEqual([[2, 'correction'], [1, 'backfill']]);
+  });
+
+  it('keeps the published time of a played past match that got no slot, through the first venue-day read', async () => {
+    const day = await call<{ version: number; slots: { matchId: string }[] }>('GET', `/venue-days/${PLANNED_DAY}`);
+    expect(day.status, JSON.stringify(day.body)).toBe(200);
+    const played = (await bracket('mf')).find((m) => m.status === 'completed') as Match & Record<string, unknown>;
+    expect(day.body.slots.map((s) => s.matchId)).not.toContain(played.id);
+    expect(played).toMatchObject({ plannedStartAt: '2026-05-02T14:00:00.000Z', plannedCourtId: 'k9', scheduleStatus: 'published' });
+  });
+
+  it('moves a migrated planned match on the calendar', async () => {
+    const day = await call<{ version: number; slots: { matchId: string; courtId: string; startAt: string; endAt: string }[] }>('GET', `/venue-days/${PLANNED_DAY}`);
+    expect(day.status, JSON.stringify(day.body)).toBe(200);
+    expect(day.body.version).toBe(1);
+    expect(day.body.slots).toHaveLength(1);
+    const [slot] = day.body.slots;
+    expect(slot).toMatchObject({ courtId: 'k1', startAt: '2026-05-02T15:00:00.000Z', endAt: '2026-05-02T15:30:00.000Z' });
+    const moved = await call('PUT', `/venue-days/${PLANNED_DAY}/schedule/slots/${slot.matchId}`, { courtId: 'k2', startAt: '2026-05-02T16:00:00.000Z', endAt: '2026-05-02T16:30:00.000Z' }, 1);
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    const after = await call<{ version: number; slots: { courtId: string; startAt: string }[] }>('GET', `/venue-days/${PLANNED_DAY}`);
+    expect(after.body).toMatchObject({ version: 2, slots: [{ courtId: 'k2', startAt: '2026-05-02T16:00:00.000Z' }] });
+    const match = (await bracket('pl')).find((m) => m.id === slot.matchId) as Match;
+    expect(match).toMatchObject({ plannedCourtId: 'k2', plannedStartAt: '2026-05-02T16:00:00.000Z' });
+    // Reload: the migrated version is spent, so a client still holding it is refused; the reloaded version moves again.
+    const stale = await call('PUT', `/venue-days/${PLANNED_DAY}/schedule/slots/${slot.matchId}`, { courtId: 'k1', startAt: '2026-05-02T17:00:00.000Z', endAt: '2026-05-02T17:30:00.000Z' }, 1);
+    expect([409, 412]).toContain(stale.status);
+    const again = await call('PUT', `/venue-days/${PLANNED_DAY}/schedule/slots/${slot.matchId}`, { courtId: 'k1', startAt: '2026-05-02T17:00:00.000Z', endAt: '2026-05-02T17:30:00.000Z' }, after.body.version);
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    const reloaded = await call<{ version: number; slots: { courtId: string; startAt: string }[] }>('GET', `/venue-days/${PLANNED_DAY}`);
+    expect(reloaded.body).toMatchObject({ version: 3, slots: [{ courtId: 'k1', startAt: '2026-05-02T17:00:00.000Z' }] });
+    expect((await bracket('pl')).find((m) => m.id === slot.matchId)).toMatchObject({ plannedCourtId: 'k1', plannedStartAt: '2026-05-02T17:00:00.000Z' });
   });
 
   it('checks a migrated person in and calls a migrated match to a migrated court', async () => {

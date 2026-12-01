@@ -10,9 +10,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useCourtQueueStore } from '@/stores/courtQueue';
 import { useMatchScheduleStore } from '@/stores/schedule';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
-import { useMatchSlotState } from '@/composables/useMatchSlotState';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
-import { useScheduleConflictMessage } from '@/composables/useScheduleConflictMessage';
 import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useDialogManager } from '@/composables/useDialogManager';
 import { useCourtBoard } from '@/features/tournaments/composables/useCourtBoard';
@@ -20,37 +18,21 @@ import { isApiError } from '@/services/api';
 import AssignCourtDialog from '@/features/tournaments/dialogs/AssignCourtDialog.vue';
 import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatchForCourtDialog.vue';
 import CallMatchDialog from '@/features/tournaments/dialogs/CallMatchDialog.vue';
-import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
-import MoveAnywayDialog from '@/features/tournaments/dialogs/MoveAnywayDialog.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
-import ScoreCorrectionDialog from '@/features/scoring/components/ScoreCorrectionDialog.vue';
-import { resolveMatchScoringConfig } from '@courtmastr/domain';
 import AutoScheduleDialog from '@/features/tournaments/dialogs/AutoScheduleDialog.vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
-import FilterBar from '@/components/common/FilterBar.vue';
 import CourtGrid from '@/features/tournaments/components/CourtGrid.vue';
 import ReadyQueue from '@/features/tournaments/components/ReadyQueue.vue';
 import AlertsPanel from '@/features/tournaments/components/AlertsPanel.vue';
-import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
 import type { Match, LevelDefinition, TournamentSettings } from '@/types';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
 import type { ScheduleResult } from '@/scheduling/types';
 import {
-  buildScheduleExportRows,
-  downloadScheduleAsExcel,
-} from '@/features/tournaments/utils/scheduleExport';
-import {
   buildDisplayCodeMap,
   buildGlobalMatchKey,
 } from '@/features/tournaments/utils/matchDisplayIdentity';
-import {
-  parseScheduleQueryCategory,
-  parseScheduleQueryLayout,
-  parseScheduleQueryPublicState,
-} from './matchControlScheduleQuery';
 import { logger } from '@/utils/logger';
-import { toDateTimeLocalValue } from '@/utils/dateTime';
 
 const route = useRoute();
 const router = useRouter();
@@ -63,11 +45,9 @@ const registrationStore = useRegistrationStore();
 const notificationStore = useNotificationStore();
 const authStore = useAuthStore();
 const { getParticipantName } = useParticipantResolver();
-const { getSlotLabel } = useMatchSlotState();
 const { getMatchDisplayName } = useMatchDisplay();
-const { scheduleErrorMessage, overridableConflictMessage } = useScheduleConflictMessage();
 const { open: openDialog, close: closeDialog, isOpen: isDialogOpen } = useDialogManager([
-  'assignCourt', 'selectMatchForCourt', 'schedule', 'score', 'autoSchedule', 'release', 'reset', 'share'
+  'assignCourt', 'selectMatchForCourt', 'score', 'autoSchedule', 'release', 'reset', 'share'
 ]);
 
 const isAdmin = computed(() => authStore.isAdmin);
@@ -86,15 +66,11 @@ const categoryLevels = ref<Record<string, LevelDefinition[]>>({});
 interface MatchControlScheduleSettings {
   bufferMinutes?: number;
   autoReadyLeadMinutes?: number;
-  emergencyScheduleBufferMinutes?: number;
   autoAssignDueWindowMinutes?: number;
 }
 
 const scheduleSettings = computed<MatchControlScheduleSettings>(
   () => (tournament.value?.settings ?? {}) as MatchControlScheduleSettings
-);
-const emergencyScheduleBufferMinutes = computed(() =>
-  Math.max(1, Number(scheduleSettings.value.emergencyScheduleBufferMinutes ?? scheduleSettings.value.bufferMinutes ?? 10))
 );
 const autoAssignDueWindowMs = computed(() =>
   Math.max(1, Number(scheduleSettings.value.autoAssignDueWindowMinutes ?? scheduleSettings.value.bufferMinutes ?? 10)) * 60_000
@@ -112,55 +88,12 @@ const registrationsById = computed(() => {
 });
 
 const selectedCategory = ref<string>('all');
-const viewMode = ref<'schedule' | 'command'>('command');
 
 interface QueueMatchRef {
   matchId: string;
   categoryId: string;
   levelId?: string;
 }
-
-const scheduleFilters = ref({
-  status: 'all' as 'all' | 'scheduled' | 'ready' | 'in_progress' | 'completed' | 'cancelled',
-  publicState: 'all' as 'all' | 'published' | 'draft' | 'not_scheduled',
-  courtId: 'all' as string,
-  searchQuery: '',
-  sortBy: 'time' as string,
-  sortDesc: false,
-});
-
-const scheduleViewMode = ref<'compact' | 'full'>('compact');
-
-const STATUS_COLORS: Record<string, string> = {
-  scheduled: 'grey',
-  ready: 'warning',
-  in_progress: 'info',
-  completed: 'success',
-  walkover: 'success',
-};
-
-function getStatusColor(status: string): string {
-  return STATUS_COLORS[status] ?? 'grey';
-}
-
-/** A retirement is stored as status walkover with outcome retired (Item 5): it reads "Retired", never "Walkover". */
-function getStatusText(match: Pick<Match, 'status' | 'outcome'>): string {
-  if (match.status === 'walkover' && match.outcome === 'retired') return 'retired';
-  return match.status.replace('_', ' ');
-}
-
-/** "21-3, 9-11", with "ret." after the games of a retirement. */
-function getScoreLine(match: Pick<Match, 'scores' | 'outcome'>): string {
-  const line = (match.scores ?? []).map((s) => `${s.score1}-${s.score2}`).join(', ');
-  return match.outcome === 'retired' ? `${line} ret.` : line;
-}
-
-const publicStateQuickFilters = [
-  { label: 'All', value: 'all' },
-  { label: 'Published', value: 'published' },
-  { label: 'Draft', value: 'draft' },
-  { label: 'Not Scheduled', value: 'not_scheduled' },
-] as const;
 
 const { categoryStageStatuses } = useCategoryStageStatus(
   categories,
@@ -179,10 +112,6 @@ const assignIgnoreCheckInGate = ref(false);
 const releaseTargetMatch = ref<Match | null>(null);
 const releaseScoreHandling = ref<'keep' | 'clear'>('keep');
 const releaseHoldMatch = ref(true);
-const showSchedulePublishNowDialog = ref(false);
-const schedulePublishMatch = ref<Match | null>(null);
-const schedulePublishStart = ref('');
-const schedulePublishLoading = ref(false);
 
 /** Create a writable computed that syncs a v-model boolean with the dialog manager. */
 function dialogModel(name: string): ReturnType<typeof computed<boolean>> {
@@ -194,7 +123,6 @@ function dialogModel(name: string): ReturnType<typeof computed<boolean>> {
 
 const showAssignCourtDialog = dialogModel('assignCourt');
 const showSelectMatchForCourtDialog = dialogModel('selectMatchForCourt');
-const showScheduleDialog = dialogModel('schedule');
 const showManualScoreDialog = dialogModel('score');
 const showAutoScheduleDialog = dialogModel('autoSchedule');
 const showReleaseDialog = dialogModel('release');
@@ -300,68 +228,11 @@ const releaseHasInProgressScores = computed(() =>
   releaseTargetMatch.value.scores.length > 0
 );
 
-watch(showSchedulePublishNowDialog, (open) => {
-  if (!open) {
-    schedulePublishMatch.value = null;
-    schedulePublishLoading.value = false;
-  }
-});
-
-const VALID_VIEW_MODES = new Set(['schedule', 'command']);
-
-function resolveViewModeFromQuery(value: unknown): 'schedule' | 'command' | null {
-  return typeof value === 'string' && VALID_VIEW_MODES.has(value)
-    ? (value as 'schedule' | 'command')
-    : null;
-}
-
-watch(
-  () => route.query.view,
-  (queryView) => {
-    const resolved = resolveViewModeFromQuery(Array.isArray(queryView) ? queryView[0] : queryView);
-    if (resolved && resolved !== viewMode.value) {
-      viewMode.value = resolved;
-    }
-  },
-  { immediate: true }
-);
-
-watch(viewMode, (mode) => {
-  const current = resolveViewModeFromQuery(
-    Array.isArray(route.query.view) ? route.query.view[0] : route.query.view
-  );
-  if (current === mode) return;
-  router.replace({
-    query: {
-      ...route.query,
-      view: mode,
-    },
-  });
-});
-
 watch(
   () => route.query.category,
   (queryCategory) => {
     const value = Array.isArray(queryCategory) ? queryCategory[0] : queryCategory;
-    selectedCategory.value = parseScheduleQueryCategory(value);
-  },
-  { immediate: true }
-);
-
-watch(
-  () => route.query.publicState,
-  (queryPublicState) => {
-    const value = Array.isArray(queryPublicState) ? queryPublicState[0] : queryPublicState;
-    scheduleFilters.value.publicState = parseScheduleQueryPublicState(value);
-  },
-  { immediate: true }
-);
-
-watch(
-  () => route.query.scheduleLayout,
-  (queryScheduleLayout) => {
-    const value = Array.isArray(queryScheduleLayout) ? queryScheduleLayout[0] : queryScheduleLayout;
-    scheduleViewMode.value = parseScheduleQueryLayout(value);
+    selectedCategory.value = typeof value === 'string' && value.trim() ? value : 'all';
   },
   { immediate: true }
 );
@@ -431,172 +302,10 @@ const blockedPendingMatches = computed(() =>
 );
 
 
-const filteredMatches = computed(() => {
-  let result = [...matches.value];
-
-  if (selectedCategory.value !== 'all') {
-    result = result.filter((m) => m.categoryId === selectedCategory.value);
-  }
-  if (scheduleFilters.value.status !== 'all') {
-    result = result.filter((m) => m.status === scheduleFilters.value.status);
-  }
-  if (scheduleFilters.value.publicState !== 'all') {
-    result = result.filter((m) => getMatchScheduleState(m) === scheduleFilters.value.publicState);
-  }
-  if (scheduleFilters.value.courtId !== 'all') {
-    result = result.filter((m) => m.courtId === scheduleFilters.value.courtId);
-  }
-  if (scheduleFilters.value.searchQuery.trim()) {
-    const query = scheduleFilters.value.searchQuery.toLowerCase();
-    result = result.filter((m) => {
-      const p1Name = getMatchParticipantLabel(m, 'participant1').toLowerCase();
-      const p2Name = getMatchParticipantLabel(m, 'participant2').toLowerCase();
-      const matchNumber = String(m.matchNumber);
-      return p1Name.includes(query) || p2Name.includes(query) || matchNumber.includes(query);
-    });
-  }
-
-  const { sortBy, sortDesc } = scheduleFilters.value;
-
-  result.sort((a, b) => {
-    let comparison = 0;
-
-    switch (sortBy) {
-      case 'matchNumber':
-        comparison = a.matchNumber - b.matchNumber || a.round - b.round;
-        break;
-      case 'round':
-        comparison = a.round - b.round || a.matchNumber - b.matchNumber;
-        break;
-      case 'category':
-        comparison = getCategoryName(a.categoryId).localeCompare(getCategoryName(b.categoryId));
-        break;
-      case 'participants': {
-        const aName = getMatchParticipantLabel(a, 'participant1');
-        const bName = getMatchParticipantLabel(b, 'participant1');
-        comparison = aName.localeCompare(bName);
-        break;
-      }
-      case 'court': {
-        const aCourt = getCourtName(a.courtId);
-        const bCourt = getCourtName(b.courtId);
-        comparison = aCourt.localeCompare(bCourt);
-        break;
-      }
-      case 'time': {
-        const aTime = getMatchScheduleTime(a)?.getTime();
-        const bTime = getMatchScheduleTime(b)?.getTime();
-        if (aTime == null && bTime == null) {
-          comparison = 0;
-        } else if (aTime == null) {
-          comparison = 1;
-        } else if (bTime == null) {
-          comparison = -1;
-        } else {
-          comparison = aTime - bTime;
-        }
-        break;
-      }
-      case 'status':
-        comparison = a.status.localeCompare(b.status);
-        break;
-      default:
-        comparison = a.matchNumber - b.matchNumber;
-    }
-
-    return sortDesc ? -comparison : comparison;
-  });
-
-  return result;
-});
-
-const scheduleStatusFilterOptions = [
-  { title: 'All Status', value: 'all' },
-  { title: 'Scheduled', value: 'scheduled' },
-  { title: 'Ready', value: 'ready' },
-  { title: 'In Progress', value: 'in_progress' },
-  { title: 'Completed', value: 'completed' },
-  { title: 'Cancelled', value: 'cancelled' },
-];
-
 const categoryFilterOptions = computed(() => [
   { title: 'All Categories', value: 'all' },
   ...categories.value.map((category) => ({ title: category.name, value: category.id })),
 ]);
-
-const scheduleCourtFilterOptions = computed(() => [
-  { title: 'All Courts', value: 'all' },
-  ...courts.value.map((court) => ({ title: court.name, value: court.id })),
-]);
-
-const scheduleSortOptions = [
-  { title: 'Round (Asc)', value: 'round_asc' },
-  { title: 'Round (Desc)', value: 'round_desc' },
-  { title: 'Match Number (Asc)', value: 'match_number_asc' },
-  { title: 'Match Number (Desc)', value: 'match_number_desc' },
-  { title: 'Category (A-Z)', value: 'category_asc' },
-  { title: 'Participants (A-Z)', value: 'participants_asc' },
-  { title: 'Court (A-Z)', value: 'court_asc' },
-  { title: 'Scheduled Time (Earliest)', value: 'time_asc' },
-  { title: 'Scheduled Time (Latest)', value: 'time_desc' },
-  { title: 'Status (A-Z)', value: 'status_asc' },
-];
-
-/** Maps "sortBy_direction" combo values to { sortBy, sortDesc } filter state. */
-const SORT_VALUE_MAP: Record<string, { sortBy: string; sortDesc: boolean }> = {
-  round_asc: { sortBy: 'round', sortDesc: false },
-  round_desc: { sortBy: 'round', sortDesc: true },
-  match_number_asc: { sortBy: 'matchNumber', sortDesc: false },
-  match_number_desc: { sortBy: 'matchNumber', sortDesc: true },
-  category_asc: { sortBy: 'category', sortDesc: false },
-  participants_asc: { sortBy: 'participants', sortDesc: false },
-  court_asc: { sortBy: 'court', sortDesc: false },
-  time_asc: { sortBy: 'time', sortDesc: false },
-  time_desc: { sortBy: 'time', sortDesc: true },
-  status_asc: { sortBy: 'status', sortDesc: false },
-};
-
-const scheduleSortValue = computed<string>({
-  get: () => {
-    const { sortBy, sortDesc } = scheduleFilters.value;
-    const suffix = sortDesc ? 'desc' : 'asc';
-    const key = sortBy === 'matchNumber' ? `match_number_${suffix}` : `${sortBy}_${suffix}`;
-    return key in SORT_VALUE_MAP ? key : 'time_asc';
-  },
-  set: (value) => {
-    const mapped = SORT_VALUE_MAP[value] ?? SORT_VALUE_MAP.time_asc;
-    scheduleFilters.value.sortBy = mapped.sortBy;
-    scheduleFilters.value.sortDesc = mapped.sortDesc;
-  },
-});
-
-const hasActiveScheduleFilters = computed(() => (
-  selectedCategory.value !== 'all' ||
-  scheduleFilters.value.status !== 'all' ||
-  scheduleFilters.value.publicState !== 'all' ||
-  scheduleFilters.value.courtId !== 'all' ||
-  Boolean(scheduleFilters.value.searchQuery.trim()) ||
-  scheduleSortValue.value !== 'time_asc'
-));
-
-const VALID_MATCH_STATUSES = new Set(['scheduled', 'ready', 'in_progress', 'completed', 'cancelled']);
-
-function updateScheduleStatus(value: string | null): void {
-  scheduleFilters.value.status = (value && VALID_MATCH_STATUSES.has(value))
-    ? value as typeof scheduleFilters.value.status
-    : 'all';
-}
-
-function resetScheduleFilters(): void {
-  scheduleFilters.value = {
-    status: 'all',
-    publicState: 'all',
-    courtId: 'all',
-    searchQuery: '',
-    sortBy: 'time',
-    sortDesc: false,
-  };
-}
 
 const availableCourts = computed(() =>
   courts.value.filter((c) => c.status === 'available')
@@ -771,12 +480,6 @@ function getCategoryName(categoryId: string): string {
   return category?.name || 'Unknown';
 }
 
-function getCourtName(courtId: string | undefined): string {
-  if (!courtId) return '-';
-  const court = courts.value.find((c) => c.id === courtId);
-  return court?.name || 'Unknown';
-}
-
 function toReadableLevelLabel(levelId: string): string {
   return levelId
     .replace(/^level-/i, 'Level ')
@@ -806,31 +509,11 @@ function getDisplayCode(match: Match): string {
   return displayCodeMap.value.get(buildGlobalMatchKey(match)) ?? `M${match.matchNumber}`;
 }
 
-async function copyMatchId(match: Match): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(match.id);
-    notificationStore.showToast('success', 'Match ID copied');
-  } catch (error) {
-    logger.error('Failed to copy match ID:', error);
-    notificationStore.showToast('error', 'Could not copy the match ID');
-  }
-}
-
 function getMatchScopeLabel(match: Match): string | null {
   if (!match.levelId) return null;
 
   const levelDefinition = categoryLevels.value[match.categoryId]?.find((level) => level.id === match.levelId);
   return levelDefinition?.name?.trim() || toReadableLevelLabel(match.levelId);
-}
-
-function getBracketCode(match: Match): string {
-  if (match.bracketPosition?.bracket === 'losers') return 'LB';
-  if (match.bracketPosition?.bracket === 'finals') return 'F';
-  return 'WB';
-}
-
-function getMatchParticipantLabel(match: Match, slot: 'participant1' | 'participant2'): string {
-  return getSlotLabel(match, slot, getParticipantName);
 }
 
 function getMatchScheduleTime(match: Match): Date | undefined {
@@ -841,32 +524,6 @@ function getMatchScheduleState(match: Match): 'published' | 'draft' | 'not_sched
   if (match.scheduleStatus === 'published' || match.publishedAt) return 'published';
   if (getMatchScheduleTime(match)) return 'draft';
   return 'not_scheduled';
-}
-
-const SCHEDULE_STATE_META: Record<string, { label: string; color: string; icon: string }> = {
-  published: { label: 'Published', color: 'success', icon: 'mdi-eye-check' },
-  draft: { label: 'Draft', color: 'warning', icon: 'mdi-file-document-edit-outline' },
-  not_scheduled: { label: 'Not Scheduled', color: 'grey-darken-1', icon: 'mdi-eye-off-outline' },
-};
-
-function getMatchScheduleStateLabel(match: Match): string {
-  return SCHEDULE_STATE_META[getMatchScheduleState(match)].label;
-}
-
-function getMatchScheduleStateColor(match: Match): string {
-  return SCHEDULE_STATE_META[getMatchScheduleState(match)].color;
-}
-
-function getMatchScheduleStateIcon(match: Match): string {
-  return SCHEDULE_STATE_META[getMatchScheduleState(match)].icon;
-}
-
-function getMatchParticipantsTooltip(match: Match): string {
-  return `${getMatchParticipantLabel(match, 'participant1')} vs ${getMatchParticipantLabel(match, 'participant2')}`;
-}
-
-function canScoreMatch(match: Match): boolean {
-  return match.status === 'scheduled' || match.status === 'ready' || match.status === 'in_progress';
 }
 
 function hasAssignmentEligibleStatus(match: Match): boolean {
@@ -935,37 +592,6 @@ function canAssignCourtToMatch(match: Match, allowAdminCheckInOverride = false):
   return getMatchAssignBlockers(match, allowAdminCheckInOverride).length === 0;
 }
 
-function shouldShowBlockedAssign(match: Match): boolean {
-  if (match.courtId) return false;
-  if (!hasAssignmentEligibleStatus(match)) return false;
-  return !canAssignCourtToMatch(match);
-}
-
-function canAdminAssignAnyway(match: Match): boolean {
-  if (!isAdmin.value) return false;
-  if (match.courtId) return false;
-  if (!hasAssignmentEligibleStatus(match)) return false;
-  if (canAssignCourtToMatch(match)) return false;
-
-  const blockers = getMatchAssignBlockers(match);
-  return blockers.length === 1 && blockers[0] === 'Blocked: Players not checked-in';
-}
-
-function openPublicSchedulePage(): void {
-  router.push(`/tournaments/${tournamentId.value}/schedule`);
-}
-
-function handleExcelExport(): void {
-  const rows = buildScheduleExportRows(
-    filteredMatches.value,
-    (categoryId: string) => getCategoryName(categoryId),
-    (registrationId: string | undefined) => getParticipantName(registrationId),
-    (courtId: string | undefined) => getCourtName(courtId),
-    { allMatches: matches.value },
-  );
-  downloadScheduleAsExcel(rows, tournament.value?.name ?? 'tournament');
-}
-
 function openAssignCourtDialog(match: Match, options: { ignoreCheckInGate?: boolean } = {}): void {
   if (!canAssignCourtToMatch(match, Boolean(options.ignoreCheckInGate))) {
     const blockedReason = getMatchAssignBlockersText(match, Boolean(options.ignoreCheckInGate));
@@ -1004,109 +630,6 @@ async function releaseCourt(courtId: string) {
 
   courtToReleaseId.value = courtId;
   openDialog('release');
-}
-
-function getEmergencyScheduleStartValue(): string {
-  return toDateTimeLocalValue(Date.now() + emergencyScheduleBufferMinutes.value * 60_000);
-}
-
-function openSchedulePublishNowDialog(match: Match): void {
-  schedulePublishMatch.value = match;
-  schedulePublishStart.value = getEmergencyScheduleStartValue();
-  showSchedulePublishNowDialog.value = true;
-}
-
-function setSchedulePublishToDefault(): void {
-  schedulePublishStart.value = getEmergencyScheduleStartValue();
-}
-
-function canOpenSchedulePublishNow(match: Match): boolean {
-  return getMatchScheduleState(match) !== 'published' || !getMatchScheduleTime(match);
-}
-
-async function confirmSchedulePublishNow(): Promise<void> {
-  if (!schedulePublishMatch.value) return;
-  if (!schedulePublishStart.value) {
-    notificationStore.showToast('warning', 'Pick a planned start time');
-    return;
-  }
-
-  const plannedStart = new Date(schedulePublishStart.value);
-  if (Number.isNaN(plannedStart.getTime())) {
-    notificationStore.showToast('error', 'Invalid planned start time');
-    return;
-  }
-
-  schedulePublishLoading.value = true;
-  try {
-    await scheduleStore.saveManualPlannedTime(
-      tournamentId.value,
-      schedulePublishMatch.value.id,
-      plannedStart,
-      tournament.value?.settings?.matchDurationMinutes ?? 20,
-      false,
-      schedulePublishMatch.value.categoryId,
-      schedulePublishMatch.value.levelId
-    );
-    await scheduleStore.publishMatchSchedule(
-      tournamentId.value,
-      schedulePublishMatch.value.id,
-      schedulePublishMatch.value.categoryId,
-      schedulePublishMatch.value.levelId,
-      authStore.currentUser?.id ?? 'system'
-    );
-    notificationStore.showToast('success', 'Schedule published for this match');
-    showSchedulePublishNowDialog.value = false;
-    schedulePublishMatch.value = null;
-  } catch (error) {
-    logger.error('Failed to schedule and publish match:', error);
-    notificationStore.showToast('error', scheduleErrorMessage(error, 'Failed to schedule and publish match'));
-  } finally {
-    schedulePublishLoading.value = false;
-  }
-}
-
-interface DragReschedule {
-  matchId: string;
-  categoryId: string;
-  levelId?: string;
-  newStartAt: Date;
-  durationMinutes: number;
-  newCourtId: string;
-}
-
-/** A drag refused only for rest time or court capacity, while the organizer decides whether to move it anyway. */
-const dragMoveAnyway = ref<{ payload: DragReschedule; message: string } | null>(null);
-const dragMoveAnywayLoading = ref(false);
-
-async function onDragReschedule(payload: DragReschedule, force = false) {
-  try {
-    await scheduleStore.saveDragReschedule({
-      tournamentId: tournamentId.value,
-      ...payload,
-      force,
-    });
-    notificationStore.showToast('success', 'Match rescheduled and locked');
-  } catch (error) {
-    logger.error('Failed to drag-reschedule match:', error);
-    const message = force ? null : overridableConflictMessage(error);
-    if (message && authStore.canManageTournament(tournamentId.value, tournament.value?.orgId)) {
-      dragMoveAnyway.value = { payload, message };
-      return;
-    }
-    notificationStore.showToast('error', scheduleErrorMessage(error, 'Failed to reschedule match'));
-  }
-}
-
-async function confirmDragMoveAnyway(): Promise<void> {
-  if (!dragMoveAnyway.value) return;
-  dragMoveAnywayLoading.value = true;
-  try {
-    await onDragReschedule(dragMoveAnyway.value.payload, true);
-  } finally {
-    dragMoveAnywayLoading.value = false;
-    dragMoveAnyway.value = null;
-  }
 }
 
 async function confirmReleaseCourt() {
@@ -1183,34 +706,11 @@ function openAssignCourtDialogFromQueue(ref: QueueMatchRef): void {
   if (match) openAssignCourtDialog(match);
 }
 
-function openScheduleDialog(match: Match) {
-  selectedMatch.value = match;
-  openDialog('schedule');
-}
-
 
 
 function openScoreDialog(match: Match): void {
   openManualScoreDialog(match);
 }
-
-// Alias: "Force Complete" opens the same score dialog
-const openCompleteMatchDialog = openScoreDialog;
-
-// Result corrections from the All matches menu, gated like the scoring list (MatchListView): organizers only, never a
-// volunteer or PIN session.
-const canCorrectResult = computed(() => authStore.isOrganizer && !route.meta.volunteerRole);
-const correctionMatch = ref<Match | null>(null);
-const showCorrectionDialog = ref(false);
-const correctionScoringConfig = computed(() => resolveMatchScoringConfig(
-  tournament.value?.settings,
-  categories.value.find((c) => c.id === correctionMatch.value?.categoryId),
-  correctionMatch.value?.stageId,
-));
-const openCorrectionDialog = (match: Match): void => {
-  correctionMatch.value = match;
-  showCorrectionDialog.value = true;
-};
 
 function openManualScoreDialog(match: Match): void {
   if (!match.participant1Id || !match.participant2Id) {
@@ -1413,8 +913,6 @@ watch(
 );
 
 const showConsistencyDialog = ref(false);
-const showUnscheduleDialog = ref(false);
-const matchToUnschedule = ref<QueueMatchRef | null>(null);
 
 
 async function confirmConsistencyCheck() {
@@ -1425,38 +923,6 @@ async function confirmConsistencyCheck() {
   } catch (error) {
     logger.error('Consistency check failed:', error);
     notificationStore.showToast('error', 'Failed to run consistency check');
-  }
-}
-
-async function handleUnschedule(ref: QueueMatchRef) {
-  matchToUnschedule.value = ref;
-  showUnscheduleDialog.value = true;
-}
-
-async function confirmUnschedule(): Promise<void> {
-  if (!matchToUnschedule.value) return;
-
-  const ref = matchToUnschedule.value;
-  const match = findMatchByRef(ref);
-
-  showUnscheduleDialog.value = false;
-  matchToUnschedule.value = null;
-
-  if (!match) return;
-  const { matchId, categoryId, levelId } = ref;
-
-  try {
-    await courtQueueStore.unscheduleMatch(
-      tournamentId.value,
-      matchId,
-      categoryId,
-      undefined,
-      levelId || match.levelId
-    );
-    notificationStore.showToast('success', 'Match unscheduled and moved to queue');
-  } catch (error) {
-    logger.error('Failed to unschedule:', error);
-    notificationStore.showToast('error', 'Failed to unschedule match');
   }
 }
 
@@ -1569,7 +1035,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       </v-tooltip>
 
       <div
-        v-if="viewMode !== 'schedule'"
         style="width: 180px"
         class="mr-2"
       >
@@ -1588,32 +1053,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
         />
       </div>
 
-      <v-btn-toggle
-        v-model="viewMode"
-        mandatory
-        density="compact"
-        color="primary"
-        variant="outlined"
-        class="mr-2"
-        divided
-      >
-        <v-btn
-          value="command"
-          prepend-icon="mdi-view-dashboard-variant"
-          aria-label="Command Center view"
-          :aria-pressed="viewMode === 'command'"
-        >
-          <span class="hidden-sm-and-down">Command Center</span>
-        </v-btn>
-        <v-btn
-          value="schedule"
-          prepend-icon="mdi-format-list-bulleted"
-          aria-label="All matches view"
-          :aria-pressed="viewMode === 'schedule'"
-        >
-          <span class="hidden-sm-and-down">All Matches</span>
-        </v-btn>
-      </v-btn-toggle>
       <v-btn
         :to="{ name: 'schedule-planner', params: { tournamentId } }"
         variant="tonal"
@@ -1686,405 +1125,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
     </div>
 
     <div class="flex-grow-1 overflow-hidden">
-      <div
-        v-if="viewMode === 'schedule'"
-        class="fill-height d-flex flex-column bg-background"
-      >
-        <div class="schedule-controls-sticky">
-          <div class="px-4 py-3 bg-surface border-b">
-            <filter-bar
-              :search="scheduleFilters.searchQuery"
-              :category="selectedCategory"
-              :status="scheduleFilters.status"
-              :court="scheduleFilters.courtId"
-              :sort="scheduleSortValue"
-              :enable-category="true"
-              :enable-status="true"
-              :enable-court="true"
-              :category-options="categoryFilterOptions"
-              :status-options="scheduleStatusFilterOptions"
-              :court-options="scheduleCourtFilterOptions"
-              :sort-options="scheduleSortOptions"
-              search-label="Search"
-              search-placeholder="Search participants or match number"
-              :has-active-filters="hasActiveScheduleFilters"
-              @update:search="scheduleFilters.searchQuery = $event"
-              @update:category="selectedCategory = $event || 'all'"
-              @update:status="updateScheduleStatus($event)"
-              @update:court="scheduleFilters.courtId = $event || 'all'"
-              @update:sort="scheduleSortValue = $event || 'time_asc'"
-              @clear="resetScheduleFilters"
-            />
-          </div>
-
-          <div class="px-4 py-2 bg-surface border-b">
-            <div class="d-flex align-center justify-space-between flex-wrap ga-2">
-              <div class="d-flex align-center flex-wrap ga-2">
-                <span class="text-body-2 text-grey">{{ filteredMatches.length }} matches</span>
-                <span class="text-caption text-medium-emphasis">Public</span>
-                <v-btn-toggle
-                  v-model="scheduleFilters.publicState"
-                  mandatory
-                  density="compact"
-                  variant="outlined"
-                  divided
-                  class="schedule-public-toggle"
-                >
-                  <v-btn
-                    v-for="filterOption in publicStateQuickFilters"
-                    :key="filterOption.value"
-                    :value="filterOption.value"
-                    size="small"
-                  >
-                    {{ filterOption.label }}
-                  </v-btn>
-                </v-btn-toggle>
-              </div>
-              <div class="d-flex align-center ga-2 ml-auto schedule-toolbar-actions">
-                <v-btn
-                  size="small"
-                  variant="outlined"
-                  color="primary"
-                  prepend-icon="mdi-calendar-account-outline"
-                  @click="openPublicSchedulePage"
-                >
-                  Open Public Schedule
-                </v-btn>
-                <v-btn
-                  v-if="scheduleViewMode === 'full'"
-                  size="small"
-                  variant="outlined"
-                  color="success"
-                  prepend-icon="mdi-microsoft-excel"
-                  @click="handleExcelExport"
-                >
-                  Download Excel
-                </v-btn>
-                <v-btn-toggle
-                  v-model="scheduleViewMode"
-                  density="compact"
-                  variant="outlined"
-                  mandatory
-                >
-                  <v-btn
-                    value="compact"
-                    prepend-icon="mdi-view-compact"
-                    size="small"
-                  >
-                    Compact
-                  </v-btn>
-                  <v-btn
-                    value="full"
-                    prepend-icon="mdi-table"
-                    size="small"
-                  >
-                    Full
-                  </v-btn>
-                </v-btn-toggle>
-              </div>
-            </div>
-          </div>
-
-          <div class="px-4 py-1 bg-surface border-b d-flex align-center flex-wrap ga-2 schedule-legend">
-            <v-chip
-              size="x-small"
-              color="success"
-              variant="flat"
-              prepend-icon="mdi-eye-check"
-            >
-              Published
-            </v-chip>
-            <v-chip
-              size="x-small"
-              color="warning"
-              variant="flat"
-              prepend-icon="mdi-file-document-edit-outline"
-            >
-              Draft
-            </v-chip>
-            <v-chip
-              size="x-small"
-              color="grey-darken-1"
-              variant="flat"
-              prepend-icon="mdi-eye-off-outline"
-            >
-              Not Scheduled
-            </v-chip>
-          </div>
-        </div>
-
-        <div
-          v-if="scheduleViewMode === 'compact'"
-          class="flex-grow-1 overflow-auto"
-        >
-          <v-data-table
-            :items="filteredMatches"
-            :headers="[
-              { title: 'Code', key: 'displayCode', width: '88px', sortable: false },
-              { title: 'Match', key: 'match', width: '34%', sortable: false },
-              { title: 'Status', key: 'status', width: '100px', sortable: true },
-              { title: 'Court', key: 'court', width: '120px', sortable: true },
-              { title: 'Actions', key: 'actions', align: 'end', sortable: false },
-            ]"
-            :items-per-page="50"
-            density="compact"
-            class="fill-height schedule-table"
-            fixed-header
-            hover
-            show-expand
-            item-value="id"
-          >
-            <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
-              <v-btn
-                v-bind="expandProps"
-                :aria-label="`Details for match ${getDisplayCode(item)}`"
-                :aria-expanded="isExpanded(internalItem)"
-              />
-            </template>
-
-            <template #item.displayCode="{ item }">
-              <span class="font-weight-bold text-primary text-caption">
-                {{ getDisplayCode(item) }}
-              </span>
-            </template>
-
-            <template #item.match="{ item }">
-              <div class="d-flex flex-column py-1">
-                <div class="d-flex align-center gap-2 mb-1">
-                  <v-chip
-                    size="x-small"
-                    variant="outlined"
-                    density="compact"
-                  >
-                    {{ getCategoryName(item.categoryId) }}
-                  </v-chip>
-                </div>
-                <v-tooltip :text="getMatchParticipantsTooltip(item)">
-                  <template #activator="{ props }">
-                    <div
-                      v-bind="props"
-                      class="d-flex flex-column schedule-participants-cell"
-                    >
-                      <span
-                        :class="{ 'font-weight-bold text-success': item.winnerId === item.participant1Id }"
-                        class="text-body-2 schedule-participant-line"
-                      >
-                        {{ getMatchParticipantLabel(item, 'participant1') }}
-                      </span>
-                      <span
-                        :class="{ 'font-weight-bold text-success': item.winnerId === item.participant2Id }"
-                        class="text-body-2 schedule-participant-line"
-                      >
-                        {{ getMatchParticipantLabel(item, 'participant2') }}
-                      </span>
-                    </div>
-                  </template>
-                </v-tooltip>
-                <div
-                  v-if="item.scores && item.scores.length > 0"
-                  class="mt-1"
-                >
-                  <span class="font-mono text-caption text-grey">
-                    {{ getScoreLine(item) }}
-                  </span>
-                </div>
-              </div>
-            </template>
-
-            <template #item.status="{ item }">
-              <div class="d-flex flex-column align-start ga-1 py-1">
-                <v-chip
-                  size="small"
-                  :color="getStatusColor(item.status)"
-                  variant="flat"
-                  class="text-uppercase font-weight-bold"
-                  style="font-size: 10px; height: 20px;"
-                >
-                  {{ getStatusText(item) }}
-                </v-chip>
-                <v-chip
-                  size="x-small"
-                  variant="flat"
-                  :color="getMatchScheduleStateColor(item)"
-                  :prepend-icon="getMatchScheduleStateIcon(item)"
-                  class="schedule-public-chip"
-                >
-                  {{ getMatchScheduleStateLabel(item) }}
-                </v-chip>
-              </div>
-            </template>
-
-            <template #item.court="{ item }">
-              <div
-                v-if="item.courtId"
-                class="d-flex align-center"
-              >
-                <v-icon
-                  size="small"
-                  :color="item.status === 'in_progress' ? 'success' : 'grey'"
-                  class="mr-1"
-                >
-                  mdi-court-sport
-                </v-icon>
-                <span class="text-body-2">{{ getCourtName(item.courtId) }}</span>
-              </div>
-              <span
-                v-else
-                class="text-grey-lighten-1 text-caption"
-              >-</span>
-            </template>
-
-            <template #item.actions="{ item }">
-              <div class="d-flex justify-end gap-1">
-                <v-btn
-                  v-if="canScoreMatch(item)"
-                  size="small"
-                  color="primary"
-                  variant="tonal"
-                  prepend-icon="mdi-scoreboard"
-                  @click.stop="openScoreDialog(item)"
-                >
-                  Score
-                </v-btn>
-                <v-btn
-                  v-if="canAssignCourtToMatch(item)"
-                  size="small"
-                  color="secondary"
-                  variant="tonal"
-                  prepend-icon="mdi-court-sport"
-                  @click.stop="openAssignCourtDialog(item)"
-                >
-                  Assign
-                </v-btn>
-                <v-tooltip
-                  v-else-if="shouldShowBlockedAssign(item)"
-                  :text="getMatchAssignBlockersText(item)"
-                >
-                  <template #activator="{ props }">
-                    <span v-bind="props">
-                      <v-btn
-                        size="small"
-                        color="grey"
-                        variant="tonal"
-                        prepend-icon="mdi-lock-outline"
-                        disabled
-                      >
-                        Assign
-                      </v-btn>
-                    </span>
-                  </template>
-                </v-tooltip>
-                <v-menu>
-                  <template #activator="{ props }">
-                    <v-btn
-                      icon="mdi-dots-vertical"
-                      variant="text"
-                      size="small"
-                      :aria-label="`More actions for match ${getDisplayCode(item)}`"
-                      v-bind="props"
-                    />
-                  </template>
-                  <v-list density="compact">
-                    <v-list-item
-                      v-if="canAdminAssignAnyway(item)"
-                      prepend-icon="mdi-alert-decagram-outline"
-                      title="Assign Anyway (Admin)"
-                      @click="openAssignCourtDialog(item, { ignoreCheckInGate: true })"
-                    />
-                    <v-list-item
-                      v-if="shouldShowBlockedAssign(item) && !canAdminAssignAnyway(item)"
-                      prepend-icon="mdi-lock-outline"
-                      :title="getMatchAssignBlockersText(item)"
-                      disabled
-                    />
-                    <v-list-item
-                      prepend-icon="mdi-pencil"
-                      title="Edit Schedule"
-                      @click="openScheduleDialog(item)"
-                    />
-                    <v-list-item
-                      v-if="canOpenSchedulePublishNow(item)"
-                      prepend-icon="mdi-calendar-check-outline"
-                      title="Schedule + Publish Now"
-                      @click="openSchedulePublishNowDialog(item)"
-                    />
-                    <v-list-item 
-                      v-if="item.status !== 'completed' && item.status !== 'walkover'"
-                      prepend-icon="mdi-flag-checkered" 
-                      title="Force Complete" 
-                      @click="openCompleteMatchDialog(item)"
-                    />
-                    <v-list-item 
-                      v-if="item.status === 'scheduled' || item.status === 'ready'"
-                      prepend-icon="mdi-calendar-remove" 
-                      title="Unschedule" 
-                      color="warning"
-                      @click="handleUnschedule({ matchId: item.id, categoryId: item.categoryId, levelId: item.levelId })"
-                    />
-                    <v-list-item
-                      v-if="canCorrectResult && (item.status === 'completed' || item.status === 'walkover')"
-                      prepend-icon="mdi-pencil-box-outline"
-                      title="Correct result"
-                      data-testid="match-control-correct-result"
-                      @click="openCorrectionDialog(item)"
-                    />
-                    <v-list-item
-                      prepend-icon="mdi-content-copy"
-                      title="Copy match ID"
-                      @click="copyMatchId(item)"
-                    />
-                  </v-list>
-                </v-menu>
-              </div>
-            </template>
-
-            <template #expanded-row="{ columns, item }">
-              <tr>
-                <td
-                  :colspan="columns.length"
-                  class="bg-grey-lighten-5 pa-4"
-                >
-                  <div class="d-flex flex-wrap gap-4 text-body-2">
-                    <div><strong>Code:</strong> {{ getDisplayCode(item) }}</div>
-                    <div><strong>Match:</strong> {{ getBracketCode(item) }}-{{ item.matchNumber }}</div>
-                    <div><strong>Round:</strong> {{ item.round }}</div>
-                    <div><strong>Category:</strong> {{ getCategoryName(item.categoryId) }}</div>
-                    <div v-if="getMatchScheduleTime(item)">
-                      <strong>Planned:</strong>
-                      {{ new Date(getMatchScheduleTime(item)!).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) }}
-                    </div>
-                    <div><strong>Public:</strong> {{ getMatchScheduleStateLabel(item) }}</div>
-                    <div v-if="item.scores && item.scores.length > 0">
-                      <strong>Score:</strong>
-                      {{ getScoreLine(item) }}
-                    </div>
-                  </div>
-                </td>
-              </tr>
-            </template>
-          </v-data-table>
-        </div>
-
-        <div
-          v-else
-          class="flex-grow-1 overflow-auto"
-        >
-          <ScheduleGridView
-            :matches="filteredMatches"
-            :all-matches="matches"
-            :courts="courts"
-            :public-state="scheduleFilters.publicState"
-            :get-category-name="getCategoryName"
-            :get-participant-name="getParticipantName"
-            @drag-reschedule="onDragReschedule($event)"
-          />
-        </div>
-      </div>
-
-      <div
-        v-else
-        class="fill-height d-flex flex-column"
-      >
+      <div class="fill-height d-flex flex-column">
         <!-- Command strip: auto-assign toggle + re-schedule -->
         <div class="mc-command-strip">
           <v-switch
@@ -2309,74 +1350,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       </template>
     </BaseDialog>
 
-    <ScheduleMatchDialog
-      v-model="showScheduleDialog"
-      :match="selectedMatch"
-      :tournament-id="tournamentId"
-      :courts="courts"
-      @saved="showScheduleDialog = false"
-    />
-
-    <MoveAnywayDialog
-      :model-value="dragMoveAnyway !== null"
-      :message="dragMoveAnyway?.message ?? ''"
-      :loading="dragMoveAnywayLoading"
-      @update:model-value="!$event && (dragMoveAnyway = null)"
-      @confirm="confirmDragMoveAnyway"
-    />
-
-    <BaseDialog
-      v-model="showSchedulePublishNowDialog"
-      title="Schedule + Publish Now"
-      max-width="500"
-      @cancel="showSchedulePublishNowDialog = false"
-    >
-      <div v-if="schedulePublishMatch">
-        <div class="text-body-2 mb-3">
-          {{ getMatchDisplayName(schedulePublishMatch) }}
-        </div>
-        <v-text-field
-          v-model="schedulePublishStart"
-          type="datetime-local"
-          label="Planned Start Time"
-          variant="outlined"
-          class="mb-2"
-        />
-        <v-alert
-          type="info"
-          variant="tonal"
-          density="compact"
-          class="mb-2"
-        >
-          Publishing unlocks assignment and shows planned time on Public Schedule.
-        </v-alert>
-      </div>
-      <template #actions>
-        <v-spacer />
-        <v-btn
-          variant="text"
-          :disabled="schedulePublishLoading"
-          @click="setSchedulePublishToDefault"
-        >
-          Now + {{ emergencyScheduleBufferMinutes }} min
-        </v-btn>
-        <v-btn
-          variant="text"
-          :disabled="schedulePublishLoading"
-          @click="showSchedulePublishNowDialog = false"
-        >
-          Cancel
-        </v-btn>
-        <v-btn
-          color="primary"
-          :loading="schedulePublishLoading"
-          @click="confirmSchedulePublishNow"
-        >
-          Save + Publish
-        </v-btn>
-      </template>
-    </BaseDialog>
-
     <ManualScoreDialog
       v-if="tournament"
       v-model="showManualScoreDialog"
@@ -2386,43 +1359,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       :categories="categories"
       @saved="showManualScoreDialog = false"
     />
-
-    <ScoreCorrectionDialog
-      v-if="canCorrectResult"
-      v-model="showCorrectionDialog"
-      :match="correctionMatch"
-      :tournament-id="tournamentId"
-      :category-id="correctionMatch?.categoryId"
-      :scoring-config="correctionScoringConfig"
-      @corrected="showCorrectionDialog = false"
-    />
-
-    <BaseDialog
-      v-model="showUnscheduleDialog"
-      title="Unschedule Match?"
-      max-width="400"
-      @cancel="showUnscheduleDialog = false"
-    >
-      <p class="text-body-1">
-        Are you sure you want to unschedule this match? It will be moved back to the queue and the court will be released.
-      </p>
-      <template #actions>
-        <v-spacer />
-        <v-btn
-          color="grey"
-          variant="text"
-          @click="showUnscheduleDialog = false"
-        >
-          Cancel
-        </v-btn>
-        <v-btn
-          color="warning"
-          @click="confirmUnschedule"
-        >
-          Unschedule
-        </v-btn>
-      </template>
-    </BaseDialog>
 
     <BaseDialog
       v-model="showReleaseDialog"
@@ -2642,56 +1578,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
   height: calc(100vh - 64px); // Adjust based on app header
 }
 
-.schedule-controls-sticky {
-  position: sticky;
-  top: 0;
-  z-index: 6;
-}
-
-.schedule-toolbar-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.schedule-public-toggle :deep(.v-btn__content) {
-  font-size: 0.75rem;
-}
-
-.schedule-legend :deep(.v-chip) {
-  font-weight: $font-weight-medium;
-}
-
-.schedule-public-chip {
-  font-weight: $font-weight-bold;
-  letter-spacing: 0.2px;
-}
-
-.schedule-participants-cell {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.schedule-participant-line {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
-  line-height: 1.2;
-}
-
-:deep(.schedule-table .v-table__wrapper > table > thead > tr > th) {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: rgb(var(--v-theme-surface));
-}
-
-:deep(.schedule-table .v-table__wrapper > table > tbody > tr > td) {
-  padding-top: 6px !important;
-  padding-bottom: 6px !important;
-}
-
 // ── Toolbar (Crisp Command) ───────────────────────────────────────────
 .mc-toolbar {
   background: #fff;
@@ -2881,16 +1767,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 }
 
 @media (max-width: 960px) {
-  .schedule-toolbar-actions {
-    width: 100%;
-    justify-content: space-between;
-    margin-left: 0 !important;
-  }
-
-  .schedule-public-toggle {
-    width: 100%;
-  }
-
   .mc-body {
     grid-template-columns: 1fr;
   }

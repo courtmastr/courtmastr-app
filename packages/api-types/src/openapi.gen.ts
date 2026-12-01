@@ -4913,7 +4913,7 @@ export interface components {
         VenueDayUnscheduled: {
             matchId: components["schemas"]["Id"];
             categoryId: components["schemas"]["Id"];
-            /** @description A planner reason such as NO_COURT_TIME, PLAYER_REST, PLACEHOLDER_PARTICIPANTS or WAITING_FOR_FEEDERS, or PLANNED_ON_OTHER_DAY. */
+            /** @description A planner reason, one of NO_ELIGIBLE_SLOT, NO_COURTS, NO_USABLE_COURTS, NO_RESERVED_COURTS, WAITING_FOR_FEEDERS, PLACEHOLDER_PARTICIPANTS or PLANNED_ON_OTHER_DAY. */
             reason: string;
         };
         VenueDaySchedulePreview: {

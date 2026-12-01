@@ -14,8 +14,18 @@ import { isApiError, type Schema } from '@/services/api';
 import { localDayKey } from '@/utils/dateTime';
 import { logger } from '@/utils/logger';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
-import { moveInOrder, PLANNER_MODES, plannerRequest, reasonText, type PlannerMode } from '@/features/tournaments/utils/plannerRequest';
+import { buildDisplayCodeMap, buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
+import {
+  defaultPlannerDay,
+  moveInOrder,
+  PLANNER_MODES,
+  plannerRequest,
+  reasonText,
+  suggestionLines,
+  type PlannerMode,
+} from '@/features/tournaments/utils/plannerRequest';
 import { ghostMatches, ledgerMatches } from '@/features/tournaments/utils/venueDayGrid';
+import { buildScheduleExportRows, downloadScheduleAsExcel } from '@/features/tournaments/utils/scheduleExport';
 
 const route = useRoute();
 const scheduleStore = useMatchScheduleStore();
@@ -68,6 +78,13 @@ const stalePreview = computed(() => preview.value !== null && preview.value.base
 const modeHint = computed(() => PLANNER_MODES.find((m) => m.value === mode.value)?.hint ?? '');
 const addable = computed(() => categories.value.filter((c) => !categoryIds.value.includes(c.id)));
 
+const displayCodes = computed(() => buildDisplayCodeMap(matchStore.matches, categoryName));
+const matchLabel = (matchId: string): string => {
+  const match = matchStore.matches.find((m) => m.id === matchId);
+  return match ? (displayCodes.value.get(buildGlobalMatchKey(match)) ?? `Match ${match.matchNumber}`) : 'A match';
+};
+const suggestions = computed(() => suggestionLines(preview.value?.recommendations ?? [], categoryName, matchLabel));
+
 const ghostIds = computed(() => new Set(preview.value?.assignments.map((a) => a.matchId) ?? []));
 const gridMatches = computed(() => {
   const venueDay = scheduleStore.venueDay;
@@ -76,6 +93,16 @@ const gridMatches = computed(() => {
   if (!preview.value) return placed;
   return [...placed.filter((m) => !ghostIds.value.has(m.id)), ...ghostMatches(matchStore.matches, preview.value.assignments)];
 });
+
+const exportDay = (): void => {
+  const venueDay = scheduleStore.venueDay;
+  if (!venueDay) return;
+  const courtName = (id: string | undefined): string => courts.value.find((c) => c.id === id)?.name ?? '';
+  const rows = buildScheduleExportRows(ledgerMatches(matchStore.matches, venueDay), categoryName, getParticipantName, courtName, {
+    allMatches: matchStore.matches,
+  });
+  downloadScheduleAsExcel(rows, `${tournamentStore.currentTournament?.name ?? 'tournament'} ${venueDay.day}`);
+};
 
 const failure = (err: unknown, fallback: string): string => (isApiError(err) ? err.userMessage : fallback);
 
@@ -150,7 +177,7 @@ onMounted(async () => {
     logger.error('Error loading the tournament for the planner:', err);
   }
   const start = tournamentStore.currentTournament?.startDate;
-  day.value = localDayKey(start ?? new Date());
+  day.value = defaultPlannerDay(start ? localDayKey(start) : '', localDayKey(new Date()));
   categoryIds.value = categories.value.map((c) => c.id);
   unwatch = scheduleStore.watchVenueDay(tournamentId.value);
   try {
@@ -469,14 +496,14 @@ watch(day, () => {
                 <v-list-item
                   v-for="u in unplaced"
                   :key="u.matchId"
-                  :title="reasonText(u.reason)"
-                  :subtitle="categoryName(u.categoryId)"
+                  :title="`${categoryName(u.categoryId)}, ${matchLabel(u.matchId)}`"
+                  :subtitle="reasonText(u.reason)"
                   prepend-icon="mdi-alert-circle-outline"
                 />
               </v-list>
             </template>
 
-            <template v-if="preview && preview.recommendations.length > 0">
+            <template v-if="suggestions.length > 0">
               <div class="text-subtitle-2 mt-3 mb-1">
                 Suggestions
               </div>
@@ -485,10 +512,11 @@ watch(day, () => {
                 class="border rounded"
               >
                 <v-list-item
-                  v-for="(r, i) in preview.recommendations"
-                  :key="i"
-                  :title="r.message"
+                  v-for="line in suggestions"
+                  :key="line"
+                  :title="line"
                   prepend-icon="mdi-lightbulb-outline"
+                  data-testid="planner-suggestion"
                 />
               </v-list>
             </template>
@@ -503,8 +531,18 @@ watch(day, () => {
       class="mt-4"
       data-testid="planner-grid"
     >
-      <v-card-title class="text-subtitle-1">
+      <v-card-title class="text-subtitle-1 d-flex align-center">
         {{ preview ? 'Preview' : 'Plan' }} for {{ scheduleStore.venueDay.day }}
+        <v-spacer />
+        <v-btn
+          variant="text"
+          size="small"
+          prepend-icon="mdi-microsoft-excel"
+          data-testid="planner-export"
+          @click="exportDay"
+        >
+          Export to Excel
+        </v-btn>
       </v-card-title>
       <v-card-text class="pa-0 overflow-auto">
         <ScheduleGridView

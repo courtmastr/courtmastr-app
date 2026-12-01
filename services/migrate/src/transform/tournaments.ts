@@ -24,6 +24,7 @@ import {
 import { createHash } from 'node:crypto';
 import type { SourceData, SourceDoc } from '../snapshot';
 import { transformBrackets } from './brackets';
+import { transformLedger } from './ledger';
 import { bool, createdAtOf, dataOf, defined, idString, isValidId, iso, MIGRATION_ACTOR, num, plain, record, str, updatedAtOf, type TransformState } from './common';
 import { authAccounts, normalizedName, playerMerges, rosterAliases, roleReport, sponsorsOf, trustedGlobalLinks, trustedLink, untrustedLinks, urlRewrites, type UntrustedLinkReason } from './identity';
 import { rewriteAssetUrl } from '../storage';
@@ -841,6 +842,7 @@ export const transformTournament = (t: TournamentSource, index: SourceIndex, use
     resolveMatchScoringConfig(settings, (state.items.get(`${keys.category(t.id, categoryId).PK}|${keys.category(t.id, categoryId).SK}`) ?? null) as CategoryScoringSource | null, stageId);
   const { matchStates } = transformBrackets(t, registrations, categories, createdAt, state, { personsOf: (r) => persons.get(r) ?? [], rulesOf });
   transformCourts(t, matchStates, state);
+  transformLedger({ tournamentId: t.id, timeZone: meta.timezone as string, settings: meta.settings as Record<string, unknown> | undefined, matchStates, personsOf: (r) => persons.get(r) ?? [], createdAt }, state);
   // Decision 7: with no live match the slice 2a transition has nothing to repair, so it is marked done. With one live,
   // the marker is left out and the API's own repair claims the people on first load (not copied here).
   if (!matchStates.some((m) => m.status === 'in_progress')) {
