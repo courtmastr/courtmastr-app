@@ -56,6 +56,7 @@ export default defineHandler('getTournamentVenueDay', async (ctx) => {
 
   const currentPeople = Object.fromEntries(ownSlots.map(([id]) => [id, peopleOf(id).map((p) => p.personId)]));
   const personNames = new Map(ownSlots.flatMap(([id]) => peopleOf(id).map((p) => [p.personId, p.name] as const)));
+  const seesOtherEvents = (await ctx.authz.isOrgAdminOrPlatformAdmin()) || (await ctx.authz.satisfies('tournament:organizer'));
   const body: Schema<'VenueDay'> = {
     venueId,
     day,
@@ -82,15 +83,16 @@ export default defineHandler('getTournamentVenueDay', async (ctx) => {
       .filter((s) => s.owner !== own)
       .map((s) => ({ courtId: s.courtId, startAt: at(s.start), endAt: at(s.end), holderName: nameOfOwner(s.owner) })),
     unscheduled: states.filter((ms) => !isFinal(ms.status) && !ms.plannedStartAt && !ledger.slots[ms.apiMatchId]).map((ms) => ms.apiMatchId),
-    // Only this tournament's matches report conflicts; the other side's match id stays hidden when it is not ours.
+    // Only this tournament's matches report conflicts, at our own slot's court. A clash with another event's slot says a
+    // person plays there, so only organizers and admins see it, and never with the other side's match id.
     planConflicts: planConflictsOf(ledger, currentPeople)
-      .filter((c) => ledger.slots[c.matchId]?.owner === own)
+      .filter((c) => ledger.slots[c.matchId]?.owner === own && (ledger.slots[c.conflictingMatchId]?.owner === own || seesOtherEvents))
       .map((c) => ({
         matchId: c.matchId,
         personId: c.personId,
         personName: personNames.get(c.personId) ?? '',
         conflictingMatchId: ledger.slots[c.conflictingMatchId]?.owner === own ? c.conflictingMatchId : null,
-        courtId: c.courtId,
+        courtId: ledger.slots[c.matchId]?.courtId ?? c.courtId,
       })),
   };
   return json(200, body, { etag: etag(ledger.version) });

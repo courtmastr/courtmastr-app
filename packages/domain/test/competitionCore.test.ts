@@ -110,6 +110,8 @@ describe('venue-day ledger', () => {
     expect(decodeLedgerSlot('C1|0|30||cat|')).toEqual({ courtId: 'C1', start: 0, end: 30, flags: '', categoryId: 'cat', personIds: [] });
     const owned: LedgerSlot = { ...s, owner: 't:01JDQT' };
     expect(encodeLedgerSlot(owned)).toBe('C1|540|570|LP|singles|p1,p2|t:01JDQT');
+    expect(() => encodeLedgerSlot({ ...owned, categoryId: 'a|b' })).toThrow(/separator/);
+    expect(() => encodeLedgerSlot({ ...owned, personIds: ['p1,p9'] })).toThrow(/separator/);
     expect(decodeLedgerSlot(encodeLedgerSlot(owned))).toEqual(owned);
     const ulid = (n: number): string => `01JDQ${String(n).padStart(21, '0')}`;
     const slots = Object.fromEntries(

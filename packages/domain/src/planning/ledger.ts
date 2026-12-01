@@ -282,8 +282,12 @@ export function slotsFromPlan(
 // ---- Stored shape and size ----
 
 /** The stored slot value: court|start|end|flags|category|person,person|owner (owner omitted when absent). */
-export const encodeLedgerSlot = (s: LedgerSlot): string =>
-  `${s.courtId}|${s.start}|${s.end}|${s.flags}|${s.categoryId}|${s.personIds.join(',')}${s.owner ? `|${s.owner}` : ''}`;
+export const encodeLedgerSlot = (s: LedgerSlot): string => {
+  // A separator inside a field would shift every field after it on decode.
+  const bad = [s.courtId, s.flags, s.categoryId, s.owner ?? '', ...s.personIds].find((f) => /[|,]/.test(f));
+  if (bad !== undefined) throw new Error(`ledger slot field holds a separator: ${bad}`);
+  return `${s.courtId}|${s.start}|${s.end}|${s.flags}|${s.categoryId}|${s.personIds.join(',')}${s.owner ? `|${s.owner}` : ''}`;
+};
 
 export function decodeLedgerSlot(value: string): LedgerSlot {
   const [courtId, start, end, flags, categoryId, people, owner] = value.split('|');

@@ -52,6 +52,9 @@ export const loadLedger = async (table: Table, venueId: string, day: string): Pr
  * existing yet), so a racing command fails with 409 STALE_WRITE. `holders` must name every window of `next`.
  */
 export const saveLedger = (tx: Transaction, read: StoredLedger, next: VenueDayLedger, holders: Readonly<Record<string, WindowHolder>>, now: string): void => {
+  if (next.version !== read.ledger.version + 1 || next.venueId !== read.ledger.venueId || next.day !== read.ledger.day) {
+    throw new Error(`ledger save out of step: read ${read.ledger.venueId}/${read.ledger.day} v${read.ledger.version}, next ${next.venueId}/${next.day} v${next.version}`);
+  }
   const windows = next.windows.map((w) => {
     const holder = w.id ? holders[w.id] : undefined;
     if (!w.id || !holder) throw new Error(`ledger window without a stored holder: ${w.id ?? '(no id)'}`);

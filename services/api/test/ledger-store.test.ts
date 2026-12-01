@@ -218,7 +218,11 @@ describe('getTournamentVenueDay', () => {
     const current = await loadLedger(h.runtime.deps.table, t, DAY);
     await save(current, { ...current.ledger, version: 2, slots: { ...current.ledger.slots, theirs: { ...current.ledger.slots.theirs!, personIds: [person.personId] } } });
     const again = expectStatus(await h.call<View>('GET', `/v1/tournaments/${t}/venue-days/${DAY}`, { token: owner.token }), 200).body;
-    expect(again.planConflicts).toEqual([{ matchId: a.id, personId: person.personId, personName: person.name, conflictingMatchId: null, courtId: 'C2' }]);
+    expect(again.planConflicts).toEqual([{ matchId: a.id, personId: person.personId, personName: person.name, conflictingMatchId: null, courtId: 'C1' }]);
+    // Check-in staff could match a cross-event clash to a busy block and learn where the person plays: they see none.
+    const desk = await h.user('ledger-store-checkin');
+    expectStatus(await h.addMember(owner, t, desk, 'checkin'), 201);
+    expect(expectStatus(await h.call<View>('GET', `/v1/tournaments/${t}/venue-days/${DAY}`, { token: desk.token }), 200).body.planConflicts).toEqual([]);
   });
 
   it('rejects a malformed day', async () => {
