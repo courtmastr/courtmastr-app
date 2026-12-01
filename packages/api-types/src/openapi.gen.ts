@@ -764,6 +764,66 @@ export interface paths {
         patch: operations["updateVenueCourt"];
         trace?: never;
     };
+    "/orgs/{orgId}/venues/{venueId}/days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One day of a venue for the org
+         * @description The venue-day ledger as the org sees it (spec 03): the court windows of every holder, and every planned slot as a busy block (court, time, holder name), never people or match ids. The version is the ledger version the window routes take in If-Match.
+         */
+        get: operations["getVenueDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}/days/{day}/windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Book a court window for a league or an outside group
+         * @description Reserves a venue court for part of the day for a league of the org or an external holder (spec 03). Tournaments book their own windows. 409 COURT_WINDOW_CONFLICT when another holder's window or planned match overlaps, with `holderName`, `courtId` and `until`. 409 VENUE_DAY_FULL at the day's window cap. Ledger version in If-Match.
+         */
+        post: operations["bookVenueWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}/days/{day}/windows/{windowId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Release a league or outside group's court window
+         * @description Releases a league or external window. A tournament's window is released by the tournament (409 WINDOW_HELD_BY_TOURNAMENT). 409 OUTSIDE_WINDOW while the holder's slots sit in it, listing their match ids in `matchIds`.
+         */
+        delete: operations["releaseVenueWindow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{orgId}/dashboard": {
         parameters: {
             query?: never;
@@ -4727,6 +4787,49 @@ export interface components {
             /** Format: date-time */
             endAt: string;
             holderName: string;
+        };
+        /** @description A venue day as the org sees it (spec 03). */
+        VenueDayOverview: {
+            venueId: components["schemas"]["Id"];
+            /** @description Venue-local date, YYYY-MM-DD. */
+            day: string;
+            /** @description Ledger version (0 before the first write). */
+            version: number;
+            windows: components["schemas"]["VenueDayHolderWindow"][];
+            busy: components["schemas"]["VenueDayBusy"][];
+        };
+        VenueDayHolderWindow: {
+            id: components["schemas"]["Id"];
+            courtId: components["schemas"]["Id"];
+            holder: components["schemas"]["WindowHolder"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+        };
+        /** @description Who holds a court window. */
+        WindowHolder: {
+            /** @enum {string} */
+            kind: "tournament" | "league" | "external";
+            id: components["schemas"]["Id"];
+            name: string;
+        };
+        VenueWindowRequest: {
+            courtId: components["schemas"]["Id"];
+            /** Format: date-time */
+            startAt: string;
+            /**
+             * Format: date-time
+             * @description After startAt and on the same venue day.
+             */
+            endAt: string;
+            /** @description A league of the org (`id` is the league id; its own name is used) or an external group (`name` required; its slug comes from the name). */
+            holder: {
+                /** @enum {string} */
+                kind: "league" | "external";
+                id?: components["schemas"]["Id"];
+                name?: string;
+            };
         };
         /** @description A person in two overlapping slots, found after planning (a result filled them in). Never blocks a call. */
         VenueDayPlanConflict: {
@@ -8846,6 +8949,125 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getVenueDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDayOverview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    bookVenueWindow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueWindowRequest"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDayOverview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    releaseVenueWindow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The venue day after the change. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDayOverview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

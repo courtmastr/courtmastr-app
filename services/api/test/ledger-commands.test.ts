@@ -276,3 +276,53 @@ describe('two tournaments at one venue', () => {
     expect(covered.body).toMatchObject({ code: 'COURT_WINDOW_CONFLICT', holderName: 'In use', until: at('10:30') });
   });
 });
+
+describe('org venue day', () => {
+  interface Overview {
+    version: number;
+    windows: { id: string; courtId: string; holder: { kind: string; id: string; name: string } }[];
+    busy: { courtId: string; startAt: string; endAt: string; holderName: string }[];
+  }
+  const orgCall = (method: string, path: string, version: number | undefined, body?: unknown) =>
+    h.call<Overview & Problem>(method, path, { token: owner.token, body, headers: cmd(version) });
+
+  it('shows every holder, books and releases league and outside windows, and leaves tournament windows to the tournament', async () => {
+    const { t, venueId, courts, matches } = await setup();
+    const day = `/v1/orgs/${orgId}/venues/${venueId}/days/${DAY}`;
+    expectStatus(await place(t, matches[0]!, 0, courts[0]!, '09:00', '09:30'), 200);
+    const own = expectStatus(await call('POST', `${base(t)}/windows`, 1, { courtId: courts[0], startAt: at('09:00'), endAt: at('12:00') }), 200).body.windows[0]!.id;
+
+    const read = expectStatus(await orgCall('GET', day, undefined), 200);
+    expect(read.headers.get('etag')).toBe('"2"');
+    const name = (await h.runtime.deps.repos.tournaments.get(t))!.name;
+    expect(read.body.windows).toEqual([expect.objectContaining({ id: own, holder: { kind: 'tournament', id: t, name } })]);
+    expect(read.body.busy).toEqual([{ courtId: courts[0], startAt: at('09:00'), endAt: at('09:30'), holderName: name }]);
+    expect(JSON.stringify(read.body)).not.toContain(matches[0]!);
+
+    const club = { courtId: courts[0], startAt: at('11:00'), endAt: at('13:00'), holder: { kind: 'external', name: 'River Club' } };
+    expectStatus(await orgCall('POST', `${day}/windows`, undefined, club), 428);
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 2, club), 409).body).toMatchObject({ code: 'COURT_WINDOW_CONFLICT', holderName: name, until: at('12:00') });
+    const booked = expectStatus(await orgCall('POST', `${day}/windows`, 2, { ...club, startAt: at('12:00') }), 200);
+    expect(booked.headers.get('etag')).toBe('"3"');
+    const clubWindow = booked.body.windows.find((w) => w.holder.kind === 'external')!;
+    expect(clubWindow.holder).toEqual({ kind: 'external', id: 'river-club', name: 'River Club' });
+    // The tournament sees the outside group only as "In use".
+    expect(expectStatus(await call('POST', `${base(t)}/windows`, 3, { courtId: courts[0], startAt: at('12:30'), endAt: at('14:00') }), 409).body).toMatchObject({ holderName: 'In use' });
+
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 3, { ...club, courtId: courts[1], holder: { kind: 'league', id: t } }), 422).body.code).toBe('INVALID_HOLDER');
+    expect(expectStatus(await orgCall('DELETE', `${day}/windows/${own}`, 3), 409).body.code).toBe('WINDOW_HELD_BY_TOURNAMENT');
+    expectStatus(await orgCall('DELETE', `${day}/windows/no-window`, 3), 404);
+    const released = expectStatus(await orgCall('DELETE', `${day}/windows/${clubWindow.id}`, 3), 200);
+    expect(released.body.windows.map((w) => w.id)).toEqual([own]);
+  });
+
+  it('books a window for a league of the org under the league name', async () => {
+    const { venueId, courts } = await setup();
+    const league = await h.tournament(owner, orgId, { name: 'Winter League', kind: 'league' });
+    const res = expectStatus(
+      await orgCall('POST', `/v1/orgs/${orgId}/venues/${venueId}/days/${DAY}/windows`, 0, { courtId: courts[1], startAt: at('18:00'), endAt: at('21:00'), holder: { kind: 'league', id: league.id, name: 'ignored' } }),
+      200,
+    );
+    expect(res.body.windows[0]!.holder).toEqual({ kind: 'league', id: league.id, name: 'Winter League' });
+  });
+});
