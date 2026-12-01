@@ -7279,7 +7279,7 @@ export interface components {
             levelId?: components["schemas"]["Id"] | null;
             standings: components["schemas"]["Standings"] | components["schemas"]["PublicStandings"];
         };
-        /** @description A venue day's plan changed (spec 03). Sent on the tournament channel to staff and volunteers only, never to a public ticket. Reload that venue day when `version` is higher than the one held. */
+        /** @description A venue day's plan changed (spec 03). Sent on the tournament channel to every non-public connection the channel admits (organizers, org admins, scorekeepers and check-in staff, by account or volunteer PIN), never to a public ticket. Reload that venue day when `version` is higher than the one held. */
         ScheduleUpdatedEvent: {
             tournamentId: components["schemas"]["Id"];
             venueId: components["schemas"]["Id"];

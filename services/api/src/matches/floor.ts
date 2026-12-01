@@ -43,8 +43,8 @@ import { withScopeRetry } from './bracket-session';
 import { andNotBulkLeased, fromMatchStateItem, isFinal, refreshQueue, writeMatchState, type MatchStateRecord } from './match-state';
 import { isOrganizerLevel, loadTournament } from './support';
 import { holderOf, venueOf } from '../workspace/venues';
-import { holderToken, loadLedger, tournamentToken, venueDayStart } from '../schedule/ledger-store';
-import { dayOfInstant, venueTimeZone } from '../schedule/venue-day';
+import { loadLedger, tournamentToken, venueDayStart } from '../schedule/ledger-store';
+import { dayOfInstant, holderNamer, UNNAMED_HOLDER, venueTimeZone } from '../schedule/venue-day';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
@@ -180,11 +180,11 @@ interface FloorWindows {
   readonly day: string;
   readonly version: number;
   readonly windows: NonNullable<FloorState['windows']>;
-  /** Holder token to display name. */
-  readonly names: Map<string, string>;
+  /** Holder token to display name, by the venue-day policy (holderNamer): never an unpublished tournament or an outside group. */
+  readonly nameOf: (token: string) => string;
 }
 
-const todaysWindows = async (ctx: RequestContext, venueId: string): Promise<FloorWindows> => {
+const todaysWindows = async (ctx: RequestContext, tournament: TournamentRecord, venueId: string): Promise<FloorWindows> => {
   const timeZone = await venueTimeZone(ctx, await ctx.deps.repos.venues.get(venueId));
   const day = dayOfInstant(ctx.now.toISOString(), timeZone);
   const { ledger, holders } = await loadLedger(ctx.deps.table, venueId, day);
@@ -193,7 +193,7 @@ const todaysWindows = async (ctx: RequestContext, venueId: string): Promise<Floo
     day,
     version: ledger.windowsVersion,
     windows: ledger.windows.map((w) => ({ ...w, start: origin + w.start * 60_000, end: origin + w.end * 60_000 })),
-    names: new Map(Object.values(holders).map((h) => [holderToken(h), h.name])),
+    nameOf: await holderNamer(ctx, tournament, ledger.windows.map((w) => w.holder), holders),
   };
 };
 
@@ -338,7 +338,7 @@ export class Floor {
       floorCourts[c.id] = { id: c.id, ...(c.currentMatch ? { current: c.currentMatch.matchId } : {}), ...(c.onDeck ? { onDeck: c.onDeck.matchId } : {}) };
     }
     // Spec 03: a placement needs the tournament to hold the court now, where the court has windows today.
-    const windows = placing.length > 0 ? await todaysWindows(ctx, venueId) : null;
+    const windows = placing.length > 0 ? await todaysWindows(ctx, tournament, venueId) : null;
     const state: FloorState = { courts: floorCourts, matches, persons, attendance, ...(windows ? { windows: windows.windows, windowsVersion: windows.version } : {}) };
     const rules: FloorRules = { restMinutes: minutes(tournament, 'minRestTimeMinutes') * 60_000, ...(windows ? { competitionId: tournamentToken(t) } : {}) };
     return new Floor(ctx, tournament, venueId, claimPk, day, enforceAttendance, state, courts, records, resolved, names, claimCourtNames, rules, hiddenMatches, windows);
@@ -587,6 +587,9 @@ export class Floor {
       return { code, soft: c.overridable, detail: `${who} is busy in another competition.`, personId: c.personId, personName, courtId: null, courtName: null, conflictingMatchId: null, nextFreeAt: null };
     }
     const where = courtName ?? 'another court';
+    // Another holder's window: its name only by the venue-day policy, and when it ends only to organizers (as commands do).
+    const holderName = c.holder ? (this.windows?.nameOf(c.holder) ?? UNNAMED_HOLDER) : UNNAMED_HOLDER;
+    const foreignFreeAt = c.holder && isOrganizerLevel(this.ctx) ? iso(c.nextFreeAt) : null;
     const details: Record<string, string> = {
       PLAYER_BUSY: `${who} is called or playing on ${where}.`,
       COURT_BUSY: `${where} holds another match.`,
@@ -596,7 +599,7 @@ export class Floor {
       WRONG_STATE: 'The match cannot do that from its current state.',
       PERSON_ON_COURT: `${who} is called or on court; undo the call first.`,
       OUTSIDE_WINDOW: c.holder
-        ? `${where} is held by ${(isOrganizerLevel(this.ctx) && this.windows?.names.get(c.holder)) || 'another event'} until ${iso(c.nextFreeAt) ?? 'later'}.`
+        ? `${where} is ${holderName === UNNAMED_HOLDER ? 'in use by another event' : `held by ${holderName}`}${foreignFreeAt ? ` until ${foreignFreeAt}` : ''}.`
         : `${where} is outside this tournament's court time now.`,
     };
     return {
@@ -608,7 +611,7 @@ export class Floor {
       courtId: realCourt,
       courtName,
       conflictingMatchId: this.visibleMatchId(c.conflictingMatchId?.startsWith('live:') ? c.conflictingMatchId.slice(5) : c.conflictingMatchId),
-      nextFreeAt: code === 'REST_TIME' || code === 'OUTSIDE_WINDOW' ? iso(c.nextFreeAt) : null,
+      nextFreeAt: code === 'REST_TIME' ? iso(c.nextFreeAt) : code === 'OUTSIDE_WINDOW' ? foreignFreeAt : null,
     };
   }
 

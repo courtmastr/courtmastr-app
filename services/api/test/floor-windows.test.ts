@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Spec 03 PR 3b-4 part 1: the floor honours venue-day court windows. Assigning or calling onto a court another holder
 // has now answers OUTSIDE_WINDOW with the holder and when it frees up; the tournament's own window and a court with no
-// window today are fine.
+// window today are fine. Another holder is named only by the venue-day policy, and when its window ends only to organizers.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startHarness, type Harness, type TestUser } from './support/harness';
 import { cmd, expectStatus, generate, getMatch, playable, workspace } from './support/workspace';
@@ -61,7 +61,16 @@ describe('floor and venue-day court windows', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('OUTSIDE_WINDOW');
     expect(refused.body.blockers?.[0]).toMatchObject({ code: 'OUTSIDE_WINDOW', soft: false, courtId: c2, nextFreeAt: `${today()}T23:59:00.000Z` });
-    expect(refused.body.detail).toContain('Smash Club');
+    // An outside group is never named (holderNamer); the organizer still learns when the court frees up.
+    expect(refused.body.detail).not.toContain('Smash Club');
+    expect(refused.body.detail).toContain('in use by another event');
+    // A scorekeeper is refused the same way but is not told when another holder's window ends.
+    const scorer = await h.user(`floor-windows-scorer-${t}`);
+    expectStatus(await h.addMember(owner, t, scorer, 'scorekeeper'), 201);
+    const scorerTry = await h.call<Problem>('PUT', `/v1/tournaments/${t}/matches/${matches[0]}/court-assignment`, { token: scorer.token, body: { courtId: c2 }, headers: cmd((await getMatch(h, owner, t, matches[0])).version) });
+    expect(scorerTry.body.code).toBe('OUTSIDE_WINDOW');
+    expect(scorerTry.body.blockers?.[0]?.nextFreeAt).toBeNull();
+    expect(scorerTry.body.detail).not.toMatch(/until/);
     const called = await h.call<Problem>('POST', `/v1/tournaments/${t}/courts/${c2}/call`, { token: owner.token, body: { matchId: matches[0] }, headers: cmd((await getMatch(h, owner, t, matches[0])).version) });
     expect(called.body.code).toBe('OUTSIDE_WINDOW');
 

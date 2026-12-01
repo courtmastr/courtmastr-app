@@ -202,8 +202,9 @@ bytes, a moved slot or a long name included), answers 409 `VENUE_DAY_FULL`; a sa
 
 **Floor and windows (as built in 3b-4).** Assign and call read today's venue-day ledger (the venue-local date of now)
 and pass its windows to the floor domain. A court with no window today stays unmanaged. On a court that has windows, the
-tournament must hold the court now, else 409 `OUTSIDE_WINDOW` (not overridable), naming another holder and when its
-window ends (`nextFreeAt`). The floor transaction carries a ConditionCheck `windowsVer = :read` on that ledger item, so a
+tournament must hold the court now, else 409 `OUTSIDE_WINDOW` (not overridable). Another holder is named only by the
+venue-day policy (`holderNamer`: never an unpublished tournament or an outside group), and when its window ends
+(`nextFreeAt`) is given only to organizer-level callers, as the venue-day commands do. The floor transaction carries a ConditionCheck `windowsVer = :read` on that ledger item, so a
 window booked or released meanwhile cancels it and the floor retry decides again on fresh windows.
 Every ledger change reaches the broadcaster (`Ledger` is in its stream filter) and becomes `scheduleUpdated
 {tournamentId, venueId, day, version}` on the channel of each tournament using the venue, for staff and volunteers
