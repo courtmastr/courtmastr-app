@@ -1,5 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import type { RealtimeSubscription } from '@courtmastr/api-client';
+
+// Live sockets are faked: each client records its subscription and asks for its token once, like a first connect.
+const sockets = vi.hoisted(() => ({ open: [] as Array<{ channel: string; sub: RealtimeSubscription; closed: boolean }> }));
+vi.mock('@courtmastr/api-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@courtmastr/api-client')>()),
+  RealtimeClient: class {
+    private entry: { channel: string; sub: RealtimeSubscription; closed: boolean } | null = null;
+    constructor(private readonly options: { getToken: () => Promise<string | null> }) {}
+    subscribe(channel: string, sub: RealtimeSubscription): () => void {
+      this.entry = { channel, sub, closed: false };
+      sockets.open.push(this.entry);
+      void this.options.getToken();
+      return () => undefined;
+    }
+    close(): void {
+      if (this.entry) this.entry.closed = true;
+    }
+  },
+}));
 
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -19,11 +39,15 @@ const setup = async (handler: (method: string, path: string, body: unknown) => R
   return { player: usePlayerStore(), calls };
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  sockets.open.length = 0;
+});
 
-const wire = (id: string, status: string) => ({
+const wire = (id: string, status: string, liveScores?: boolean) => ({
   match: { id, categoryId: 'c1', status, round: 1, participant1Id: 'r1', participant2Id: 'r2', participant1Name: 'Me', participant2Name: 'Lee' },
-  tournament: { id: 't1', name: 'Open', slug: 'open' },
+  tournament: { id: 't1', name: 'Open', slug: 'open', ...(liveScores === undefined ? {} : { liveScores }) },
   registrationId: 'r1',
   side: 1,
   queuePosition: null,
@@ -115,5 +139,74 @@ describe('player store', () => {
     const { player } = await setup(() => json(500, { status: 500, title: 'Server error' }));
     await expect(player.setPreference('match_next_up', false)).rejects.toBeTruthy();
     expect(player.preferences.types.match_next_up).toBe(true);
+  });
+
+  describe('live scores', () => {
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    };
+    const ticket = json(201, { ticket: 'tk', wsUrl: 'wss://ws.test/v1', expiresAt: '2099-01-01T00:00:00.000Z', tournamentId: 't1' });
+    const liveSetup = (liveScores: boolean, ticketAnswer: () => Response = () => ticket.clone()) =>
+      setup((m, path) => {
+        if (path.startsWith('/v1/me/registrations')) return registrations(false);
+        if (m === 'POST' && path === '/v1/public/tournaments/open/live-tickets') return ticketAnswer();
+        return json(200, { items: [wire('m1', 'ready', liveScores)], nextCursor: null });
+      });
+
+    it('subscribes only to tournaments with live scores where a match is still to play', async () => {
+      const off = await liveSetup(false);
+      await off.player.loadMatches();
+      await flush();
+      expect(sockets.open).toHaveLength(0);
+      expect(off.calls.some((c) => c.path.includes('live-tickets'))).toBe(false);
+
+      const on = await liveSetup(true);
+      await on.player.loadMatches();
+      await flush();
+      expect(sockets.open.map((s) => s.channel)).toEqual(['tournament/t1']);
+      expect(on.calls.filter((c) => c.path === '/v1/public/tournaments/open/live-tickets')).toHaveLength(1);
+    });
+
+    it('refetches my matches once, 300 ms after a burst of pushed changes to them', async () => {
+      const { player, calls } = await liveSetup(true);
+      await player.loadMatches();
+      await flush();
+      vi.useFakeTimers();
+      const reads = (): number => calls.filter((c) => c.path.startsWith('/v1/me/matches')).length;
+      const before = reads();
+      const event = (matchId: string) => ({ type: 'matchUpdated', channel: 'tournament/t1', tournamentId: 't1', matchId, version: 2, sentAt: '2026-11-30T10:00:00.000Z', match: {} });
+      sockets.open[0].sub.onEvents([event('other')] as never);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(reads()).toBe(before);
+      sockets.open[0].sub.onEvents([event('m1')] as never);
+      sockets.open[0].sub.onEvents([event('m1')] as never);
+      await vi.advanceTimersByTimeAsync(299);
+      expect(reads()).toBe(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reads()).toBe(before + 1);
+      expect(sockets.open[0].sub.since?.()).toBe('2026-11-30T09:59:00.000Z');
+    });
+
+    it('closes in the background and reconnects with a refetch in the foreground', async () => {
+      const { player } = await liveSetup(true);
+      await player.loadMatches();
+      await flush();
+      await player.setForeground(false);
+      expect(sockets.open[0].closed).toBe(true);
+      await player.setForeground(true);
+      await flush();
+      expect(sockets.open.filter((s) => !s.closed)).toHaveLength(1);
+    });
+
+    it('stops asking for a ticket once live scores are refused', async () => {
+      const { player, calls } = await liveSetup(true, () => json(404, { status: 404, title: 'Not enabled', code: 'LIVE_SCORES_NOT_ENABLED' }));
+      await player.loadMatches();
+      await flush();
+      expect(sockets.open[0].closed).toBe(true);
+      await player.loadMatches();
+      await flush();
+      expect(sockets.open).toHaveLength(1);
+      expect(calls.filter((c) => c.path.includes('live-tickets'))).toHaveLength(1);
+    });
   });
 });

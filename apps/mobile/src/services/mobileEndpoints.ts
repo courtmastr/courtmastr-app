@@ -14,6 +14,8 @@ export interface MyMatch {
   readonly tournamentId: string;
   readonly tournamentName?: string;
   readonly tournamentSlug?: string | null;
+  /** The tournament has live scores, so the player view may subscribe to its live events. */
+  readonly liveScores?: boolean;
   readonly categoryId: string;
   readonly categoryName?: string;
   readonly registrationId: string;
@@ -44,6 +46,7 @@ export const toMyMatch = (item: ApiMyMatch, checkedIn?: boolean): MyMatch => {
     tournamentId: item.tournament.id,
     tournamentName: item.tournament.name,
     tournamentSlug: item.tournament.slug,
+    liveScores: item.tournament.liveScores === true,
     categoryId: m.categoryId,
     categoryName: m.categoryName,
     registrationId: item.registrationId,
