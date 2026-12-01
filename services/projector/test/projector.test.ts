@@ -177,7 +177,7 @@ describe('court board on a shared venue (spec 03)', () => {
     const files = await build(t);
     expect(validateReadModels(files)).toEqual([]);
     const board = files.find((f) => f.operationId === 'getPublicCourtBoard')?.body as { courts: Record<string, unknown>[] };
-    expect(board.courts.find((c) => c.id === court)).toMatchObject({ status: 'in_use', currentMatch: null, onDeckMatch: null, calledAt: null, heldBy: { holderName: 'Fall Classic' } });
+    expect(board.courts.find((c) => c.id === court)).toMatchObject({ status: 'in_use', currentMatch: null, onDeckMatch: null, calledAt: null, heldBy: { holderName: 'In use' } });
   });
 });
 

@@ -9,6 +9,7 @@ import type { Item } from '../data/table';
 import { transaction, TransactionConflictError } from '../data/transaction';
 import { errors } from '../http/problem';
 import { loadTournament } from '../matches/support';
+import { isPubliclyVisible } from '../realtime/visibility';
 
 
 /** Courts moved per transaction: two items each, plus venue, listing, use, marker and the tournament update (limit 100). */
@@ -101,6 +102,20 @@ export const holderOf = (ref: CourtCurrentMatch, court: CourtRecord): string | n
 export const heldElsewhere = (court: CourtRecord, tournamentId: string): CourtCurrentMatch | null =>
   [court.currentMatch, court.onDeck].find((r): r is CourtCurrentMatch => r !== undefined && (holderOf(r, court) ?? tournamentId) !== tournamentId) ?? null;
 
+/** Names another event may be shown by on a shared court: publicly visible tournaments of the same org. */
+export const visibleHolderNames = (orgTournaments: readonly TournamentRecord[]): ReadonlyMap<string, string> =>
+  new Map(orgTournaments.filter(isPubliclyVisible).map((t) => [t.id, t.name]));
+
+/** The holder name shown for another event's ref: resolved now from `names`, otherwise just "In use". */
+export const holderNameOf = (ref: CourtCurrentMatch, court: CourtRecord, names?: ReadonlyMap<string, string>): string => names?.get(holderOf(ref, court) ?? '') ?? 'In use';
+
+/** For staff reads: the visible names of the other events holding any of `courts` (none loaded when no court is shared). */
+export const holderNamesFor = async (ctx: RequestContext, tournament: Pick<TournamentRecord, 'id' | 'orgId'>, courts: readonly CourtRecord[]): Promise<ReadonlyMap<string, string>> => {
+  const ids = [...new Set(courts.map((c) => heldElsewhere(c, tournament.id)).map((ref, i) => (ref ? holderOf(ref, courts[i]!) : null)).filter((t): t is string => t !== null))];
+  if (ids.length === 0 || !tournament.orgId) return new Map();
+  return visibleHolderNames((await ctx.deps.repos.tournaments.getMany(ids)).filter((t) => t.orgId === tournament.orgId));
+};
+
 export const venueToApi = (venue: VenueRecord): Schema<'Venue'> => ({
   id: venue.id,
   ...(venue.orgId ? { orgId: venue.orgId } : {}),
@@ -124,6 +139,9 @@ export const loadOrgVenue = async (ctx: RequestContext, orgId: string, venueId: 
  * itself: its transition venue (id = tournament id) with no other tournament using it. Courts of an org venue, or of
  * a venue shared with another event, are managed through /orgs/{orgId}/venues.
  */
+// shortcut: check-then-act. Another tournament can join the venue between this read and the caller's court write, so a
+// rename or maintenance change can land at the moment the venue becomes shared; a delete still refuses a court in use.
+// Closing it needs a join counter on the venue item that every court write conditions on; do that if venues get busy.
 export const soleVenueOf = async (ctx: RequestContext, tournamentOrId: TournamentRecord | string): Promise<string> => {
   const tournament = typeof tournamentOrId === 'string' ? await loadTournament(ctx, tournamentOrId) : tournamentOrId;
   const venueId = await venueOf(ctx, tournament);

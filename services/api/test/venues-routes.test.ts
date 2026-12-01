@@ -55,6 +55,8 @@ describe('org venue routes', () => {
     expectStatus(await h.call('PATCH', `/v1/orgs/${orgId}/venues/${venue.id}/courts/${courtId}`, { token: owner.token, body: { name: 'Show court' }, headers: cmd(1) }), 200);
     expectStatus(await h.call('DELETE', `/v1/orgs/${orgId}/venues/${venue.id}/courts/${courtId}`, { token: owner.token, headers: cmd() }), 204);
     expect(await h.runtime.deps.repos.courts.list(venue.id)).toEqual([]);
+    const audit = await h.runtime.deps.table.queryAll({ KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': keys.orgLogPartition(orgId) }, ConsistentRead: true });
+    expect(audit.filter((e) => e.entityId === courtId).map((e) => e.action).sort()).toEqual(['venue_court_delete', 'venue_court_update']);
   });
 
   it("keeps another org's venues out of reach", async () => {
@@ -107,6 +109,36 @@ describe('setTournamentVenue with a plan', () => {
     const res = expectStatus(await setVenue(t, (await createVenue('Plan Hall')).id), 409);
     expect(res.body).toMatchObject({ code: 'VENUE_HAS_PLAN' });
   });
+
+  it('refuses the switch when a plan lands between its read and its commit, and a plan after the switch', async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    const courtId = await createCourt(h, owner, t, 1);
+    const [match] = playable(await generate(h, owner, await workspace(h, owner, t, 2)));
+    const table = h.runtime.deps.table;
+    const get = table.get.bind(table);
+    let raced = false;
+    // A plan committing right after the switch read the use item (what updateMatchSchedule's ADD does).
+    table.get = (async (key: Parameters<typeof get>[0], options?: Parameters<typeof get>[1]) => {
+      const item = await get(key, options);
+      if (!raced && key.SK === keys.venueUse(t, t).SK && key.PK === keys.venueUse(t, t).PK) {
+        raced = true;
+        await table.update({ Key: keys.venueUse(t, t), UpdateExpression: 'ADD plans :one', ExpressionAttributeValues: { ':one': 1 } });
+      }
+      return item;
+    }) as typeof table.get;
+    try {
+      expect(expectStatus(await setVenue(t, (await createVenue('Race Hall')).id), 409).body).toMatchObject({ code: 'VENUE_HAS_PLAN' });
+    } finally {
+      table.get = get;
+    }
+    expect(raced).toBe(true);
+
+    // Without the use item (the switch committed first), planning a court of that venue is refused.
+    await table.delete({ Key: keys.venueUse(t, t) });
+    const { version } = expectStatus(await h.call<{ version: number }>('GET', `/v1/tournaments/${t}/matches/${match!.id}`, { token: owner.token }), 200).body;
+    const res = await h.call('PATCH', `/v1/tournaments/${t}/matches/${match!.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-10T10:00:00Z', plannedCourtId: courtId }, headers: cmd(version) });
+    expect(expectStatus(res, 409).body).toMatchObject({ code: 'VENUE_CHANGED' });
+  });
 });
 
 describe('tournament court routes on a venue the tournament does not have to itself', () => {
@@ -152,16 +184,34 @@ describe('a court shared by two tournaments', () => {
     const courtId = await addCourt(venue.id, 1);
     const t = (await h.tournament(owner, orgId)).id;
     expectStatus(await setVenue(t, venue.id), 200);
+    // The holder is still a draft, and the ref carries a name written when the match was called.
+    const other = (await h.tournament(owner, orgId, { name: 'Fall Classic' })).id;
     await h.runtime.deps.table.update({
       Key: keys.court(venue.id, courtId),
       UpdateExpression: 'SET currentMatch = :m, #status = :s',
       ExpressionAttributeNames: { '#status': 'status' },
-      ExpressionAttributeValues: { ':m': { scope: 'S#c#_', matchId: 'm9', bracketMatchId: '9', tournamentId: 'OTHER01', holderName: 'Fall Classic' }, ':s': 'in_use' },
+      ExpressionAttributeValues: { ':m': { scope: 'S#c#_', matchId: 'm9', bracketMatchId: '9', tournamentId: other, holderName: 'Old Name' }, ':s': 'in_use' },
     });
+    const read = async () => expectStatus(await h.call<CourtView & { currentMatch?: unknown }>('GET', `/v1/tournaments/${t}/courts/${courtId}`, { token: owner.token }), 200).body;
 
-    const court = expectStatus(await h.call<CourtView & { currentMatch?: unknown }>('GET', `/v1/tournaments/${t}/courts/${courtId}`, { token: owner.token }), 200).body;
-    expect(court).toMatchObject({ status: 'in_use', heldBy: { holderName: 'Fall Classic' } });
+    const court = await read();
+    expect(court).toMatchObject({ status: 'in_use', heldBy: { holderName: 'In use' } });
     expect(court.currentMatch).toBeUndefined();
+    // Once published, the holder is named by its current name, never the stale one on the ref.
+    expectStatus(await h.call('POST', `/v1/tournaments/${other}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
+    expect(await read()).toMatchObject({ heldBy: { holderName: 'Fall Classic' } });
+    // The other event's on-deck call time and partner refs stay theirs.
+    await h.runtime.deps.table.update({
+      Key: keys.court(venue.id, courtId),
+      UpdateExpression: 'SET onDeck = :d, externalRefs = :r',
+      ExpressionAttributeValues: { ':d': { scope: 'S#c#_', matchId: 'm10', bracketMatchId: '10', tournamentId: other, calledAt: '2026-12-01T10:00:00.000Z' }, ':r': [{ system: 'partner', externalId: 'ext-1' }] },
+    });
+    const board = expectStatus(await h.call<{ courts: { court: CourtView & { externalRefs?: unknown }; calledAt: string | null }[] }>('GET', `/v1/tournaments/${t}/court-board`, { token: owner.token }), 200).body;
+    const row = board.courts.find((c) => c.court.id === courtId);
+    expect(row).toMatchObject({ calledAt: null, court: { heldBy: { holderName: 'Fall Classic' } } });
+    expect(row?.court.externalRefs).toBeUndefined();
+    const list = expectStatus(await h.call<{ items: CourtView[] }>('GET', `/v1/tournaments/${t}/courts`, { token: owner.token }), 200).body.items;
+    expect(list.find((c) => c.id === courtId)).toMatchObject({ heldBy: { holderName: 'Fall Classic' } });
 
     const release = expectStatus(await h.call('POST', `/v1/tournaments/${t}/courts/${courtId}/release`, { token: owner.token, headers: cmd() }), 409);
     expect(release.body).toMatchObject({ code: 'COURT_HELD_ELSEWHERE' });

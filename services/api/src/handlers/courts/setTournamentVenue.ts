@@ -31,6 +31,9 @@ export default defineHandler('setTournamentVenue', async (ctx) => {
   const courts = await ctx.deps.repos.courts.list(current);
   const busy = courts.find((court) => [court.currentMatch, court.onDeck].some((ref) => ref !== undefined && holderOf(ref, court) === tournamentId));
   if (busy) throw errors.conflict('VENUE_IN_USE', `${busy.name} still has a match of this tournament. Finish or release it before changing venue.`);
+  // Read before the plans: the switch deletes the use item only if no plan was counted on it since (updateMatchSchedule).
+  const use = await ctx.deps.table.get(keys.venueUse(current, tournamentId), { consistent: true });
+  const plansRead = typeof use?.plans === 'number' ? use.plans : null;
   const courtIds = new Set(courts.map((c) => c.id));
   const planned = (await listMatchStates(ctx, tournamentId, {})).find((ms) => !DONE.has(ms.status) && ms.plannedCourtId !== undefined && courtIds.has(ms.plannedCourtId));
   if (planned) throw errors.conflict('VENUE_HAS_PLAN', 'Matches are still planned on courts of the current venue. Unschedule them before changing venue.');
@@ -42,7 +45,11 @@ export default defineHandler('setTournamentVenue', async (ctx) => {
       condition: 'venueId = :current',
       values: { ':venue': venueId, ':current': current, ':now': ctx.now.toISOString(), ':one': 1 },
     }, changed)
-    .delete(keys.venueUse(current, tournamentId))
+    .delete(
+      keys.venueUse(current, tournamentId),
+      plansRead === null ? { condition: 'attribute_not_exists(plans)' } : { condition: 'plans = :plans', values: { ':plans': plansRead } },
+      () => errors.conflict('VENUE_HAS_PLAN', 'A match was planned on this venue while switching. Unschedule it before changing venue.'),
+    )
     .put({ ...keys.venueUse(venueId, tournamentId), type: 'VenueUse', venueId, tournamentId, holderName: tournament.name, status: 'active' })
     .conditionCheck(keys.venue(venueId), { condition: 'attribute_exists(PK)' }, () => errors.notFound('VENUE_NOT_FOUND', 'Venue not found.'));
   for (const court of courts) tx.conditionCheck(keys.court(current, court.id), { condition: 'ver = :ver', values: { ':ver': court.ver } }, changed);

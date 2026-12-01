@@ -19,7 +19,7 @@ import { fromMatchStateItem, isFinal, isQueued, matchToApi, type MatchStateRecor
 import { bracketKeys } from '../data/bracket/scope';
 import { activityItem, commandAudit, loadMatchState, loadTournament } from './support';
 import type { CourtRecord, TournamentRecord } from '../data/repositories';
-import { heldElsewhere, venueOf } from '../workspace/venues';
+import { heldElsewhere, holderNamesFor, venueOf } from '../workspace/venues';
 
 type Mode = 'call' | 'replace';
 
@@ -61,7 +61,7 @@ export const callCourtMatch = async (ctx: RequestContext, tournamentId: string, 
     const court = floor.court(courtId);
     if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
     const foreign = heldElsewhere(court, tournament.id);
-    if (foreign) throw errors.conflict('COURT_HELD_ELSEWHERE', `${court.name} is in use by ${foreign.holderName ?? 'another event'} at this venue.`);
+    if (foreign) throw errors.conflict('COURT_HELD_ELSEWHERE', `${court.name} is in use by another event at this venue.`);
     const override = request.override ? overrideOf(true, request.override.reason) : undefined;
     if (mode === 'call') floor.call(ms.apiMatchId, courtId, override);
     else floor.replace(ms.apiMatchId, courtId, override);
@@ -127,6 +127,7 @@ export const getCourtBoard = async (ctx: RequestContext, tournamentId: string): 
   const refs = courts.flatMap((c) => [c.currentMatch, c.onDeck]).filter((r): r is NonNullable<CourtRecord['currentMatch']> => Boolean(r));
   const held = refs.length > 0 ? await ctx.deps.table.batchGet(refs.map((r) => bracketKeys.matchState(tournamentId, r.scope, r.bracketMatchId)), { consistent: true }) : [];
   const byId = new Map(held.map(fromMatchStateItem).map((ms) => [ms.apiMatchId, ms]));
+  const names = await holderNamesFor(ctx, tournament, courts);
   const page = await ctx.deps.table.query({
     IndexName: 'GSI2',
     KeyConditionExpression: 'GSI2PK = :pk',
@@ -139,7 +140,7 @@ export const getCourtBoard = async (ctx: RequestContext, tournamentId: string): 
     courts: courts.map((court) => {
       const current = court.currentMatch ? byId.get(court.currentMatch.matchId) : undefined;
       const onDeck = court.onDeck ? byId.get(court.onDeck.matchId) : undefined;
-      return { court: courtToApi(court, tournamentId), currentMatch: current ? matchToApi(current) : null, onDeckMatch: onDeck ? matchToApi(onDeck) : null, calledAt: court.onDeck?.calledAt ?? null };
+      return { court: courtToApi(court, tournamentId, names), currentMatch: current ? matchToApi(current) : null, onDeckMatch: onDeck ? matchToApi(onDeck) : null, calledAt: onDeck ? (court.onDeck?.calledAt ?? null) : null };
     }),
     waiting: waiting.map((ms) => ({ match: matchToApi(ms), blockers: floor.preview(ms.apiMatchId) })),
   };
