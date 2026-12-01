@@ -20,7 +20,13 @@ const next = computed(() => player.next);
 const firstName = computed(() => greetingName(session.me?.user.displayName ?? session.user?.displayName, session.user?.email));
 const email = computed(() => session.user?.email ?? 'your account');
 /** Linked to at least one entry (or a match) of a tournament. */
-const linked = computed(() => player.entries.length > 0 || player.matches.length > 0);
+const linked = computed(() => player.entries.length > 0 || player.matches.length > 0 || player.leagueSessions.length > 0);
+/** A roster-only league player has no entry card, so the league card speaks for them. */
+const showEntered = computed(() => player.entries.length > 0 || player.leagueSessions.length === 0);
+const dayLabel = (day: string): string => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+};
 /** The tournaments named in the "entered, nothing scheduled" state. */
 const enteredTournaments = computed(() => [...new Set(player.entries.map((e) => e.tournamentName))].join(', '));
 const later = computed(() => player.upcomingGroups.flatMap((g) => g.matches).filter((m) => m !== next.value).slice(0, 3));
@@ -148,7 +154,7 @@ const askAlerts = async (): Promise<void> => {
           </div>
         </MatchCard>
         <section
-          v-else
+          v-else-if="showEntered"
           class="cm-card cm-stack"
           data-testid="today-entered"
         >
@@ -183,6 +189,31 @@ const askAlerts = async (): Promise<void> => {
               :class="{ 'chip--in': e.checkedIn }"
             >{{ e.checkedIn ? 'Checked in' : 'Entered' }}</span>
           </div>
+        </section>
+
+        <section
+          v-for="card in player.leagueCards"
+          :key="`${card.session.tournamentId}:${card.session.sessionId}`"
+          class="cm-card cm-stack"
+          data-testid="today-league-session"
+        >
+          <div>
+            <strong>{{ card.session.sessionName }}</strong>
+            <div class="cm-muted">
+              {{ card.session.tournamentName }} · {{ dayLabel(card.session.day) }}
+            </div>
+          </div>
+          <span
+            class="chip"
+            :class="{ 'chip--in': card.session.inLineup }"
+            data-testid="today-league-status"
+          >{{ card.status }}</span>
+          <MatchCard
+            v-for="m in card.fixtures"
+            :key="m.matchId"
+            :match="m"
+            @click="router.push(`/tabs/matches/${m.tournamentId}/${m.matchId}`)"
+          />
         </section>
 
         <section
@@ -239,6 +270,7 @@ const askAlerts = async (): Promise<void> => {
   font-size: 16px;
 }
 .chip {
+  align-self: flex-start;
   border-radius: 999px;
   padding: 4px 10px;
   font-size: 14px;

@@ -7,6 +7,7 @@ import {
   deleteMyDevice,
   getMyNotificationPreferences,
   isSelfCheckInEnabled,
+  listMyLeagueSessions,
   listMyMatches,
   myEntries,
   myRegistrations,
@@ -17,12 +18,14 @@ import {
   updateMyNotificationPreferences,
   type AlertType,
   type MyEntry,
+  type MyLeagueSession,
   type MyMatch,
   type NotificationPreferences,
   type PlayerLinkResult,
 } from '../services/mobileEndpoints';
 import { APNS_SANDBOX, CLIENT_VERSION, platform } from '../services/config';
 import { groupByDay, liveTournaments, nextMatch } from '../logic/myMatches';
+import { leagueSessionCards } from '../logic/league';
 import { DEFAULT_PREFERENCES } from '../logic/alerts';
 import { installId, store } from '../native/device';
 import { enablePush, pushPermission } from '../native/push';
@@ -50,6 +53,8 @@ export const usePlayerStore = defineStore('player', () => {
   const entries = ref<MyEntry[]>([]);
   /** False until a load finishes; then true when the account has at least one linked entry. */
   const loaded = ref(false);
+  /** League sessions of the caller (spec 05 5c): lineup, standby and late. Empty for a tournament-only player. */
+  const leagueSessions = ref<MyLeagueSession[]>([]);
   const notifications = ref<Notification[]>([]);
   const preferences = ref<NotificationPreferences>({ push: DEFAULT_PREFERENCES.push, types: { ...DEFAULT_PREFERENCES.types } });
   const loading = ref(false);
@@ -59,6 +64,7 @@ export const usePlayerStore = defineStore('player', () => {
   const next = computed(() => nextMatch(matches.value));
   const upcomingGroups = computed(() => groupByDay(matches.value.filter((m) => m.status === 'scheduled' || m.status === 'ready' || m.status === 'in_progress')));
   const results = computed(() => matches.value.filter((m) => m.status === 'completed' || m.status === 'walkover'));
+  const leagueCards = computed(() => leagueSessionCards(leagueSessions.value, matches.value));
   const unread = computed(() => notifications.value.filter((n) => !n.read).length);
 
   // --- Live scores (spec 01 section 7): a public live ticket per tournament with live scores, at most three. ---
@@ -159,6 +165,11 @@ export const usePlayerStore = defineStore('player', () => {
         console.error('Error loading my registrations:', err);
         return null;
       });
+      // League sessions only add the league card; a failure there hides the card and leaves the rest of Today.
+      const sessions = listMyLeagueSessions().catch((err: unknown) => {
+        console.error('Error loading my league sessions:', err);
+        return null;
+      });
       const all: Parameters<typeof toMyMatch>[0][] = [];
       let cursor: string | undefined;
       for (let page = 0; page < 10; page++) {
@@ -170,6 +181,8 @@ export const usePlayerStore = defineStore('player', () => {
       const regs = await registrations;
       const ids = regs ? new Set(regs.filter((r) => r.isCheckedIn || r.status === 'checked_in').map((r) => r.id)) : null;
       matches.value = all.map((item) => toMyMatch(item, ids ? ids.has(item.registrationId) : undefined));
+      const leagues = await sessions;
+      if (leagues) leagueSessions.value = leagues;
       if (regs) await loadEntries(regs.filter((r) => r.status !== 'withdrawn' && r.status !== 'rejected').map((r) => r.tournamentId));
       loaded.value = true;
       syncLive();
@@ -307,6 +320,7 @@ export const usePlayerStore = defineStore('player', () => {
     }
     matches.value = [];
     entries.value = [];
+    leagueSessions.value = [];
     loaded.value = false;
     notifications.value = [];
   };
@@ -314,6 +328,8 @@ export const usePlayerStore = defineStore('player', () => {
   return {
     matches,
     entries,
+    leagueSessions,
+    leagueCards,
     loaded,
     notifications,
     preferences,
