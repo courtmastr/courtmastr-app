@@ -15,6 +15,8 @@ import {
   fromMatchStateItem,
   LiveAccessCache,
   publicLiveAllowed,
+  VenueRepository,
+  venueIdOfPk,
   type AppDeps,
   type AppLogger,
   type CourtRecord,
@@ -111,15 +113,36 @@ export interface BroadcasterOptions {
   readonly indexCache?: Map<string, { index: ProjectionIndex; loadedAtMs: number }>;
   /** Live-scores entitlement and active displays per tournament, shared by warm invocations. */
   readonly accessCache?: LiveAccessCache;
+  /** Tournaments using each venue (slice 3), shared by warm invocations; entries live VENUE_USE_CACHE_MS. */
+  readonly venueUseCache?: Map<string, { tournamentIds: string[]; loadedAtMs: number }>;
   readonly publicFanoutCap?: number;
 }
+
+const VENUE_USE_CACHE_MS = 30_000;
 
 type IndexLoader = (tournamentId: string, fresh: boolean) => Promise<ProjectionIndex | null>;
 
 const tournamentOf = (pk: string): string | null => /^TOURN#([A-Za-z0-9_-]{1,64})(?:#BRKT)?$/.exec(pk)?.[1] ?? null;
 
 export class Broadcaster {
-  constructor(private readonly options: BroadcasterOptions) {}
+  private readonly venueUses: Map<string, { tournamentIds: string[]; loadedAtMs: number }>;
+
+  constructor(private readonly options: BroadcasterOptions) {
+    this.venueUses = options.venueUseCache ?? new Map();
+  }
+
+  /** A tournament-partition change belongs to its tournament; a venue court change to every tournament using the venue. */
+  private async tournamentsOf(pk: string, nowMs: number): Promise<string[]> {
+    const tournamentId = tournamentOf(pk);
+    if (tournamentId) return [tournamentId];
+    const venueId = venueIdOfPk(pk);
+    if (!venueId) return [];
+    const cached = this.venueUses.get(venueId);
+    if (cached && nowMs - cached.loadedAtMs < VENUE_USE_CACHE_MS) return cached.tournamentIds;
+    const tournamentIds = await new VenueRepository(this.options.deps.table).tournamentIds(venueId);
+    this.venueUses.set(venueId, { tournamentIds, loadedAtMs: nowMs });
+    return tournamentIds;
+  }
 
   async handle(changes: readonly TableChange[]): Promise<BroadcastResult> {
     const startedMs = Date.now();
@@ -167,8 +190,12 @@ export class Broadcaster {
   }
 
   private async eventsOf(change: TableChange, outgoing: Outgoing[], publicIndex: IndexLoader): Promise<void> {
-    const tournamentId = tournamentOf(String(change.keys.PK));
-    if (!tournamentId) return;
+    for (const tournamentId of await this.tournamentsOf(String(change.keys.PK), this.options.deps.clock.now().getTime())) {
+      await this.eventsFor(tournamentId, change, outgoing, publicIndex);
+    }
+  }
+
+  private async eventsFor(tournamentId: string, change: TableChange, outgoing: Outgoing[], publicIndex: IndexLoader): Promise<void> {
     const image = change.newImage;
     const type = String((image ?? change.oldImage)?.type);
     if (!image) {

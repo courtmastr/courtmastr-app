@@ -3,7 +3,7 @@
 // arrive), and a change that arrives during a rebuild schedules exactly one more. Each rebuild reads the current
 // state, builds every file with the allow-list serializers, validates them and writes only valid, changed files.
 import { createHash } from 'node:crypto';
-import { keys, TournamentRepository, type AppLogger, type Table, type TableKey } from '@courtmastr/services-api';
+import { keys, TournamentRepository, VenueRepository, venueIdOfPk, type AppLogger, type Table, type TableKey } from '@courtmastr/services-api';
 import { buildReadModels, validateReadModels, type ValidationFailure } from './build';
 import { writeOrgEvents } from './org-events';
 import { loadTournamentSource } from './source';
@@ -44,6 +44,12 @@ export const projectionRequestOf = (change: TableChange): ProjectionRequest | nu
   if (!match) return null;
   const snapshot = type === 'Tournament' && snapshotVersion(change.newImage) > snapshotVersion(change.oldImage);
   return { tournamentId: match[1], snapshot };
+};
+
+/** The venue of a court change (slice 3: courts live under their venue), or null. */
+export const venueCourtChangeOf = (change: TableChange): string | null => {
+  const type = String((change.newImage ?? change.oldImage)?.type ?? '');
+  return type === 'Court' ? venueIdOfPk(String(change.keys.PK ?? '')) : null;
 };
 
 const ORG_PK = /^ORG#([A-Za-z0-9_-]{1,64})$/;
@@ -235,9 +241,34 @@ export class Projector {
     return out;
   }
 
-  private async requestsFor(changes: readonly TableChange[]): Promise<ProjectionRequest[]> {
+  /** A court change under a venue rebuilds every tournament using the venue that the batch does not already rebuild. */
+  private async venueRequests(changes: readonly TableChange[], skip: readonly ProjectionRequest[]): Promise<ProjectionRequest[]> {
+    const venueIds = [...new Set(changes.map(venueCourtChangeOf).filter((v): v is string => v !== null))];
+    if (venueIds.length === 0) return [];
+    const venues = new VenueRepository(this.options.table);
+    const seen = new Set(skip.map((r) => r.tournamentId));
+    const out: ProjectionRequest[] = [];
+    for (const venueId of venueIds) {
+      for (const tournamentId of await venues.tournamentIds(venueId)) {
+        if (seen.has(tournamentId)) continue;
+        seen.add(tournamentId);
+        out.push({ tournamentId, snapshot: false });
+      }
+    }
+    return out;
+  }
+
+  /** Tournament changes, then the tournaments reached through a venue or an org. */
+  private async expandedRequests(changes: readonly TableChange[]): Promise<{ requests: ProjectionRequest[]; venue: ProjectionRequest[]; org: ProjectionRequest[] }> {
     const requests = coalesceRequests(changes);
-    return [...requests, ...(await this.orgRequests(changes, requests))];
+    const venue = await this.venueRequests(changes, requests);
+    const org = await this.orgRequests(changes, [...requests, ...venue]);
+    return { requests, venue, org };
+  }
+
+  private async requestsFor(changes: readonly TableChange[]): Promise<ProjectionRequest[]> {
+    const { requests, venue, org } = await this.expandedRequests(changes);
+    return [...requests, ...venue, ...org];
   }
 
   /** Lambda path: one rebuild per tournament in the batch (the stream batching window does the coalescing). */
@@ -263,8 +294,8 @@ export class Projector {
     }
     const results: RebuildResult[] = [];
     const failedTournaments = new Set<string>();
-    const orgRequests = await this.orgRequests(changes, coalesceRequests(changes));
-    for (const request of [...coalesceRequests(changes), ...orgRequests]) {
+    const { requests, venue: venueRequests, org: orgRequests } = await this.expandedRequests(changes);
+    for (const request of [...requests, ...venueRequests, ...orgRequests]) {
       try {
         results.push(await this.rebuild(request));
       } catch (err) {
@@ -273,8 +304,10 @@ export class Projector {
       }
     }
     const orgFailed = orgRequests.some((r) => failedTournaments.has(r.tournamentId));
+    const venueFailed = venueRequests.some((r) => failedTournaments.has(r.tournamentId));
     const failed = changes.filter((c) => {
       if (orgFailed && orgIdOf(c) !== null) return true;
+      if (venueFailed && venueCourtChangeOf(c) !== null) return true;
       const request = projectionRequestOf(c);
       return request !== null && failedTournaments.has(request.tournamentId);
     });
@@ -293,9 +326,9 @@ export class Projector {
     this.expanding.add(events);
     const requests = coalesceRequests(changes);
     for (const request of requests) this.schedule(request);
-    if (!changes.some((c) => orgIdOf(c) !== null)) return;
-    const expanding: Promise<void> = this.orgRequests(changes, requests)
-      .then((orgRequests) => orgRequests.forEach((r) => this.schedule(r)))
+    if (!changes.some((c) => orgIdOf(c) !== null || venueCourtChangeOf(c) !== null)) return;
+    const expanding: Promise<void> = this.expandedRequests(changes)
+      .then(({ venue, org }) => [...venue, ...org].forEach((r) => this.schedule(r)))
       .catch((err: unknown) => this.options.logger?.error('projector org lookup failed', { error: (err as Error).message }))
       .finally(() => this.expanding.delete(expanding));
     this.expanding.add(expanding);

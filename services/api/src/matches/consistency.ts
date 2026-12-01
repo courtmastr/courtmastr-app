@@ -20,6 +20,7 @@ import { clearClaim, Floor, loadClaims } from './floor';
 import { personsOfRegistrations } from '../workspace/persons';
 import { fromMatchStateItem, isFinal, type MatchStateRecord } from './match-state';
 import { commandAudit, loadTournament } from './support';
+import { venueOf } from '../workspace/venues';
 
 type Issue = Schema<'ConsistencyReport'>['issues'][number];
 
@@ -90,7 +91,7 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
 
   const tournament = await loadTournament(ctx, tournamentId);
   const byId = new Map(states.map((ms) => [ms.apiMatchId, ms]));
-  const courts = await ctx.deps.repos.courts.list(tournamentId);
+  const courts = await ctx.deps.repos.courts.list(await venueOf(ctx, tournament));
   const stale: { courtId: string; field: 'current' | 'onDeck'; issue: Issue }[] = [];
   for (const court of courts) {
     const claim = court.currentMatch;

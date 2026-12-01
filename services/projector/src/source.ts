@@ -63,7 +63,7 @@ export interface TournamentSource {
   readonly tbd: readonly TbdSource[];
 }
 
-/** The only tournament-partition prefixes the projector reads (an allow-list; PII# and PRIVATE# are never queried). */
+/** The only prefixes the projector reads (an allow-list; PII# and PRIVATE# are never queried). COURT# is read in the venue partition. */
 export const READ_PREFIXES = ['CAT#', 'LEVEL#', 'COURT#', 'PLAYER#', 'REG#', 'ANN#', 'TBD#'] as const;
 
 const strip = (item: Item): Item => {
@@ -94,7 +94,8 @@ export const loadTournamentSource = async (
   const [categories, levels, courts, players, registrations, announcements, tbd, bracketItems, orgItem, orgTournaments] = await Promise.all([
     byPrefix(table, pk, 'CAT#'),
     byPrefix(table, pk, 'LEVEL#'),
-    byPrefix(table, pk, 'COURT#'),
+    // Courts live under the venue (slice 3); a tournament transition 3a has not reached yet still has them under itself.
+    byPrefix(table, tournament.venueId ? keys.venuePartition(tournament.venueId) : pk, 'COURT#'),
     byPrefix(table, pk, 'PLAYER#'),
     byPrefix(table, pk, 'REG#'),
     byPrefix(table, pk, 'ANN#'),

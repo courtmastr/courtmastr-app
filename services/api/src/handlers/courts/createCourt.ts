@@ -7,19 +7,22 @@ import { loadTournament } from '../../matches/support';
 import { etag } from '../../middleware/conditional';
 import { orgRequiredForRefs } from '../../workspace/common';
 import { prepareClaims } from '../../workspace/external-refs';
+import { venueOf } from '../../workspace/venues';
 
 export default defineHandler('createCourt', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
   const input = body<Schema<'CourtCreate'>>(ctx);
   const tournament = await loadTournament(ctx, tournamentId);
+  const venueId = await venueOf(ctx, tournament);
   const now = nowIso(ctx);
   const courtId = ctx.deps.ids.next();
   const claims = input.externalRefs?.length
     ? await prepareClaims(ctx, orgRequiredForRefs(tournament.orgId), { entityType: 'court', entityId: courtId, tournamentId }, input.externalRefs)
     : () => undefined;
-  const record: CourtRecord = {
+  const record: CourtRecord & { venueId: string } = {
     id: courtId,
     tournamentId,
+    venueId,
     name: input.name,
     number: input.number,
     status: 'available',

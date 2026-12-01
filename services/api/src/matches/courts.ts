@@ -14,6 +14,7 @@ import { assertVersion, etag } from '../middleware/conditional';
 import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, stampScoreEvent, toMatchStateItem, type MatchStateRecord } from './match-state';
 import { Floor, withFloorRetry } from './floor';
 import { commandAudit, loadMatchState, loadTournament } from './support';
+import { venueOf } from '../workspace/venues';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
@@ -159,7 +160,8 @@ export const unassignMatchCourt = async (ctx: RequestContext, tournamentId: stri
 export const releaseCourt = async (ctx: RequestContext, tournamentId: string, courtId: string): Promise<ApiResponse> => {
   const response = await withFloorRetry(async () => {
     const now = ctx.now.toISOString();
-    const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
+    const venueId = await venueOf(ctx, tournamentId);
+    const court = await ctx.deps.repos.courts.get(venueId, courtId);
     if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
     const tx = transaction(ctx.deps.table);
     const current = court.currentMatch;
@@ -184,7 +186,7 @@ export const releaseCourt = async (ctx: RequestContext, tournamentId: string, co
       }
       released = floor.courtAfter(courtId, now) ?? court;
     } else if (court.status === 'in_use') {
-      tx.update(keys.court(tournamentId, courtId), 'SET #status = :available, updatedAt = :now ADD ver :one', {
+      tx.update(keys.court(venueId, courtId), 'SET #status = :available, updatedAt = :now ADD ver :one', {
         condition: '#ver = :v',
         names: { '#status': 'status', '#ver': 'ver' },
         values: { ':available': 'available', ':now': now, ':one': 1, ':v': court.ver },

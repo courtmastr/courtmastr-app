@@ -11,6 +11,7 @@ import { listMatchStates } from '../matches/match-list';
 import { isQueued, matchToApi, type MatchStateRecord } from '../matches/match-state';
 import { liveScoresEnabled, loadOrgEntitled, type Entitled } from '../realtime/entitlements';
 import { matchParticipantNames } from './stats';
+import { venueOf } from './venues';
 
 /** Tournaments read per My matches call (most recent start first): bounds the work for long-time players. */
 export const MY_MATCHES_TOURNAMENT_LIMIT = 20;
@@ -88,7 +89,7 @@ const tournamentMatches = async (
   const needsEstimate = mine.some((ms) => ms.status === 'scheduled' || ms.status === 'ready');
   const [names, courts, categories, queue] = await Promise.all([
     matchParticipantNames(ctx, tournament.id, mine),
-    ctx.deps.repos.courts.list(tournament.id),
+    venueOf(ctx, tournament).then((v) => ctx.deps.repos.courts.list(v)),
     ctx.deps.repos.categories.list(tournament.id),
     needsEstimate ? listMatchStates(ctx, tournament.id, { queued: true }) : Promise.resolve([] as MatchStateRecord[]),
   ]);

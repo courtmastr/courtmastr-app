@@ -141,7 +141,8 @@ export const keys = {
   levelAssignment: (t: string, c: string, r: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `LVLASG#${id(c)}#${id(r)}` }),
   levelAssignmentPrefix: (c: string): string => `LVLASG#${id(c)}#`,
   levelConfig: (t: string, c: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `LVLCFG#${id(c)}` }),
-  court: (t: string, courtId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `COURT#${id(courtId)}` }),
+  /** Before transition 3a a court lived in its tournament's partition; only the transition reads this key. */
+  legacyCourt: (t: string, courtId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `COURT#${id(courtId)}` }),
   courtPrefix: 'COURT#',
   player: (t: string, p: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `PLAYER#${id(p)}` }),
   playerPrefix: 'PLAYER#',
@@ -238,6 +239,19 @@ export const keys = {
   orgMember: (o: string, u: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `MEMBER#${id(u)}` }),
   orgSlug: (s: string): TableKey => ({ PK: `OSLUG#${slug(s)}`, SK: 'CLAIM' }),
   orgPartition: (o: string): string => `ORG#${id(o)}`,
+
+  // ---- venues (slice 3): a venue owns courts; a tournament names one venue
+  venue: (v: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: 'META' }),
+  venuePartition: (v: string): string => `VENUE#${id(v)}`,
+  /** Courts live under their venue; court ids never change. */
+  court: (v: string, courtId: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: `COURT#${id(courtId)}` }),
+  /** Org venue listing; an org-less legacy tournament lists its venue under itself. */
+  orgVenue: (o: string, v: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `VENUE#${id(v)}` }),
+  tournamentVenue: (t: string, v: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `VENUE#${id(v)}` }),
+  venueListingPrefix: 'VENUE#',
+  /** A tournament using the venue: routes court and ledger stream events to its channels and read models. */
+  venueUse: (v: string, t: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: `USE#${id(t)}` }),
+  venueUsePrefix: 'USE#',
   /**
    * The person claim (slice 2a): the match a person is called to or playing, in any competition of the organization,
    * and their last finish. Org-less legacy tournaments (O20) keep their claims in the tournament partition.

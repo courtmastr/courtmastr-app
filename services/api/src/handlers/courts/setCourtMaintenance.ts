@@ -8,13 +8,15 @@ import { errors } from '../../http/problem';
 import { courtToApi } from '../../matches/courts';
 import { etag } from '../../middleware/conditional';
 import { cleanText, mutateItem, tournamentAudit } from '../../workspace/common';
+import { venueOf } from '../../workspace/venues';
 
 export default defineHandler('setCourtMaintenance', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
+  const venueId = await venueOf(ctx, tournamentId);
   const reason = cleanText(body<Schema<'CourtMaintenanceRequest'> | undefined>(ctx)?.reason ?? '', 300);
   const { response } = await mutateItem<CourtRecord>(ctx, {
-    key: keys.court(tournamentId, courtId),
-    load: () => ctx.deps.repos.courts.get(tournamentId, courtId),
+    key: keys.court(venueId, courtId),
+    load: () => ctx.deps.repos.courts.get(venueId, courtId),
     notFound: () => errors.notFound('COURT_NOT_FOUND', 'Court not found.'),
     build: (court) => {
       if (court.currentMatch || court.onDeck || court.status === 'in_use') throw errors.conflict('COURT_IN_USE', 'Release the match on this court (and undo its call) before maintenance.');

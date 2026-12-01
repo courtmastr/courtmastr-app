@@ -18,6 +18,7 @@ import {
   type MatchStateRecord,
   type RegistrationRecord,
   type TournamentPlayerRecord,
+  venueItems,
 } from '@courtmastr/services-api';
 import { createHash } from 'node:crypto';
 import type { SourceData, SourceDoc } from '../snapshot';
@@ -456,6 +457,7 @@ const transformCourts = (t: TournamentSource, matches: readonly MatchStateRecord
     const rec: CourtRecord = defined({
       id,
       tournamentId: t.id,
+      venueId: t.id,
       name: str(data.name) ?? `Court ${num(data.number) ?? ''}`.trim(),
       number: num(data.number) ?? 0,
       status,
@@ -465,6 +467,7 @@ const transformCourts = (t: TournamentSource, matches: readonly MatchStateRecord
       createdAt,
       updatedAt: updatedAtOf(doc, createdAt),
     });
+    // The venue of a migrated tournament has the tournament's id, as transition 3a gives it (venue items: transformTournament).
     state.add({ ...keys.court(t.id, id), type: 'Court', ...rec }, doc.path);
     state.mark(doc.path, 'mapped');
   }
@@ -708,7 +711,13 @@ export const transformTournament = (t: TournamentSource, index: SourceIndex, use
     createdAt,
     updatedAt,
   });
-  state.add({ ...keys.tournament(t.id), ...tournamentIndexKeys({ id: t.id, orgId, status, startDate }), type: 'Tournament', ...meta }, doc.path);
+  state.add({ ...keys.tournament(t.id), ...tournamentIndexKeys({ id: t.id, orgId, status, startDate }), type: 'Tournament', ...meta, venueId: t.id }, doc.path);
+  // Transition 3a done at import: the venue has the tournament's id and its courts are written under it below, so the
+  // projector and the API read them without waiting for a first court read (archived tournaments never get one).
+  const venueName = str(data.location)?.trim() || `${str(data.name) ?? t.id} venue`;
+  const venue = defined({ id: t.id, orgId, name: venueName, timezone: meta.timezone as string | undefined, ver: 1, createdAt, updatedAt });
+  for (const item of venueItems(venue, { id: t.id, name: String(meta.name ?? venueName) })) state.add(item, doc.path);
+  state.add({ ...keys.transition(t.id, '3a'), type: 'Transition', name: '3a', doneAt: createdAt, movedCourts: 0 }, doc.path);
   state.add({ ...keys.tournamentSlug(slug), type: 'SlugClaim', tournamentId: t.id, createdAt }, doc.path);
   for (const item of transformVolunteerAccess(t.id, data.volunteerAccess, updatedAt, state)) state.add(item, doc.path);
   state.mark(doc.path, 'mapped');
