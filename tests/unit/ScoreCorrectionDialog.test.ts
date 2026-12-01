@@ -125,6 +125,20 @@ describe('ScoreCorrectionDialog (spec 04)', () => {
   });
 });
 
+describe('ScoreCorrectionDialog withdrawn result (spec 04)', () => {
+  it('a 412 whose current revision is a void closes with "The result was withdrawn"', async () => {
+    deps.correctResult.mockReset().mockResolvedValueOnce({ kind: 'stale', currentRevision: 3, current: { number: 3, kind: 'void', replaces: 2, reason: 'Reset', affectedMatchIds: [], source: 'reset', recordedBy: 'u2', recordedAt: '2026-12-01T00:00:00Z' } });
+    deps.listRevisions.mockResolvedValue([]);
+    deps.showToast.mockReset();
+    const { wrapper, vm } = mountDialog();
+    await vm.submitCorrection();
+    vm.startAgainFromCurrent();
+    expect(deps.showToast).toHaveBeenCalledWith('info', expect.stringContaining('The result was withdrawn'));
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false]);
+    expect(deps.correctResult).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('outcomeOfError', () => {
   const problem = (status: number, code: string, extra: Record<string, unknown> = {}) => new ApiError(status, { status, title: code, code, ...extra });
 

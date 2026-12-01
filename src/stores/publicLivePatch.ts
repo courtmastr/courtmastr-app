@@ -94,16 +94,22 @@ export const patchCourts = (courts: readonly PublicCourt[], pm: PublicMatch): re
  */
 export const patchCourtEvent = (
   courts: readonly PublicCourt[],
-  event: { courtId: string; court: { status?: unknown }; currentMatch?: unknown; onDeckMatch?: unknown; calledAt?: string | null },
+  event: { courtId: string; court: { status?: unknown; heldBy?: unknown }; currentMatch?: unknown; onDeckMatch?: unknown; calledAt?: string | null },
 ): readonly PublicCourt[] | null => {
   if (event.onDeckMatch === undefined || event.currentMatch === undefined) return null;
   const index = courts.findIndex((c) => c.id === event.courtId);
   if (index < 0) return null;
   const slot = (x: unknown): PublicMatch | null => (isPublicMatch(x) ? x : null);
-  const held = courts[index];
+  const { heldBy: _was, ...held } = courts[index];
   const status = typeof event.court.status === 'string' ? (event.court.status as PublicCourt['status']) : held.status;
+  const currentMatch = slot(event.currentMatch);
+  const onDeckMatch = slot(event.onDeckMatch);
+  // The planned next match moved up into a slot: it is no longer "next".
+  const nextMatch = held.nextMatch && (held.nextMatch.id === currentMatch?.id || held.nextMatch.id === onDeckMatch?.id) ? null : held.nextMatch;
+  // A shared venue court held by another event (or released by it).
+  const heldBy = isRecord(event.court.heldBy) ? { heldBy: event.court.heldBy as NonNullable<PublicCourt['heldBy']> } : {};
   const next = [...courts];
-  next[index] = { ...held, status, currentMatch: slot(event.currentMatch), onDeckMatch: slot(event.onDeckMatch), calledAt: event.calledAt ?? null };
+  next[index] = { ...held, ...heldBy, status, currentMatch, onDeckMatch, nextMatch, calledAt: event.calledAt ?? null };
   return next;
 };
 

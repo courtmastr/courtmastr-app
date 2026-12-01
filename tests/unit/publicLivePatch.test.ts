@@ -38,6 +38,11 @@ describe('publicLivePatch', () => {
     expect(patchCourtEvent(courts, { courtId: 'c2', court: {}, currentMatch: null, onDeckMatch: null })).toBeNull();
     const cleared = patchCourtEvent(patched ?? [], { courtId: 'c1', court: { status: 'in_use' }, currentMatch: called, onDeckMatch: null, calledAt: null });
     expect(cleared?.[0]).toMatchObject({ status: 'in_use', currentMatch: called, onDeckMatch: null, calledAt: null });
+    // The planned next match that moved onto the court is no longer next; a venue holder is copied, and dropped when gone.
+    const withNext = [{ ...courts[0], nextMatch: called }];
+    const moved = patchCourtEvent(withNext, { courtId: 'c1', court: { status: 'in_use', heldBy: { holderName: 'Other event' } }, currentMatch: called, onDeckMatch: null });
+    expect(moved?.[0]).toMatchObject({ nextMatch: null, heldBy: { holderName: 'Other event' } });
+    expect(patchCourtEvent(moved ?? [], { courtId: 'c1', court: { status: 'available' }, currentMatch: null, onDeckMatch: null })?.[0].heldBy).toBeUndefined();
   });
 
   it('replaces by id when newer and keeps the same reference otherwise', () => {

@@ -246,6 +246,12 @@ async function submitCorrection() {
 function startAgainFromCurrent() {
   const current = stale.value;
   if (!current) return;
+  // The other organizer withdrew the result (a void revision): there is no result left to correct here.
+  if (current.current?.kind === 'void') {
+    notificationStore.showToast('info', 'The result was withdrawn. The match is no longer final.');
+    showDialog.value = false;
+    return;
+  }
   const games = current.current?.games ?? props.match?.scores ?? [];
   editedScores.value = JSON.parse(JSON.stringify(games));
   expectedRevision.value = current.currentRevision ?? props.match?.resultRevision ?? expectedRevision.value;
