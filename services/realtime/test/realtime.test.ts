@@ -27,6 +27,7 @@ import {
   ConnectionStore,
   GoneConnection,
   parseChannel,
+  POST_CONCURRENCY,
   RealtimeGateway,
   reasonOf,
   RecordingPoster,
@@ -370,6 +371,36 @@ describe('broadcaster', () => {
     const result = await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle(courtRemoved());
     expect(result.gone).toEqual(['orphan']);
     expect((await h.scanTable()).filter((i) => String(i.SK) === 'CONN#orphan')).toHaveLength(0);
+  });
+
+  it('posts to a 220-subscriber channel in one round, not waves of 50; a failed post is counted (spec 01, 2 s gate)', async () => {
+    const { store } = gateway();
+    const nowSeconds = Math.floor(h.clock.now().getTime() / 1000);
+    const ids = Array.from({ length: 220 }, (_, i) => `fan-${i}`);
+    for (const id of ids) await h.runtime.deps.table.put({ Item: { ...keys.wsTopic(`tournament/${tournamentId}`, id), type: 'WsSubscription', connectionId: id, kind: 'staff', expiresAt: nowSeconds + 600 } });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const poster = new RecordingPoster();
+    const slow = {
+      post: async (connectionId: string, data: string): Promise<void> => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        inFlight -= 1;
+        if (connectionId === 'fan-7') throw new Error('Throttled');
+        return poster.post(connectionId, data);
+      },
+      close: (connectionId: string, code: number) => poster.close(connectionId, code),
+    };
+    try {
+      const result = await new Broadcaster({ deps: h.runtime.deps, store, poster: slow }).handle(courtRemoved());
+      expect(maxInFlight).toBeGreaterThanOrEqual(220);
+      expect(maxInFlight).toBeLessThanOrEqual(POST_CONCURRENCY);
+      expect(poster.sent.filter((x) => x.connectionId.startsWith('fan-'))).toHaveLength(219);
+      expect(result.postFailures).toBe(1);
+    } finally {
+      for (const id of ids) await h.runtime.deps.table.delete({ Key: keys.wsTopic(`tournament/${tournamentId}`, id) });
+    }
   });
 
   it('isolates a poison change: the rest of the batch is delivered and the poison one is reported (CP-128)', async () => {
