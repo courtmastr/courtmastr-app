@@ -1,27 +1,34 @@
 <script setup lang="ts">
 // Planner page (spec 03 PR 3c): plan one venue day for chosen categories. Preview writes nothing; Apply runs the same
 // plan on the ledger. Another organizer's change, or a raced command, shows in the banner from the schedule store.
+// The grid draws the day from the ledger, with preview ghosts on top.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useMatchStore } from '@/stores/matches';
+import { useRegistrationStore } from '@/stores/registrations';
 import { useMatchScheduleStore } from '@/stores/schedule';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
+import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { isApiError, type Schema } from '@/services/api';
 import { localDayKey } from '@/utils/dateTime';
 import { logger } from '@/utils/logger';
+import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
 import { moveInOrder, PLANNER_MODES, plannerRequest, reasonText, type PlannerMode } from '@/features/tournaments/utils/plannerRequest';
+import { ghostMatches, ledgerMatches } from '@/features/tournaments/utils/venueDayGrid';
 
 const route = useRoute();
 const scheduleStore = useMatchScheduleStore();
 const tournamentStore = useTournamentStore();
 const notificationStore = useNotificationStore();
+const matchStore = useMatchStore();
+const registrationStore = useRegistrationStore();
+const { getParticipantName } = useParticipantResolver();
 
 const tournamentId = computed(() => route.params.tournamentId as string);
 const categories = computed(() => tournamentStore.categories);
 const courts = computed(() => [...tournamentStore.courts].sort((a, b) => a.number - b.number));
 const categoryName = (id: string): string => categories.value.find((c) => c.id === id)?.name ?? 'Category';
-const courtName = (id: string): string => courts.value.find((c) => c.id === id)?.name ?? 'Court';
-const clock = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 const day = ref('');
 const categoryIds = ref<string[]>([]);
@@ -60,6 +67,15 @@ const previewByCategory = computed(() => {
 const stalePreview = computed(() => preview.value !== null && preview.value.basedOnVersion !== scheduleStore.version);
 const modeHint = computed(() => PLANNER_MODES.find((m) => m.value === mode.value)?.hint ?? '');
 const addable = computed(() => categories.value.filter((c) => !categoryIds.value.includes(c.id)));
+
+const ghostIds = computed(() => new Set(preview.value?.assignments.map((a) => a.matchId) ?? []));
+const gridMatches = computed(() => {
+  const venueDay = scheduleStore.venueDay;
+  if (!venueDay) return [];
+  const placed = ledgerMatches(matchStore.matches, venueDay);
+  if (!preview.value) return placed;
+  return [...placed.filter((m) => !ghostIds.value.has(m.id)), ...ghostMatches(matchStore.matches, preview.value.assignments)];
+});
 
 const failure = (err: unknown, fallback: string): string => (isApiError(err) ? err.userMessage : fallback);
 
@@ -111,6 +127,16 @@ const runApply = async (): Promise<void> => {
   }
 };
 
+const toggleLock = async (matchId: string, locked: boolean): Promise<void> => {
+  scheduleStore.showNotice(null);
+  try {
+    await scheduleStore.setLocks(tournamentId.value, day.value, [matchId], locked);
+  } catch (err) {
+    logger.error('Error changing the lock:', err);
+    if (!scheduleStore.notice) notificationStore.showToast('error', failure(err, 'Could not change the lock'));
+  }
+};
+
 const addCategory = (id: string | null): void => {
   if (id) categoryIds.value = [...categoryIds.value, id];
 };
@@ -127,9 +153,21 @@ onMounted(async () => {
   day.value = localDayKey(start ?? new Date());
   categoryIds.value = categories.value.map((c) => c.id);
   unwatch = scheduleStore.watchVenueDay(tournamentId.value);
+  try {
+    await matchStore.fetchMatches(tournamentId.value);
+  } catch (err) {
+    logger.error('Error loading matches for the planner:', err);
+  }
+  matchStore.subscribeAllMatches(tournamentId.value);
+  registrationStore.subscribeRegistrations(tournamentId.value);
+  registrationStore.subscribePlayers(tournamentId.value);
 });
 
-onBeforeUnmount(() => unwatch?.());
+onBeforeUnmount(() => {
+  unwatch?.();
+  matchStore.unsubscribeAll();
+  registrationStore.unsubscribeAll();
+});
 
 watch(day, () => {
   preview.value = null;
@@ -456,36 +494,30 @@ watch(day, () => {
             </template>
           </v-card-text>
         </v-card>
-
-        <v-card
-          v-if="scheduleStore.venueDay"
-          variant="outlined"
-        >
-          <v-card-title class="text-subtitle-1">
-            Court time on {{ scheduleStore.venueDay.day }}
-          </v-card-title>
-          <v-card-text>
-            <div
-              v-if="scheduleStore.venueDay.windows.length === 0"
-              class="text-medium-emphasis"
-            >
-              No court windows on this day: every court is open to this tournament.
-            </div>
-            <v-list
-              v-else
-              density="compact"
-            >
-              <v-list-item
-                v-for="w in scheduleStore.venueDay.windows"
-                :key="w.id"
-                :title="courtName(w.courtId)"
-                :subtitle="`${clock(w.startAt)} to ${clock(w.endAt)}${w.own ? '' : `, held by ${w.holderName}`}`"
-                :prepend-icon="w.own ? 'mdi-check-circle-outline' : 'mdi-lock-outline'"
-              />
-            </v-list>
-          </v-card-text>
-        </v-card>
       </v-col>
     </v-row>
+
+    <v-card
+      v-if="scheduleStore.venueDay"
+      variant="outlined"
+      class="mt-4"
+      data-testid="planner-grid"
+    >
+      <v-card-title class="text-subtitle-1">
+        {{ preview ? 'Preview' : 'Plan' }} for {{ scheduleStore.venueDay.day }}
+      </v-card-title>
+      <v-card-text class="pa-0 overflow-auto">
+        <ScheduleGridView
+          :matches="gridMatches"
+          :all-matches="matchStore.matches"
+          :courts="courts"
+          :venue-day="scheduleStore.venueDay"
+          :ghost-ids="ghostIds"
+          :get-category-name="categoryName"
+          :get-participant-name="getParticipantName"
+          @toggle-lock="toggleLock"
+        />
+      </v-card-text>
+    </v-card>
   </v-container>
 </template>

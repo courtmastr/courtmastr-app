@@ -15,6 +15,7 @@ import {
   type GridCellMatch,
   type GridCellValue,
 } from './ScheduleGridView';
+import { conflictNotes, dayRange, shadeOf, type CellShade, type VenueDay } from '@/features/tournaments/utils/venueDayGrid';
 
 type PublicStateFilter = 'all' | 'published' | 'draft' | 'not_scheduled';
 type GridCardMode = 'timing' | 'code';
@@ -26,6 +27,10 @@ const props = defineProps<{
   publicState?: PublicStateFilter;
   getCategoryName: (id: string) => string;
   getParticipantName: (id: string | undefined) => string;
+  /** Planner: the venue day the matches were placed from; adds locks, holder hatching and conflict markers. */
+  venueDay?: VenueDay | null;
+  /** Planner: matches drawn as preview ghosts. */
+  ghostIds?: ReadonlySet<string>;
 }>();
 
 interface DragReschedulePayload {
@@ -39,7 +44,14 @@ interface DragReschedulePayload {
 
 const emit = defineEmits<{
   (e: 'drag-reschedule', payload: DragReschedulePayload): void;
+  (e: 'toggle-lock', matchId: string, locked: boolean): void;
 }>();
+
+const ledger = computed<VenueDay | null>(() => props.venueDay ?? null);
+const lockedIds = computed<Set<string>>(() => new Set(ledger.value?.slots.filter((s) => s.locked).map((s) => s.matchId)));
+const conflicts = computed<Map<string, string>>(() => (ledger.value ? conflictNotes(ledger.value) : new Map()));
+const isGhost = (match: Match): boolean => props.ghostIds?.has(match.id) ?? false;
+const isDraggable = (match: Match): boolean => !ledger.value && getScheduleState(match) !== 'published';
 
 const isDragging = ref(false);
 const validDropKeys = ref<Set<string>>(new Set());
@@ -96,20 +108,22 @@ const activeCourts = computed<Court[]>(() =>
 
 const courtIds = computed<string[]>(() => activeCourts.value.map((court) => court.id));
 
+const ledgerRange = computed(() => (ledger.value ? dayRange(ledger.value) : null));
+
 const gridStart = computed<Date | null>(() => {
-  if (scheduledMatches.value.length === 0) return null;
-  const earliestStartMs = Math.min(
-    ...scheduledMatches.value.map((match) => (getMatchStart(match) as Date).getTime())
-  );
+  const starts = scheduledMatches.value.map((match) => (getMatchStart(match) as Date).getTime());
+  if (ledgerRange.value) starts.push(ledgerRange.value.start.getTime());
+  if (starts.length === 0) return null;
+  const earliestStartMs = Math.min(...starts);
   const intervalMs = SLOT_INTERVAL_MINUTES * 60_000;
   return new Date(Math.floor(earliestStartMs / intervalMs) * intervalMs);
 });
 
 const gridEnd = computed<Date | null>(() => {
-  if (scheduledMatches.value.length === 0) return null;
-  const latestEndMs = Math.max(
-    ...scheduledMatches.value.map((match) => (getMatchEnd(match) as Date).getTime())
-  );
+  const ends = scheduledMatches.value.map((match) => (getMatchEnd(match) as Date).getTime());
+  if (ledgerRange.value) ends.push(ledgerRange.value.end.getTime());
+  if (ends.length === 0) return null;
+  const latestEndMs = Math.max(...ends);
   const intervalMs = SLOT_INTERVAL_MINUTES * 60_000;
   return new Date(Math.ceil(latestEndMs / intervalMs) * intervalMs);
 });
@@ -146,6 +160,21 @@ const getMatchFromCell = (slotIndex: number, courtIndex: number): Match | null =
   const value = getCell(slotIndex, courtIndex);
   if (!value || value === 'continuation') return null;
   return value as unknown as Match;
+};
+
+const shadeAt = (slotIndex: number, courtIndex: number): CellShade | null => {
+  const slot = timeSlots.value[slotIndex];
+  if (!ledger.value || !slot) return null;
+  const startMs = slot.getTime();
+  return shadeOf(ledger.value, courtIds.value[courtIndex], startMs, startMs + SLOT_INTERVAL_MINUTES * 60_000);
+};
+
+/** The holder's name, on the first cell of each run of its time only. */
+const heldLabel = (slotIndex: number, courtIndex: number): string | null => {
+  const shade = shadeAt(slotIndex, courtIndex);
+  if (shade?.kind !== 'held') return null;
+  const above = slotIndex > 0 ? shadeAt(slotIndex - 1, courtIndex) : null;
+  return above?.kind === 'held' && above.holderName === shade.holderName ? null : shade.holderName;
 };
 
 const formatSlotTime = (date: Date): string =>
@@ -264,7 +293,7 @@ const getDurationMs = (match: Match): number => {
 };
 
 function onMatchDragStart(event: DragEvent, match: Match): void {
-  if (getScheduleState(match) === 'published') return;
+  if (!isDraggable(match)) return;
   event.dataTransfer!.effectAllowed = 'move';
   event.dataTransfer!.setData(
     'text/plain',
@@ -461,10 +490,14 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
               <div
                 v-bind="tooltipProps"
                 class="grid-match-card"
-                :draggable="getScheduleState(getMatchFromCell(slotIndex, courtIndex) as Match) !== 'published'"
+                :draggable="isDraggable(getMatchFromCell(slotIndex, courtIndex) as Match)"
+                :data-testid="`grid-card-${(getMatchFromCell(slotIndex, courtIndex) as Match).id}`"
                 :class="{
                   'grid-match-card--dragging': draggedMatchId === (getMatchFromCell(slotIndex, courtIndex) as Match).id,
-                  'grid-match-card--locked': getScheduleState(getMatchFromCell(slotIndex, courtIndex) as Match) === 'published',
+                  'grid-match-card--locked': !isDraggable(getMatchFromCell(slotIndex, courtIndex) as Match),
+                  'grid-match-card--published': ledger && getScheduleState(getMatchFromCell(slotIndex, courtIndex) as Match) === 'published',
+                  'grid-match-card--draft': ledger && getScheduleState(getMatchFromCell(slotIndex, courtIndex) as Match) === 'draft',
+                  'grid-match-card--ghost': isGhost(getMatchFromCell(slotIndex, courtIndex) as Match),
                 }"
                 :style="{
                   gridRow: `${slotIndex + 2} / span ${getMatchRowSpan(getMatchFromCell(slotIndex, courtIndex) as Match)}`,
@@ -483,13 +516,35 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
                       ? getDisplayCode(getMatchFromCell(slotIndex, courtIndex) as Match)
                       : getCardTimeRange(getMatchFromCell(slotIndex, courtIndex) as Match) }}
                   </span>
+                  <v-icon
+                    v-if="conflicts.has((getMatchFromCell(slotIndex, courtIndex) as Match).id)"
+                    size="14"
+                    color="error"
+                    icon="mdi-account-alert"
+                    role="img"
+                    :aria-label="conflicts.get((getMatchFromCell(slotIndex, courtIndex) as Match).id)"
+                    data-testid="grid-conflict"
+                  />
                   <v-chip
                     size="x-small"
-                    :color="getScheduleChipColor(getMatchFromCell(slotIndex, courtIndex) as Match)"
+                    :color="isGhost(getMatchFromCell(slotIndex, courtIndex) as Match) ? 'info' : getScheduleChipColor(getMatchFromCell(slotIndex, courtIndex) as Match)"
                     class="grid-status-chip"
                   >
-                    {{ getScheduleChipLabel(getMatchFromCell(slotIndex, courtIndex) as Match) }}
+                    {{ isGhost(getMatchFromCell(slotIndex, courtIndex) as Match) ? 'Preview' : getScheduleChipLabel(getMatchFromCell(slotIndex, courtIndex) as Match) }}
                   </v-chip>
+                  <v-btn
+                    v-if="ledger && !isGhost(getMatchFromCell(slotIndex, courtIndex) as Match)"
+                    :icon="lockedIds.has((getMatchFromCell(slotIndex, courtIndex) as Match).id) ? 'mdi-lock' : 'mdi-lock-open-variant-outline'"
+                    :color="lockedIds.has((getMatchFromCell(slotIndex, courtIndex) as Match).id) ? 'primary' : undefined"
+                    variant="text"
+                    size="x-small"
+                    density="compact"
+                    class="grid-lock-btn"
+                    :aria-pressed="lockedIds.has((getMatchFromCell(slotIndex, courtIndex) as Match).id)"
+                    :aria-label="lockedIds.has((getMatchFromCell(slotIndex, courtIndex) as Match).id) ? 'Unlock: let the planner move this match' : 'Lock: keep this match where it is'"
+                    data-testid="grid-lock"
+                    @click.stop="emit('toggle-lock', (getMatchFromCell(slotIndex, courtIndex) as Match).id, !lockedIds.has((getMatchFromCell(slotIndex, courtIndex) as Match).id))"
+                  />
                 </div>
                 <div
                   class="grid-match-line"
@@ -500,6 +555,12 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
               </div>
             </template>
             <div class="grid-tooltip-content">
+              <div
+                v-if="conflicts.has((getMatchFromCell(slotIndex, courtIndex) as Match).id)"
+                class="text-caption text-error"
+              >
+                {{ conflicts.get((getMatchFromCell(slotIndex, courtIndex) as Match).id) }}
+              </div>
               <div class="text-caption text-medium-emphasis">
                 {{ getCategoryName((getMatchFromCell(slotIndex, courtIndex) as Match).categoryId) }}
               </div>
@@ -521,13 +582,21 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
             :class="{
               'drag-valid': isDragging && validDropKeys.has(getCellKey(slotIndex, courtIndex)),
               'drag-over': isDragging && dragOverKey === getCellKey(slotIndex, courtIndex),
+              'grid-empty-cell--held': shadeAt(slotIndex, courtIndex)?.kind === 'held',
+              'grid-empty-cell--outside': shadeAt(slotIndex, courtIndex)?.kind === 'outside',
             }"
+            :title="shadeAt(slotIndex, courtIndex)?.kind === 'outside' ? 'Outside this tournament\'s court time' : undefined"
             :style="{ gridRow: slotIndex + 2, gridColumn: courtIndex + 2 }"
             @dragenter="onCellDragEnter(slotIndex, courtIndex)"
             @dragleave="onCellDragLeave($event, slotIndex, courtIndex)"
             @dragover="onCellDragOver($event, slotIndex, courtIndex)"
             @drop="onCellDrop($event, slotIndex, courtIndex)"
-          />
+          >
+            <span
+              v-if="heldLabel(slotIndex, courtIndex)"
+              class="grid-held-label"
+            >{{ heldLabel(slotIndex, courtIndex) }}</span>
+          </div>
         </template>
       </template>
     </div>
@@ -553,8 +622,8 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
               :key="match.id"
               :title="`${getDisplayCode(match)} • ${getMatchLabel(match)}`"
               :subtitle="getCategoryName(match.categoryId)"
-              draggable="true"
-              class="unscheduled-draggable"
+              :draggable="!ledger"
+              :class="{ 'unscheduled-draggable': !ledger }"
               @dragstart="onMatchDragStart($event, match)"
               @dragend="onDragEnd"
             />
@@ -731,6 +800,46 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
 
 .grid-match-card--locked {
   cursor: default;
+}
+
+.grid-match-card--published {
+  border-left: 3px solid rgb(var(--v-theme-primary));
+}
+
+.grid-match-card--draft {
+  border-style: dashed;
+}
+
+.grid-match-card--ghost {
+  border: 1px dashed rgb(var(--v-theme-info));
+  background: rgba(var(--v-theme-info), 0.06);
+}
+
+.grid-lock-btn {
+  margin-left: auto;
+}
+
+.grid-empty-cell--outside {
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.grid-empty-cell--held {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(var(--v-theme-on-surface), 0.1) 0 4px,
+    transparent 4px 10px
+  );
+}
+
+.grid-held-label {
+  display: block;
+  padding: 2px 6px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-on-surface));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .unscheduled-draggable {
