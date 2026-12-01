@@ -16,6 +16,7 @@ export const useLeagueStore = defineStore('league', () => {
   const seasonTable = ref<LeagueStandings | null>(null);
   /** Person id to tournament player id: attendance is recorded on the player. */
   const playerOfPerson = ref<Map<string, string>>(new Map());
+  const roster = ref<Schema<'Player'>[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
 
@@ -104,7 +105,30 @@ export const useLeagueStore = defineStore('league', () => {
     const items = await collectPages((cursor) =>
       call(api.GET('/tournaments/{tournamentId}/players', { params: { path: { tournamentId }, query: { cursor, limit: 100 } } }), { toast: 'Failed to load players' }),
     );
+    roster.value = [...items].sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));
     playerOfPerson.value = new Map(items.map((p) => [p.globalPlayerId ?? p.id, p.id]));
+  }
+
+  /** Enrols a player in the league roster (spec 05: the roster is the tournament's players). */
+  async function addRosterPlayer(tournamentId: string, player: { firstName: string; lastName: string; email?: string; globalPlayerId?: string }): Promise<void> {
+    await call(
+      api.POST('/tournaments/{tournamentId}/players', {
+        params: { path: { tournamentId }, header: key() },
+        body: {
+          firstName: player.firstName.trim(),
+          lastName: player.lastName.trim(),
+          ...(player.email?.trim() ? { email: player.email.trim() } : {}),
+          ...(player.globalPlayerId ? { globalPlayerId: player.globalPlayerId } : {}),
+        },
+      }),
+      { toast: false },
+    );
+    await fetchRoster(tournamentId);
+  }
+
+  async function removeRosterPlayer(tournamentId: string, playerId: string): Promise<void> {
+    await call(api.DELETE('/tournaments/{tournamentId}/players/{playerId}', { params: { path: { tournamentId, playerId } } }), { toast: false });
+    await fetchRoster(tournamentId);
   }
 
   /** Records a person's attendance for the session day, then reloads the session (standby and lineup follow it). */
@@ -131,11 +155,14 @@ export const useLeagueStore = defineStore('league', () => {
     sessionTable,
     seasonTable,
     playerOfPerson,
+    roster,
     loading,
     error,
     fetchSessions,
     fetchSession,
     fetchRoster,
+    addRosterPlayer,
+    removeRosterPlayer,
     createSession,
     recordAttendance,
     lockLineup,

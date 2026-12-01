@@ -217,9 +217,9 @@ function formatDate(date: Date): string {
                 start
                 size="small"
               >
-                mdi-tournament
+                {{ tournament.kind === 'league' ? 'mdi-account-group' : 'mdi-tournament' }}
               </v-icon>
-              {{ FORMAT_LABELS[tournament.format] }}
+              {{ tournament.kind === 'league' ? 'League' : FORMAT_LABELS[tournament.format] }}
             </v-chip>
             <v-spacer />
           </v-card-actions>
