@@ -64,6 +64,8 @@ Schemas: `LeagueSession` (`id, name, day, startAt, endAt, state, counter, lineup
 
 ### 5a-2. Publish onto the ledger (after 3b-2 and 3b-4)
 
+- Ruling 2026-12-01: add `categoryId` to the `session` object of `listMyLeagueSessions` items (the session's hidden category). Additive. The player app matches fixtures from `listMyMatches` on it and stops matching on `categoryName == session.name`.
+
 - `publishLeagueFixtures`: `rotatingDoublesFixtures(sessionId, lineup)`, `checkFixturesAgainstLineup`, create missing fixtures (decisions 5 and 6), then place one slot per fixture through the ledger store. Round r of every group starts at `startAt + (r - 1) * (fixtureMinutes + gapMinutes)`; groups spread across `courtIds` in order. One ledger write for all slots. If the ledger refuses, no fixture is created.
 - Leftover people (fewer than four) come back as `incomplete` and get no fixture.
 - Changing a fixture's people is not offered; a direct attempt through the registration routes on a `league_fixture` registration is `409 NOT_IN_LINEUP` when the person is outside the lineup, and `409 LEAGUE_CATEGORY` otherwise.
