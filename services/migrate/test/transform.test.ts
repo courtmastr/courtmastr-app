@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { bracketKeys, keys, createPinHasher, migratedMatchId, scopeOf, type Item } from '@courtmastr/services-api';
 import { transform, type TransformResult } from '../src/transform';
 import { generateSlug } from '../src/transform/tournaments';
-import { mergeLegacyMatchScore } from '../src/transform/brackets';
+import { mergeLegacyMatchScore, usedStagesOf } from '../src/transform/brackets';
 import { TransformState, iso, maskEmail, maskKey, plain, idString } from '../src/transform/common';
 import { decryptLegacyPin, transformVolunteerAccess } from '../src/transform/volunteer';
 import { validate } from '../src/validate';
@@ -450,5 +450,22 @@ describe('revision 1 (spec 07 decision 3)', () => {
     }
     expect(revisions).toHaveLength(finals.length);
     for (const m of states.filter((x) => x.bye === true || !(x.status === 'completed' || x.status === 'walkover'))) expect(m.resultRevision).toBeUndefined();
+  });
+});
+
+describe('usedStages and transition 2a (spec 07 decisions 6, 7)', () => {
+  const stage = (id: number, type: string) => ({ id, type }) as unknown as import('@courtmastr/services-api').BracketRecord;
+  const tables = (stages: ReturnType<typeof stage>[]) => ({ stage: stages, group: [], round: [], match: [], match_game: [], participant: [] }) as unknown as Parameters<typeof usedStagesOf>[0];
+
+  it('marks a pool used by its elimination stage, or by level brackets', () => {
+    expect(usedStagesOf(tables([stage(0, 'round_robin'), stage(1, 'single_elimination')]), 'c2', false)).toEqual({ usedStages: { '0': ['elim-1'] } });
+    expect(usedStagesOf(tables([stage(0, 'round_robin')]), 'c1', true)).toEqual({ usedStages: { '0': ['levels-c1'] } });
+    expect(usedStagesOf(tables([stage(0, 'round_robin')]), 'c1', false)).toEqual({});
+    expect(usedStagesOf(tables([stage(0, 'single_elimination')]), 'c1', true)).toEqual({});
+  });
+
+  it('writes TRANSITION#2a only when no match is live', () => {
+    const live = result.items.some((i) => i.type === 'MatchState' && i.tournamentId === 't1' && i.status === 'in_progress');
+    expect(Boolean(get(keys.transition('t1', '2a')))).toBe(!live);
   });
 });

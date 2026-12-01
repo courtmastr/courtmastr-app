@@ -811,6 +811,11 @@ export const transformTournament = (t: TournamentSource, index: SourceIndex, use
     resolveMatchScoringConfig(settings, (state.items.get(`${keys.category(t.id, categoryId).PK}|${keys.category(t.id, categoryId).SK}`) ?? null) as CategoryScoringSource | null, stageId);
   const { matchStates } = transformBrackets(t, registrations, categories, createdAt, state, { personsOf: (r) => persons.get(r) ?? [], rulesOf });
   transformCourts(t, matchStates, state);
+  // Decision 7: with no live match the slice 2a transition has nothing to repair, so it is marked done. With one live,
+  // the marker is left out and the API's own repair claims the people on first load (not copied here).
+  if (!matchStates.some((m) => m.status === 'in_progress')) {
+    state.add({ ...keys.transition(t.id, '2a'), type: 'Transition', name: '2a', doneAt: createdAt }, doc.path);
+  }
   transformFeeds(t, categories, state);
   // pending_score_events must be empty at the freeze (DDB 10.1); the validator blocks when it is not. An event that
   // failed (processingError), never completed and is older than the stale age is dead: reported, not blocking.

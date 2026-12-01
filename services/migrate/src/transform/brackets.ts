@@ -279,6 +279,20 @@ export const withRevisionOne = (tournamentId: string, ms: MatchStateRecord, rc: 
   return { ms: pinned, revision: { ...keys.resultRevision(tournamentId, revision.matchId, 1), type: 'ResultRevision', tournamentId, ...revision } };
 };
 
+/**
+ * Decision 6: the category header marks a pool as used by the draw built from it, so a pool correction knows what it
+ * would invalidate: `{<poolStageId>: ['elim-<stageId>']}` with an elimination stage, `['levels-<categoryId>']` with
+ * level brackets.
+ */
+export const usedStagesOf = (tables: Record<BracketTable, BracketRecord[]>, categoryId: string, hasLevels: boolean): { usedStages?: Record<string, string[]> } => {
+  const pool = tables.stage.find((st) => st.type === 'round_robin');
+  if (!pool) return {};
+  const elim = tables.stage.find((st) => st.type === 'single_elimination' || st.type === 'double_elimination');
+  if (elim) return { usedStages: { [String(pool.id)]: [`elim-${String(elim.id)}`] } };
+  if (hasLevels) return { usedStages: { [String(pool.id)]: [`levels-${categoryId}`] } };
+  return {};
+};
+
 export const transformBrackets = (
   t: TournamentSource,
   registrations: ReadonlySet<string>,
@@ -294,6 +308,7 @@ export const transformBrackets = (
   const scoped = [...t.brackets.values()].filter((b) => b.categoryId !== null).sort((a, b) => a.path.localeCompare(b.path));
   const legacyById = new Map((legacy?.matchScores ?? []).map((d) => [d.path.slice(d.path.lastIndexOf('/') + 1), d]));
   const mergedLegacy = new Set<string>();
+  const levelCategories = new Set(scoped.filter((b) => b.levelId !== null).map((b) => b.categoryId as string));
 
   for (const b of scoped) {
     const categoryId = b.categoryId as string;
@@ -330,6 +345,7 @@ export const transformBrackets = (
         ver: 1,
         state: 'ready',
         nextId: nextIds(tables),
+        ...(b.levelId === null ? usedStagesOf(tables, categoryId, levelCategories.has(categoryId)) : {}),
         createdAt: now,
         updatedAt: now,
       },
