@@ -3,7 +3,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiClient, createRecorder, jsonDiff, optionsFrom, parseArgs, race, writeResults, zonedInstant } from '../../scripts/testing/rehearsal-runner.mjs';
+import { apiClient, createRecorder, currentCommit, jsonDiff, optionsFrom, parseArgs, race, writeResults, zonedInstant } from '../../scripts/testing/rehearsal-runner.mjs';
 
 describe('rehearsal runner (spec 07 7b)', () => {
   afterEach(() => {
@@ -84,5 +84,11 @@ describe('rehearsal runner (spec 07 7b)', () => {
     expect(md).toContain('**FAIL**');
     expect(md).toContain('| 2.2 | throws | error: boom | fail |');
     expect(JSON.parse(await readFile(path.join(out, 'result.json'), 'utf8')).rows).toHaveLength(3);
+    expect(result.commit).toBe(currentCommit());
+  });
+
+  it('names the commit under test: REHEARSAL_COMMIT, then GITHUB_SHA', () => {
+    expect(currentCommit({ REHEARSAL_COMMIT: 'abc', GITHUB_SHA: 'def' })).toBe('abc');
+    expect(currentCommit({ GITHUB_SHA: 'def' })).toBe('def');
   });
 });
