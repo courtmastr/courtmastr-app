@@ -87,6 +87,32 @@ export const patchCourts = (courts: readonly PublicCourt[], pm: PublicMatch): re
   return changed ? next : courts;
 };
 
+/**
+ * Applies a pushed `courtUpdated` (spec 02) to the public court list: the current match, the called match and when
+ * it was called. Null when the event cannot be applied (an older server without the on-deck fields, or a court the
+ * list does not hold); the caller then refetches the courts.
+ */
+export const patchCourtEvent = (
+  courts: readonly PublicCourt[],
+  event: { courtId: string; court: { status?: unknown; heldBy?: unknown }; currentMatch?: unknown; onDeckMatch?: unknown; calledAt?: string | null },
+): readonly PublicCourt[] | null => {
+  if (event.onDeckMatch === undefined || event.currentMatch === undefined) return null;
+  const index = courts.findIndex((c) => c.id === event.courtId);
+  if (index < 0) return null;
+  const slot = (x: unknown): PublicMatch | null => (isPublicMatch(x) ? x : null);
+  const { heldBy: _was, ...held } = courts[index];
+  const status = typeof event.court.status === 'string' ? (event.court.status as PublicCourt['status']) : held.status;
+  const currentMatch = slot(event.currentMatch);
+  const onDeckMatch = slot(event.onDeckMatch);
+  // The planned next match moved up into a slot: it is no longer "next".
+  const nextMatch = held.nextMatch && (held.nextMatch.id === currentMatch?.id || held.nextMatch.id === onDeckMatch?.id) ? null : held.nextMatch;
+  // A shared venue court held by another event (or released by it).
+  const heldBy = isRecord(event.court.heldBy) ? { heldBy: event.court.heldBy as NonNullable<PublicCourt['heldBy']> } : {};
+  const next = [...courts];
+  next[index] = { ...held, ...heldBy, status, currentMatch, onDeckMatch, nextMatch, calledAt: event.calledAt ?? null };
+  return next;
+};
+
 export const patchMatchMap = (matches: Record<string, PublicMatch>, pm: PublicMatch): Record<string, PublicMatch> =>
   matches[pm.id] && newer(pm, matches[pm.id]) ? { ...matches, [pm.id]: pm } : matches;
 

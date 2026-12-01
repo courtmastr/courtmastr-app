@@ -16035,6 +16035,12 @@ components:
           anyOf:
           - $ref: '#/components/schemas/Id'
           - type: 'null'
+        calledCourtName:
+          description: Name of the court in `calledCourtId`, where the reader resolves court names (the player's own matches). Players report to this court.
+          type:
+          - string
+          - 'null'
+          readOnly: true
         startedAt:
           type:
           - string
@@ -19976,6 +19982,17 @@ components:
           anyOf:
           - $ref: '#/components/schemas/PublicMatch'
           - type: 'null'
+        onDeckMatch:
+          description: The match called to this court (players report to this court), so a next-up board updates without a refetch.
+          anyOf:
+          - $ref: '#/components/schemas/PublicMatch'
+          - type: 'null'
+        calledAt:
+          description: When the on-deck match was called to this court.
+          type:
+          - string
+          - 'null'
+          format: date-time
       additionalProperties: false
     StandingsUpdatedEvent:
       type: object

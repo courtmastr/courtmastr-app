@@ -252,7 +252,11 @@ describe('score -> stream -> broadcaster + projector', () => {
     for (const k of PII_KEYS) expect(allKeys(publicEvent).has(k)).toBe(false);
     // The start went out too (court change and status), and every event carries the match version.
     expect(staff.messages.some((m) => m.type === 'matchUpdated' && (m.data as { reason: string }).reason === 'start')).toBe(true);
-    expect(viewer.messages.some((m) => m.type === 'courtUpdated')).toBe(true);
+    const courtEvent = viewer.messages.find((m) => m.type === 'courtUpdated');
+    expect(courtEvent).toBeDefined();
+    // Spec 02: the event carries the on-deck slot (null here: nothing is called to the court).
+    expect(componentValidators.CourtUpdatedEvent(courtEvent?.data)).toBe(true);
+    expect(courtEvent?.data).toMatchObject({ onDeckMatch: null, calledAt: null });
 
     const file = await fetch(`${h.server.url}/v1/public/tournaments/${slug}/matches/${match.id}`);
     expect(file.status).toBe(200);
