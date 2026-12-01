@@ -36,6 +36,7 @@ Done when each of the five screens matches its platform counterpart in before an
 2. **Court reorder.** If no route sets `Court.number` for several courts at once, add `reorderCourts` (`PUT .../courts/order`, body `{courtIds}`), organizer only, one transaction.
 
 Nothing else on the server.
+
 ### 4.1 Pending org invites (security ruling, 2026-12-01)
 
 Checked on master. The verified-email claim is trustworthy, and three settings carry that. Do not change them in this slice.
