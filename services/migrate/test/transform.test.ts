@@ -394,14 +394,14 @@ describe('venues (spec 03, transition 3a at import)', () => {
 
 
 describe('people (spec 07 decision 2)', () => {
-  const snapshot = fixtureSnapshot();
-  snapshot.docs.push(
+  const base = fixtureSnapshot();
+  const snapshot = { ...base, docs: [...base.docs,
     doc('tournaments/t1/players/q1', { firstName: 'Pat', lastName: 'Kim', email: 'pat@example.test' }),
     doc('tournaments/t1/players/q2', { firstName: 'Sam', lastName: 'Kim', email: 'PAT@example.test' }),
     doc('tournaments/t3', { name: 'Second Open', status: 'draft', orgId: 'org1', startDate: '2026-07-01T09:00:00.000Z' }),
     doc('tournaments/t3/players/q3', { firstName: ' pat', lastName: 'KIM', email: 'pat@example.test' }),
     doc('tournaments/t2/players/q4', { firstName: 'Pat', lastName: 'Kim', email: 'pat@example.test' }),
-  );
+  ] };
   const people = transform(snapshot, OPTIONS);
   const row = (t: string, p: string): Item | undefined => people.items.find((i) => i.PK === keys.player(t, p).PK && i.SK === keys.player(t, p).SK);
   const personOf = (t: string, p: string): string => String(row(t, p)?.globalPlayerId);
@@ -428,5 +428,27 @@ describe('people (spec 07 decision 2)', () => {
 
   it('is deterministic across runs', () => {
     expect(personOf('t1', 'q1')).toBe(String(transform(snapshot, OPTIONS).items.find((i) => i.PK === keys.player('t1', 'q1').PK && i.SK === keys.player('t1', 'q1').SK)?.globalPlayerId));
+  });
+});
+
+describe('revision 1 (spec 07 decision 3)', () => {
+  const states = result.items.filter((i) => i.type === 'MatchState');
+  const revisions = result.items.filter((i) => i.type === 'ResultRevision');
+
+  it('every final, non-bye match has revision 1 from the backfill builder; nothing else has one', () => {
+    const finals = states.filter((m) => (m.status === 'completed' || m.status === 'walkover') && m.bye !== true);
+    expect(finals.length).toBeGreaterThan(0);
+    for (const m of finals) {
+      expect(m.resultRevision).toBe(1);
+      expect(m.scoringRules).toBeDefined();
+      const rev = revisions.find((r) => r.matchId === m.apiMatchId);
+      expect(rev).toMatchObject({ number: 1, kind: 'official', source: 'backfill', replaces: null });
+      expect(rev?.winnerId).toBe(m.winnerId);
+      const sides = rev?.sides as { a: { registrationId: string | null; personIds: string[] }; b: { registrationId: string | null; personIds: string[] } };
+      expect(sides.a.registrationId).toBe(m.participant1Id);
+      if (m.participant1Id) expect(sides.a.personIds.length).toBeGreaterThan(0);
+    }
+    expect(revisions).toHaveLength(finals.length);
+    for (const m of states.filter((x) => x.bye === true || !(x.status === 'completed' || x.status === 'walkover'))) expect(m.resultRevision).toBeUndefined();
   });
 });

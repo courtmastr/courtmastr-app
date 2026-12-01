@@ -1,5 +1,5 @@
 // One tournament subtree -> the TOURN#t, TOURN#t#BRKT and TOURN#t#LOG partitions (DDB section 1 and 10.1).
-import { formatCheckInDateKey } from '@courtmastr/domain';
+import { formatCheckInDateKey, resolveMatchScoringConfig, type CategoryScoringSource, type ScoringConfig } from '@courtmastr/domain';
 import {
   auditItem,
   categoryItem,
@@ -344,10 +344,13 @@ const transformPlayers = (t: TournamentSource, orgId: string | undefined, state:
 
 interface RegistrationOutput {
   readonly ids: Set<string>;
+  /** Registration id -> the people on it (revision sides, decision 3). */
+  readonly persons: Map<string, string[]>;
 }
 
 const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<string>, players: ReadonlyMap<string, string>, timezone: string, state: TransformState): RegistrationOutput => {
   const ids = new Set<string>();
+  const persons = new Map<string, string[]>();
   // Slice 2a: check-ins become attendance per person per day and bibs become person bibs (the only authorities).
   const attendance = new Map<string, Item>();
   const bibs = new Map<number, string>();
@@ -417,6 +420,7 @@ const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<str
       ver: 1,
     });
     state.add({ ...keys.registration(t.id, id), type: 'Registration', ...(rec.status === 'pending' ? gsiKeys.registrationPending(registeredAt, t.id, id) : {}), ...rec }, doc.path);
+    persons.set(id, [playerId, partnerPlayerId].filter((x): x is string => Boolean(x)).map((p) => players.get(p) ?? p));
     for (const p of [playerId, partnerPlayerId].filter((x): x is string => Boolean(x))) {
       state.add({ ...keys.regLink(t.id, id, p), ...gsiKeys.regLinkByPlayer(p, registeredAt, t.id, id), type: 'RegLink', tournamentId: t.id, registrationId: id, playerId: p, categoryId }, doc.path);
     }
@@ -444,7 +448,7 @@ const transformRegistrations = (t: TournamentSource, categories: ReadonlySet<str
     ids.add(id);
   }
   for (const item of attendance.values()) state.add(item, `tournaments/${t.id}/registrations`);
-  return { ids };
+  return { ids, persons };
 };
 
 /** dailyCheckIns.<day> (and the pre-daily fast path isCheckedIn/participantPresence) -> ATT#<day>#<person> items. */
@@ -800,8 +804,12 @@ export const transformTournament = (t: TournamentSource, index: SourceIndex, use
     else for (const d of [...c.levels.values(), ...c.levelAssignments, ...(c.levelConfig ? [c.levelConfig] : [])]) state.reject(d.path, 'Level', 'orphan', `category ${id} was not imported`);
   }
   const players = transformPlayers(t, orgId, state);
-  const { ids: registrations } = transformRegistrations(t, categories, players, meta.timezone as string, state);
-  const { matchStates } = transformBrackets(t, registrations, categories, createdAt, state);
+  const { ids: registrations, persons } = transformRegistrations(t, categories, players, meta.timezone as string, state);
+  // Rules for revision 1 come from the migrated tournament and category items, as the API resolves them.
+  const settings = (meta.settings ?? {}) as Partial<ScoringConfig>;
+  const rulesOf = (categoryId: string, stageId: string): ScoringConfig =>
+    resolveMatchScoringConfig(settings, (state.items.get(`${keys.category(t.id, categoryId).PK}|${keys.category(t.id, categoryId).SK}`) ?? null) as CategoryScoringSource | null, stageId);
+  const { matchStates } = transformBrackets(t, registrations, categories, createdAt, state, { personsOf: (r) => persons.get(r) ?? [], rulesOf });
   transformCourts(t, matchStates, state);
   transformFeeds(t, categories, state);
   // pending_score_events must be empty at the freeze (DDB 10.1); the validator blocks when it is not. An event that
