@@ -522,12 +522,14 @@ export const seedAutoAssignScenario = async (): Promise<AutoAssignScenario> => {
   const now = Date.now();
   const slot = (offset: number): number => now - (4 - offset) * 21 * 60_000;
   for (const [offset, m] of [partial, absent, draft, eligible].entries()) {
-    await t.client.command('PATCH', m.id, '/schedule', { plannedStartAt: new Date(slot(offset)).toISOString() });
+    // A planned time needs its court since spec 03: the one free court.
+    await t.client.command('PATCH', m.id, '/schedule', { plannedStartAt: new Date(slot(offset)).toISOString(), plannedCourtId: t.courtIds[0] });
   }
   const schedule = await t.client.get<{ scheduleVersion?: number | null }>(`/schedule?limit=1&categoryId=${t.categoryId}`);
   await t.client.send('POST', '/schedule/publish', { scheduleVersion: schedule.scheduleVersion, categoryIds: [t.categoryId] }, {}, [200]);
-  // Moving the draft match again takes it back to an unpublished (draft) time.
-  await t.client.command('PATCH', draft.id, '/schedule', { plannedStartAt: new Date(slot(2) + 1000).toISOString() });
+  // Moving the draft match again takes it back to an unpublished (draft) time. The ledger plans in whole minutes, so the
+  // move is one minute: a smaller one rounds to the same slot and changes nothing.
+  await t.client.command('PATCH', draft.id, '/schedule', { plannedStartAt: new Date(slot(2) + 60_000).toISOString() });
 
   const nameOf = (id: string | null | undefined): string => t.teamNames[indexOf(id)];
   return {

@@ -339,7 +339,8 @@ export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {})
     plannedStartAt: ms.plannedStartAt ?? null,
     plannedEndAt: ms.plannedEndAt ?? null,
     plannedCourtId: ms.plannedCourtId ?? null,
-    scheduleVersion: ms.scheduleVersion ?? null,
+    // The venue-day ledger version that wrote the plan copy (spec 03); older matches carry scheduleVersion.
+    scheduleVersion: ms.planVer ?? ms.scheduleVersion ?? null,
     scheduleStatus: ms.scheduleStatus ?? null,
     publishedAt: ms.publishedAt ?? null,
     publishedBy: ms.publishedBy ?? null,
