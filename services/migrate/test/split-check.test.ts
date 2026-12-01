@@ -161,12 +161,74 @@ describe('cognito split-check (#322)', () => {
     expect(JSON.stringify(report)).not.toMatch(/@|native-ana|google_/);
   });
 
-  it('applies only to the pool of the named environment', () => {
-    expect(() => assertApplyTarget('courtmastr-staging', {})).toThrow(/--env staging/);
-    expect(() => assertApplyTarget('courtmastr-staging', { env: 'staging' })).not.toThrow();
-    expect(() => assertApplyTarget('courtmastr-prod', { env: 'staging' })).toThrow(/not the "staging" pool/);
-    expect(() => assertApplyTarget('courtmastr-prod', { env: 'prod' })).toThrow(/--confirm-env/);
-    expect(() => assertApplyTarget('courtmastr-prod', { confirmEnv: 'prod' })).not.toThrow();
-    expect(() => assertApplyTarget('courtmastr-staging', { confirmEnv: 'prod' })).toThrow(/not the "prod" pool/);
+  it('applies only when the pool and the table are both the named environment', () => {
+    const ok = 'courtmastr-staging';
+    expect(() => assertApplyTarget(ok, ok, {})).toThrow(/--env staging/);
+    expect(() => assertApplyTarget(ok, ok, { env: 'staging' })).not.toThrow();
+    expect(() => assertApplyTarget('courtmastr-prod', ok, { env: 'staging' })).toThrow(/user pool/);
+    expect(() => assertApplyTarget(ok, 'courtmastr-prod', { env: 'staging' })).toThrow(/table/);
+    expect(() => assertApplyTarget('courtmastr-prod', 'courtmastr-prod', { env: 'prod' })).toThrow(/--confirm-env/);
+    expect(() => assertApplyTarget('courtmastr-prod', 'courtmastr-prod', { confirmEnv: 'prod' })).not.toThrow();
+    expect(() => assertApplyTarget(ok, ok, { confirmEnv: 'prod' })).toThrow(/not courtmastr-prod/);
+    // A bare segment such as "courtmastr" names no environment.
+    expect(() => assertApplyTarget(ok, ok, { confirmEnv: 'courtmastr' })).toThrow();
+  });
+
+  it('touches nothing when the native user is not in the table (wrong table or endpoint)', async () => {
+    pool.add({ username: 'google_123', sub: 'sub-fed', email: EMAIL });
+    const otherClient = createFakeDocumentClient();
+    await ensureTable(otherClient, 'other');
+    const empty = new Table(otherClient, 'other');
+    const report = await runSplitCheck({ pool, table: empty, apply: true });
+    expect(report.entries[0]).toMatchObject({ action: 'skipped_native_not_in_table', reasons: ['native_not_in_table'] });
+    expect(report.counts.nativeNotInTable).toBe(1);
+    expect(pool.deleted).toEqual([]);
+    expect(pool.links).toEqual([]);
+  });
+
+  it('leaves two Google users with one email untouched, and skips a disabled Google user', async () => {
+    pool.add({ username: 'google_1', sub: 'sub-fed-1', email: EMAIL });
+    pool.add({ username: 'google_2', sub: 'sub-fed-2', email: EMAIL });
+    const report = await runSplitCheck({ pool, table, apply: true });
+    expect(report.entries).toEqual([
+      { federatedSub: 'sub-fed-1', nativeSubs: ['sub-native'], otherFederatedSubs: ['sub-fed-2'], kind: 'ambiguous', action: 'skipped_ambiguous' },
+      { federatedSub: 'sub-fed-2', nativeSubs: ['sub-native'], otherFederatedSubs: ['sub-fed-1'], kind: 'ambiguous', action: 'skipped_ambiguous' },
+    ]);
+    expect(pool.deleted).toEqual([]);
+    expect(pool.links).toEqual([]);
+
+    const disabled = new FakePool();
+    disabled.add({ username: 'native-ana', sub: 'sub-native', email: EMAIL });
+    disabled.add({ username: 'google_3', sub: 'sub-fed-3', email: EMAIL, enabled: false });
+    expect((await runSplitCheck({ pool: disabled, table, apply: true })).entries).toEqual([]);
+  });
+
+  it('stops before Cognito when a row changes between the read and the delete', async () => {
+    pool.add({ username: 'google_123', sub: 'sub-fed', email: EMAIL });
+    await profile('sub-fed', 'uFed');
+    const realTransact = table.transactWrite.bind(table);
+    table.transactWrite = async (items) => {
+      await table.put({ Item: { ...keys.user('uFed'), type: 'User', id: 'uFed', displayName: 'changed', createdAt: '2026-11-01T00:00:00.000Z' } });
+      return realTransact(items);
+    };
+    const report = await runSplitCheck({ pool, table, apply: true });
+    expect(report.entries[0]).toMatchObject({ action: 'needs_review', reasons: ['rows_changed'] });
+    expect(pool.deleted).toEqual([]);
+    expect(await table.get(keys.cognitoLink('sub-fed'))).toBeDefined();
+  });
+
+  it('stops before Cognito when data appears right after the delete', async () => {
+    pool.add({ username: 'google_123', sub: 'sub-fed', email: EMAIL });
+    await profile('sub-fed', 'uFed');
+    const realTransact = table.transactWrite.bind(table);
+    table.transactWrite = async (items) => {
+      await realTransact(items);
+      // A row written for the old account between the read and the delete is not covered by the transaction.
+      await table.put({ Item: { ...keys.cognitoLink('sub-fed'), type: 'CognitoLink', sub: 'sub-fed', userId: 'uFed' } });
+    };
+    const report = await runSplitCheck({ pool, table, apply: true });
+    expect(report.entries[0]).toMatchObject({ action: 'needs_review' });
+    expect(report.counts.needsReview).toBe(1);
+    expect(pool.deleted).toEqual([]);
   });
 });

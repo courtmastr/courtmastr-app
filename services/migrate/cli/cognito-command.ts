@@ -1,5 +1,5 @@
 // `cognito-export` and `cognito split-check`. cognito-export: users.csv for a Cognito user import job, plus the per-account plan and the O6 admin group plan.
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AdminDeleteUserCommand, CognitoIdentityProviderClient, DescribeUserPoolCommand, ListUsersCommand } from '@aws-sdk/client-cognito-identity-provider';
@@ -31,10 +31,21 @@ export const runCognitoExport = async (args: ParsedArgs): Promise<number> => {
 // `cognito split-check` (issue 322, spec 07 section 10): read-only unless --apply. Credentials come from the AWS SDK
 // default chain (environment or profile), never from flags.
 const findRepoRoot = (from: string): string | null => {
-  for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
+  for (let dir = realpathSync(path.resolve(from)); ; dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, '.git'))) return dir;
     if (path.dirname(dir) === dir) return null;
   }
+};
+
+/** Real path of a path that may not exist yet: the nearest existing ancestor resolved, the rest appended. */
+const realPathOf = (target: string): string => {
+  const rest: string[] = [];
+  let dir = target;
+  while (!existsSync(dir) && path.dirname(dir) !== dir) {
+    rest.unshift(path.basename(dir));
+    dir = path.dirname(dir);
+  }
+  return path.join(realpathSync(dir), ...rest);
 };
 
 class CognitoSplitPool implements SplitPool {
@@ -77,17 +88,20 @@ class CognitoSplitPool implements SplitPool {
 export const runCognitoSplitCheck = async (args: ParsedArgs): Promise<number> => {
   const userPoolId = requireFlag(args, 'user-pool-id');
   const tableName = requireFlag(args, 'table');
-  const out = path.resolve(requireFlag(args, 'out'));
+  const outFlag = path.resolve(requireFlag(args, 'out'));
   const region = flagString(args, 'region');
   const apply = flagBool(args, 'apply');
+  const out = realPathOf(outFlag);
   const repo = findRepoRoot(process.cwd());
   if (repo && (out === repo || out.startsWith(`${repo}${path.sep}`))) throw new Error('--out must be outside the repository (the report is never committed)');
+  if (apply && flagString(args, 'endpoint')) throw new Error('--apply refused: --endpoint is for local tables only');
   const pool = new CognitoSplitPool(userPoolId, region);
-  if (apply) assertApplyTarget(await pool.poolName(), { env: flagString(args, 'env'), confirmEnv: flagString(args, 'confirm-env') });
+  if (apply) assertApplyTarget(await pool.poolName(), tableName, { env: flagString(args, 'env'), confirmEnv: flagString(args, 'confirm-env') });
   const table = new Table(connectDynamo({ endpoint: flagString(args, 'endpoint'), region }).client, tableName);
   const report = await runSplitCheck({ pool, table, apply });
   await mkdir(out, { recursive: true });
   await writeFile(path.join(out, 'split-report.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(`cognito split-check (${report.mode}): ${JSON.stringify(report.counts)} -> ${path.join(out, 'split-report.json')}`);
-  return 0;
+  // Exit 2 when a person has to look: a link left to Pre Sign-up, rows that changed under the repair, or a wrong table.
+  return report.counts.linkPending + report.counts.needsReview + report.counts.nativeNotInTable > 0 ? 2 : 0;
 };
