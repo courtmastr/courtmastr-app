@@ -67,7 +67,7 @@ const complete = async (matchId: string, games: [number, number][]) => {
 };
 const correct = async (matchId: string, games: [number, number][], reason = 'umpire sheet') => {
   const m = await getMatch(h, owner, leagueId, matchId);
-  return h.call<Problem>('POST', `${base()}/matches/${matchId}/corrections`, { token: owner.token, body: { scores: games.map(([score1, score2], i) => ({ gameNumber: i + 1, score1, score2 })), reason }, headers: cmd(m.resultRevision) });
+  return h.call<Problem>('POST', `${base()}/matches/${matchId}/corrections`, { token: owner.token, body: { scores: games.map(([score1, score2], i) => ({ gameNumber: i + 1, score1, score2 })), reason }, headers: cmd(m.resultRevision ?? undefined) });
 };
 
 beforeAll(async () => {

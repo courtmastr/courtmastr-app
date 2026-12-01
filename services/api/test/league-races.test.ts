@@ -115,7 +115,7 @@ describe('league races (spec 05)', () => {
         h.call<{ code?: string }>('POST', `/v1/tournaments/${leagueId}/matches/${matchIds[0]}/corrections`, {
           token: owner.token,
           body: { scores: [{ gameNumber: 1, score1: 15, score2: 21 }, { gameNumber: 2, score1: 15, score2: 21 }], reason: 'swapped' },
-          headers: cmd(m.resultRevision),
+          headers: cmd(m.resultRevision ?? undefined),
         }),
         close(leagueId, sessionId, 3),
       ]);
