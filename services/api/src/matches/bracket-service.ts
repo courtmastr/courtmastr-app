@@ -713,3 +713,40 @@ export const deleteLevelBracket = async (ctx: RequestContext, input: { tournamen
   });
 };
 
+
+// ------------------------------------------------------------------ league fixtures (spec 05 decision 5)
+
+/**
+ * Adds one two-entry single-elimination stage (a league fixture) to a category scope: brackets-manager gives one
+ * normal match with no downstream. Idempotent by stage name: a stage that exists is kept. Returns the match id.
+ */
+export const addFixtureStage = async (
+  ctx: RequestContext,
+  input: { tournamentId: string; categoryId: string; name: string; registrationIds: readonly [string, string] },
+): Promise<string> => {
+  const now = ctx.now.toISOString();
+  return withScopeRetry(async () => {
+    const category = await loadCategoryOr404(ctx, input.tournamentId, input.categoryId);
+    const session = await BracketSession.loadForWrite(ctx.deps.table, input.tournamentId, scopeOf(input.categoryId), now);
+    session.assertReady(now, { allowExpiredLease: true });
+    const matchOfStage = (stageId: string): string | undefined =>
+      session.matchStates().find((ms) => session.store.records('match').some((m) => String(m.stage_id) === stageId && String(m.id) === String(ms.bracketMatchId)))?.apiMatchId;
+    const existing = session.store.records('stage').find((s) => s.name === input.name);
+    if (existing) return matchOfStage(String(existing.id)) as string;
+    const tournamentKey = bracketTournamentId(category.id, null);
+    const ids = insertParticipants(session, tournamentKey, input.registrationIds.map((id) => ({ id })), false);
+    const stageId = await createStage(session, { tournamentKey, name: input.name, type: 'single_elimination', seeding: ids, seedOrdering: ['natural'] });
+    syncMatchStates(session, { now, ids: ctx.deps.ids });
+    const matchId = matchOfStage(stageId) as string;
+    await commitSession(
+      ctx,
+      session,
+      {
+        category: { current: category, changes: { status: 'active', stageId: category.stageId ?? stageId, poolStageId: null, eliminationStageId: null, poolPhase: null, poolGroupCount: null, poolQualifiersPerGroup: null, poolQualifiedRegistrationIds: [] } },
+        audit: { action: 'league.fixture_created', entityType: 'category', entityId: category.id, description: `Created fixture ${input.name}.` },
+      },
+      true,
+    );
+    return matchId;
+  });
+};
