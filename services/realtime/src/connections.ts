@@ -161,10 +161,19 @@ export class ConnectionStore {
     const channels = new Set([...(connection?.topics ?? []), ...seenOn]);
     for (const channel of channels) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
     if (!connection) return;
-    await this.table.delete({ Key: keys.wsConnection(connectionId) });
+    // Two removers racing ($disconnect and a GoneException) both read the record; only the one that deletes it frees
+    // the slots, or each would release them and the counters would drift below the live count.
+    try {
+      await this.table.delete({ Key: keys.wsConnection(connectionId), ConditionExpression: 'attribute_exists(PK)' });
+    } catch (err) {
+      if (isConditionalCheckFailed(err)) return;
+      throw err;
+    }
     if (connection.principal.kind === 'ticket') {
-      await this.releaseTicket(connection.principal.ticketId);
-      if (!connection.principal.displayId) await this.releaseTicket(viewerCounterId(connection.principal.tournamentId));
+      const counters = [connection.principal.ticketId, ...(connection.principal.displayId ? [] : [viewerCounterId(connection.principal.tournamentId)])];
+      // Each release on its own: a throttled one must not skip the other (the record is gone, so no retry frees it).
+      const failed = (await Promise.allSettled(counters.map((c) => this.releaseTicket(c)))).find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed) throw failed.reason;
     }
   }
 

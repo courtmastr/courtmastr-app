@@ -102,7 +102,16 @@ export class RealtimeGateway {
       expiresAt,
       credentialExpiresAtMs: auth.credentialExpiresAtMs,
     };
-    await this.options.store.put(record);
+    try {
+      await this.options.store.put(record);
+    } catch (err) {
+      // No record means remove() never runs for this connection: give back the slots claimed above.
+      if (auth.principal.kind === 'ticket') {
+        await this.options.store.releaseTicket(auth.principal.ticketId);
+        if (!auth.principal.displayId) await this.options.store.releaseTicket(viewerCounterId(auth.principal.tournamentId));
+      }
+      throw err;
+    }
     return record;
   }
 
