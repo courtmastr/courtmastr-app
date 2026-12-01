@@ -133,3 +133,26 @@ Only when this report is clean does the planner propose cutover to RamC.
 ## 9. Out of scope
 
 Cutover, DNS, the production table, the Cognito import, closing Firebase, deleting `functions/`. Theme pass. Billing. Unattended league operation.
+
+## 10. Issue 322: Google users split from their native account (design, 2026-12-01)
+
+**Problem.** The Pre Sign-up trigger links a Google identity only on its first sign-in. A Google user created before that fix stays a second account: other sub, no `custom:uid`, same verified email as the native user. Add-member by email then answers `EMAIL_AMBIGUOUS`, and pending invites could be claimed by either account.
+
+**Deliverable.** One command in `services/migrate/cli/cognito-command.ts`: `cognito split-check`. Read-only by default; `--apply` repairs. No API route, no contract change, no trigger change.
+
+**Find.** Page the user pool. A split is a federated user (username `google_<id>`) whose verified email equals the verified email of exactly one enabled native user that has no Google identity linked. Two or more native matches: report as `ambiguous`, never touch.
+
+**Classify each split by what the federated account owns in the table** (look up `COGNITO#<sub>` and the user it points to):
+
+- `empty`: no user record, or a profile with no org or tournament membership, no player link, no registration, no review. Safe to repair.
+- `has_data`: anything else. Report only. A person decides; no automatic merge of app data in this slice.
+
+**Repair (`--apply`, `empty` only), in this order.** Delete the federated account's app rows (profile and `COGNITO#` pointer) in one transaction; delete the federated Cognito user; link the Google identity to the native user with `linkProvider`. Cognito links only an identity that does not exist as a user yet, which is why the delete comes first; confirm that in the current Cognito documentation before coding. If the link fails after the delete, the next Google sign-in goes through Pre Sign-up and links itself, so the order is safe to retry. Re-running the command is a no-op for repaired users.
+
+**Report.** `split-report.json`: counts and, per split, both subs, the class and the action taken. Ids only, never an email or a name. Written to the `--out` directory, never into the repository.
+
+**Rules.** Credentials by environment name only. `--apply` refuses to run unless `--env staging` or an explicit `--confirm-env <name>` matches the pool it reads. The production run is an owner step in the cutover runbook: run the check first, share counts only, apply after RamC's go.
+
+**Tests** (in-memory directory and table fake): no splits; one empty split repaired and linked; a split with a membership is reported and untouched; an ambiguous email is untouched; unverified email on either side is not a split; second run changes nothing; link failure after delete leaves a state the trigger repairs.
+
+**Security review:** required (identity).
