@@ -2,7 +2,7 @@
 
 Planner spec for the builder. Base: `master` with slice 2 (PR 326 and spec 02) merged.
 Read first: `docs/architecture/aws/COMPETITION_CORE.md` ("Item shapes", "Slice 3"), and the proposal file sections "How the court calendar works" and Rehearsal A step 2, Rehearsal B step 1.
-Facts were read on PR 326's branch on 2026-11-30. Section 11 lists what to re-check.
+Facts were read on PR 326's branch on 2026-11-30 and checked again on `master` at 1d189c7 on 2026-12-01. Section 11 lists what was confirmed.
 
 ## 1. Goal
 
@@ -28,7 +28,7 @@ Done when: Rehearsal A step 2 and Rehearsal B step 1 pass on staging, then the c
 3. **Court items move** to `PK=VENUE#v SK=COURT#c` with every attribute kept (`currentMatch`, `onDeck`, `ver`). Live court state must be shared before the league plays on a shared court.
 4. **Ledger.** One item `PK=VENUE#v SK=LEDGER#<day>`. `day` is the venue-local date. Times are minutes from that day's start. It is the only authority for planned court, time, lock, publish and windows.
 5. **Plan fields on `MatchState` stay as a derived copy** for the queue, public pages, push and mobile. No rule reads them. Each copy carries `planVer` (the ledger version that wrote it).
-6. **Routes hang under the tournament**, so authz keeps `resource: tournament:{tournamentId}`. Org-level venue routes hang under `/organizations/{orgId}`. No new authz resource kind.
+6. **Routes hang under the tournament**, so authz keeps `resource: tournament:{tournamentId}`. Org-level venue routes hang under `/orgs/{orgId}`. No new authz resource kind.
 7. **Old schedule write routes become adapters** over the new commands. The old read routes are re-implemented over the ledger.
 8. **A later match whose players are filled by a result** does not rewrite the ledger. Reads compute a plan conflict for it.
 9. **Limits accepted:** rest across midnight and one person at two venues are not checked at planning. The live claim stops the second court.
@@ -61,8 +61,8 @@ All mutations take `Idempotency-Key`. Ledger commands take `If-Match: "<ledger v
 
 | Operation | Route |
 | --- | --- |
-| `listVenues`, `createVenue` | `GET`, `POST /organizations/{orgId}/venues` |
-| `getVenue`, `updateVenue` | `GET`, `PATCH /organizations/{orgId}/venues/{venueId}` |
+| `listVenues`, `createVenue` | `GET`, `POST /orgs/{orgId}/venues` |
+| `getVenue`, `updateVenue` | `GET`, `PATCH /orgs/{orgId}/venues/{venueId}` |
 | `createVenueCourt`, `updateVenueCourt`, `deleteVenueCourt` | `POST .../venues/{venueId}/courts`, `PATCH`, `DELETE .../courts/{courtId}` |
 | `getVenueDay` | `GET .../venues/{venueId}/days/{day}`: windows of every holder, slots as busy blocks without people |
 | `bookVenueWindow`, `releaseVenueWindow` | `POST .../days/{day}/windows` with `{courtId, holder, start, end}`, `DELETE .../windows/{windowId}`. Holder kind `league` or `external` only |
@@ -107,7 +107,7 @@ Domain additions, tests first: `unlockSlots` and `unpublishCategory` (flag remov
 
 - `services/api/src/schedule/ledger-store.ts`: load, conditional save, encode and decode, `reconcilePlanCopies`.
 - `services/api/src/schedule/commands.ts`: one function per route in section 5. Each builds `LedgerContext` from tournament settings (rest, break) and `liveMatchIds` (matches called, on court or in progress).
-- Generate: reuse candidate loading and `computeFeeders` from `matches/scheduling.ts`; people come from `personIds`, not registrations; call `planSchedulePreview` with `plannerObstacles`, then `replanCategories`. A knockout match with unknown players is planned after its feeders plus rest (move the feeder-ordering rule here; slice 1 left Rehearsal A's final unscheduled for this reason).
+- Generate: reuse candidate loading and `computeFeeders` from `matches/scheduling.ts`; people come from `personIds`, falling back to the registrations' people when it is missing (section 11); call `planSchedulePreview` with `plannerObstacles`, then `replanCategories`. A knockout match with unknown players is planned after its feeders plus rest (move the feeder-ordering rule here; slice 1 left Rehearsal A's final unscheduled for this reason).
 - Floor: `Floor` loads the venue-day ledger windows and adds the `window` condition (`windowsVer = :read`) the domain already returns. Assigning outside the tournament's window answers `OUTSIDE_WINDOW`. A court with no window stays unmanaged.
 - Adapters for the five deprecated routes. Delete the bodies of `matches/scheduling.ts` and the write half of `schedule.ts`, and the rest and court rules of `packages/domain/src/scheduling/timeScheduler.ts` once nothing imports them.
 - Broadcaster: `Ledger` item type to `scheduleUpdated`. Terraform stream filter updated. Never sent to public tickets.
@@ -182,13 +182,15 @@ Write the JSON results to the PR and the thread. If any check fails, stop and re
 - **Venue authz.** Tournament organizers still manage courts through tournament routes. Tightening maintenance to venue staff is a follow-up, not this slice.
 - **Review:** verifier pass per PR; security pass for 3a (authz, data move) and 3b (new routes, stream filter).
 
-## 11. Re-check on master before coding
+## 11. Checked on master (1d189c7, after PRs 326, 329, 331, 333, 334)
 
-- `Floor` load path and where the `window` condition is dropped today.
-- Whether `personIds` is on every `MatchState` after 2a (generate depends on it).
-- The exact org read term on `listOrgTournaments`.
-- That nothing else writes plan fields (grep `plannedStartAt` under `services/`).
-- Court external-ref claims (`court#<t>#<system>#<externalId>`) still resolve after the move.
+Confirmed. No need to research these again.
+
+- **Windows.** The domain emits a `window` condition (`packages/domain/src/floor/courts.ts:160`) only when `state.windowsVersion` is set. `Floor.write` in `services/api/src/matches/floor.ts` writes court, person and match conditions and has no `window` branch; the API never sets `windowsVersion`. So booking windows do not gate the floor today. 3b adds the ledger read and the `window` ConditionCheck there.
+- **`personIds` is not on every `MatchState`.** Matches placed before slice 2a lack it; a page-load repair fills what it can (PRs 331, 333, 334). Generate and conflict checks must resolve people through the registrations when `personIds` is missing, the way `peopleOfRegs` does in `floor.ts`. Transition 3a backfills `personIds` on every non-final match so 3b can rely on it.
+- **Org routes use `/orgs/{orgId}`** (this spec said `/organizations/` before; fixed). `listOrgTournaments` authz: `anyOf [platform:admin, org:admin, org:organizer, partner:read]`, `resource: org:{orgId}`. Venue reads use the same list; venue writes drop `partner:read`.
+- **Plan field writers** (all must go through the ledger after 3b): `services/api/src/matches/scheduling.ts:182` (generate), `services/api/src/matches/schedule.ts` (`rescheduleMatch`, clear, publish), `services/api/src/matches/queue.ts:90` (delay shift). Readers only: projector serializers, `my-matches.ts`, broadcaster, `listCourtMatches`. Migration writers: `services/migrate/src/transform/brackets.ts`, `reverse-delta.ts`.
+- **Court keys.** Court item is `TOURN#t / COURT#c` (`services/api/src/data/keys.ts:144`). External-ref claims live in `ORG#o#XREF` and name the court id, not its key. Keep court ids unchanged in 3a and the claims still resolve.
 
 ## 12. Out of scope
 

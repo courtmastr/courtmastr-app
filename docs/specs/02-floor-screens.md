@@ -1,7 +1,7 @@
 # Spec 02: Slice 2 screens (people on the floor)
 
 Planner spec for the builder. Base: `master` with PR 326 (slice 2a, server) and spec 01 (live scores) merged.
-Facts below were read on branch `claude/project-thread-tho5z0` (PR 326) on 2026-11-30. Section 9 lists what to re-check once it is on master.
+Facts were read on PR 326's branch on 2026-11-30 and checked again on `master` at 1d189c7 on 2026-12-01. Section 9 lists what was confirmed.
 
 ## 1. Goal
 
@@ -215,13 +215,20 @@ If staging fails, fix or roll back before slice 3 starts.
 - **Review:** one verifier pass per PR. Security pass for PR B and for the realtime change (new event type, stream filter).
 - **Race test:** screens only, so not required, unless section 3.3 adds a write.
 
-## 9. Re-check on master before coding
+## 9. Checked on master (1d189c7, after PRs 326, 329, 331, 333, 334)
 
-- `CourtBoard`, `CourtCallRequest`, `AssignmentBlocker` shapes are unchanged from this spec.
-- Whether attendance `present` already claims a bib server-side. If it does, drop the second call in 5.1.
-- Whether `submitSelfCheckIn` already checks in the person across all entries.
-- The exact item `type` names for attendance and bib claims, for the stream filter.
-- Whether call and withdrawal already write notifications.
+Confirmed. No need to research these again.
+
+- `CourtBoard`, `CourtCallRequest`, `CourtCallResult`, `AssignmentBlocker`, `FloorOverride` match this spec.
+- `CourtBoard.courts[]` already carries `onDeckMatch` and `calledAt`. `CourtUpdatedEvent` does not (only `tournamentId, courtId, court, currentMatch`). Contract add 1 in section 3 is still needed. The emit point is `services/realtime/src/broadcaster.ts` (`type: 'courtUpdated'`); bodies go in `services/realtime/src/events.ts`.
+- Attendance `present` does **not** claim a bib (`services/api/src/workspace/attendance.ts` has no bib code). The desk keeps its second call (`claimPlayerBib`). The kiosk bib assign in `submitSelfCheckIn` is new work.
+- `submitSelfCheckIn` is addressed by registration, but it writes through `writePresence`, which records person attendance (`recordAttendance`). So a kiosk check-in already counts for every entry of that person. Only the by-name search and the bib assign are new.
+- Stream filter item types: `'Attendance'`, `'Bib'`, `'PersonBib'`.
+- A call already writes in-app notifications (`notifyCall` in `services/api/src/matches/court-calls.ts`, deduped by a `CallNotice` item). Withdrawal writes none. Do not add a second call notification.
+- `listTournamentPlayers` has no `include` parameter. Contract add 3 is still needed.
+- Legacy live matches can lack `personIds`. PRs 333 and 334 made `services/api/src/matches/floor.ts` count the people of a live match's registrations as busy. Blockers shown on Match Control must come from the server's `AssignmentBlocker` list, never from a client-side person check.
+- PR 331: auto-assign waits for the page-load floor repair. `useCourtBoard.ts` must keep that order (repair, then load board, then auto-assign).
+- `src/stores/publicLivePatch.ts` arrives with spec 01 clients (PR 332). If PR 332 is not merged when this slice starts, branch from it.
 
 ## 10. Out of scope
 
