@@ -87,6 +87,17 @@ This draft captures the known work that exists after the latest recorded product
 - Status changes (approve, reject, withdraw, reinstate, no-show), check-in, seeds and the check-in window also refuse league data (409 `LEAGUE_CATEGORY`). Realtime never sends a league fixture, its court card match or its standings to a public ticket, and replay skips them. Player history and stats leave out fixture sides.
 - Known gaps for 5a-2: the closed-session check on assign, call, replace call and start is a read before the write, not a condition in the same transaction, so a close that lands between them can let one floor write through (the result hook stays conditioned). A close that loses a fixture version check reports `FIXTURES_IN_PLAY` for that fixture, even when the concurrent write was not a call or start (retrying the close is then correct). `late` compares the attendance `updatedAt` with `lockedAt`, so re-recording an early arrival after the lock shows them as late.
 
+## API additions (venue court calendar, spec 03 3b-2)
+
+- Tournament venue-day routes under `/tournaments/{t}/venue-days/{day}`: read the day, book and release court windows, place and remove slots, lock and unlock, publish and unpublish a category. Every write takes `If-Match` with the ledger version (428 missing, 412 stale) and an `Idempotency-Key`.
+- Org venue-day routes under `/orgs/{orgId}/venues/{venueId}/days/{day}`: `getVenueDay` shows every holder's windows and every planned match as busy time (no people, no match ids); `bookVenueWindow` and `releaseVenueWindow` handle windows for a league of the org or an outside group. A tournament's window is released by the tournament (409 `WINDOW_HELD_BY_TOURNAMENT`).
+- A match is planned on one venue day at a time, enforced in the same transaction as the ledger save (409 `MATCH_PLANNED_ON_OTHER_DAY`).
+- A court window can no longer cover another event's planned match (409 `COURT_WINDOW_CONFLICT`, naming the holder and when the match ends).
+- A venue day holds at most 500 windows and 1000 planned matches (409 `VENUE_DAY_FULL`). Removing is always allowed.
+- `getMatch` no longer answers 304: plan copies change a match without bumping its version.
+- Venue days must be calendar dates (400 `INVALID_VENUE_DAY` for `2026-02-31`). The org venue-day routes do not serve a tournament's own transition venue (404).
+- Known gap until 5a-2: league windows are held as `l:<id>` while league fixtures plan as their tournament (`t:<id>`), so releasing a league window does not yet check the league's planned matches (`OUTSIDE_WINDOW`).
+
 ## Verification
 
 - Repo state inspected on 2026-03-28:

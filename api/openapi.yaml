@@ -2407,6 +2407,156 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /orgs/{orgId}/venues/{venueId}/days/{day}:
+    get:
+      operationId: getVenueDay
+      summary: One day of a venue for the org
+      description: 'The venue-day ledger as the org sees it (spec 03): the court windows of every holder, and every planned slot as a busy block (court, time, holder name), never people or match ids. The version is the ledger version the window routes take in If-Match.'
+      tags:
+      - Courts
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - org:organizer
+        resource: org:{orgId}
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/VenueId'
+      - $ref: '#/components/parameters/VenueDay'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDayOverview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /orgs/{orgId}/venues/{venueId}/days/{day}/windows:
+    post:
+      operationId: bookVenueWindow
+      summary: Book a court window for a league or an outside group
+      description: 'Reserves a venue court for part of the day for a league of the org or an external holder (spec 03). Tournaments book their own windows. 409 COURT_WINDOW_CONFLICT when another holder''s window or planned match overlaps, with `holderName`, `courtId` and `until`. 409 VENUE_DAY_FULL at the day''s window cap. Ledger version in If-Match.'
+      tags:
+      - Courts
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - org:organizer
+        resource: org:{orgId}
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/VenueId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VenueWindowRequest'
+      responses:
+        '200':
+          description: The venue day after the change. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDayOverview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /orgs/{orgId}/venues/{venueId}/days/{day}/windows/{windowId}:
+    delete:
+      operationId: releaseVenueWindow
+      summary: Release a league or outside group's court window
+      description: 'Releases a league or external window. A tournament''s window is released by the tournament (409 WINDOW_HELD_BY_TOURNAMENT). 409 OUTSIDE_WINDOW while the holder''s slots sit in it, listing their match ids in `matchIds`.'
+      tags:
+      - Courts
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - org:organizer
+        resource: org:{orgId}
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/VenueId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/WindowId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      responses:
+        '200':
+          description: The venue day after the change. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDayOverview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /orgs/{orgId}/dashboard:
     get:
       operationId: getOrgDashboard
@@ -15248,6 +15398,91 @@ components:
         holderName:
           type: string
           maxLength: 200
+      additionalProperties: false
+    VenueDayOverview:
+      type: object
+      description: A venue day as the org sees it (spec 03).
+      required: [venueId, day, version, windows, busy]
+      properties:
+        venueId:
+          $ref: '#/components/schemas/Id'
+        day:
+          type: string
+          description: Venue-local date, YYYY-MM-DD.
+        version:
+          type: integer
+          minimum: 0
+          description: Ledger version (0 before the first write).
+        windows:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/VenueDayHolderWindow'
+        busy:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/VenueDayBusy'
+      additionalProperties: false
+    VenueDayHolderWindow:
+      type: object
+      required: [id, courtId, holder, startAt, endAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        courtId:
+          $ref: '#/components/schemas/Id'
+        holder:
+          $ref: '#/components/schemas/WindowHolder'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    WindowHolder:
+      type: object
+      description: Who holds a court window.
+      required: [kind, id, name]
+      properties:
+        kind:
+          type: string
+          enum: [tournament, league, external]
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+          maxLength: 200
+      additionalProperties: false
+    VenueWindowRequest:
+      type: object
+      required: [courtId, startAt, endAt, holder]
+      properties:
+        courtId:
+          $ref: '#/components/schemas/Id'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+          description: After startAt and on the same venue day.
+        holder:
+          type: object
+          description: 'A league of the org (`id` is the league id; its own name is used) or an external group. A new one needs `name` and gets a generated id, and `id` alone rebooks an external holder already booked that day.'
+          required: [kind]
+          properties:
+            kind:
+              type: string
+              enum: [league, external]
+            id:
+              $ref: '#/components/schemas/Id'
+            name:
+              type: string
+              minLength: 1
+              maxLength: 200
+          additionalProperties: false
       additionalProperties: false
     VenueDayPlanConflict:
       type: object

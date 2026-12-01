@@ -2,21 +2,22 @@
 // response. Its own slots carry people; every other owner's slot is a busy block with a holder name only, never people
 // or a match id.
 import type { Schema } from '@courtmastr/api-types';
-import { planConflictsOf, type VenueDayLedger } from '@courtmastr/domain';
+import { DEFAULT_CHECKIN_TIMEZONE, planConflictsOf, type VenueDayLedger } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
-import type { TournamentRecord } from '../data/repositories';
+import type { TournamentRecord, VenueRecord } from '../data/repositories';
+import { errors } from '../http/problem';
 import { listMatchStates } from '../matches/match-list';
 import { isFinal, type MatchStateRecord } from '../matches/match-state';
 import { loadTournament } from '../matches/support';
 import { isPubliclyVisible } from '../realtime/visibility';
-import { isValidTimeZone, tournamentTimeZone } from '../workspace/common';
+import { isValidTimeZone } from '../workspace/common';
+import { getOrgProfile } from '../workspace/orgs';
 import { personsOfRegistrations } from '../workspace/persons';
 import { venueOf } from '../workspace/venues';
 import { minutesToIso, tournamentOfToken, tournamentToken, venueDayStart } from './ledger-store';
 
-export interface VenueDayContext {
-  readonly tournament: TournamentRecord;
-  readonly venueId: string;
+/** One venue-local day on the clock: ledger minutes count from its midnight. */
+export interface DayClock {
   readonly day: string;
   /** Venue-local midnight: the origin of ledger minutes. */
   readonly dayStart: Date;
@@ -24,16 +25,53 @@ export interface VenueDayContext {
   readonly dayMinutes: number;
 }
 
+export interface VenueDayContext extends DayClock {
+  readonly tournament: TournamentRecord;
+  readonly venueId: string;
+}
+
 const nextDay = (day: string): string => new Date(Date.parse(`${day}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The venue's timezone, else its org's, else the default. Every view of one ledger (each tournament's, the org's) must
+ * turn minutes into the same instants, so it depends on the venue only, never on who reads it.
+ */
+export const venueTimeZone = async (ctx: RequestContext, venue: VenueRecord | null | undefined): Promise<string> => {
+  if (venue?.timezone && isValidTimeZone(venue.timezone)) return venue.timezone;
+  const orgZone = venue?.orgId ? (await getOrgProfile(ctx, venue.orgId))?.timezone : undefined;
+  return orgZone && isValidTimeZone(orgZone) ? orgZone : DEFAULT_CHECKIN_TIMEZONE;
+};
+
+export const dayClock = (day: string, timeZone: string): DayClock => {
+  // A day that is not on the calendar (2026-02-31) would roll over onto a real one and its ledger overlap that day's.
+  const [y, m, d] = day.split('-').map(Number);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) !== day) {
+    throw errors.badRequest('INVALID_VENUE_DAY', `${day} is not a calendar date (YYYY-MM-DD).`);
+  }
+  const dayStart = venueDayStart(day, timeZone);
+  return { day, dayStart, dayMinutes: Math.round((venueDayStart(nextDay(day), timeZone).getTime() - dayStart.getTime()) / 60_000) };
+};
 
 export const venueDayContext = async (ctx: RequestContext, tournamentId: string, day: string): Promise<VenueDayContext> => {
   const tournament = await loadTournament(ctx, tournamentId);
   const venueId = await venueOf(ctx, tournament);
   const venue = await ctx.deps.repos.venues.get(venueId);
-  const timeZone = venue?.timezone && isValidTimeZone(venue.timezone) ? venue.timezone : await tournamentTimeZone(ctx, tournament);
-  const dayStart = venueDayStart(day, timeZone);
-  const dayMinutes = Math.round((venueDayStart(nextDay(day), timeZone).getTime() - dayStart.getTime()) / 60_000);
-  return { tournament, venueId, day, dayStart, dayMinutes };
+  return { tournament, venueId, ...dayClock(day, await venueTimeZone(ctx, venue)) };
+};
+
+/** Ledger minutes of an instant on the venue day; whole minutes inside the day only. */
+const minutesOf = (day: DayClock, iso: string, pointer: string): number => {
+  const minutes = (Date.parse(iso) - day.dayStart.getTime()) / 60_000;
+  if (!Number.isInteger(minutes)) throw errors.unprocessable('INVALID_TIME', `${pointer} must be a whole minute.`);
+  if (minutes < 0 || minutes > day.dayMinutes) throw errors.unprocessable('OUTSIDE_VENUE_DAY', `${pointer} is not on venue day ${day.day}.`);
+  return minutes;
+};
+
+export const timeRange = (day: DayClock, startAt: string, endAt: string): { start: number; end: number } => {
+  const start = minutesOf(day, startAt, 'startAt');
+  const end = minutesOf(day, endAt, 'endAt');
+  if (end <= start) throw errors.unprocessable('INVALID_TIME_RANGE', 'endAt must be after startAt.');
+  return { start, end };
 };
 
 const OTHER = 'In use';

@@ -8,7 +8,8 @@ import { keys } from '../src/data/keys';
 import { transaction } from '../src/data/transaction';
 import { putMatchState } from '../src/matches/courts';
 import { loadMatchState } from '../src/matches/support';
-import { loadLedger, saveLedger, tournamentToken } from '../src/schedule/ledger-store';
+import { bracketKeys } from '../src/data/bracket/scope';
+import { loadLedger, MAX_LEDGER_SLOTS, saveLedger, tournamentToken, writePlanCopies } from '../src/schedule/ledger-store';
 import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
 import { cmd, expectStatus, generate, getMatch, playable, workspace } from './support/workspace';
 
@@ -93,7 +94,14 @@ describe('placeScheduleSlot', () => {
   });
 
   it('refuses times off the venue day and courts of another venue', async () => {
-    const { t, courts, matches } = await setup();
+    const { t, venueId, courts, matches } = await setup();
+    // A day not on the calendar would roll over onto 3 March and overlap that day's ledger.
+    const feb31 = '2026-02-31T09:00:00.000Z';
+    for (const path of [`/v1/tournaments/${t}/venue-days/2026-02-31/windows`, `/v1/orgs/${orgId}/venues/${venueId}/days/2026-02-31/windows`]) {
+      const res = await h.call<Problem>('POST', path, { token: owner.token, body: { courtId: courts[0], startAt: feb31, endAt: feb31, holder: { kind: 'external', name: 'Club' } }, headers: cmd(0) });
+      expect(res.status).toBe(400);
+    }
+    expect(expectStatus(await h.call<Problem>('GET', `/v1/tournaments/${t}/venue-days/2026-02-31`, { token: owner.token }), 400).body.code).toBe('INVALID_VENUE_DAY');
     const off = await call('PUT', `${base(t)}/schedule/slots/${matches[0]}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' });
     expect(expectStatus(off, 422).body.code).toBe('OUTSIDE_VENUE_DAY');
     expect(expectStatus(await place(t, matches[0]!, 0, courts[0]!, '09:30', '09:00'), 422).body.code).toBe('INVALID_TIME_RANGE');
@@ -122,6 +130,64 @@ describe('placeScheduleSlot', () => {
     expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 1), 200);
     expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' }), 200);
     expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: '2026-12-06T09:00:00.000Z' });
+  });
+
+  it('holds the day claim without the plan copy, and a late copy from the old day cannot overwrite the new one', async () => {
+    const { t, venueId, courts, matches } = await setup();
+    const [a] = matches;
+    const table = h.runtime.deps.table;
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    const ledgerA = (await loadLedger(table, venueId, DAY)).ledger;
+    const ms = await loadMatchState(table, t, a!);
+    const key = bracketKeys.matchState(t, ms.scope, ms.bracketMatchId);
+    // The copy is not written yet (the window a check on the copy left open): the claim alone refuses the other day.
+    await table.update({ Key: key, UpdateExpression: 'REMOVE planDay, planVer, plannedStartAt, plannedEndAt, plannedCourtId, scheduleStatus' });
+    const next = `/v1/tournaments/${t}/venue-days/2026-12-06`;
+    const onB = { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' };
+    expect(expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, onB), 409).body.code).toBe('MATCH_PLANNED_ON_OTHER_DAY');
+
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 1), 200);
+    expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, onB), 200);
+    // Day A's copy of version 1 arrives late: day B holds the claim, so the copy is refused.
+    await writePlanCopies(table, ledgerA, ledgerA, [a!], new Date(at('00:00')), new Date().toISOString());
+    expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: '2026-12-06T09:00:00.000Z' });
+  });
+
+  it('treats a plan copy from before claims as the claim, and never strands a slot on removal', async () => {
+    const { t, courts, matches } = await setup();
+    const [a, b] = matches;
+    const table = h.runtime.deps.table;
+    const keyOf = async (id: string) => {
+      const ms = await loadMatchState(table, t, id);
+      return bracketKeys.matchState(t, ms.scope, ms.bracketMatchId);
+    };
+    const next = `/v1/tournaments/${t}/venue-days/2026-12-06`;
+    const onB = { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' };
+    // Planned under PR 346: a copy for day A, no claim.
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    await table.update({ Key: await keyOf(a!), UpdateExpression: 'REMOVE planClaim' });
+    expect(expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, onB), 409).body.code).toBe('MATCH_PLANNED_ON_OTHER_DAY');
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 1), 200);
+    expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, onB), 200);
+
+    // A claim naming another day never blocks removing this day's slot, and is left as it is.
+    expectStatus(await place(t, b!, 2, courts[1]!, '09:00', '09:30'), 200);
+    await table.update({ Key: await keyOf(b!), UpdateExpression: 'SET planClaim = :d', ExpressionAttributeValues: { ':d': '2026-12-07' } });
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${b}`, 3), 200);
+    expect((await table.get(await keyOf(b!), { consistent: true }))?.planClaim).toBe('2026-12-07');
+  });
+
+  it('refuses a new slot once the venue day holds the most it can', async () => {
+    const { t, venueId, courts, matches } = await setup();
+    const table = h.runtime.deps.table;
+    const read = await loadLedger(table, venueId, DAY);
+    const slots = Object.fromEntries(
+      Array.from({ length: MAX_LEDGER_SLOTS }, (_, i) => [`x${i}`, { courtId: courts[1]!, start: i, end: i + 1, flags: '', categoryId: 'c', personIds: [], owner: 'x:filler' }]),
+    );
+    const tx = transaction(table);
+    saveLedger(tx, read, { ...read.ledger, version: 1, slots }, read.holders, new Date().toISOString());
+    await tx.commit();
+    expect(expectStatus(await place(t, matches[0]!, 1, courts[0]!, '09:00', '09:30'), 409).body.code).toBe('VENUE_DAY_FULL');
   });
 });
 
@@ -234,5 +300,74 @@ describe('two tournaments at one venue', () => {
     expectStatus(await call('DELETE', `${base(first.t)}/schedule/slots/${first.matches[0]}`, 3), 200);
     const released = expectStatus(await call('DELETE', `${base(first.t)}/windows/${windowId}`, 4), 200);
     expect(released.body.windows.map((w) => w.own)).toEqual([false]);
+
+    // A window never covers another event's planned match.
+    expectStatus(await place(first.t, first.matches[1]!, 5, first.courts[1]!, '10:00', '10:30'), 200);
+    const covered = expectStatus(await call('POST', `${base(second.t)}/windows`, 6, { courtId: first.courts[1], startAt: at('09:00'), endAt: at('12:00') }), 409);
+    expect(covered.body).toMatchObject({ code: 'COURT_WINDOW_CONFLICT', holderName: 'In use', until: at('10:30') });
+  });
+});
+
+describe('org venue day', () => {
+  interface Overview {
+    version: number;
+    windows: { id: string; courtId: string; holder: { kind: string; id: string; name: string } }[];
+    busy: { courtId: string; startAt: string; endAt: string; holderName: string }[];
+  }
+  const orgCall = (method: string, path: string, version: number | undefined, body?: unknown) =>
+    h.call<Overview & Problem>(method, path, { token: owner.token, body, headers: cmd(version) });
+
+  it('shows every holder, books and releases league and outside windows, and leaves tournament windows to the tournament', async () => {
+    const { t, venueId, courts, matches } = await setup();
+    const day = `/v1/orgs/${orgId}/venues/${venueId}/days/${DAY}`;
+    expectStatus(await place(t, matches[0]!, 0, courts[0]!, '09:00', '09:30'), 200);
+    const own = expectStatus(await call('POST', `${base(t)}/windows`, 1, { courtId: courts[0], startAt: at('09:00'), endAt: at('12:00') }), 200).body.windows[0]!.id;
+
+    const read = expectStatus(await orgCall('GET', day, undefined), 200);
+    expect(read.headers.get('etag')).toBe('"2"');
+    const name = (await h.runtime.deps.repos.tournaments.get(t))!.name;
+    expect(read.body.windows).toEqual([expect.objectContaining({ id: own, holder: { kind: 'tournament', id: t, name } })]);
+    expect(read.body.busy).toEqual([{ courtId: courts[0], startAt: at('09:00'), endAt: at('09:30'), holderName: name }]);
+    expect(JSON.stringify(read.body)).not.toContain(matches[0]!);
+
+    const club = { courtId: courts[0], startAt: at('11:00'), endAt: at('13:00'), holder: { kind: 'external', name: 'River Club' } };
+    expectStatus(await orgCall('POST', `${day}/windows`, undefined, club), 428);
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 2, club), 409).body).toMatchObject({ code: 'COURT_WINDOW_CONFLICT', holderName: name, until: at('12:00') });
+    const booked = expectStatus(await orgCall('POST', `${day}/windows`, 2, { ...club, startAt: at('12:00') }), 200);
+    expect(booked.headers.get('etag')).toBe('"3"');
+    const clubWindow = booked.body.windows.find((w) => w.holder.kind === 'external')!;
+    expect(clubWindow.holder).toMatchObject({ kind: 'external', name: 'River Club' });
+    // A group with a similar name is another holder, and may not overlap the first; the first rebooks by its id.
+    const lookalike = { courtId: courts[1], startAt: at('14:00'), endAt: at('16:00'), holder: { kind: 'external', name: 'river club!' } };
+    expectStatus(await orgCall('POST', `${day}/windows`, 3, lookalike), 200);
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 4, { ...lookalike, startAt: at('15:00'), endAt: at('17:00'), holder: { kind: 'external', id: clubWindow.holder.id } }), 409).body.code).toBe('COURT_WINDOW_CONFLICT');
+    const rebooked = expectStatus(await orgCall('POST', `${day}/windows`, 4, { ...lookalike, startAt: at('16:00'), endAt: at('17:00'), holder: { kind: 'external', id: clubWindow.holder.id } }), 200);
+    expect(rebooked.body.windows.filter((w) => w.holder.id === clubWindow.holder.id)).toHaveLength(2);
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 5, { ...lookalike, startAt: at('18:00'), endAt: at('19:00'), holder: { kind: 'external', id: 'made-up' } }), 422).body.code).toBe('INVALID_HOLDER');
+    // The tournament sees the outside group only as "In use".
+    expect(expectStatus(await call('POST', `${base(t)}/windows`, 5, { courtId: courts[0], startAt: at('12:30'), endAt: at('14:00') }), 409).body).toMatchObject({ holderName: 'In use' });
+
+    expect(expectStatus(await orgCall('POST', `${day}/windows`, 5, { ...club, courtId: courts[1], holder: { kind: 'league', id: t } }), 422).body.code).toBe('INVALID_HOLDER');
+    expect(expectStatus(await orgCall('DELETE', `${day}/windows/${own}`, 5), 409).body.code).toBe('WINDOW_HELD_BY_TOURNAMENT');
+    expectStatus(await orgCall('DELETE', `${day}/windows/no-window`, 5), 404);
+    const released = expectStatus(await orgCall('DELETE', `${day}/windows/${clubWindow.id}`, 5), 200);
+    expect(released.body.windows.map((w) => w.id)).not.toContain(clubWindow.id);
+  });
+
+  it("leaves a tournament's own transition venue out of the org routes", async () => {
+    const t = (await h.tournament(owner, orgId, { name: 'Own hall cup' })).id;
+    expectStatus(await workspace(h, owner, t, 2).then(() => h.call('GET', `/v1/tournaments/${t}/courts`, { token: owner.token })), 200);
+    expect((await h.runtime.deps.repos.venues.get(t))?.orgId).toBe(orgId);
+    expect(expectStatus(await orgCall('GET', `/v1/orgs/${orgId}/venues/${t}/days/${DAY}`, undefined), 404).body.code).toBe('VENUE_NOT_FOUND');
+  });
+
+  it('books a window for a league of the org under the league name', async () => {
+    const { venueId, courts } = await setup();
+    const league = await h.tournament(owner, orgId, { name: 'Winter League', kind: 'league' });
+    const res = expectStatus(
+      await orgCall('POST', `/v1/orgs/${orgId}/venues/${venueId}/days/${DAY}/windows`, 0, { courtId: courts[1], startAt: at('18:00'), endAt: at('21:00'), holder: { kind: 'league', id: league.id, name: 'ignored' } }),
+      200,
+    );
+    expect(res.body.windows[0]!.holder).toEqual({ kind: 'league', id: league.id, name: 'Winter League' });
   });
 });
