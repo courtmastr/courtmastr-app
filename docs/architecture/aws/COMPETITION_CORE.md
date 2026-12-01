@@ -183,7 +183,10 @@ the first conflict as `code` and every conflict in `conflicts[]`, another event'
 or window answers 404 (`MATCH_NOT_FOUND`, `SLOT_NOT_FOUND`, `WINDOW_NOT_FOUND`), and publish touches only the
 tournament's own slots. A match is planned on one venue day at a time: placing it on a second day answers 409
 `MATCH_PLANNED_ON_OTHER_DAY` until it is removed from the first, and reconcile leaves another day's copy alone. Plan copies
-do not bump the match's `ver` (`planVer` orders them), so a scorer's If-Match survives a publish. The org venue routes,
+do not bump the match's `ver` (`planVer` orders them), so a scorer's If-Match survives a publish; in turn every
+`ver`-conditioned match write is an update that leaves plan fields it did not change as stored (`writeMatchState`), so a
+write from an older read never brings back a moved or cleared plan. A person clash with another event shows our own
+court and no end time. The org venue routes,
 generate and preview follow in later 3b slices.
 
 Plan copies compare `planVer` only within the same `planDay` (versions count per venue day): a set from another day

@@ -3,7 +3,12 @@
 // MatchState, no-op commands that keep the version, and two tournaments at one org venue that see each other only as
 // busy time: never a match id, a person or a window they could release.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { RequestContext } from '../src/context';
 import { keys } from '../src/data/keys';
+import { transaction } from '../src/data/transaction';
+import { putMatchState } from '../src/matches/courts';
+import { loadMatchState } from '../src/matches/support';
+import { loadLedger, saveLedger, tournamentToken } from '../src/schedule/ledger-store';
 import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
 import { cmd, expectStatus, generate, getMatch, playable, workspace } from './support/workspace';
 
@@ -142,6 +147,26 @@ describe('locks, publish and remove', () => {
     expect(removed.body.unscheduled).toContain(a);
     expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: null, plannedCourtId: null });
   });
+
+  it('keeps a cleared plan cleared when a match write from an older read lands', async () => {
+    const { t, courts, categoryId, matches } = await setup();
+    const [a] = matches;
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    expectStatus(await call('POST', `${base(t)}/schedule/publish`, 1, { categoryId }), 200);
+    const stale = await loadMatchState(h.runtime.deps.table, t, a!);
+    expectStatus(await call('POST', `${base(t)}/schedule/unpublish`, 2, { categoryId }), 200);
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 3), 200);
+    // A desk write built from the read before the removal: plan copies left ver alone, so its condition still holds.
+    const tx = transaction(h.runtime.deps.table);
+    const ctx = { ifMatch: null, now: new Date(), scoreEvent: null } as unknown as RequestContext;
+    putMatchState(tx, stale, { ...stale, calledCourtId: courts[1] }, ctx);
+    await tx.commit();
+    const after = await loadMatchState(h.runtime.deps.table, t, a!);
+    expect(after).toMatchObject({ calledCourtId: courts[1], ver: stale.ver + 1 });
+    expect(after.plannedStartAt).toBeUndefined();
+    expect(after.publishedStartAt).toBeUndefined();
+    expect(after.scheduleStatus).toBeUndefined();
+  });
 });
 
 describe('two tournaments at one venue', () => {
@@ -161,9 +186,33 @@ describe('two tournaments at one venue', () => {
     expectStatus(await call('POST', `${base(second.t)}/schedule/locks`, 1, { matchIds: [a], locked: true }), 404);
     expectStatus(await place(second.t, a!, 1, first.courts[1]!, '11:00', '11:30'), 404);
 
+    expectStatus(await call('POST', `${base(second.t)}/schedule/locks`, 1, { matchIds: [a], locked: false }), 404);
+    expectStatus(await call('POST', `${base(second.t)}/schedule/publish`, 1, { categoryId: first.categoryId }), 404);
+    expectStatus(await call('POST', `${base(second.t)}/schedule/unpublish`, 1, { categoryId: first.categoryId }), 404);
+
     const view = expectStatus(await call('GET', base(second.t), undefined), 200).body;
     expect(view.slots).toEqual([]);
     expect(view.busy).toEqual([{ courtId: first.courts[0], startAt: at('09:00'), endAt: at('09:30'), holderName: 'In use' }]);
+  });
+
+  it("report a person clash with another event at our own court, without its court or end time", async () => {
+    const first = await setup();
+    const second = await setup(first.venueId);
+    const [a] = first.matches;
+    expectStatus(await place(first.t, a!, 0, first.courts[0]!, '09:00', '09:30'), 200);
+    // The other event plans a match with one of our people on court 2 at 10:00 (as a shared player would).
+    const read = await loadLedger(h.runtime.deps.table, first.venueId, DAY);
+    const tx = transaction(h.runtime.deps.table);
+    const person = read.ledger.slots[a!]!.personIds[0]!;
+    const theirs = { courtId: first.courts[1]!, start: 600, end: 630, flags: '', categoryId: 'their-cat', personIds: [person], owner: tournamentToken(second.t) };
+    saveLedger(tx, read, { ...read.ledger, version: 2, slots: { ...read.ledger.slots, theirs } }, read.holders, new Date().toISOString());
+    await tx.commit();
+
+    const clash = expectStatus(await place(first.t, a!, 2, first.courts[0]!, '10:15', '10:45'), 409);
+    expect(clash.body.conflicts).toEqual([
+      expect.objectContaining({ matchId: a, code: 'PLAYER_OVERLAP', conflictingMatchId: null, courtId: first.courts[0], personId: person, nextFreeAt: null }),
+    ]);
+    expect(JSON.stringify(clash.body)).not.toContain(first.courts[1]!);
   });
 
   it('book court windows that never overlap, and release only their own', async () => {

@@ -112,20 +112,27 @@ const ownSlot = (input: CommandInput, matchId: string): void => {
   if (input.read.ledger.slots[matchId]?.owner !== input.own) throw errors.notFound('SLOT_NOT_FOUND', `Match ${matchId} has no slot on this venue day.`);
 };
 
-/** 409 with every conflict. Another holder's match id is never named, and a holder is named only by holderNamer. */
-const conflictError = async (ctx: RequestContext, input: CommandInput, conflicts: readonly LedgerConflict[]): Promise<ApiError> => {
+/**
+ * 409 with every conflict. A clash with another event's slot names neither its match nor its court nor when it ends
+ * (that would say where and until when one of our people plays elsewhere): it shows our own slot's court, as the
+ * venue-day read does. A holder is named only by holderNamer. `courtOf` gives the court a changed slot is going to.
+ */
+const conflictError = async (ctx: RequestContext, input: CommandInput, conflicts: readonly LedgerConflict[], courtOf: Readonly<Record<string, string>> = {}): Promise<ApiError> => {
   const nameOf = await holderNamer(ctx, input.day.tournament, conflicts.map((c) => c.holder));
   const ours = (id: string | null): boolean => id !== null && input.read.ledger.slots[id]?.owner === input.own;
-  const shown = conflicts.map((c) => ({
-    matchId: c.matchId,
-    code: c.code,
-    conflictingMatchId: ours(c.conflictingMatchId) ? c.conflictingMatchId : null,
-    courtId: c.courtId,
-    personId: c.personId,
-    nextFreeAt: c.nextFreeAt !== null && Number.isFinite(c.nextFreeAt) ? minutesToIso(input.day.dayStart, c.nextFreeAt) : null,
-    ...(c.holder ? { holderName: nameOf(c.holder) } : {}),
-    overridable: c.overridable,
-  }));
+  const shown = conflicts.map((c) => {
+    const foreign = c.conflictingMatchId !== null && !ours(c.conflictingMatchId);
+    return {
+      matchId: c.matchId,
+      code: c.code,
+      conflictingMatchId: foreign ? null : c.conflictingMatchId,
+      courtId: foreign ? (courtOf[c.matchId] ?? input.read.ledger.slots[c.matchId]?.courtId ?? null) : c.courtId,
+      personId: c.personId,
+      nextFreeAt: !foreign && c.nextFreeAt !== null && Number.isFinite(c.nextFreeAt) ? minutesToIso(input.day.dayStart, c.nextFreeAt) : null,
+      ...(c.holder ? { holderName: nameOf(c.holder) } : {}),
+      overridable: c.overridable,
+    };
+  });
   return new ApiError(409, conflicts[0].code, {
     detail: `The change conflicts with the venue day: ${[...new Set(conflicts.map((c) => c.code))].join(', ')}.`,
     errors: shown.map((c) => ({ pointer: `/slots/${c.matchId}`, code: c.code })),
@@ -133,8 +140,8 @@ const conflictError = async (ctx: RequestContext, input: CommandInput, conflicts
   });
 };
 
-const applied = async (ctx: RequestContext, input: CommandInput, result: LedgerResult): Promise<Extract<LedgerResult, { ok: true }>> => {
-  if (!result.ok) throw await conflictError(ctx, input, result.conflicts);
+const applied = async (ctx: RequestContext, input: CommandInput, result: LedgerResult, courtOf?: Readonly<Record<string, string>>): Promise<Extract<LedgerResult, { ok: true }>> => {
+  if (!result.ok) throw await conflictError(ctx, input, result.conflicts, courtOf);
   return result;
 };
 
@@ -213,6 +220,7 @@ export const placeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
       ctx,
       input,
       placeSlot(input.read.ledger, matchId, { courtId: request.courtId, start, end, categoryId: ms.categoryId ?? '', personIds, owner: input.own }, input.rules, override),
+      { [matchId]: request.courtId },
     );
     return {
       next: result.ledger,

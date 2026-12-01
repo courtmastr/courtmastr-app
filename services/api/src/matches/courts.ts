@@ -11,7 +11,7 @@ import { json, withIdempotency } from '../handler-support';
 import { ApiError, errors } from '../http/problem';
 import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
-import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, stampScoreEvent, toMatchStateItem, type MatchStateRecord } from './match-state';
+import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, stampScoreEvent, writeMatchState, type MatchStateRecord } from './match-state';
 import { Floor, withFloorRetry } from './floor';
 import { commandAudit, loadMatchState, loadTournament } from './support';
 import { heldElsewhere, holderOf, venueOf } from '../workspace/venues';
@@ -66,7 +66,7 @@ export const venueCourtToApi = (court: CourtRecord): Schema<'VenueCourt'> => ({
  */
 export const putMatchState = (tx: Transaction, previous: MatchStateRecord, next: MatchStateRecord, ctx: RequestContext): MatchStateRecord => {
   const written = { ...stampScoreEvent(ctx.scoreEvent, previous, next), ver: previous.ver + 1 };
-  tx.put(toMatchStateItem(written), andNotBulkLeased({ condition: '#ver = :expectedVer', names: { '#ver': 'ver' }, values: { ':expectedVer': previous.ver } }, ctx.now.toISOString()), () =>
+  writeMatchState(tx, previous, written, andNotBulkLeased({ condition: '#ver = :expectedVer', names: { '#ver': 'ver' }, values: { ':expectedVer': previous.ver } }, ctx.now.toISOString()), () =>
     ctx.ifMatch !== null ? errors.preconditionFailed('The match changed since it was read.') : errors.conflict('MATCH_CHANGED', 'The match changed concurrently; reload and retry.'),
   );
   return written;
@@ -278,8 +278,10 @@ export const autoAssignCourt = async (ctx: RequestContext, tournamentId: string,
     }
     const tx = transaction(ctx.deps.table);
     floor.write(tx, new Set([ms.apiMatchId]));
-    tx.put(
-      toMatchStateItem({ ...floor.recordOf(ms, now), ver: ms.ver + 1, updatedAt: now }),
+    writeMatchState(
+      tx,
+      ms,
+      { ...floor.recordOf(ms, now), ver: ms.ver + 1, updatedAt: now },
       andNotBulkLeased({ condition: '#ver = :v AND #status = :scheduled AND attribute_not_exists(courtId)', names: { '#ver': 'ver', '#status': 'status' }, values: { ':v': ms.ver, ':scheduled': 'scheduled' } }, now),
     );
     tx.put(commandAudit(ctx, tournamentId, { action: 'match.court_auto_assigned', entityType: 'match', entityId: ms.apiMatchId, description: `Auto-assigned match ${ms.round}.${ms.matchNumber} to ${court.name}.`, metadata: { courtId } }));
