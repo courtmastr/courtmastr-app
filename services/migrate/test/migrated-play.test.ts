@@ -114,7 +114,26 @@ const categoryDocs = (categoryId: string, rows: Map<string, Row[]>, fields: Reco
   ];
 };
 
-const CATEGORIES = ['se', 'de', 'pe'] as const;
+const CATEGORIES = ['se', 'de', 'pe', 'mf'] as const;
+
+/** Spec 07 7a: a legacy single elimination whose first semi-final already has a result in match_scores. */
+const legacyFinishedSnapshot = async (categoryId: string): Promise<SourceDoc[]> => {
+  const docs = await legacySnapshot(categoryId, 'single_elimination');
+  const names = new Map(docs.filter((d) => d.path.includes('/participant/')).map((d) => [String(d.data?.id), String(d.data?.name)]));
+  const semi = docs.find((d) => d.path.includes('/match/') && (d.data?.opponent1 as { id?: unknown } | null)?.id != null && (d.data?.opponent2 as { id?: unknown } | null)?.id != null) as SourceDoc;
+  const side = (o: unknown): string => names.get(String((o as { id: unknown }).id)) as string;
+  return [
+    ...docs,
+    doc(`tournaments/t1/categories/${categoryId}/match_scores/${String(semi.data?.id)}`, {
+      status: 'completed',
+      participant1Id: side(semi.data?.opponent1),
+      participant2Id: side(semi.data?.opponent2),
+      winnerId: side(semi.data?.opponent1),
+      scores: [{ gameNumber: 1, score1: 21, score2: 10, isComplete: true }, { gameNumber: 2, score1: 21, score2: 12, isComplete: true }],
+      completedAt: '2026-05-02T10:00:00.000Z',
+    }),
+  ];
+};
 
 let server: RunningServer;
 let token: string;
@@ -128,6 +147,8 @@ beforeAll(async () => {
     ...(await legacySnapshot('se', 'single_elimination')),
     ...(await legacySnapshot('de', 'double_elimination')),
     ...(await legacyPoolSnapshot('pe')),
+    ...(await legacyFinishedSnapshot('mf')),
+    doc('tournaments/t1/courts/k1', { name: 'Court 1', number: 1, status: 'available' }),
   ];
   const snapshot: Snapshot = { docs, auth: [], storage: [] };
   const result = transform(snapshot, { ...OPTIONS, pinPepper: LOCAL_DEV_SECRETS.volunteerPinPepper });
@@ -252,5 +273,31 @@ describe('B-01: a migrated bracket with Firestore string ids stays playable', ()
     expect([final.participant1Id, final.participant2Id].sort()).toEqual([...cut.body.qualifiedRegistrationIds].sort());
     const res = await complete(await fresh('pe', final.id), 1);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
+  });
+});
+
+describe('spec 07 7a: migrated results and the floor', () => {
+  it('a migrated final has revision 1; a correction writes revision 2 with no backfill', async () => {
+    const done = (await bracket('mf')).find((m) => m.status === 'completed') as Match;
+    expect(done).toMatchObject({ resultRevision: 1 });
+    const before = await call<{ items: { number: number; source: string; winnerId: string }[] }>('GET', `/matches/${done.id}/revisions`);
+    expect(before.status).toBe(200);
+    expect(before.body.items).toMatchObject([{ number: 1, source: 'backfill', winnerId: done.winnerId }]);
+    const corrected = await call('POST', `/matches/${done.id}/corrections`, { scores: games(2), reason: 'scores swapped' }, 1);
+    expect(corrected.status, JSON.stringify(corrected.body)).toBe(200);
+    const after = await call<{ items: { number: number; source: string }[] }>('GET', `/matches/${done.id}/revisions`);
+    expect(after.body.items.map((r) => [r.number, r.source])).toEqual([[2, 'correction'], [1, 'backfill']]);
+  });
+
+  it('checks a migrated person in and calls a migrated match to a migrated court', async () => {
+    const open = (await bracket('mf')).find((m) => m.status !== 'completed' && m.participant1Id && m.participant2Id) as Match;
+    const playerOf = (reg: string | null): string => `p${REGS.indexOf(String(reg).replace(/^mf/, '')) + 1}`;
+    for (const reg of [open.participant1Id, open.participant2Id]) {
+      const res = await call('PUT', `/players/${playerOf(reg)}/attendance`, { disposition: 'present' });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    }
+    const called = await call<{ match: Match }>('PUT', `/matches/${open.id}/court-assignment`, { courtId: 'k1' }, open.version);
+    expect(called.status, JSON.stringify(called.body)).toBe(200);
+    expect(called.body.match).toMatchObject({ courtId: 'k1' });
   });
 });
