@@ -14,7 +14,16 @@ import { isApiError, type Schema } from '@/services/api';
 import { localDayKey } from '@/utils/dateTime';
 import { logger } from '@/utils/logger';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
-import { moveInOrder, PLANNER_MODES, plannerRequest, reasonText, type PlannerMode } from '@/features/tournaments/utils/plannerRequest';
+import { buildDisplayCodeMap, buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
+import {
+  defaultPlannerDay,
+  moveInOrder,
+  PLANNER_MODES,
+  plannerRequest,
+  reasonText,
+  suggestionLines,
+  type PlannerMode,
+} from '@/features/tournaments/utils/plannerRequest';
 import { ghostMatches, ledgerMatches } from '@/features/tournaments/utils/venueDayGrid';
 
 const route = useRoute();
@@ -67,6 +76,13 @@ const previewByCategory = computed(() => {
 const stalePreview = computed(() => preview.value !== null && preview.value.basedOnVersion !== scheduleStore.version);
 const modeHint = computed(() => PLANNER_MODES.find((m) => m.value === mode.value)?.hint ?? '');
 const addable = computed(() => categories.value.filter((c) => !categoryIds.value.includes(c.id)));
+
+const displayCodes = computed(() => buildDisplayCodeMap(matchStore.matches, categoryName));
+const matchLabel = (matchId: string): string => {
+  const match = matchStore.matches.find((m) => m.id === matchId);
+  return match ? (displayCodes.value.get(buildGlobalMatchKey(match)) ?? `Match ${match.matchNumber}`) : 'A match';
+};
+const suggestions = computed(() => suggestionLines(preview.value?.recommendations ?? [], categoryName, matchLabel));
 
 const ghostIds = computed(() => new Set(preview.value?.assignments.map((a) => a.matchId) ?? []));
 const gridMatches = computed(() => {
@@ -150,7 +166,7 @@ onMounted(async () => {
     logger.error('Error loading the tournament for the planner:', err);
   }
   const start = tournamentStore.currentTournament?.startDate;
-  day.value = localDayKey(start ?? new Date());
+  day.value = defaultPlannerDay(start ? localDayKey(start) : '', localDayKey(new Date()));
   categoryIds.value = categories.value.map((c) => c.id);
   unwatch = scheduleStore.watchVenueDay(tournamentId.value);
   try {
@@ -469,14 +485,14 @@ watch(day, () => {
                 <v-list-item
                   v-for="u in unplaced"
                   :key="u.matchId"
-                  :title="reasonText(u.reason)"
-                  :subtitle="categoryName(u.categoryId)"
+                  :title="`${categoryName(u.categoryId)}, ${matchLabel(u.matchId)}`"
+                  :subtitle="reasonText(u.reason)"
                   prepend-icon="mdi-alert-circle-outline"
                 />
               </v-list>
             </template>
 
-            <template v-if="preview && preview.recommendations.length > 0">
+            <template v-if="suggestions.length > 0">
               <div class="text-subtitle-2 mt-3 mb-1">
                 Suggestions
               </div>
@@ -485,10 +501,11 @@ watch(day, () => {
                 class="border rounded"
               >
                 <v-list-item
-                  v-for="(r, i) in preview.recommendations"
-                  :key="i"
-                  :title="r.message"
+                  v-for="line in suggestions"
+                  :key="line"
+                  :title="line"
                   prepend-icon="mdi-lightbulb-outline"
+                  data-testid="planner-suggestion"
                 />
               </v-list>
             </template>
