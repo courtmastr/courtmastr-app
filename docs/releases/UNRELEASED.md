@@ -58,6 +58,12 @@ This draft captures the known work that exists after the latest recorded product
 - `courtUpdated` realtime events carry `onDeckMatch` and `calledAt`; public pages patch the called match in place instead of refetching the courts.
 - `Match.calledCourtName` names the court a match is called to where names are resolved (`GET /me/matches`). The mobile card reads "On deck, Court 2".
 
+## League staff screens (spec 05 5b)
+
+- "New league" on the org page and in the navigation creates a tournament with `kind: 'league'`. A league opens on its league home: sessions by day, "New session", and the season table.
+- The session page has four panels: attendance (tap a name to mark present, remove to mark absent, late shown), lineup (present people ordered by drag or arrows, groups of four drawn as ordered, leftover "No fixtures (needs four)", lock asks once and names anyone not checked in), fixtures (groups by rounds, read-only until publishing lands in 5a-2), and results and close (pending count, live table, close sends the counter it read, unplayed warning, reopen with a reason, history).
+- A league hides Categories, Brackets and Registrations in the navigation.
+
 ## API additions (league sessions, spec 05 5a-1)
 
 - A league is a tournament created with `kind: 'league'`; it starts with `settings.bibsEnabled: false`.

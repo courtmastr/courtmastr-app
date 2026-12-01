@@ -150,6 +150,15 @@
         />
         <v-list-item
           v-if="isOrganizer"
+          to="/leagues/create"
+          prepend-icon="mdi-account-group"
+          title="New League"
+          class="nav-item nav-item--create-league"
+          rounded="lg"
+          :ripple="false"
+        />
+        <v-list-item
+          v-if="isOrganizer"
           to="/org/profile"
           :prepend-icon="NAVIGATION_ICONS.organization"
           title="Organization"
@@ -224,6 +233,15 @@
         </div>
         <template v-if="rail || sections.dayOf">
           <v-list-item
+            v-if="isLeague"
+            :to="`/tournaments/${currentTournamentId}/league`"
+            prepend-icon="mdi-account-group"
+            title="League"
+            class="nav-item nav-item--league"
+            rounded="lg"
+            :ripple="false"
+          />
+          <v-list-item
             v-if="isOrganizer"
             :to="`/tournaments/${currentTournamentId}/match-control`"
             :prepend-icon="NAVIGATION_ICONS.matchControl"
@@ -275,6 +293,7 @@
         </div>
         <template v-if="rail || sections.results">
           <v-list-item
+            v-if="!isLeague"
             :to="`/tournaments/${currentTournamentId}/brackets`"
             :prepend-icon="NAVIGATION_ICONS.brackets"
             title="Brackets"
@@ -315,7 +334,7 @@
         </div>
         <template v-if="rail || sections.prepare">
           <v-list-item
-            v-if="isOrganizer"
+            v-if="isOrganizer && !isLeague"
             :to="`/tournaments/${currentTournamentId}/categories`"
             :prepend-icon="NAVIGATION_ICONS.categories"
             title="Categories"
@@ -333,7 +352,7 @@
             :ripple="false"
           />
           <v-list-item
-            v-if="isOrganizer"
+            v-if="isOrganizer && !isLeague"
             :to="`/tournaments/${currentTournamentId}/registrations`"
             :prepend-icon="NAVIGATION_ICONS.registrations"
             title="Registrations"
@@ -484,6 +503,9 @@ const isCheckinHere = computed(() =>
 );
 /** A group header is shown only when it has an item for this role (no empty "Day Of" for scorers). */
 const showDayOf = computed(() => isOrganizer.value || isCheckinHere.value);
+
+/** A league (spec 05) opens on the league home and has no categories, brackets or registrations. */
+const isLeague = computed(() => currentTournamentId.value !== '' && tournamentStore.currentTournament?.id === currentTournamentId.value && tournamentStore.currentTournament?.kind === 'league');
 
 const isTournamentLive = computed(() =>
   tournamentStore.currentTournament?.state === 'LIVE'
