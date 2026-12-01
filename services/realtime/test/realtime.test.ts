@@ -10,7 +10,7 @@ import { componentValidators } from '@courtmastr/api-schema/readmodel-validators
 import { signLiveTicket, verifyLiveTicket, InvalidLiveTicket, keys, type MatchStateRecord } from '@courtmastr/services-api';
 import { ChangeFeed } from '@courtmastr/ddb-local-fake';
 import { batchItemFailures } from '@courtmastr/services-projector';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseYaml } from '@redocly/openapi-core';
 import { cmd, entitle, expectStatus, generate, workspace } from '../../api/test/support/workspace';
 import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
@@ -121,6 +121,27 @@ describe('$connect authentication', () => {
     await expect(gw.connect('c-c', t)).rejects.toMatchObject({ closeCode: 4429 });
     await gw.disconnect('c-a');
     await gw.connect('c-c', t);
+  });
+
+  it('frees a slot once when $disconnect and a GoneException cleanup race on the same connection', async () => {
+    const { gw, store } = gateway();
+    const t = ticket();
+    await gw.connect('r-a', t);
+    await gw.connect('r-b', t);
+    // Both removers read the record before either deletes it; only the one that deletes it releases the counters.
+    await Promise.all([store.remove('r-a'), store.remove('r-a')]);
+    await gw.connect('r-c', t);
+    await expect(gw.connect('r-d', t)).rejects.toMatchObject({ closeCode: 4429 });
+  });
+
+  it('gives back the ticket and viewer slots when storing the connection fails', async () => {
+    const { gw, store } = gateway();
+    const t = ticket();
+    const put = vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('throttled'));
+    await expect(gw.connect('p-a', t)).rejects.toThrow('throttled');
+    put.mockRestore();
+    await gw.connect('p-b', t);
+    await gw.connect('p-c', t);
   });
 });
 
