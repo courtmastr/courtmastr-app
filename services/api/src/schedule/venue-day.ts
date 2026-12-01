@@ -79,11 +79,10 @@ export const timeRange = (day: DayClock, startAt: string, endAt: string): { star
 
 const OTHER = 'In use';
 
-/** Names other holders by their token: only a publicly visible tournament of the same org, resolved now; else "In use". */
 /**
- * Names holders by their token (spec 03, planner ruling 2026-12-01): a league window by its stored holder (the org booked
- * it under that name), then a publicly visible tournament or league of the same org, else "In use". A slot or window
- * of an unpublished tournament, an outside group, or anything of another org never shows a name.
+ * Names holders by their token (spec 03, spec 07 7b): a league window of this tournament's org by its stored holder name,
+ * published or not (the org booked and named it); then a publicly visible tournament or league of the same org; else
+ * "In use". A slot or window of an unpublished tournament, an outside group, or anything of another org never shows a name.
  */
 export const holderNamer = async (
   ctx: RequestContext,
@@ -91,10 +90,12 @@ export const holderNamer = async (
   tokens: readonly (string | undefined)[],
   holders: Readonly<Record<string, WindowHolder>> = {},
 ): Promise<(token: string | undefined) => string> => {
-  const stored = new Map(Object.values(holders).filter((h) => h.kind === 'league').map((h) => [holderToken(h), h.name]));
-  const otherIds = [...new Set(tokens.filter((t) => t !== undefined && !stored.has(t)).map(competitionOfToken).filter((t): t is string => t !== null && t !== tournament.id))];
+  const leagues = Object.values(holders).filter((h) => h.kind === 'league');
+  const otherIds = [...new Set([...tokens.map((t) => (t === undefined ? null : competitionOfToken(t))), ...leagues.map((h) => h.id)].filter((t): t is string => t !== null && t !== tournament.id))];
   const others = otherIds.length > 0 ? await ctx.deps.repos.tournaments.getMany(otherIds) : [];
-  const names = new Map(others.filter((t) => t.orgId !== undefined && t.orgId === tournament.orgId && isPubliclyVisible(t)).map((t) => [t.id, t.name]));
+  const sameOrg = new Map(others.filter((t) => t.orgId !== undefined && t.orgId === tournament.orgId).map((t) => [t.id, t]));
+  const stored = new Map(leagues.filter((h) => sameOrg.has(h.id)).map((h) => [holderToken(h), h.name]));
+  const names = new Map([...sameOrg.values()].filter((t) => isPubliclyVisible(t)).map((t) => [t.id, t.name]));
   return (token) => {
     if (token === undefined) return OTHER;
     if (tournamentOfToken(token) === tournament.id) return tournament.name;

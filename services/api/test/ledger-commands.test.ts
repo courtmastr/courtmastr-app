@@ -382,18 +382,27 @@ describe('org venue day', () => {
     const view = expectStatus(await call('GET', `${base(t)}`, undefined), 200).body;
     expect(JSON.stringify(view)).toContain('Thursday League');
 
-    // Unit rule: a league or tournament of another org, and an unpublished tournament's slot, stay "In use".
+    // Unit rule: a league or tournament of another org (a stored league name too), and an unpublished tournament's slot, stay "In use".
     const other = await h.user('ledger-other-org');
     const otherOrg = await h.org(other);
     const foreign = await h.tournament(other, otherOrg, { name: 'Foreign Cup' });
     const draft = await h.tournament(owner, orgId, { name: 'Draft Cup' });
+    const foreignLeague = await h.tournament(other, otherOrg, { name: 'Foreign League', kind: 'league' });
+    const draftLeague = await h.tournament(owner, orgId, { name: 'Quiet League', kind: 'league' });
     const tournament = (await h.runtime.deps.repos.tournaments.get(t))!;
     const ctx = { deps: h.runtime.deps } as unknown as RequestContext;
     // The foreign one is public: it is hidden for its org, not its status. The draft one is of this org, but a draft.
     const getMany = h.runtime.deps.repos.tournaments.getMany.bind(h.runtime.deps.repos.tournaments);
     const publicForeign = { ...ctx, deps: { ...h.runtime.deps, repos: { ...h.runtime.deps.repos, tournaments: { getMany: async (ids: string[]) => (await getMany(ids)).map((x) => (x.id === foreign.id ? { ...x, status: 'active' } : x)) } } } } as unknown as RequestContext;
     expect((await h.runtime.deps.repos.tournaments.get(draft.id))?.status).toBe('draft');
-    const nameOf = await holderNamer(publicForeign, tournament, [`l:${foreign.id}`, `t:${foreign.id}`, `t:${draft.id}`, 'x:river-club'], { w1: { kind: 'external', id: 'river-club', name: 'River Club' } });
-    expect([`l:${foreign.id}`, `t:${foreign.id}`, `t:${draft.id}`, 'x:river-club', undefined].map(nameOf)).toEqual(['In use', 'In use', 'In use', 'In use', 'In use']);
+    const nameOf = await holderNamer(publicForeign, tournament, [`l:${foreign.id}`, `t:${foreign.id}`, `t:${draft.id}`, 'x:river-club'], {
+      w1: { kind: 'external', id: 'river-club', name: 'River Club' },
+      w2: { kind: 'league', id: foreignLeague.id, name: 'Foreign League' },
+      w3: { kind: 'league', id: draftLeague.id, name: 'Quiet League' },
+    });
+    expect([`l:${foreign.id}`, `t:${foreign.id}`, `t:${draft.id}`, 'x:river-club', `l:${foreignLeague.id}`, undefined].map(nameOf)).toEqual(['In use', 'In use', 'In use', 'In use', 'In use', 'In use']);
+    // A league window of this org is named by the org's booking, published or not.
+    expect((await h.runtime.deps.repos.tournaments.get(draftLeague.id))?.status).toBe('draft');
+    expect(nameOf(`l:${draftLeague.id}`)).toBe('Quiet League');
   });
 });
