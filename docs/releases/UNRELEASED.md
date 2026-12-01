@@ -20,6 +20,7 @@ This draft captures the known work that exists after the latest recorded product
   - match control redesign
   - SmartBracketView redesign
   - live scoring view and release-gate hardening
+- A player in a match that is live on a court can no longer be put on a second court, by hand or by auto-assign, even when that match was placed before person claims existed (slice 2a). Match Control also waits for the floor repair before it auto-assigns.
 
 ## API changes (competition core slice 2a)
 
