@@ -55,6 +55,11 @@ const MoveDialog = defineComponent({
   props: { modelValue: Boolean, match: { type: Object, default: null }, day: { type: String, default: '' } },
   template: '<div data-testid="move-dialog-stub" />',
 });
+const WindowsCard = defineComponent({
+  name: 'CourtWindowsCard',
+  props: { tournamentId: { type: String, default: '' }, day: { type: String, default: '' }, venueDay: { type: Object, default: null } },
+  template: '<div data-testid="windows-stub" />',
+});
 const Item = defineComponent({ props: { title: { type: String, default: '' }, subtitle: { type: String, default: '' } }, template: '<div class="item">{{ title }}|{{ subtitle }}<slot name="append" /></div>' });
 
 const mountView = () =>
@@ -63,7 +68,7 @@ const mountView = () =>
       stubs: {
         'v-container': Pass, 'v-row': Pass, 'v-col': Pass, 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-card-actions': Pass,
         'v-list': Pass, 'v-list-item': Item, 'v-alert': Pass, 'v-chip': Pass, 'v-btn': Btn, 'v-btn-toggle': Pass,
-        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid, ScheduleMatchDialog: MoveDialog,
+        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid, ScheduleMatchDialog: MoveDialog, CourtWindowsCard: WindowsCard,
       },
     },
   });
@@ -202,6 +207,15 @@ describe('PlannerView', () => {
     expect(dialog().props('modelValue')).toBe(true);
     expect(dialog().props('match')).toMatchObject({ id: 'm2' });
     expect(dialog().props('day')).toBe('2026-12-05');
+  });
+
+  it('edits the court time of the day it shows', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const card = wrapper.getComponent({ name: 'CourtWindowsCard' });
+    expect(card.props('tournamentId')).toBe('t1');
+    expect(card.props('day')).toBe('2026-12-05');
+    expect(card.props('venueDay')).toMatchObject({ version: 2 });
   });
 
   it('exports the day as it stands in the ledger, not the preview', async () => {

@@ -15,6 +15,7 @@ import { localDayKey } from '@/utils/dateTime';
 import { logger } from '@/utils/logger';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
 import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
+import CourtWindowsCard from '@/features/tournaments/components/CourtWindowsCard.vue';
 import { buildDisplayCodeMap, buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
 import {
   defaultPlannerDay,
@@ -561,6 +562,15 @@ watch(day, () => {
         </v-card>
       </v-col>
     </v-row>
+
+    <CourtWindowsCard
+      v-if="scheduleStore.venueDay"
+      class="mt-4"
+      :tournament-id="tournamentId"
+      :day="scheduleStore.venueDay.day"
+      :courts="courts"
+      :venue-day="scheduleStore.venueDay"
+    />
 
     <v-card
       v-if="publishRows.length > 0"
