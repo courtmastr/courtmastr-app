@@ -75,7 +75,7 @@ export const venueOf = async (ctx: RequestContext, tournamentOrId: TournamentRec
       await moveCourts(ctx, tournament);
     } catch (err) {
       if (!(err instanceof TransactionConflictError)) throw err;
-      ctx.logger.info('venue transition retried', { tournamentId: tournament.id, attempt });
+      ctx.logger.info('venue transition retried', { tournamentId: tournament.id, attempt, reasons: err.reasons.join(',') });
     }
     tournament = await loadTournament(ctx, tournament.id);
   }

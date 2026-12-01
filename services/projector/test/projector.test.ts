@@ -392,6 +392,15 @@ describe('Projector', () => {
     expect(results.map((r) => r.tournamentId)).toEqual([tournamentId]);
   });
 
+  it('a court change under a venue rebuilds every tournament using the venue (slice 3)', async () => {
+    const venueId = 'venue-shared';
+    const table = h.runtime.deps.table;
+    await table.put({ Item: { ...keys.venueUse(venueId, tournamentId), type: 'VenueUse', venueId, tournamentId } });
+    const results = await new Projector({ table, store: new MemoryPublicStore() }).handleBatch([{ keys: { ...keys.court(venueId, 'c9') }, newImage: { type: 'Court' } }]);
+    expect(results.map((r) => r.tournamentId)).toEqual([tournamentId]);
+    await table.delete({ Key: keys.venueUse(venueId, tournamentId) });
+  });
+
   it('an org profile change rebuilds the org files through one of its tournaments', async () => {
     const live = await h.runtime.deps.repos.tournaments.get(tournamentId);
     const orgId = String(live?.orgId);

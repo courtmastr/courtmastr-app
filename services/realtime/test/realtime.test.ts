@@ -49,6 +49,8 @@ beforeAll(async () => {
   expectStatus(await h.call('POST', `/v1/tournaments/${tournamentId}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
   sessionKey = await h.runtime.deps.secrets.get('volunteerSessionKey');
   await entitle(h, tournamentId);
+  // The first court read runs transition 3a: the venue's use item routes court changes to this tournament.
+  expectStatus(await h.call('GET', `/v1/tournaments/${tournamentId}/courts`, { token: owner.token }), 200);
 });
 
 afterAll(async () => {
@@ -251,6 +253,21 @@ describe('broadcaster', () => {
   });
 
   const courtRemoved = () => [{ keys: { ...keys.court(tournamentId, 'c-x') }, oldImage: { type: 'Court' } }];
+
+  it('a court change at a shared venue reaches every tournament using the venue (slice 3)', async () => {
+    const other = (await h.tournament(owner, (await h.runtime.deps.repos.tournaments.get(tournamentId))?.orgId ?? '')).id;
+    await h.runtime.deps.table.put({ Item: { ...keys.venueUse(tournamentId, other), type: 'VenueUse', venueId: tournamentId, tournamentId: other, holderName: 'Other', status: 'active' } });
+    const { gw, poster, store } = gateway();
+    await gw.connect('v-a', owner.token);
+    await gw.message('v-a', JSON.stringify({ action: 'subscribe', channel: `tournament/${tournamentId}` }));
+    await gw.connect('v-b', owner.token);
+    await gw.message('v-b', JSON.stringify({ action: 'subscribe', channel: `tournament/${other}` }));
+    poster.sent.length = 0;
+    await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle(courtRemoved());
+    expect(poster.sent.find((s) => s.connectionId === 'v-a')?.message).toMatchObject({ type: 'resync', channel: `tournament/${tournamentId}` });
+    expect(poster.sent.find((s) => s.connectionId === 'v-b')?.message).toMatchObject({ type: 'resync', channel: `tournament/${other}` });
+    await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
+  });
 
   it('closes an expired-credential subscriber with 4401 instead of delivering to it (CP-126)', async () => {
     const { gw, poster, store } = gateway();
