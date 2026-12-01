@@ -53,7 +53,7 @@ Notation: `t` = tournamentId, `c` = categoryId, `l` = levelId, `u` = internal us
 | `.../categories/{c}/levels/{l}` | `Level` | `TOURN#t` | `LEVEL#c#l` | none | |
 | `.../level_assignments/{r}` | `LevelAssignment` | `TOURN#t` | `LVLASG#c#r` | none | |
 | `.../level_generation/config` | `LevelGenConfig` | `TOURN#t` | `LVLCFG#c` | none | |
-| `tournaments/{t}/courts/{courtId}` | `Court` | `TOURN#t` | `COURT#<courtId>` | none | Holds `status`, `currentMatch` (`{scope, matchId, bracketMatchId}`), `onDeck` (the called match, plus `calledAt`) and `ver`. Only `matches/floor.ts` writes `currentMatch` and `onDeck` (slice 2a) |
+| `tournaments/{t}/courts/{courtId}` | `Court` | `VENUE#v` (slice 3; before transition 3a: `TOURN#t`) | `COURT#<courtId>` | none | Carries `tournamentId` and `venueId`. Holds `status`, `currentMatch` (`{scope, matchId, bracketMatchId}`), `onDeck` (the called match, plus `calledAt`) and `ver`. Only `matches/floor.ts` writes `currentMatch` and `onDeck` (slice 2a) |
 | (new, slice 2a) person claim | `PersonClaim` | `ORG#o` (`TOURN#t` for an org-less tournament) | `CLAIM#<personId>` | none | `{personId, matchId?, tournamentId?, scope?, bracketMatchId?, courtId?, courtName?, claimedAt?, lastFinishedAt?, lastMatchId?}`. One per person in the org, so a person is on or called to one court in any of its competitions. Taken with `attribute_not_exists(matchId)` (plus the rest condition on `lastFinishedAt`), released with `matchId = :m`; the item stays so the finish time survives for rest. Person = `globalPlayerId ?? tournamentPlayerId` |
 | `tournaments/{t}/players/{p}` | `TournamentPlayer` | `TOURN#t` | `PLAYER#p` | none | Public-safe fields only: names, club, skill level |
 | `tournaments/{t}/players/{p}` (PII part) | `TournamentPlayerContact` | `TOURN#t` | `PII#PLAYER#p` | none | `email` and `phone`. Organizer-only routes |
@@ -62,6 +62,10 @@ Notation: `t` = tournamentId, `c` = categoryId, `l` = levelId, `u` = internal us
 | `registrations.dailyCheckIns.{date}`, `participantPresence` | `Attendance` (slice 2a; was `CheckIn`) | `TOURN#t` | `ATT#<yyyy-mm-dd>#<personId>` | none | One item per person per day: `{personId, playerId, dateKey, disposition (present\|late\|standby\|absent), source, ver, updatedAt}`. A person checked in once is present in every division that day; a doubles entry is present when both are. Written with `attribute_not_exists(PK)` or `ver = :read`; leaving `present` also checks the person's `CLAIM#` has no `matchId`. The registration check-in routes are a view (version = the sum of its people's versions). Legacy `CHECKIN#<date>#r` items are converted to `ATT#` items and deleted by the transition (all days); nothing else reads them, and `services/migrate` writes `ATT#` items directly |
 | (new, slice 2a) bib | `Bib`, `PersonBib` | `TOURN#t` | `BIB#<00000n>` and `PERSONBIB#<personId>` | none | One bib per person per tournament. Both created with `attribute_not_exists(PK)` in one transaction (two desks: one winner); change deletes the old `BIB#` with `personId = :p` and updates `PERSONBIB#` with `bib = :old`. Numbers 1 to 99999. The registration's `bibNumber` is a view of its first player's bib (`participantBibs` lists each player's); a legacy stored `bibNumber` is moved to the person and removed by the transition |
 | (new, slice 2a) call notice | `CallNotice` | `TOURN#t` | `CALLNOTICE#<matchId>` | none | `{matchId, notifiedAt, expiresAt}` (TTL one day). A call notifies the match's linked users at most once per two minutes |
+| (new, slice 3) venue | `Venue` | `VENUE#v` | `META` | none | `{id, orgId?, name, timezone?, address?, ver}`. Owns the courts. Transition 3a gives each existing tournament a venue whose id is the tournament id |
+| (new, slice 3) venue listing | `VenueListing` | `ORG#o` (org-less legacy tournaments: `TOURN#t`) | `VENUE#v` | none | `{venueId, name}` |
+| (new, slice 3) venue use | `VenueUse` | `VENUE#v` | `USE#<t>` | none | `{venueId, tournamentId, holderName, status}`. The projector and broadcaster fan a venue court change out to every tournament listed here |
+| (new, slice 3) transition 3a marker | `Transition` | `TOURN#t` | `TRANSITION#3a` | none | `{name, doneAt, movedCourts}`. Written in the transaction that moves the tournament's courts under its venue and sets `tournament.venueId`, the first time anything reads the courts |
 | (new, slice 2a) transition marker | `Transition` | `TOURN#t` | `TRANSITION#2a` | none | `{name, doneAt}`. Written after the automatic attendance and bib transition ran once for the tournament |
 | `tournaments/{t}/tbdSchedule/{id}` | `TbdEntry` | `TOURN#t` | `TBD#<id>` | none | |
 | `tournaments/{t}/announcements/{id}` | `Announcement` | `TOURN#t` | `ANN#<id>` | none | Ordered by `order` in memory. Import only if production data exists (open question Q5) |
@@ -143,8 +147,8 @@ Notes:
 | AP8 | Pending registrations across tournaments | GSI2 Query (admin); AP3 then per-tournament Query (organizer) | `GSI2PK=REGPENDING` | Organizers are never served from the global index, so they only see tournaments they are members of |
 | AP9 | Load a bracket scope (all six tables) and equality filters on stage_id, group_id, round_id, opponent ids, name | Table Query, strong, + in-mem | `PK=TOURN#t#BRKT`, `begins_with(SK,'S#c#l#')` | Feeds the unit-of-work storage (section 4). A whole tournament (all scopes) is the same Query with prefix `S#` |
 | AP10a | Court queue (scheduled, no court, ordered by queuePosition then queuedAt) | GSI2 Query | `GSI2PK=QUEUE#t` | Sparse. The key is removed in the same transaction that assigns a court |
-| AP10b | Match currently on a court | Table GetItem | `TOURN#t/COURT#id` → `currentMatch` | Replaces `where currentMatchId==` |
-| AP10c | Available courts | Table Query + in-mem | `PK=TOURN#t`, `begins_with(SK,'COURT#')` | ~20 items |
+| AP10b | Match currently on a court | Table GetItem | `VENUE#v/COURT#id` → `currentMatch` | Replaces `where currentMatchId==` |
+| AP10c | Available courts | Table Query + in-mem | `PK=VENUE#v`, `begins_with(SK,'COURT#')` | ~20 items |
 | AP10d | Completed matches in a scope (leaderboard) | Table Query + in-mem | `begins_with(SK,'S#c#l#MS#')` | |
 | AP11 | Player match history | Live tournament: AP7 then a scope Query filtered on participant; completed tournaments: Table Query | `PK=GPLAYER#p`, `begins_with(SK,'TSTAT#')` | Each TSTAT item carries a compact list of that player's matches, written once at completion |
 | AP12 | Live score fan-out | DynamoDB Streams → Lambda (event filter on `type IN (MatchState, Court, B_match)`) → Table Query on topic → `PostToConnection` | `PK=TOPIC#tournament/{t}` / `TOPIC#match/{t}/{m}` | Section 7 |
@@ -275,7 +279,7 @@ Routes: `POST /tournaments/{t}/matches/{m}/complete`, and `POST /tournaments/{t}
 | 5 | Put | `<scope>#match#<loserNext>` (double elimination only) | `ver = :v` | |
 | 6 | Update or Put | `<scope>#MS#<next>` (and loserNext) | `ver = :v` or `attribute_not_exists` | `participant1Id`/`participant2Id` = registrationId (from `participant.name`), status `scheduled`, and `GSI2PK=QUEUE#t` added so the match joins the court queue |
 | 7 | Put (×games) | `<scope>#match_game#<id>` | `attribute_not_exists` or `ver` | Only when child games are in use |
-| 8 | Update | `TOURN#t / COURT#c` | `currentMatch.matchId = :m` | `status=available`, `REMOVE currentMatch`, `ver+1` |
+| 8 | Update | `VENUE#v / COURT#c` | `currentMatch.matchId = :m` | `status=available`, `REMOVE currentMatch`, `ver+1` |
 | 9 | Update | `<scope>#META` | `ver = :bv` | `ver+1` |
 | 10 | Put | `TOURN#t#LOG / AUDIT#<ts>#<id>` | none | Audit entry in the same commit (COR-08) |
 | 11 | Put | `TOURN#t#LOG / ACT#<ts>#<id>` | none | Activity entry |
