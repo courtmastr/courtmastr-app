@@ -364,6 +364,28 @@ describe('validation and report', () => {
       expect(checks).toContain(c);
   });
 
+  it('reports people, bib, attendance and revision checks without blocking (spec 07 7a)', () => {
+    const PEOPLE_CHECKS = ['attendance_person_not_on_roster', 'final_match_without_revision', 'person_on_two_courts', 'person_with_two_bibs', 'revision_winner_mismatch'];
+    expect(validation.findings.map((f) => f.check).filter((c) => PEOPLE_CHECKS.includes(c))).toEqual([]);
+    const live = (court: string, id: string): Item => ({ PK: 'TOURN#tz', SK: `MS#${id}`, type: 'MatchState', tournamentId: 'tz', scope: scopeOf('cz'), bracketMatchId: id, status: 'in_progress', courtId: court, participant1Id: 'rz' });
+    const final = (id: string, winnerId: string): Item => ({ PK: 'TOURN#tz', SK: `MS#${id}`, type: 'MatchState', tournamentId: 'tz', scope: scopeOf('cz'), bracketMatchId: id, status: 'completed', apiMatchId: id, winnerId });
+    const extra: Item[] = [
+      { ...keys.player('tz', 'pz'), type: 'TournamentPlayer', tournamentId: 'tz', id: 'pz', globalPlayerId: 'gz' },
+      { PK: 'TOURN#tz', SK: 'REGLINK#rz#pz', type: 'RegLink', tournamentId: 'tz', registrationId: 'rz', playerId: 'pz' },
+      live('court-a', 'm1'),
+      live('court-b', 'm2'),
+      { ...keys.bib('tz', 1), type: 'Bib', tournamentId: 'tz', bib: 1, personId: 'gz' },
+      { ...keys.bib('tz', 2), type: 'Bib', tournamentId: 'tz', bib: 2, personId: 'gz' },
+      { ...keys.attendance('tz', '2026-01-01', 'ghost'), type: 'Attendance', tournamentId: 'tz', personId: 'ghost' },
+      final('m3', 'rz'),
+      final('m4', 'rz'),
+      { ...keys.resultRevision('tz', 'm4', 1), type: 'ResultRevision', tournamentId: 'tz', matchId: 'm4', number: 1, winnerId: 'other' },
+    ];
+    const findings = validate({ ...result, items: [...result.items, ...extra] }, snapshot.docs).findings.filter((f) => PEOPLE_CHECKS.includes(f.check));
+    expect(findings.map((f) => f.check)).toEqual(PEOPLE_CHECKS);
+    expect(findings.every((f) => !f.blocking && f.count === 1)).toBe(true);
+  });
+
   it('renders JSON and markdown reports with masked emails', () => {
     const report = buildReport(result, snapshot.docs, validation, RUN_AT);
     expect(report.ok).toBe(false);
