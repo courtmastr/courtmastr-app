@@ -10,6 +10,7 @@ import { putMatchState } from '../src/matches/courts';
 import { loadMatchState } from '../src/matches/support';
 import { bracketKeys } from '../src/data/bracket/scope';
 import { loadLedger, MAX_LEDGER_SLOTS, saveLedger, tournamentToken, writePlanCopies } from '../src/schedule/ledger-store';
+import { holderNamer } from '../src/schedule/venue-day';
 import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
 import { cmd, expectStatus, generate, getMatch, playable, workspace } from './support/workspace';
 
@@ -369,5 +370,39 @@ describe('org venue day', () => {
       200,
     );
     expect(res.body.windows[0]!.holder).toEqual({ kind: 'league', id: league.id, name: 'Winter League' });
+  });
+
+  it('a tournament refused by a league window sees the league name; other holders still read "In use" (Rehearsal B 1.3)', async () => {
+    const { t, venueId, courts } = await setup();
+    const league = await h.tournament(owner, orgId, { name: 'Thursday League', kind: 'league' });
+    const day = `/v1/orgs/${orgId}/venues/${venueId}/days/${DAY}`;
+    expectStatus(await orgCall('POST', `${day}/windows`, 0, { courtId: courts[1], startAt: at('19:00'), endAt: at('20:30'), holder: { kind: 'league', id: league.id } }), 200);
+    const refused = expectStatus(await call('POST', `${base(t)}/windows`, 1, { courtId: courts[1], startAt: at('19:30'), endAt: at('20:30') }), 409).body;
+    expect(refused).toMatchObject({ code: 'COURT_WINDOW_CONFLICT', holderName: 'Thursday League', until: at('20:30') });
+    const view = expectStatus(await call('GET', `${base(t)}`, undefined), 200).body;
+    expect(JSON.stringify(view)).toContain('Thursday League');
+
+    // Unit rule: a league or tournament of another org (a stored league name too), and an unpublished tournament's slot, stay "In use".
+    const other = await h.user('ledger-other-org');
+    const otherOrg = await h.org(other);
+    const foreign = await h.tournament(other, otherOrg, { name: 'Foreign Cup' });
+    const draft = await h.tournament(owner, orgId, { name: 'Draft Cup' });
+    const foreignLeague = await h.tournament(other, otherOrg, { name: 'Foreign League', kind: 'league' });
+    const draftLeague = await h.tournament(owner, orgId, { name: 'Quiet League', kind: 'league' });
+    const tournament = (await h.runtime.deps.repos.tournaments.get(t))!;
+    const ctx = { deps: h.runtime.deps } as unknown as RequestContext;
+    // The foreign one is public: it is hidden for its org, not its status. The draft one is of this org, but a draft.
+    const getMany = h.runtime.deps.repos.tournaments.getMany.bind(h.runtime.deps.repos.tournaments);
+    const publicForeign = { ...ctx, deps: { ...h.runtime.deps, repos: { ...h.runtime.deps.repos, tournaments: { getMany: async (ids: string[]) => (await getMany(ids)).map((x) => (x.id === foreign.id ? { ...x, status: 'active' } : x)) } } } } as unknown as RequestContext;
+    expect((await h.runtime.deps.repos.tournaments.get(draft.id))?.status).toBe('draft');
+    const nameOf = await holderNamer(publicForeign, tournament, [`l:${foreign.id}`, `t:${foreign.id}`, `t:${draft.id}`, 'x:river-club'], {
+      w1: { kind: 'external', id: 'river-club', name: 'River Club' },
+      w2: { kind: 'league', id: foreignLeague.id, name: 'Foreign League' },
+      w3: { kind: 'league', id: draftLeague.id, name: 'Quiet League' },
+    });
+    expect([`l:${foreign.id}`, `t:${foreign.id}`, `t:${draft.id}`, 'x:river-club', `l:${foreignLeague.id}`, undefined].map(nameOf)).toEqual(['In use', 'In use', 'In use', 'In use', 'In use', 'In use']);
+    // A league window of this org is named by the org's booking, published or not.
+    expect((await h.runtime.deps.repos.tournaments.get(draftLeague.id))?.status).toBe('draft');
+    expect(nameOf(`l:${draftLeague.id}`)).toBe('Quiet League');
   });
 });
