@@ -73,9 +73,11 @@ test.describe('P0 - Public live scores', () => {
     await openDisplay(page, scenario.tournamentId);
 
     await context.setOffline(true);
+    const offlineAt = Date.now();
     for (let i = 0; i < 3; i += 1) await scenario.point();
     await scenario.finish(21, 15);
-    await page.waitForTimeout(10_000);
+    // The spec's case is a screen offline for 10 s: hold the network down until that much time has passed.
+    await expect.poll(() => Date.now() - offlineAt, { timeout: 15_000, intervals: [500] }).toBeGreaterThanOrEqual(10_000);
     await context.setOffline(false);
 
     await expect(page.getByText('No matches in progress')).toBeVisible({ timeout: 5_000 });
