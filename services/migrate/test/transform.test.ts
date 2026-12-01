@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { bracketKeys, keys, createPinHasher, migratedMatchId, scopeOf, type Item } from '@courtmastr/services-api';
 import { transform, type TransformResult } from '../src/transform';
 import { generateSlug } from '../src/transform/tournaments';
-import { mergeLegacyMatchScore } from '../src/transform/brackets';
+import { mergeLegacyMatchScore, usedStagesOf } from '../src/transform/brackets';
 import { TransformState, iso, maskEmail, maskKey, plain, idString } from '../src/transform/common';
 import { decryptLegacyPin, transformVolunteerAccess } from '../src/transform/volunteer';
 import { validate } from '../src/validate';
 import { buildReport, renderMarkdown } from '../src/report';
-import { encryptPin, fixtureSnapshot, OPTIONS, PIN_PEPPER, PIN_SECRET, RUN_AT } from './fixtures';
+import { doc, encryptPin, fixtureSnapshot, OPTIONS, PIN_PEPPER, PIN_SECRET, RUN_AT } from './fixtures';
 
 const run = (): TransformResult => transform(fixtureSnapshot(), OPTIONS);
 const result = run();
@@ -284,7 +284,8 @@ describe('determinism, platform counters and helpers', () => {
   });
 
   it('seeds PLATFORM/COUNTERS', () => {
-    expect(get(keys.platformCounters)).toMatchObject({ orgs: 2, users: 5, tournaments: 2, players: 4, tournamentsCreatedLast30d: 1 });
+    // 4 legacy global players plus one new person each for roster rows p3, p4 and p5, which had none (spec 07 decision 2).
+    expect(get(keys.platformCounters)).toMatchObject({ orgs: 2, users: 5, tournaments: 2, players: 7, tournamentsCreatedLast30d: 1 });
   });
 
   it('builds the storage manifest', () => {
@@ -363,6 +364,44 @@ describe('validation and report', () => {
       expect(checks).toContain(c);
   });
 
+  it('reports people, bib, attendance and revision checks without blocking (spec 07 7a)', () => {
+    const PEOPLE_CHECKS = ['attendance_person_not_on_roster', 'final_match_without_revision', 'person_on_two_courts', 'person_with_two_bibs', 'revision_winner_mismatch'];
+    expect(validation.findings.map((f) => f.check).filter((c) => PEOPLE_CHECKS.includes(c))).toEqual([]);
+    const live = (court: string, id: string): Item => ({ PK: 'TOURN#tz', SK: `MS#${id}`, type: 'MatchState', tournamentId: 'tz', scope: scopeOf('cz'), bracketMatchId: id, status: 'in_progress', courtId: court, participant1Id: 'rz' });
+    const final = (id: string, winnerId: string): Item => ({ PK: 'TOURN#tz', SK: `MS#${id}`, type: 'MatchState', tournamentId: 'tz', scope: scopeOf('cz'), bracketMatchId: id, status: 'completed', apiMatchId: id, winnerId });
+    const extra: Item[] = [
+      { ...keys.player('tz', 'pz'), type: 'TournamentPlayer', tournamentId: 'tz', id: 'pz', globalPlayerId: 'gz' },
+      { PK: 'TOURN#tz', SK: 'REGLINK#rz#pz', type: 'RegLink', tournamentId: 'tz', registrationId: 'rz', playerId: 'pz' },
+      live('court-a', 'm1'),
+      live('court-b', 'm2'),
+      { ...keys.bib('tz', 1), type: 'Bib', tournamentId: 'tz', bib: 1, personId: 'gz' },
+      { ...keys.bib('tz', 2), type: 'Bib', tournamentId: 'tz', bib: 2, personId: 'gz' },
+      { ...keys.attendance('tz', '2026-01-01', 'ghost'), type: 'Attendance', tournamentId: 'tz', personId: 'ghost' },
+      final('m3', 'rz'),
+      final('m4', 'rz'),
+      { ...keys.resultRevision('tz', 'm4', 1), type: 'ResultRevision', tournamentId: 'tz', matchId: 'm4', number: 1, winnerId: 'other' },
+    ];
+    const findings = validate({ ...result, items: [...result.items, ...extra] }, snapshot.docs).findings.filter((f) => PEOPLE_CHECKS.includes(f.check));
+    expect(findings.map((f) => f.check)).toEqual(PEOPLE_CHECKS);
+    expect(findings.every((f) => !f.blocking && f.count === 1)).toBe(true);
+  });
+
+  it('checks past-day attendance against the legacy check-ins on the item set (spec 07 7a)', () => {
+    const ATT = ['attendance_differs_from_legacy', 'attendance_missing_for_legacy_check_in', 'attendance_without_legacy_check_in'];
+    expect(validation.findings.filter((f) => ATT.includes(f.check))).toEqual([]);
+    const att = result.items.filter((i) => i.type === 'Attendance');
+    expect(att.length).toBeGreaterThan(1);
+    const [flipped, dropped] = att;
+    const items = [
+      ...result.items.filter((i) => i !== flipped && i !== dropped),
+      { ...flipped, disposition: flipped.disposition === 'present' ? 'absent' : 'present' },
+      { ...keys.attendance('t1', '2020-01-01', 'nobody'), type: 'Attendance', tournamentId: 't1', personId: 'nobody', dateKey: '2020-01-01', disposition: 'present' },
+    ];
+    const found = validate({ ...result, items }, snapshot.docs).findings.filter((f) => ATT.includes(f.check));
+    expect(found.map((f) => f.check)).toEqual(ATT);
+    expect(found.every((f) => !f.blocking)).toBe(true);
+  });
+
   it('renders JSON and markdown reports with masked emails', () => {
     const report = buildReport(result, snapshot.docs, validation, RUN_AT);
     expect(report.ok).toBe(false);
@@ -391,3 +430,80 @@ describe('venues (spec 03, transition 3a at import)', () => {
   });
 });
 
+
+describe('people (spec 07 decision 2)', () => {
+  const base = fixtureSnapshot();
+  const snapshot = { ...base, docs: [...base.docs,
+    doc('tournaments/t1/players/q1', { firstName: 'Pat', lastName: 'Kim', email: 'pat@example.test' }),
+    doc('tournaments/t1/players/q2', { firstName: 'Sam', lastName: 'Kim', email: 'PAT@example.test' }),
+    doc('tournaments/t3', { name: 'Second Open', status: 'draft', orgId: 'org1', startDate: '2026-07-01T09:00:00.000Z' }),
+    doc('tournaments/t3/players/q3', { firstName: ' pat', lastName: 'KIM', email: 'pat@example.test' }),
+    doc('tournaments/t2/players/q4', { firstName: 'Pat', lastName: 'Kim', email: 'pat@example.test' }),
+  ] };
+  const people = transform(snapshot, OPTIONS);
+  const row = (t: string, p: string): Item | undefined => people.items.find((i) => i.PK === keys.player(t, p).PK && i.SK === keys.player(t, p).SK);
+  const personOf = (t: string, p: string): string => String(row(t, p)?.globalPlayerId);
+
+  it('gives every roster row a person; same org, email and name share one', () => {
+    for (const [t, p] of [['t1', 'q1'], ['t1', 'q2'], ['t3', 'q3'], ['t2', 'q4'], ['t1', 'p3']]) expect(personOf(t, p)).toMatch(/^gp_/);
+    expect(personOf('t3', 'q3')).toBe(personOf('t1', 'q1'));
+    // Same email, different name: two people. Another org (t2 is org-less): never shared.
+    expect(personOf('t1', 'q2')).not.toBe(personOf('t1', 'q1'));
+    expect(personOf('t2', 'q4')).not.toBe(personOf('t1', 'q1'));
+    const person = people.items.find((i) => i.type === 'GlobalPlayer' && i.id === personOf('t1', 'q1'));
+    expect(person).toMatchObject({ userId: null, isVerified: false, identityStatus: 'active' });
+    expect(person).not.toHaveProperty('emailClaim');
+  });
+
+  it('reports created, shared and possible duplicates by id only', () => {
+    const section = people.sections.people as { created: number; shared: number; possible_duplicate: { personId: string; otherPersonId: string }[] };
+    expect(section.shared).toBe(1);
+    expect(section.possible_duplicate).toContainEqual({ personId: personOf('t1', 'q2'), otherPersonId: personOf('t1', 'q1') });
+    const report = JSON.stringify(buildReport(people, snapshot.docs, validate(people, snapshot.docs), RUN_AT).sections);
+    expect(report).not.toContain('pat@example.test');
+    expect(report).not.toContain('rosterPeople');
+  });
+
+  it('is deterministic across runs', () => {
+    expect(personOf('t1', 'q1')).toBe(String(transform(snapshot, OPTIONS).items.find((i) => i.PK === keys.player('t1', 'q1').PK && i.SK === keys.player('t1', 'q1').SK)?.globalPlayerId));
+  });
+});
+
+describe('revision 1 (spec 07 decision 3)', () => {
+  const states = result.items.filter((i) => i.type === 'MatchState');
+  const revisions = result.items.filter((i) => i.type === 'ResultRevision');
+
+  it('every final, non-bye match has revision 1 from the backfill builder; nothing else has one', () => {
+    const finals = states.filter((m) => (m.status === 'completed' || m.status === 'walkover') && m.bye !== true);
+    expect(finals.length).toBeGreaterThan(0);
+    for (const m of finals) {
+      expect(m.resultRevision).toBe(1);
+      expect(m.scoringRules).toBeDefined();
+      const rev = revisions.find((r) => r.matchId === m.apiMatchId);
+      expect(rev).toMatchObject({ number: 1, kind: 'official', source: 'backfill', replaces: null });
+      expect(rev?.winnerId).toBe(m.winnerId);
+      const sides = rev?.sides as { a: { registrationId: string | null; personIds: string[] }; b: { registrationId: string | null; personIds: string[] } };
+      expect(sides.a.registrationId).toBe(m.participant1Id);
+      if (m.participant1Id) expect(sides.a.personIds.length).toBeGreaterThan(0);
+    }
+    expect(revisions).toHaveLength(finals.length);
+    for (const m of states.filter((x) => x.bye === true || !(x.status === 'completed' || x.status === 'walkover'))) expect(m.resultRevision).toBeUndefined();
+  });
+});
+
+describe('usedStages and transition 2a (spec 07 decisions 6, 7)', () => {
+  const stage = (id: number, type: string) => ({ id, type }) as unknown as import('@courtmastr/services-api').BracketRecord;
+  const tables = (stages: ReturnType<typeof stage>[]) => ({ stage: stages, group: [], round: [], match: [], match_game: [], participant: [] }) as unknown as Parameters<typeof usedStagesOf>[0];
+
+  it('marks a pool used by its elimination stage, or by level brackets', () => {
+    expect(usedStagesOf(tables([stage(0, 'round_robin'), stage(1, 'single_elimination')]), 'c2', false)).toEqual({ usedStages: { '0': ['elim-1'] } });
+    expect(usedStagesOf(tables([stage(0, 'round_robin')]), 'c1', true)).toEqual({ usedStages: { '0': ['levels-c1'] } });
+    expect(usedStagesOf(tables([stage(0, 'round_robin')]), 'c1', false)).toEqual({});
+    expect(usedStagesOf(tables([stage(0, 'single_elimination')]), 'c1', true)).toEqual({});
+  });
+
+  it('writes TRANSITION#2a only when no match is live', () => {
+    const live = result.items.some((i) => i.type === 'MatchState' && i.tournamentId === 't1' && i.status === 'in_progress');
+    expect(Boolean(get(keys.transition('t1', '2a')))).toBe(!live);
+  });
+});

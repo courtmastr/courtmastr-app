@@ -17,6 +17,8 @@ import {
   migratedMatchId,
   orderMatchRecords,
   persistedRecord,
+  backfillRevision,
+  needsBackfill,
   toMatchStateItem,
   type BracketRecord,
   type BracketTable,
@@ -24,6 +26,7 @@ import {
   type MatchStateRecord,
   type MatchStatus,
 } from '@courtmastr/services-api';
+import type { ScoringConfig } from '@courtmastr/domain';
 import type { SourceData, SourceDoc } from '../snapshot';
 import { createdAtOf, dataOf, defined, isValidId, iso, num, plain, record, shownId, str, type TransformState } from './common';
 import type { BracketSource, TournamentSource } from './source-index';
@@ -258,7 +261,46 @@ const scopeTables = (b: BracketSource, state: TransformState): { tables: Record<
   return { tables, paths };
 };
 
-export const transformBrackets = (t: TournamentSource, registrations: ReadonlySet<string>, categories: ReadonlySet<string>, fallbackTime: string, state: TransformState): BracketOutput => {
+/** What revision 1 needs (decision 3): the people of each registration and the scoring rules of a match. */
+export interface RevisionContext {
+  readonly personsOf: (registrationId: string) => readonly string[];
+  readonly rulesOf: (categoryId: string, stageId: string) => ScoringConfig;
+}
+
+/**
+ * Decision 3: a final, non-bye match gets revision 1 (source 'backfill', the API's own builder) and
+ * MatchState.resultRevision = 1, with the rules pinned. Old correction history is not rebuilt.
+ */
+export const withRevisionOne = (tournamentId: string, ms: MatchStateRecord, rc: RevisionContext, now: string): { ms: MatchStateRecord; revision?: Item } => {
+  if (!needsBackfill(ms)) return { ms };
+  const pinned: MatchStateRecord = { ...ms, scoringRules: ms.scoringRules ?? rc.rulesOf(ms.categoryId, ms.stageId), resultRevision: 1 };
+  const side = (registrationId: string | null) => ({ registrationId, personIds: registrationId ? [...rc.personsOf(registrationId)] : [] });
+  const revision = backfillRevision(pinned, { a: side(ms.participant1Id), b: side(ms.participant2Id) }, now);
+  return { ms: pinned, revision: { ...keys.resultRevision(tournamentId, revision.matchId, 1), type: 'ResultRevision', tournamentId, ...revision } };
+};
+
+/**
+ * Decision 6: the category header marks a pool as used by the draw built from it, so a pool correction knows what it
+ * would invalidate: `{<poolStageId>: ['elim-<stageId>']}` with an elimination stage, `['levels-<categoryId>']` with
+ * level brackets.
+ */
+export const usedStagesOf = (tables: Record<BracketTable, BracketRecord[]>, categoryId: string, hasLevels: boolean): { usedStages?: Record<string, string[]> } => {
+  const pool = tables.stage.find((st) => st.type === 'round_robin');
+  if (!pool) return {};
+  const elim = tables.stage.find((st) => st.type === 'single_elimination' || st.type === 'double_elimination');
+  if (elim) return { usedStages: { [String(pool.id)]: [`elim-${String(elim.id)}`] } };
+  if (hasLevels) return { usedStages: { [String(pool.id)]: [`levels-${categoryId}`] } };
+  return {};
+};
+
+export const transformBrackets = (
+  t: TournamentSource,
+  registrations: ReadonlySet<string>,
+  categories: ReadonlySet<string>,
+  fallbackTime: string,
+  state: TransformState,
+  rc: RevisionContext,
+): BracketOutput => {
   const matchStates: MatchStateRecord[] = [];
   const legacy = t.brackets.get('_/_');
   const report = legacyRootReport(state);
@@ -266,6 +308,7 @@ export const transformBrackets = (t: TournamentSource, registrations: ReadonlySe
   const scoped = [...t.brackets.values()].filter((b) => b.categoryId !== null).sort((a, b) => a.path.localeCompare(b.path));
   const legacyById = new Map((legacy?.matchScores ?? []).map((d) => [d.path.slice(d.path.lastIndexOf('/') + 1), d]));
   const mergedLegacy = new Set<string>();
+  const levelCategories = new Set(scoped.filter((b) => b.levelId !== null).map((b) => b.categoryId as string));
 
   for (const b of scoped) {
     const categoryId = b.categoryId as string;
@@ -302,6 +345,7 @@ export const transformBrackets = (t: TournamentSource, registrations: ReadonlySe
         ver: 1,
         state: 'ready',
         nextId: nextIds(tables),
+        ...(b.levelId === null ? usedStagesOf(tables, categoryId, levelCategories.has(categoryId)) : {}),
         createdAt: now,
         updatedAt: now,
       },
@@ -322,8 +366,9 @@ export const transformBrackets = (t: TournamentSource, registrations: ReadonlySe
         state.mark(legacyDoc.path, 'merged');
       }
       const sourcePath = scoreDoc?.path ?? (paths.get(`match#${id}`) as string);
-      const ms = deriveMatchState(ctx, tables, match, index, data, state, sourcePath);
+      const { ms, revision } = withRevisionOne(t.id, deriveMatchState(ctx, tables, match, index, data, state, sourcePath), rc, now);
       state.add(toMatchStateItem(ms), sourcePath);
+      if (revision) state.add(revision, sourcePath);
       state.add(matchRefItem(ms, ms.createdAt), sourcePath);
       if (scoreDoc) state.mark(scoreDoc.path, 'mapped');
       matchStates.push(ms);

@@ -23,6 +23,8 @@ test.describe('P0 - Org Branding Public Home', () => {
     await expect(page.getByTestId('org-club-picker')).toContainText(scenario.orgName, { timeout: 30000 });
     await expect(page.getByText(`You are viewing ${scenario.orgName} as platform admin.`)).toBeVisible();
 
+    // Spec 06 6c: logo and banner live on the Branding tab; the profile fields stay on Profile.
+    await page.getByTestId('org-tab-branding').click();
     const activeFileInputs = page.locator('.v-window-item--active input[type="file"]');
     await activeFileInputs.nth(0).setInputFiles(logoAssetPath);
     await page.getByRole('button', { name: 'Save Logo' }).click();
@@ -32,6 +34,7 @@ test.describe('P0 - Org Branding Public Home', () => {
     await page.getByRole('button', { name: 'Save Banner' }).click();
     await expect(page.getByText('Banner updated')).toBeVisible({ timeout: 30000 });
 
+    await page.getByRole('tab', { name: 'Profile' }).click();
     await page.getByLabel('Organization Name').fill(updatedOrgName);
     await page.getByLabel('Contact Email').fill('hello@courtmastr-lifecycle.local');
     await page.getByLabel('Website URL').fill('https://courtmastr.local/lifecycle-club');

@@ -156,6 +156,10 @@ delta.
   (with their contact fields), courts, match state, and the bracket records of scopes that changed. A registration
   or player created after `T0` (a walk-in) is written with all its fields. A checked-in registration goes back as
   `checked_in`, the legacy status fast path.
-- Items that have no legacy counterpart are not carried back: notifications, uploads, volunteer sessions and audit
-  entries. The plan counts them under `skipped`.
+- Check-ins come from the per-person attendance items (spec 07 decision 11). A changed attendance day becomes
+  `dailyCheckIns.<day>` on every registration of that person, with the presence of all its players. Only a
+  registration whose players are all present goes back as `checked_in`.
+- Items that have no legacy counterpart are not carried back: revisions past 1, the court ledger, league sessions,
+  claims, displays, notifications, uploads, volunteer sessions and audit entries. The plan counts them under `skipped`.
+- Whether a 72 hour rollback is still wanted is a cutover decision for the owner.
 - Users created on AWS after `T0` exist only in Cognito. List them from the pool if a rollback happens.

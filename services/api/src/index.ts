@@ -37,6 +37,7 @@ export { MAX_CONNECTIONS_PER_DISPLAY } from './workspace/displays';
 export * from './realtime/visibility';
 // Item builders the Firestore ETL (services/migrate, E11) reuses, so migrated items have exactly the API's shape.
 export { orgMemberItem, tournamentMemberItem } from './data/repositories/memberships';
+export { backfillRevision, needsBackfill, type RevisionItem, type RevisionSides } from './matches/results';
 export { auditItem, tournamentIndexKeys } from './data/repositories/tournaments';
 export { CATEGORY_TYPE_ATTRIBUTE, categoryItem, rosterItem } from './data/repositories/workspace';
 export { BRACKET_TABLES, bracketKeys, bracketTournamentId, parseScope, scopeOf, type BracketTable } from './data/bracket/scope';

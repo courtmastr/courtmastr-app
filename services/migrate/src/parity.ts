@@ -6,7 +6,12 @@
 //   - matches keyed (categoryId, levelId, bracketMatchId): count, participants (participant.name), status,
 //     winner and game scores from match_scores;
 //   - brackets: stage, group, round, participant and match counts per scope;
-//   - standings: wins and losses per registrationId from the completed source matches.
+//   - standings: wins and losses per registrationId from the completed source matches;
+//   - people (spec 07 7a): every roster player has a person, and a person never carries two names unless listed;
+//   - attendance on the API's check-in day: the people present equal the legacy check-ins of that day;
+//   - revisions: each played final match has exactly one revision (number 1) with the match_scores winner and games.
+// Attendance of earlier days has no API read path; only the current check-in day is compared.
+import { formatCheckInDateKey } from "@courtmastr/domain";
 import type { SourceData, SourceDoc } from "./snapshot";
 import { indexSnapshot, type BracketSource } from "./transform/source-index";
 
@@ -151,6 +156,19 @@ export const rosterAliasesFromReport = (report: unknown): Map<string, string> =>
   return out;
 };
 
+/**
+ * Person ids that may carry more than one name, from a dry-run report: merged duplicates (the survivor holds every
+ * merged row) and the `possible_duplicate` pairs of the People section.
+ */
+export const listedPersonsFromReport = (report: unknown): Set<string> => {
+  const sections = obj(obj(report).sections);
+  const out = new Set<string>();
+  for (const m of arr(sections.mergedPlayers).map(obj)) if (strOf(m.survivorId)) out.add(String(m.survivorId));
+  for (const pair of arr(obj(sections.people).possible_duplicate).map(obj))
+    for (const id of [strOf(pair.personId), strOf(pair.otherPersonId)]) if (id) out.add(id);
+  return out;
+};
+
 const scopePath = (t: string, c: string, level: string | null): string =>
   level
     ? `/tournaments/${t}/categories/${c}/levels/${level}/bracket`
@@ -165,6 +183,10 @@ export const checkParity = async (
     excludePaths?: ReadonlySet<string>;
     /** Merged duplicate rows (`<t>/<row>` -> survivor row): not expected on their own, and registrations move. */
     rosterAliases?: ReadonlyMap<string, string>;
+    /** Person ids allowed to carry more than one name (listed in the report). */
+    listedPersons?: ReadonlySet<string>;
+    /** The clock for the API's check-in day (tests pin it). */
+    now?: Date;
   } = {},
 ): Promise<ParityResult> => {
   // Documents the transform rejected (the dry-run report) are not expected in the API.
@@ -259,6 +281,43 @@ export const checkParity = async (
       const a = apiPlayers.get(docId(d));
       expect(t.id, "player_name", docId(d), [strOf(p.firstName) ?? "", strOf(p.lastName) ?? ""], a ? [a.firstName, a.lastName] : null);
     }
+    // People: every roster row resolves to a person; one person, one name (unless the report lists it).
+    const personOf = new Map<string, string>();
+    const namesOf = new Map<string, Set<string>>();
+    for (const a of players) {
+      const person = strOf(a.globalPlayerId);
+      expect(t.id, "player_person", String(a.id), true, Boolean(person));
+      if (!person) continue;
+      personOf.set(String(a.id), person);
+      const names = namesOf.get(person) ?? new Set<string>();
+      names.add(`${String(a.firstName ?? "")} ${String(a.lastName ?? "")}`.trim().toLowerCase().replace(/\s+/g, " "));
+      namesOf.set(person, names);
+    }
+    for (const [person, names] of namesOf)
+      if (!options.listedPersons?.has(person)) expect(t.id, "person_one_name", person, 1, names.size);
+
+    // Attendance on the API's check-in day: a person present in any legacy entry that day is present (decision 2a).
+    const zone = strOf(body.timezone) ?? strOf(data.timezone) ?? "America/Chicago";
+    const day = formatCheckInDateKey(options.now ?? new Date(), zone);
+    const legacyPresent = new Set<string>();
+    for (const d of live(t.registrations)) {
+      const r = d.data as SourceData;
+      const daily = obj(r.dailyCheckIns);
+      const fastPath = !r.dailyCheckIns && (r.status === "checked_in" || r.isCheckedIn === true) && strOf(r.checkedInAt);
+      const entry = r.dailyCheckIns ? (day in daily ? obj(daily[day]) : null) : fastPath && formatCheckInDateKey(new Date(String(r.checkedInAt)), zone) === day ? { presence: r.participantPresence } : null;
+      if (!entry) continue;
+      const presence = entry.presence === undefined || entry.presence === null ? null : obj(entry.presence);
+      // Legacy presence is keyed by the source row id; a merged row counts for its survivor's person.
+      for (const source of [strOf(r.playerId), strOf(r.partnerPlayerId)]) {
+        const p = rowOf(source);
+        if (source && p && (presence === null || presence[source] === true)) legacyPresent.add(personOf.get(p) ?? p);
+      }
+    }
+    const apiPresent = new Set<string>();
+    for (const a of registrations)
+      for (const [p, present] of Object.entries(obj(a.participantPresence)))
+        if (present === true) apiPresent.add(personOf.get(p) ?? p);
+    expect(t.id, "attendance_people", `${t.id}/${day}`, [...legacyPresent].sort(), [...apiPresent].sort());
     const apiCourts = byId(courts);
     for (const d of live(t.courts)) {
       const a = apiCourts.get(docId(d));
@@ -314,6 +373,21 @@ export const checkParity = async (
               Number(obj(g).score2 ?? 0),
             ]),
           );
+        // Decision 3: a played final (not a bye) has exactly revision 1, as the correction dialog reads it.
+        if (e.status && WON.has(e.status) && e.p1 && e.p2) {
+          const revisions = await api.get(`/tournaments/${t.id}/matches/${String(m.id)}/revisions`);
+          const items = arr(obj(revisions.body).items).map(obj);
+          expect(t.id, "revision_count", key, 1, revisions.status === 200 ? items.length : `http ${revisions.status}`);
+          const r = items[0];
+          if (r)
+            expect(
+              t.id,
+              "revision_one",
+              key,
+              [1, e.winnerId ?? null, e.scores ?? []],
+              [r.number, strOf(r.winnerId), arr(r.games).map((g) => [Number(obj(g).score1 ?? 0), Number(obj(g).score2 ?? 0)])],
+            );
+        }
       }
 
       const bracket = await api.get(scopePath(t.id, b.categoryId, b.levelId));
