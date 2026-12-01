@@ -80,4 +80,15 @@ describe('public read models of a league (spec 05)', () => {
     for (const p of persons) expect(JSON.stringify(body)).not.toContain(p);
     expect(files.find((f) => f.operationId === 'getPublicTournament')?.body).toMatchObject({ kind: 'league' });
   });
+
+  it('empties the league table when the league stops being public (5c review)', async () => {
+    const source = (await loadTournamentSource(h.runtime.deps.table, leagueId))!;
+    for (const hidden of [{ ...source.tournament, archived: true }, { ...source.tournament, status: 'DRAFT' as typeof source.tournament.status }]) {
+      const files = buildReadModels({ ...source, tournament: hidden }, { now: new Date() });
+      expect(validateReadModels(files)).toEqual([]);
+      const table = files.find((f) => f.operationId === 'getPublicLeagueStandings');
+      expect(table?.body).toEqual({ tournamentId: leagueId, season: [], sessionsPlayed: 0, latestSession: null });
+      expect(files.find((f) => f.operationId === 'getPublicTournament')).toBeUndefined();
+    }
+  });
 });

@@ -110,14 +110,20 @@ export interface BuildOptions {
 
 /**
  * Every public file of one tournament. A tournament that is not publicly visible gets no tournament files (the org
- * lists are still rebuilt, so it drops out of them); stale files of a hidden tournament are left to expire.
+ * lists are still rebuilt, so it drops out of them); stale files of a hidden tournament are left to expire, except a
+ * league's table, which is emptied.
  */
 export const buildReadModels = (all: TournamentSource, options: BuildOptions): ReadModelFile[] => {
   const nowIso = options.now.toISOString();
   const files: ReadModelFile[] = [...orgFiles(all, nowIso)];
   const source = withoutLeagueSessions(all);
   const t = source.tournament;
-  if (!isPubliclyVisible(t)) return files;
+  if (!isPubliclyVisible(t)) {
+    // The league table carries real names, and stale files are otherwise left to expire: when a league stops being
+    // public (back to draft, or archived) its table is overwritten with an empty one, never left readable (5c review).
+    if (t.kind === 'league' && t.slug) files.push(file('getPublicLeagueStandings', { slug: t.slug }, { tournamentId: t.id, season: [], sessionsPlayed: 0, latestSession: null }));
+    return files;
+  }
   const index = indexSource(source);
   const slug = t.slug;
   files.push(

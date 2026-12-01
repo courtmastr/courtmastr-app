@@ -19,7 +19,7 @@ import type { RequestContext } from '../context';
 import { keys } from '../data/keys';
 import type { CategoryRecord } from '../data/repositories';
 import type { TournamentRecord } from '../data/repositories/tournaments';
-import { transaction, type Transaction } from '../data/transaction';
+import { TransactionTooLargeError, transaction, type Transaction } from '../data/transaction';
 import { ApiError, errors } from '../http/problem';
 import { bracketKeys, parseScope } from '../data/bracket/scope';
 import { resolveMatchRef, scoringConfigFor } from '../matches/support';
@@ -234,34 +234,41 @@ export const lockLineup = async (
   if (!decision.ok) throw sessionError(decision);
   const rules = { ...scoringConfigFor(tournament, null, null) } as Record<string, unknown>;
   const next: LeagueSessionRecord = { ...current, ...decision.session, rules, lockedAt: now, ver: current.ver + 1, updatedAt: now };
-  const tx = transaction(ctx.deps.table);
-  tx.update(
-    keys.leagueSession(tournament.id, current.id),
-    'SET #state = :locked, #lineup = :lineup, #rules = :rules, #lockedAt = :now, #updatedAt = :now, #ver = :next',
-    { condition: '#ver = :ver AND #state = :open', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'], '#rules': 'rules', '#lineup': 'lineup', '#lockedAt': 'lockedAt', '#updatedAt': 'updatedAt' }, values: { ':locked': 'locked', ':open': 'open', ':lineup': next.lineup, ':rules': rules, ':now': now, ':ver': current.ver, ':next': next.ver } },
-    () => errors.preconditionFailed('The session changed. Read it again.'),
-  );
-  // A fixture started after the read would join the kept set unseen: its version must still match.
-  for (const { match: m } of fixtures.filter((f) => !isStarted(f.match))) {
-    tx.conditionCheck(bracketKeys.matchState(tournament.id, m.scope, m.bracketMatchId), { condition: '#ver = :ver', names: { '#ver': 'ver' }, values: { ':ver': m.ver } }, () =>
-      errors.preconditionFailed('A fixture changed while the lineup was locked. Read the session again.'),
+  // One transaction holds the session, the category, the audit row and a check per person and unstarted fixture,
+  // so a very large lineup passes DynamoDB's 100-item limit: refuse it as a 422, not a 500.
+  try {
+    const tx = transaction(ctx.deps.table);
+    tx.update(
+      keys.leagueSession(tournament.id, current.id),
+      'SET #state = :locked, #lineup = :lineup, #rules = :rules, #lockedAt = :now, #updatedAt = :now, #ver = :next',
+      { condition: '#ver = :ver AND #state = :open', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'], '#rules': 'rules', '#lineup': 'lineup', '#lockedAt': 'lockedAt', '#updatedAt': 'updatedAt' }, values: { ':locked': 'locked', ':open': 'open', ':lineup': next.lineup, ':rules': rules, ':now': now, ':ver': current.ver, ':next': next.ver } },
+      () => errors.preconditionFailed('The session changed. Read it again.'),
     );
-  }
-  for (const p of unique) {
-    tx.conditionCheck(
-      keys.attendance(tournament.id, current.day, p),
-      { condition: '#disposition = :present', names: { '#disposition': 'disposition' }, values: { ':present': 'present' } },
-      () => sessionError({ ok: false, code: 'NOT_PRESENT', personIds: [p] }),
+    // A fixture started after the read would join the kept set unseen: its version must still match.
+    for (const { match: m } of fixtures.filter((f) => !isStarted(f.match))) {
+      tx.conditionCheck(bracketKeys.matchState(tournament.id, m.scope, m.bracketMatchId), { condition: '#ver = :ver', names: { '#ver': 'ver' }, values: { ':ver': m.ver } }, () =>
+        errors.preconditionFailed('A fixture changed while the lineup was locked. Read the session again.'),
+      );
+    }
+    for (const p of unique) {
+      tx.conditionCheck(
+        keys.attendance(tournament.id, current.day, p),
+        { condition: '#disposition = :present', names: { '#disposition': 'disposition' }, values: { ':present': 'present' } },
+        () => sessionError({ ok: false, code: 'NOT_PRESENT', personIds: [p] }),
+      );
+    }
+    tx.update(
+      keys.category(tournament.id, current.categoryId),
+      'SET #override = :on, #scoring = :rules, #updatedAt = :now, #ver = #ver + :one',
+      { condition: 'attribute_exists(PK)', names: { '#ver': 'ver', '#override': 'scoringOverrideEnabled', '#scoring': 'scoringConfig', '#updatedAt': 'updatedAt' }, values: { ':on': true, ':rules': rules, ':now': now, ':one': 1 } },
     );
+    tx.put(tournamentAudit(ctx, tournament.id, { action: 'league.lineup_locked', entityType: 'league_session', entityId: current.id, description: `Lineup locked with ${unique.length} people.`, metadata: { lineup: next.lineup } }));
+    respond(next)(tx);
+    await tx.commit();
+  } catch (err) {
+    if (err instanceof TransactionTooLargeError) throw new ApiError(422, 'LINEUP_TOO_LARGE', { detail: 'This lineup is too large to lock in one step. Split the night into two sessions.', extensions: { people: unique.length } });
+    throw err;
   }
-  tx.update(
-    keys.category(tournament.id, current.categoryId),
-    'SET #override = :on, #scoring = :rules, #updatedAt = :now, #ver = #ver + :one',
-    { condition: 'attribute_exists(PK)', names: { '#ver': 'ver', '#override': 'scoringOverrideEnabled', '#scoring': 'scoringConfig', '#updatedAt': 'updatedAt' }, values: { ':on': true, ':rules': rules, ':now': now, ':one': 1 } },
-  );
-  tx.put(tournamentAudit(ctx, tournament.id, { action: 'league.lineup_locked', entityType: 'league_session', entityId: current.id, description: `Lineup locked with ${unique.length} people.`, metadata: { lineup: next.lineup } }));
-  respond(next)(tx);
-  await tx.commit();
   return next;
 };
 

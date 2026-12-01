@@ -65,6 +65,8 @@ This draft captures the known work that exists after the latest recorded product
 - `listMyLeagueSessions` (`GET /me/league-sessions`) tells a player, for today's or still-running sessions, whether they are in the lineup, on standby, and late.
 - The projector writes `public/t/{slug}/league-standings.json` for a league (`getPublicLeagueStandings`: season and latest closed session, names and numbers only); `PublicTournament` gains `kind`. The public page shows the league table instead of division tabs. The projector now reacts to `LeagueSession` changes (stream filter updated).
 - Staff session page: "Change lineup" unlocks; incomplete fixtures are marked.
+- When a league stops being public (back to draft, or archived) the projector overwrites its table with an empty one, so names do not stay readable. A lineup too large for one transaction (about 56 people with fixtures) is refused with 422 `LINEUP_TOO_LARGE` instead of a 500. The player view reads at most the 20 newest leagues and only player records that still name the caller.
+- Known gaps for 5a-2: after an unlock, `assertFixtureOpen` still allows assign, call and start, so a fixture called while the lineup is open keeps its old pairs through the re-lock (`checkRelock` counts only in-progress and final fixtures as started). Fix: refuse floor commands while the session is open, or count `isInPlay` as started in `checkRelock`. The session name is staff free text and is now public on the league table.
 
 ## League staff screens (spec 05 5b)
 

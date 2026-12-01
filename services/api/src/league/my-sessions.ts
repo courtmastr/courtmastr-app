@@ -5,7 +5,7 @@ import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { gsiKeys, keys } from '../data/keys';
 import { todayKey } from '../workspace/common';
-import { liveScoresOf, tournamentView } from '../workspace/my-matches';
+import { MY_MATCHES_TOURNAMENT_LIMIT, liveScoresOf, tournamentView } from '../workspace/my-matches';
 import { personIdOf } from '../workspace/persons';
 import { isLateFor, isLeague, listSessions } from './session';
 
@@ -20,10 +20,16 @@ export const listMyLeagueSessions = async (ctx: RequestContext, userId: string):
   const playersOf = new Map<string, string[]>();
   for (const link of links) playersOf.set(String(link.tournamentId), [...(playersOf.get(String(link.tournamentId)) ?? []), String(link.playerId)]);
   const out: Schema<'MyLeagueSession'>[] = [];
-  for (const [tournamentId, playerIds] of playersOf) {
-    const tournament = await ctx.deps.repos.tournaments.get(tournamentId);
-    if (!tournament || !isLeague(tournament) || tournament.archived) continue;
-    const players = (await Promise.all(playerIds.map((p) => ctx.deps.repos.players.get(tournamentId, p)))).filter((p) => p !== null);
+  // Same cap as My matches: the newest leagues first, so a long history cannot fan out into hundreds of reads.
+  const leagues = (await Promise.all([...playersOf.keys()].map((t) => ctx.deps.repos.tournaments.get(t))))
+    .filter((t): t is NonNullable<typeof t> => t !== null && isLeague(t) && !t.archived)
+    .sort((a, b) => b.startDate.localeCompare(a.startDate))
+    .slice(0, MY_MATCHES_TOURNAMENT_LIMIT);
+  for (const tournament of leagues) {
+    const tournamentId = tournament.id;
+    const playerIds = playersOf.get(tournamentId) ?? [];
+    // The link row is only an index: the player record itself must still name this user.
+    const players = (await Promise.all(playerIds.map((p) => ctx.deps.repos.players.get(tournamentId, p)))).filter((p): p is NonNullable<typeof p> => p !== null && p.userId === userId);
     if (players.length === 0) continue;
     const persons = players.map(personIdOf);
     const today = await todayKey(ctx, tournament);
