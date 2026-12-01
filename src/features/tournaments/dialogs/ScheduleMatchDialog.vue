@@ -1,23 +1,29 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
-import { useCourtQueueStore } from '@/stores/courtQueue';
 import { useMatchScheduleStore } from '@/stores/schedule';
 import { useTournamentStore } from '@/stores/tournaments';
-import { useMatchDisplay } from '@/composables/useMatchDisplay';
-import { useScheduleConflictMessage } from '@/composables/useScheduleConflictMessage';
+import { isApiError } from '@/services/api';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import MoveAnywayDialog from '@/features/tournaments/dialogs/MoveAnywayDialog.vue';
+import { ledgerRefusal } from '@/features/tournaments/utils/ledgerConflicts';
+import type { VenueDay } from '@/features/tournaments/utils/venueDayGrid';
 import type { Match, Court } from '@/types';
+import { logger } from '@/utils/logger';
 import { toDateTimeLocalValue } from '@/utils/dateTime';
 
+// Planner move (spec 03 PR 3c): places or moves one match's slot on the venue day. A refusal names the rule, the
+// people or court, and the conflicting slot; an organizer may move anyway over rest time only, with a reason.
 const props = defineProps<{
   modelValue: boolean;
   match: Match | null;
   tournamentId: string;
+  day: string;
   courts: Court[];
-  matchDurationMinutes?: number; // from tournament settings; used for plannedEndAt
+  venueDay: VenueDay;
+  matchLabel: (matchId: string) => string;
+  matchDurationMinutes?: number;
 }>();
 
 const emit = defineEmits<{
@@ -26,75 +32,80 @@ const emit = defineEmits<{
 }>();
 
 const scheduleStore = useMatchScheduleStore();
-
-const courtQueueStore = useCourtQueueStore();
 const notificationStore = useNotificationStore();
 const authStore = useAuthStore();
 const tournamentStore = useTournamentStore();
-const { getMatchDisplayName } = useMatchDisplay();
-const { scheduleErrorMessage, overridableConflictMessage } = useScheduleConflictMessage();
 
-const selectedCourtId = ref<string | null>(null);
-const scheduledTime = ref<string>('');
-const lockTime = ref(false);
+const courtId = ref<string | null>(null);
+const startTime = ref('');
+const durationMinutes = ref(30);
 const loading = ref(false);
+const refusal = ref<string[]>([]);
 /** The refused move's conflicts while the organizer decides whether to move anyway. */
 const moveAnywayMessage = ref<string | null>(null);
 
+const slot = computed(() => props.venueDay.slots.find((s) => s.matchId === props.match?.id));
+const canUnschedule = computed(() => Boolean(slot.value && !slot.value.locked && !slot.value.published));
+const canSave = computed(() => Boolean(courtId.value && startTime.value && Number(durationMinutes.value) > 0));
+
 watch(() => props.modelValue, (isOpen) => {
-  if (isOpen && props.match) {
-    // Prefer plannedStartAt for display; fall back to legacy scheduledTime
-    const displayTime = props.match.plannedStartAt ?? props.match.scheduledTime;
-    scheduledTime.value = toDateTimeLocalValue(displayTime);
-    selectedCourtId.value = props.match.courtId || null;
-    lockTime.value = props.match.lockedTime ?? false;
-  }
+  if (!isOpen || !props.match) return;
+  const s = slot.value;
+  courtId.value = s?.courtId ?? props.courts[0]?.id ?? null;
+  startTime.value = s ? toDateTimeLocalValue(s.startAt).slice(11) : '';
+  durationMinutes.value = s ? Math.round((Date.parse(s.endAt) - Date.parse(s.startAt)) / 60_000) : (props.matchDurationMinutes ?? 30);
+  refusal.value = [];
+  moveAnywayMessage.value = null;
 });
 
-async function saveSchedule(force = false) {
-  if (!props.match) return;
+const courtName = (id: string | null): string => props.courts.find((c) => c.id === id)?.name ?? 'The court';
 
+async function unschedule(): Promise<void> {
+  if (!props.match || !canUnschedule.value) return;
   loading.value = true;
+  refusal.value = [];
+  scheduleStore.showNotice(null);
   try {
-    // Save planned time (Bug E fix: actually persist the time)
-    if (scheduledTime.value) {
-      const plannedStart = new Date(scheduledTime.value);
-      const duration = props.matchDurationMinutes ?? 30;
-      await scheduleStore.saveManualPlannedTime(
-        props.tournamentId,
-        props.match.id,
-        plannedStart,
-        duration,
-        lockTime.value,
-        props.match.categoryId,
-        props.match.levelId,
-        force
-      );
-    }
-
-    // If court changed, update assignment separately
-    if (selectedCourtId.value && selectedCourtId.value !== props.match.courtId) {
-      await courtQueueStore.assignCourt(
-        props.tournamentId,
-        props.match.id,
-        selectedCourtId.value,
-        props.match.categoryId,
-        props.match.levelId
-      );
-    }
-
-    notificationStore.showToast('success', 'Schedule updated');
+    await scheduleStore.removeSlot(props.tournamentId, props.day, props.match.id);
+    notificationStore.showToast('success', 'Match taken off the plan');
     emit('saved');
     emit('update:modelValue', false);
-    moveAnywayMessage.value = null;
   } catch (error) {
-    const overridable = force ? null : overridableConflictMessage(error);
-    if (overridable && authStore.canManageTournament(props.tournamentId, tournamentStore.currentTournament?.orgId)) {
-      moveAnywayMessage.value = overridable;
-    } else {
-      moveAnywayMessage.value = null;
-      notificationStore.showToast('error', scheduleErrorMessage(error, 'Failed to update schedule'));
-    }
+    logger.error('Error taking the match off the plan:', error);
+    if (!scheduleStore.notice) notificationStore.showToast('error', isApiError(error) ? `Could not take the match off the plan: ${error.userMessage}` : 'Could not take the match off the plan');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function save(reason?: string): Promise<void> {
+  if (!props.match || !canSave.value || !courtId.value) return;
+  const start = new Date(`${props.day}T${startTime.value}`);
+  const end = new Date(start.getTime() + Number(durationMinutes.value) * 60_000);
+  loading.value = true;
+  refusal.value = [];
+  scheduleStore.showNotice(null);
+  try {
+    await scheduleStore.placeSlot(props.tournamentId, props.day, props.match.id, {
+      courtId: courtId.value,
+      startAt: start.toISOString(),
+      endAt: end.toISOString(),
+      ...(reason ? { override: { reason } } : {}),
+    });
+    notificationStore.showToast('success', 'Match moved');
+    moveAnywayMessage.value = null;
+    emit('saved');
+    emit('update:modelValue', false);
+  } catch (error) {
+    logger.error('Error moving the match:', error);
+    moveAnywayMessage.value = null;
+    // A raced command already shows the re-check banner.
+    if (scheduleStore.notice) return;
+    const refused = ledgerRefusal(error, props.venueDay, { court: courtName, match: props.matchLabel });
+    const organizer = authStore.canManageTournament(props.tournamentId, tournamentStore.currentTournament?.orgId);
+    if (refused?.canMoveAnyway && organizer && !reason) moveAnywayMessage.value = refused.lines.join(' ');
+    else if (refused) refusal.value = refused.lines;
+    else notificationStore.showToast('error', isApiError(error) ? `Could not move the match: ${error.userMessage}` : 'Could not move the match');
   } finally {
     loading.value = false;
   }
@@ -104,46 +115,75 @@ async function saveSchedule(force = false) {
 <template>
   <BaseDialog
     :model-value="modelValue"
-    title="Schedule Match"
+    title="Move match"
     max-width="500"
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div
       v-if="match"
-      class="mb-4"
+      class="text-subtitle-1 font-weight-bold mb-3"
     >
-      <div class="text-subtitle-1 font-weight-bold mb-1">
-        {{ getMatchDisplayName(match) }}
-      </div>
+      {{ matchLabel(match.id) }} on {{ day }}
     </div>
 
-    <v-text-field
-      v-model="scheduledTime"
-      type="datetime-local"
-      label="Planned Start Time"
-      variant="outlined"
-      class="mb-3"
-    />
-
-    <v-checkbox
-      v-model="lockTime"
-      label="Lock this time (will not be changed when schedule is re-run)"
-      density="compact"
-      class="mb-3"
-    />
-
     <v-select
-      v-model="selectedCourtId"
+      v-model="courtId"
       :items="courts"
       item-title="name"
       item-value="id"
-      label="Assigned Court (Optional)"
+      label="Court"
       variant="outlined"
-      clearable
-      class="mb-4"
+      class="mb-3"
     />
 
+    <div class="d-flex ga-3">
+      <v-text-field
+        v-model="startTime"
+        type="time"
+        label="Start"
+        variant="outlined"
+        data-testid="move-start"
+      />
+      <v-text-field
+        v-model.number="durationMinutes"
+        type="number"
+        min="5"
+        step="5"
+        label="Minutes"
+        variant="outlined"
+        data-testid="move-duration"
+      />
+    </div>
+
+    <v-alert
+      v-if="refusal.length > 0"
+      type="error"
+      variant="tonal"
+      density="compact"
+      data-testid="move-refusal"
+    >
+      <div class="font-weight-medium mb-1">
+        This move is refused:
+      </div>
+      <div
+        v-for="line in refusal"
+        :key="line"
+      >
+        {{ line }}
+      </div>
+    </v-alert>
+
     <template #actions>
+      <v-btn
+        v-if="slot"
+        variant="text"
+        color="error"
+        :disabled="loading || !canUnschedule"
+        :title="canUnschedule ? undefined : 'Unlock or unpublish it first'"
+        @click="unschedule()"
+      >
+        Take off the plan
+      </v-btn>
       <v-spacer />
       <v-btn
         variant="text"
@@ -156,7 +196,8 @@ async function saveSchedule(force = false) {
         color="primary"
         variant="flat"
         :loading="loading"
-        @click="saveSchedule()"
+        :disabled="!canSave"
+        @click="save()"
       >
         Save
       </v-btn>
@@ -167,6 +208,6 @@ async function saveSchedule(force = false) {
     :message="moveAnywayMessage ?? ''"
     :loading="loading"
     @update:model-value="!$event && (moveAnywayMessage = null)"
-    @confirm="saveSchedule(true)"
+    @confirm="save($event)"
   />
 </template>

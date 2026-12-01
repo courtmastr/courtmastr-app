@@ -43,12 +43,17 @@ const { default: PlannerView } = await import('@/features/tournaments/views/Plan
 const venueDay = (version: number) => ({ venueId: 'v1', day: '2026-12-05', version, windows: [], slots: [], busy: [], unscheduled: [], planConflicts: [] });
 
 const Pass = defineComponent({ inheritAttrs: false, template: '<div v-bind="$attrs"><slot name="prepend" /><slot /><slot name="append" /></div>' });
-const Btn = defineComponent({ inheritAttrs: false, emits: ['click'], template: '<button v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>' });
+const Btn = defineComponent({ inheritAttrs: false, props: { disabled: Boolean }, emits: ['click'], template: '<button :disabled="disabled" v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>' });
 const Grid = defineComponent({
   name: 'ScheduleGridView',
   props: { matches: { type: Array, default: () => [] }, ghostIds: { type: Set, default: () => new Set() } },
   emits: ['toggle-lock'],
   template: '<div data-testid="grid-stub" />',
+});
+const MoveDialog = defineComponent({
+  name: 'ScheduleMatchDialog',
+  props: { modelValue: Boolean, match: { type: Object, default: null }, day: { type: String, default: '' } },
+  template: '<div data-testid="move-dialog-stub" />',
 });
 const Item = defineComponent({ props: { title: { type: String, default: '' }, subtitle: { type: String, default: '' } }, template: '<div class="item">{{ title }}|{{ subtitle }}<slot name="append" /></div>' });
 
@@ -58,7 +63,7 @@ const mountView = () =>
       stubs: {
         'v-container': Pass, 'v-row': Pass, 'v-col': Pass, 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-card-actions': Pass,
         'v-list': Pass, 'v-list-item': Item, 'v-alert': Pass, 'v-chip': Pass, 'v-btn': Btn, 'v-btn-toggle': Pass,
-        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid,
+        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid, ScheduleMatchDialog: MoveDialog,
       },
     },
   });
@@ -87,6 +92,8 @@ describe('PlannerView', () => {
       }),
       generateDay: vi.fn().mockResolvedValue({ venueDay: venueDay(3), unscheduled: [] }),
       setLocks: vi.fn().mockResolvedValue(venueDay(3)),
+      publishDay: vi.fn().mockResolvedValue(venueDay(3)),
+      unpublishDay: vi.fn().mockResolvedValue(venueDay(3)),
     });
     deps.matchStore.matches = [
       { id: 'm1', categoryId: 'ms', courtId: 'c2', plannedStartAt: new Date('2026-12-05T14:00:00.000Z') },
@@ -161,6 +168,40 @@ describe('PlannerView', () => {
     grid().vm.$emit('toggle-lock', 'm1', true);
     await flushPromises();
     expect(store.setLocks).toHaveBeenCalledWith('t1', '2026-12-05', ['m1'], true);
+  });
+
+  it('publishes and unpublishes per category, with the count of draft changes', async () => {
+    const slot = (matchId: string, categoryId: string, published: boolean) => ({
+      matchId, categoryId, courtId: 'c1', startAt: '2026-12-05T15:00:00.000Z', endAt: '2026-12-05T15:30:00.000Z', locked: false, published, people: [],
+    });
+    const store = deps.store as Record<string, unknown>;
+    store.venueDay = { ...venueDay(2), slots: [slot('m1', 'ms', false), slot('m2', 'ms', true), slot('m3', 'ws', true)] };
+    const wrapper = mountView();
+    await flushPromises();
+    const row = (id: string) => wrapper.get(`[data-testid="publish-row-${id}"]`);
+    expect(row('ms').text()).toContain("Men's Singles");
+    expect(row('ms').text()).toContain('1 draft change');
+    expect(row('ws').text()).toContain('No draft changes');
+    expect(row('ws').get('[data-testid="publish-btn"]').attributes('disabled')).toBeDefined();
+    await row('ms').get('[data-testid="publish-btn"]').trigger('click');
+    await flushPromises();
+    expect(store.publishDay).toHaveBeenCalledWith('t1', '2026-12-05', 'ms');
+    expect(deps.showToast).toHaveBeenCalledWith('success', "Men's Singles published for 2026-12-05.");
+    await row('ws').get('[data-testid="unpublish-btn"]').trigger('click');
+    await flushPromises();
+    expect(store.unpublishDay).toHaveBeenCalledWith('t1', '2026-12-05', 'ws');
+  });
+
+  it('opens the move dialog on the match the grid asks to move', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const dialog = () => wrapper.getComponent({ name: 'ScheduleMatchDialog' });
+    expect(dialog().props('modelValue')).toBe(false);
+    wrapper.getComponent({ name: 'ScheduleGridView' }).vm.$emit('move', 'm2');
+    await flushPromises();
+    expect(dialog().props('modelValue')).toBe(true);
+    expect(dialog().props('match')).toMatchObject({ id: 'm2' });
+    expect(dialog().props('day')).toBe('2026-12-05');
   });
 
   it('exports the day as it stands in the ledger, not the preview', async () => {

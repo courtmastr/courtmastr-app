@@ -45,6 +45,8 @@ interface DragReschedulePayload {
 const emit = defineEmits<{
   (e: 'drag-reschedule', payload: DragReschedulePayload): void;
   (e: 'toggle-lock', matchId: string, locked: boolean): void;
+  /** Planner: move a slot, or place an unplanned match. */
+  (e: 'move', matchId: string): void;
 }>();
 
 const ledger = computed<VenueDay | null>(() => props.venueDay ?? null);
@@ -545,6 +547,17 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
                     data-testid="grid-lock"
                     @click.stop="emit('toggle-lock', (getMatchFromCell(slotIndex, courtIndex) as Match).id, !lockedIds.has((getMatchFromCell(slotIndex, courtIndex) as Match).id))"
                   />
+                  <v-btn
+                    v-if="ledger && !isGhost(getMatchFromCell(slotIndex, courtIndex) as Match)"
+                    icon="mdi-cursor-move"
+                    variant="text"
+                    size="x-small"
+                    density="compact"
+                    class="grid-lock-btn"
+                    aria-label="Move this match"
+                    data-testid="grid-move"
+                    @click.stop="emit('move', (getMatchFromCell(slotIndex, courtIndex) as Match).id)"
+                  />
                 </div>
                 <div
                   class="grid-match-line"
@@ -619,11 +632,13 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
           <v-list density="compact">
             <v-list-item
               v-for="match in unscheduledMatches"
-              :key="match.id"
+              :key="`${match.categoryId}-${match.levelId || 'base'}-${match.id}`"
               :title="`${getDisplayCode(match)} • ${getMatchLabel(match)}`"
               :subtitle="getCategoryName(match.categoryId)"
               :draggable="!ledger"
               :class="{ 'unscheduled-draggable': !ledger }"
+              :data-testid="ledger ? `grid-place-${match.id}` : undefined"
+              @click="ledger && emit('move', match.id)"
               @dragstart="onMatchDragStart($event, match)"
               @dragend="onDragEnd"
             />

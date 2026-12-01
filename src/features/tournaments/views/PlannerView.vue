@@ -14,6 +14,7 @@ import { isApiError, type Schema } from '@/services/api';
 import { localDayKey } from '@/utils/dateTime';
 import { logger } from '@/utils/logger';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
+import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
 import { buildDisplayCodeMap, buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
 import {
   defaultPlannerDay,
@@ -153,6 +154,42 @@ const runApply = async (): Promise<void> => {
     applying.value = false;
   }
 };
+
+// Publish bar: per category on this day, its draft slots (changes since the last publish) and published ones.
+const publishRows = computed(() => {
+  const slots = scheduleStore.venueDay?.slots ?? [];
+  return categories.value.flatMap((c) => {
+    const own = slots.filter((s) => s.categoryId === c.id);
+    if (own.length === 0) return [];
+    const drafts = own.filter((s) => !s.published).length;
+    return [{ id: c.id, name: c.name, drafts, published: own.length - drafts }];
+  });
+});
+const publishingId = ref<string | null>(null);
+
+const setPublished = async (categoryId: string, publish: boolean): Promise<void> => {
+  const venueDay = scheduleStore.venueDay;
+  if (!venueDay) return;
+  publishingId.value = categoryId;
+  scheduleStore.showNotice(null);
+  try {
+    if (publish) await scheduleStore.publishDay(tournamentId.value, venueDay.day, categoryId);
+    else await scheduleStore.unpublishDay(tournamentId.value, venueDay.day, categoryId);
+    notificationStore.showToast('success', `${categoryName(categoryId)} ${publish ? 'published' : 'unpublished'} for ${venueDay.day}.`);
+  } catch (err) {
+    logger.error('Error changing what is published:', err);
+    if (!scheduleStore.notice) notificationStore.showToast('error', failure(err, publish ? 'Could not publish' : 'Could not unpublish'));
+  } finally {
+    publishingId.value = null;
+  }
+};
+
+const movingMatchId = ref<string | null>(null);
+const movingMatch = computed(() => matchStore.matches.find((m) => m.id === movingMatchId.value) ?? null);
+const showMove = computed<boolean>({
+  get: () => movingMatchId.value !== null,
+  set: (open) => { if (!open) movingMatchId.value = null; },
+});
 
 const toggleLock = async (matchId: string, locked: boolean): Promise<void> => {
   scheduleStore.showNotice(null);
@@ -526,6 +563,51 @@ watch(day, () => {
     </v-row>
 
     <v-card
+      v-if="publishRows.length > 0"
+      variant="outlined"
+      class="mt-4"
+      data-testid="planner-publish"
+    >
+      <v-card-title class="text-subtitle-1">
+        Publish
+      </v-card-title>
+      <v-list density="compact">
+        <v-list-item
+          v-for="row in publishRows"
+          :key="row.id"
+          :title="row.name"
+          :subtitle="row.drafts === 0 ? 'No draft changes' : `${row.drafts} draft change${row.drafts === 1 ? '' : 's'} since the last publish`"
+          :data-testid="`publish-row-${row.id}`"
+        >
+          <template #append>
+            <v-btn
+              variant="text"
+              size="small"
+              :disabled="row.published === 0 || publishingId !== null"
+              :loading="publishingId === row.id"
+              data-testid="unpublish-btn"
+              @click="setPublished(row.id, false)"
+            >
+              Unpublish
+            </v-btn>
+            <v-btn
+              color="primary"
+              variant="flat"
+              size="small"
+              class="ml-2"
+              :disabled="row.drafts === 0 || publishingId !== null"
+              :loading="publishingId === row.id"
+              data-testid="publish-btn"
+              @click="setPublished(row.id, true)"
+            >
+              Publish
+            </v-btn>
+          </template>
+        </v-list-item>
+      </v-list>
+    </v-card>
+
+    <v-card
       v-if="scheduleStore.venueDay"
       variant="outlined"
       class="mt-4"
@@ -554,8 +636,21 @@ watch(day, () => {
           :get-category-name="categoryName"
           :get-participant-name="getParticipantName"
           @toggle-lock="toggleLock"
+          @move="movingMatchId = $event"
         />
       </v-card-text>
     </v-card>
+
+    <ScheduleMatchDialog
+      v-if="scheduleStore.venueDay"
+      v-model="showMove"
+      :match="movingMatch"
+      :tournament-id="tournamentId"
+      :day="scheduleStore.venueDay.day"
+      :courts="courts"
+      :venue-day="scheduleStore.venueDay"
+      :match-label="matchLabel"
+      :match-duration-minutes="matchDurationMinutes"
+    />
   </v-container>
 </template>
