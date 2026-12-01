@@ -95,6 +95,24 @@ describe('RealtimeClient', () => {
     expect(batches).toHaveLength(1);
   });
 
+  it('delivers scheduleUpdated, one per venue day per flush, and drops malformed ones', async () => {
+    const { client, sockets, runTimers } = setup();
+    const batches: RealtimeEvent[][] = [];
+    client.subscribe('tournament/t1', { onEvents: (events) => batches.push([...events]) });
+    await flush();
+    sockets[0].open();
+    const day = (d: string, version: number) => ({ type: 'scheduleUpdated', channel: 'tournament/t1', data: { tournamentId: 't1', venueId: 'v1', day: d, version } });
+    sockets[0].push(day('2026-12-05', 3));
+    sockets[0].push(day('2026-12-05', 4));
+    sockets[0].push(day('2026-12-06', 1));
+    sockets[0].push({ type: 'scheduleUpdated', channel: 'tournament/t1', data: { tournamentId: 't1', venueId: 'v1', day: '2026-12-07' } });
+    runTimers((ms) => ms === 50);
+    expect(batches[0]).toEqual([
+      { type: 'scheduleUpdated', channel: 'tournament/t1', tournamentId: 't1', venueId: 'v1', day: '2026-12-05', version: 4 },
+      { type: 'scheduleUpdated', channel: 'tournament/t1', tournamentId: 't1', venueId: 'v1', day: '2026-12-06', version: 1 },
+    ]);
+  });
+
   it('respects a version floor from a REST read', async () => {
     const { client, sockets, runTimers } = setup();
     const onEvents = vi.fn();

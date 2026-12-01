@@ -466,7 +466,7 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
         const courts = patchCourtEvent(models.courts, event);
         if (courts) models = { ...models, courts };
         else courtsChanged = true;
-      } else {
+      } else if (event.type === 'standingsUpdated') {
         standingsScopes.add(scopeKey(event.categoryId, event.levelId));
       }
     }
