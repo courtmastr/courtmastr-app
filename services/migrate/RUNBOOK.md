@@ -79,13 +79,15 @@ there is still time to fix the source data.
    - **O6**: send `role-report.json` to the owner, who returns the approved admin list.
    - **SEC-10** (#318-#321): section `untrustedPlayerLinks` lists global players and roster rows (those carry a
      `tournamentId`) whose legacy `userId` was not carried over, because Firebase Auth does not prove that user
-     owns the player's email (`email_mismatch`, `unverified_email`, `no_auth_account`, `no_email`). A roster row
-     keeps its link only when its global player's link is trusted or its own email proves it. They import
+     owns the player's email (`email_mismatch`, `unverified_email`, `no_auth_account`, `no_email`,
+     `global_player_unproven`, `row_merged`). A roster row of a legacy global player keeps its link only when that
+     player's link is trusted; a row without one, only when its own email proves it. They import
      unlinked and unverified; the player keeps its email claim, so the owner of the address is linked after
      signing in on AWS with a verified email. The markdown "Review: dropped player links" counts them by kind and
      reason. It is a review figure, not a blocker; a large count means many legacy accounts never verified.
-     Duplicate players with one email merge only into the doc with a trusted link, or when they carry the same
-     raw `userId`, skill level and stats; then the survivor has no user link. Otherwise `email_collision` blocks.
+     Duplicate players with one email merge only when every carried field is identical (name spelling, skill,
+     stats, phone, isActive, createdBy, ...) and at most one has a trusted link (it survives); with none, their raw
+     `userId`s must agree and the survivor has no user link. Otherwise `email_collision` blocks.
    - **O21**: `pin-report.json` lists the roles that import disabled. Organizers must set a new 6-8 digit PIN
      before their next event.
    - **O20**: the org-less tournaments and their generated slugs.

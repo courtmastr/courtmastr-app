@@ -43,7 +43,7 @@ beforeAll(async () => {
   expect(validate(result, docs).ok).toBe(true);
   expect(result.sections.untrustedPlayerLinks).toEqual([
     { playerId: 'gpForged', userId: 'uAttacker', reason: 'email_mismatch' },
-    { playerId: 'pVic', userId: 'uAttacker', reason: 'email_mismatch', tournamentId: 't1' },
+    { playerId: 'pVic', userId: 'uAttacker', reason: 'global_player_unproven', tournamentId: 't1' },
   ]);
   const client = createFakeDocumentClient();
   const tableName = `cm-relink-${Math.random().toString(36).slice(2, 8)}`;

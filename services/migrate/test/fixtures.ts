@@ -256,7 +256,8 @@ export const mergeFixtureAuth = (): AuthAccount[] => [{ localId: 'uZoe', email: 
 
 export const mergeFixtureDocs = (): SourceDoc[] => [
   doc('players/gpA', { firstName: 'Zoë', lastName: 'Quinn', email: 'zoe.q@example.test', userId: 'uZoe', skillLevel: 4, stats: { overall: { wins: 3, losses: 1, gamesPlayed: 4, tournamentsPlayed: 1 } }, createdAt: '2026-04-02T00:00:00.000Z' }),
-  doc('players/gpB', { firstName: ' zoe', lastName: 'QUINN ', email: 'Zoe.Q@Example.test', skillLevel: 3, createdAt: '2026-04-01T00:00:00.000Z' }),
+  // Same person: every carried field equal (#319); only the email case, the timestamps and the missing link differ.
+  doc('players/gpB', { firstName: 'Zoë', lastName: 'Quinn', email: 'Zoe.Q@Example.test', skillLevel: 4, stats: { overall: { wins: 3, losses: 1, gamesPlayed: 4, tournamentsPlayed: 1 } }, createdAt: '2026-04-01T00:00:00.000Z' }),
   doc('playerEmailIndex/zoe.q%40example.test', { playerId: 'gpA' }),
   doc('tournaments/t2/categories/cx', { name: 'Mixed', type: 'doubles', format: 'single_elimination', status: 'registration' }),
   doc('tournaments/t2/players/gpA', { firstName: 'Zoë', lastName: 'Quinn', email: 'zoe.q@example.test', globalPlayerId: 'gpA' }),

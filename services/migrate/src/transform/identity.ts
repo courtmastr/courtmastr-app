@@ -19,7 +19,7 @@ import {
   type MergeRequestRecord,
   type ReviewRecord,
 } from '@courtmastr/services-api';
-import type { AuthAccount, SourceDoc } from '../snapshot';
+import type { AuthAccount, SourceData, SourceDoc } from '../snapshot';
 import { rewriteAssetUrl, type UrlRewrite } from '../storage';
 import { bool, createdAtOf, dataOf, defined, isValidId, iso, maskEmail, MIGRATION_ACTOR, num, plain, record, str, updatedAtOf, type TransformState } from './common';
 import type { OrgSource, SourceIndex } from './source-index';
@@ -282,7 +282,7 @@ export const normalizedName = (first: unknown, last: unknown): string =>
     .trim();
 
 /** Why a legacy player-to-user link is not carried over (SEC-10 / AUD-010: any legacy user could write `userId` on a new player doc). */
-export type UntrustedLinkReason = 'no_auth_account' | 'unverified_email' | 'email_mismatch' | 'no_email';
+export type UntrustedLinkReason = 'no_auth_account' | 'unverified_email' | 'email_mismatch' | 'no_email' | 'global_player_unproven' | 'row_merged';
 
 export interface UntrustedPlayerLink {
   readonly playerId: string;
@@ -328,18 +328,34 @@ interface MergeCandidate {
   readonly userId?: string;
   /** The raw legacy userId: never a link, only a merge blocker when two docs disagree (#319). */
   readonly rawUserId?: string;
-  readonly skillLevel?: number;
-  readonly stats: string;
+  /** Every field the doc carries except its id, link, verified flag, email and timestamps (#319). */
+  readonly fingerprint: string;
 }
 
+/** Fields left out of the merge fingerprint: the link and email are compared on their own, timestamps never decide. */
+const FINGERPRINT_SKIP = new Set(['id', 'userId', 'isVerified', 'email', 'emailNormalized', 'createdAt', 'updatedAt']);
+
+/** Key-order-independent JSON of a value. */
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableJson((value as Record<string, unknown>)[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+};
+
+const fingerprintOf = (data: SourceData): string =>
+  stableJson(Object.fromEntries(Object.entries(plain(data) as Record<string, unknown>).filter(([k, v]) => !FINGERPRINT_SKIP.has(k) && v !== undefined)));
+
 /**
- * Duplicate global players sharing a normalised email. The survivor is never chosen by a signal a legacy user could
- * have written (the email index, createdAt, registration counts: #319):
- *   - one doc with a proven user link: it survives, and same-name duplicates without a different proven link merge in;
- *   - no proven link: same-name duplicates merge only when their raw legacy userIds agree and their skillLevel and
- *     stats are identical (so the choice changes nothing); the smallest id survives, and the raw userId never becomes
- *     a link. Any other duplicate keeps the blocking email_collision.
- * Returns the claim owner per email.
+ * Duplicate global players sharing a normalised email. Legacy rules let any signed-in user write any player doc, so
+ * nothing in a doc can pick a winner (#319): the email index, createdAt, registration counts and the id are client
+ * written, and a proven link only shows that an account owns the email, not who wrote the doc. Duplicates merge only
+ * when the choice changes nothing:
+ *   - every carried field is identical (fingerprintOf: name spelling, skill, stats, phone, isActive, createdBy, ...);
+ *   - at most one doc of the group has a proven link (it survives), and with none the raw legacy userIds agree (the
+ *     smallest id survives, and the raw userId never becomes a link).
+ * Any other duplicate keeps the blocking email_collision. Returns the claim owner per email.
  */
 const planPlayerMerges = (index: SourceIndex, accounts: ReadonlyMap<string, AuthAccount>, state: TransformState): Map<string, string> => {
   const groups = new Map<string, MergeCandidate[]>();
@@ -356,8 +372,7 @@ const planPlayerMerges = (index: SourceIndex, accounts: ReadonlyMap<string, Auth
       name: normalizedName(data.firstName, data.lastName),
       userId: trustedLink(isValidId(data.userId) ? data.userId : undefined, normalized, accounts).userId,
       rawUserId: isValidId(data.userId) ? data.userId : undefined,
-      skillLevel: num(data.skillLevel),
-      stats: JSON.stringify(record_(data.stats) ?? null),
+      fingerprint: fingerprintOf(data),
     });
     groups.set(normalized, group);
   }
@@ -368,17 +383,13 @@ const planPlayerMerges = (index: SourceIndex, accounts: ReadonlyMap<string, Auth
     group.sort((a, b) => Number(Boolean(b.userId)) - Number(Boolean(a.userId)) || a.id.localeCompare(b.id));
     const survivor = group[0];
     owners.set(email, survivor.id);
+    // Two proven docs (even for the same account) give no safe winner: all of them stay collisions.
+    if (group.filter((c) => c.userId).length > 1) continue;
     const proven = Boolean(survivor.userId);
     for (const other of group.slice(1)) {
-      const sameName = other.name !== '' && other.name === survivor.name;
-      const twoUsers = Boolean(other.userId && survivor.userId && other.userId !== survivor.userId);
-      if (!sameName || twoUsers) continue;
-      // Without a proven link nothing may pick a winner: merge only identical docs whose raw links agree.
-      if (!proven && (other.rawUserId !== survivor.rawUserId || other.skillLevel !== survivor.skillLevel || other.stats !== survivor.stats)) continue;
-      const differs = [
-        ...(other.skillLevel !== survivor.skillLevel ? ['skillLevel'] : []),
-        ...(other.stats !== survivor.stats ? ['stats'] : []),
-      ];
+      if (other.name === '' || other.fingerprint !== survivor.fingerprint) continue;
+      if (!proven && other.rawUserId !== survivor.rawUserId) continue;
+      const differs: string[] = [];
       merges.set(other.id, {
         survivorId: survivor.id,
         loserId: other.id,

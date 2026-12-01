@@ -54,7 +54,7 @@ describe('duplicate global players sharing an email (merge)', () => {
     expect(find(r.items, keys.globalPlayer('gpB'))).toMatchObject({ identityStatus: 'merged', mergedIntoPlayerId: 'gpA' });
     expect(find(r.items, keys.globalPlayer('gpB'))).not.toHaveProperty('emailClaim');
     expect(find(r.items, keys.globalPlayer('gpA'))).toMatchObject({ identityStatus: 'active', skillLevel: 4 });
-    expect(merges[0].differs).toEqual(['skillLevel', 'stats']);
+    expect(merges[0].differs).toEqual([]);
     expect(merges[0].email).toBe('z***@example.test');
   });
 
@@ -335,6 +335,66 @@ describe('forged legacy player links (SEC-10 / AUD-010, AUD-033)', () => {
     // A differing field with no trusted link keeps the collision.
     const differ = runWith([doc('players/gpX1', same), doc('players/gpX2', { ...same, skillLevel: 5 })], OPTIONS, auth);
     expect(differ.rejects.find((x) => x.path === 'players/gpX2')?.reason).toBe('email_collision');
+  });
+
+  it('a forged doc carrying the victim uid never absorbs the real doc: two proven docs stay collisions', () => {
+    const r = runWith(
+      [
+        doc('players/aaForged', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uVictim', isVerified: true, skillLevel: 9, phone: '+15550001111', stats: { wins: 99 } }),
+        doc('players/gpReal', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uVictim', isVerified: true, skillLevel: 3 }),
+      ],
+      OPTIONS,
+      auth,
+    );
+    expect(r.sections.mergedPlayers ?? []).toEqual([]);
+    expect(r.rejects.find((x) => x.path === 'players/gpReal')?.reason).toBe('email_collision');
+    // Same with the real doc unlinked: the forgery's fields differ, so nothing merges into it.
+    const unlinked = runWith(
+      [
+        doc('players/aaForged', { firstName: 'Vic', lastName: 'Tim', email: victim, userId: 'uVictim', isVerified: true, skillLevel: 9 }),
+        doc('players/gpReal', { firstName: 'Vic', lastName: 'Tim', email: victim, skillLevel: 3 }),
+      ],
+      OPTIONS,
+      auth,
+    );
+    expect(unlinked.sections.mergedPlayers ?? []).toEqual([]);
+    expect(unlinked.rejects.find((x) => x.path === 'players/gpReal')?.reason).toBe('email_collision');
+  });
+
+  it('an unproven merge compares every carried field: phone, isActive, name spelling, createdBy', () => {
+    const base = { firstName: 'Vic', lastName: 'Tim', email: victim, skillLevel: 3, phone: '+15550001111', isActive: true, createdBy: 'uOrganizer' };
+    for (const change of [{ phone: '+15550002222' }, { isActive: false }, { firstName: 'VIC' }, { createdBy: 'uAttacker' }]) {
+      const r = runWith([doc('players/gpY1', base), doc('players/gpY2', { ...base, ...change })], OPTIONS, auth);
+      expect(r.sections.mergedPlayers ?? [], JSON.stringify(change)).toEqual([]);
+      expect(r.rejects.find((x) => x.path === 'players/gpY2')?.reason).toBe('email_collision');
+    }
+    // Only timestamps differ: merges.
+    const same = runWith([doc('players/gpY1', { ...base, createdAt: '2026-01-01T00:00:00.000Z' }), doc('players/gpY2', { ...base, createdAt: '2026-02-01T00:00:00.000Z' })], OPTIONS, auth);
+    expect((same.sections.mergedPlayers as PlayerMerge[]).map((m) => [m.survivorId, m.loserId])).toEqual([['gpY1', 'gpY2']]);
+  });
+
+  it('a roster row of a legacy global player is linked only through that player, never by its own email', () => {
+    const r = runWith(
+      [
+        doc('players/gpPlain', { firstName: 'Vic', lastName: 'Tim', email: victim }),
+        // The attacker owns the row's email by a verified account, but the row belongs to the victim's person.
+        doc('tournaments/t1/players/qHijack', { firstName: 'Vic', lastName: 'Tim', email: 'mallory@example.test', globalPlayerId: 'gpPlain', userId: 'uAttacker' }),
+      ],
+      OPTIONS,
+      auth,
+    );
+    expect(find(r.items, keys.player('t1', 'qHijack'))?.userId ?? null).toBeNull();
+    expect(r.sections.untrustedPlayerLinks).toEqual(expect.arrayContaining([{ playerId: 'qHijack', userId: 'uAttacker', reason: 'global_player_unproven', tournamentId: 't1' }]));
+  });
+
+  it('a folded loser row reports the link it drops', () => {
+    const r = runWith(
+      [...mergeFixtureDocs().map((d) => (d.path === 'tournaments/t2/players/gpB' ? doc(d.path, { ...d.data, userId: 'uAttacker' }) : d))],
+      OPTIONS,
+      [...auth, ...mergeFixtureAuth()],
+    );
+    expect(r.outcomes.get('tournaments/t2/players/gpB')).toBe('merged');
+    expect(r.sections.untrustedPlayerLinks).toEqual(expect.arrayContaining([{ playerId: 'gpB', userId: 'uAttacker', reason: 'row_merged', tournamentId: 't2' }]));
   });
 
   it('drops an unproven roster link and reports it by tournament; keeps a proven one (#318)', () => {
