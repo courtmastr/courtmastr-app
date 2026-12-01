@@ -20,6 +20,7 @@ This draft captures the known work that exists after the latest recorded product
   - match control redesign
   - SmartBracketView redesign
   - live scoring view and release-gate hardening
+- Result corrections: the dialog shows the winner the scores decide instead of a winner override that did nothing, and refuses a correction that changes no score (the API answers 422 NO_CHANGE). A quick-reason chip and the typed audit note are saved as "Chip: note" instead of running together.
 - A player in a match that is live on a court can no longer be put on a second court, by hand or by auto-assign, even when that match was placed before person claims existed (slice 2a). Match Control also waits for the floor repair before it auto-assigns.
 - Live scores on screens (spec 01 clients): the public page, TV board and OBS overlays take score pushes over a WebSocket when the tournament has live scores or the screen opens a venue display link, and catch up after a dropped connection. Organizers create and revoke venue display links on the Overlay Links page (2 free per tournament). Tournament settings show the live scores plan, and super admins switch live scores per org. The mobile app pushes scores for your own live matches, up to three tournaments, and closes the connection in the background.
 
