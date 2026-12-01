@@ -13,13 +13,14 @@ import type { VenueDay } from '@/features/tournaments/utils/venueDayGrid';
 
 const deps = vi.hoisted(() => ({
   placeSlot: vi.fn(),
+  removeSlot: vi.fn(),
   showToast: vi.fn(),
   canManage: true,
   notice: null as null | { kind: string; text: string },
 }));
 
 vi.mock('@/stores/schedule', () => ({
-  useMatchScheduleStore: () => ({ placeSlot: deps.placeSlot, get notice() { return deps.notice; }, showNotice: vi.fn() }),
+  useMatchScheduleStore: () => ({ placeSlot: deps.placeSlot, removeSlot: deps.removeSlot, get notice() { return deps.notice; }, showNotice: vi.fn() }),
 }));
 vi.mock('@/stores/notifications', () => ({ useNotificationStore: () => ({ showToast: deps.showToast }) }));
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canManageTournament: () => deps.canManage }) }));
@@ -75,6 +76,7 @@ const button = (wrapper: Awaited<ReturnType<typeof mountDialog>>, label: string)
 describe('ScheduleMatchDialog on the planner', () => {
   beforeEach(() => {
     deps.placeSlot.mockReset().mockResolvedValue(venueDay);
+    deps.removeSlot.mockReset().mockResolvedValue(venueDay);
     deps.showToast.mockReset();
     deps.canManage = true;
     deps.notice = null;
@@ -135,5 +137,23 @@ describe('ScheduleMatchDialog on the planner', () => {
     await flushPromises();
     expect(deps.showToast).not.toHaveBeenCalled();
     expect(wrapper.find('[data-testid="move-refusal"]').exists()).toBe(false);
+  });
+
+  it('takes a draft slot off the plan', async () => {
+    const wrapper = await mountDialog();
+    await button(wrapper, 'Take off the plan')?.trigger('click');
+    await flushPromises();
+    expect(deps.removeSlot).toHaveBeenCalledWith('t1', '2026-03-01', 'm1');
+    expect(deps.showToast).toHaveBeenCalledWith('success', 'Match taken off the plan');
+    expect(wrapper.emitted('saved')).toHaveLength(1);
+  });
+
+  it('offers no unschedule for an unplanned, locked or published match', async () => {
+    const unplanned = await mountDialog({ ...match, id: 'm9' } as Match);
+    expect(button(unplanned, 'Take off the plan')).toBeUndefined();
+    venueDay.slots[0].locked = true;
+    const locked = await mountDialog();
+    expect(button(locked, 'Take off the plan')?.attributes('disabled')).toBeDefined();
+    venueDay.slots[0].locked = false;
   });
 });

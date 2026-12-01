@@ -45,6 +45,7 @@ const refusal = ref<string[]>([]);
 const moveAnywayMessage = ref<string | null>(null);
 
 const slot = computed(() => props.venueDay.slots.find((s) => s.matchId === props.match?.id));
+const canUnschedule = computed(() => Boolean(slot.value && !slot.value.locked && !slot.value.published));
 const canSave = computed(() => Boolean(courtId.value && startTime.value && Number(durationMinutes.value) > 0));
 
 watch(() => props.modelValue, (isOpen) => {
@@ -58,6 +59,24 @@ watch(() => props.modelValue, (isOpen) => {
 });
 
 const courtName = (id: string | null): string => props.courts.find((c) => c.id === id)?.name ?? 'The court';
+
+async function unschedule(): Promise<void> {
+  if (!props.match || !canUnschedule.value) return;
+  loading.value = true;
+  refusal.value = [];
+  scheduleStore.showNotice(null);
+  try {
+    await scheduleStore.removeSlot(props.tournamentId, props.day, props.match.id);
+    notificationStore.showToast('success', 'Match taken off the plan');
+    emit('saved');
+    emit('update:modelValue', false);
+  } catch (error) {
+    logger.error('Error taking the match off the plan:', error);
+    if (!scheduleStore.notice) notificationStore.showToast('error', isApiError(error) ? `Could not take the match off the plan: ${error.userMessage}` : 'Could not take the match off the plan');
+  } finally {
+    loading.value = false;
+  }
+}
 
 async function save(reason?: string): Promise<void> {
   if (!props.match || !canSave.value || !courtId.value) return;
@@ -155,6 +174,16 @@ async function save(reason?: string): Promise<void> {
     </v-alert>
 
     <template #actions>
+      <v-btn
+        v-if="slot"
+        variant="text"
+        color="error"
+        :disabled="loading || !canUnschedule"
+        :title="canUnschedule ? undefined : 'Unlock or unpublish it first'"
+        @click="unschedule()"
+      >
+        Take off the plan
+      </v-btn>
       <v-spacer />
       <v-btn
         variant="text"
