@@ -5,13 +5,17 @@
 //   - Pat, Quinn, Rae, Sam, Lee, Tao, Uma, Vic and Wen; courts C1 and C2;
 //   - singles knockout of four (seeds Pat 1, Rae 2, Sam 3, Quinn 4: SF1 Pat v Quinn, SF2 Rae v Sam, then the final);
 //   - doubles pool of three pairs (Pat/Lee, Tao/Uma, Vic/Wen), round robin;
-//   - nothing played and nobody checked in: the rehearsal starts at "before 09:00".
+//   - nothing played and nobody checked in: the rehearsal starts at "before 09:00";
+//   - Pat, Lee, Rae and Quinn carry a synthetic email for the phone checks.
 // The brackets come from brackets-manager itself (numeric ids, as the legacy client wrote them).
 import { BracketsManager, type CrudInterface } from 'brackets-manager';
 
 export const REHEARSAL_A_TOURNAMENT = 'rehearsalA01';
 export const REHEARSAL_A_ORG = 'rehearsalOrgA';
 export const REHEARSAL_A_SLUG = 'rehearsal-a';
+/** The people whose phones Rehearsal A reads, and their synthetic roster email. */
+export const REHEARSAL_A_PHONES = ['Pat', 'Lee', 'Rae', 'Quinn'];
+export const rehearsalAPhoneEmail = (name: string): string => `${name.toLowerCase()}.rehearsal-a@example.test`;
 
 type Row = Record<string, unknown> & { id: number };
 const TABLES = ['participant', 'stage', 'group', 'round', 'match', 'match_game'] as const;
@@ -94,7 +98,13 @@ export const rehearsalADocs = async (organizerUid: string, day: string): Promise
     [`${t}/courts/raC1`]: { name: 'C1', number: 1, status: 'available', createdAt: at('02:00') },
     [`${t}/courts/raC2`]: { name: 'C2', number: 2, status: 'available', createdAt: at('02:00') },
   };
-  for (const name of people) docs[`${t}/players/${playerId(name)}`] = { firstName: name, lastName: 'Rehearsal', createdAt: at('02:00') };
+  // The phone people have a legacy global player with a synthetic email (the email claim the API links a verified
+  // sign-in by; a roster row alone claims no email). Same rule as scripts/testing/rehearsal-a.mjs legacyPhoneEmail.
+  for (const name of people) {
+    const phone = REHEARSAL_A_PHONES.includes(name);
+    if (phone) docs[`players/gp${name}Rehearsal`] = { firstName: name, lastName: 'Rehearsal', email: rehearsalAPhoneEmail(name), identityStatus: 'active', isActive: true, createdAt: at('02:00') };
+    docs[`${t}/players/${playerId(name)}`] = { firstName: name, lastName: 'Rehearsal', ...(phone ? { email: rehearsalAPhoneEmail(name), globalPlayerId: `gp${name}Rehearsal` } : {}), createdAt: at('02:00') };
+  }
   // Singles: registration ids are the participant names brackets-manager stores (the legacy registration-id rule).
   const singles = 'raSingles';
   const seeds: [string, number][] = [['Pat', 1], ['Rae', 2], ['Sam', 3], ['Quinn', 4]];

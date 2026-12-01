@@ -125,6 +125,22 @@ export const jsonDiff = (a, b, limit = 10) => {
   return out;
 };
 
+/**
+ * A player's phone sign-in (spec 07 7b phone checks). Tokens JSON may name one as `player:<Name>` (and the account's
+ * email as `player:<Name>:email`, which the roster entry must carry for the API to link it). Locally a dev token is
+ * minted for `email`. Null when neither applies: the phone checks then report as skipped.
+ */
+export const playerEmail = (tokens, name, fallback) => tokens.get(`player:${name}:email`) ?? fallback;
+export const playerToken = async (options, client, tokens, name, email) => {
+  if (tokens.has(`player:${name}`)) return tokens.get(`player:${name}`);
+  if (!options.devTokens) return null;
+  const res = await client.call('POST', '/__dev/token', { body: { sub: `rehearsal-player-${email.replace(/[^A-Za-z0-9_-]/g, "_")}`, email, groups: [] } });
+  if (res.status !== 200) throw new Error(`dev token for player ${name}: HTTP ${res.status}`);
+  return res.body.accessToken;
+};
+/** Staff roles only: player phone entries in the tokens JSON are not staff. */
+export const staffRoles = (tokens) => [...tokens].filter(([role]) => !role.startsWith('player:'));
+
 /** The step log. `check` records pass or fail; `gap` records what cannot be exercised yet. */
 export const createRecorder = () => {
   const rows = [];

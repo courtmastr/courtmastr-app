@@ -12,7 +12,7 @@
 // Steps 3 and 4 and the corrections of step 5 need fixtures on courts; the publish route is not built yet (spec 05
 // 5a-2), so they are reported as gaps with their step numbers.
 import { pathToFileURL } from 'node:url';
-import { apiClient, createRecorder, jsonDiff, loadTokens, optionsFrom, parseArgs, race, writeResults, zonedInstant } from './rehearsal-runner.mjs';
+import { apiClient, createRecorder, jsonDiff, loadTokens, optionsFrom, parseArgs, playerEmail, playerToken, race, staffRoles, writeResults, zonedInstant } from './rehearsal-runner.mjs';
 
 const TZ = 'America/Chicago';
 const ROLES = ['admin', 'organizer', 'staff2'];
@@ -39,7 +39,7 @@ export const runRehearsalB = async (options) => {
   };
 
   const userIds = new Map();
-  for (const [role, token] of tokens) {
+  for (const [role, token] of staffRoles(tokens)) {
     let me = await v1('GET', '/me', { token });
     if (me.status === 404) me = await v1('POST', '/me', { token, body: { displayName: `Rehearsal ${role}` } });
     userIds.set(role, must(`profile ${role}`, me).user?.id);
@@ -143,10 +143,12 @@ export const runRehearsalB = async (options) => {
   });
 
   // ── Step 2: individual attendance and lineup lock ────────────────────────────
-  const seedLeague = async (copy) => {
+  // Eli's phone: a player sign-in linked to Eli's roster entry by verified email (main copy only).
+  const eliEmail = playerEmail(tokens, 'Eli', `eli.${tag}@rehearsal.test`);
+  const seedLeague = async (copy, phone = false) => {
     const people = {};
     for (const name of PEOPLE) {
-      const p = must(`player ${name}`, await v1('POST', `/tournaments/${copy.league.id}/players`, { token: organizer, body: { firstName: name, lastName: `Rehearsal ${tag}` } }));
+      const p = must(`player ${name}`, await v1('POST', `/tournaments/${copy.league.id}/players`, { token: organizer, body: { firstName: name, lastName: `Rehearsal ${tag}`, ...(phone && name === 'Eli' ? { email: eliEmail } : {}) } }));
       people[name] = { playerId: p.id, personId: p.globalPlayerId ?? null };
     }
     const session = must('session 1', await v1('POST', `/tournaments/${copy.league.id}/league-sessions`, { token: organizer, body: { name: 'Session 1', day, startAt: at('19:00', copy.zone), endAt: at('20:30', copy.zone) } }));
@@ -160,7 +162,21 @@ export const runRehearsalB = async (options) => {
   const lock = (copy, session, personIds, token = organizer) => v1('POST', `/tournaments/${copy.league.id}/league-sessions/${session.id}/lineup`, { token, body: { personIds }, version: session.version });
   const readSession = async (copy, session) => must('session read', await v1('GET', `/tournaments/${copy.league.id}/league-sessions/${session.id}`, { token: organizer }));
 
-  const { people, session } = await seedLeague(main);
+  const { people, session } = await seedLeague(main, true);
+  const eliToken = await playerToken(options, client, tokens, 'Eli', eliEmail);
+  if (eliToken) {
+    let me = await v1('GET', '/me', { token: eliToken });
+    if (me.status === 404) me = await v1('POST', '/me', { token: eliToken, body: { displayName: 'Eli Rehearsal' } });
+    must('phone profile Eli', me);
+  }
+  /** What Eli's phone reads for session 1: the league session row and Eli's league matches. */
+  const eliSees = async () => {
+    const sessions = must("Eli's league sessions", await v1('GET', '/me/league-sessions', { token: eliToken })).items ?? [];
+    const row = sessions.find((x) => x.session?.id === session.id);
+    const matches = must("Eli's matches", await v1('GET', `/me/matches?tournamentId=${main.league.id}&status=all`, { token: eliToken })).items ?? [];
+    return { listed: Boolean(row), inLineup: row?.inLineup ?? null, standby: row?.standby ?? null, late: row?.late ?? null, fixtures: matches.length };
+  };
+  let eliBefore = null;
   const four = ['Ana', 'Ben', 'Cal', 'Dee'].map((n) => people[n].personId);
   rec.gap('2.1', 'Publish before any lock: LINEUP_NOT_LOCKED', PUBLISH_GAP);
   await rec.step('2.2', 'Record attendance for Ana, Ben, Cal and Dee, one at a time', async () => {
@@ -169,6 +185,7 @@ export const runRehearsalB = async (options) => {
     rec.check('2.2', 'four 200s', results, results.every((s) => s === 200), null);
   });
   let locked = session;
+  if (eliToken) eliBefore = await eliSees();
   await rec.step('2.3', 'Lock a lineup naming Eli: NOT_PRESENT naming Eli', async () => {
     const res = await lock(main, session, [...four.slice(0, 3), people.Eli.personId]);
     rec.check('2.3', 'NOT_PRESENT with Eli', { status: res.status, code: res.body.code, personIds: res.body.personIds }, res.status === 409 && res.body.code === 'NOT_PRESENT' && JSON.stringify(res.body.personIds) === JSON.stringify([people.Eli.personId]), res.ms);
@@ -221,7 +238,11 @@ export const runRehearsalB = async (options) => {
     rec.check('2.race', 'every run allowed; no 5xx', r, r.ok, null);
     if (r.ok && !r.bothOrderings) rec.rows.push({ step: '2.race', expectation: 'both orderings seen', observed: JSON.stringify(r.outcomes), outcome: 'warn', ms: null });
   });
-  rec.gap('2.player', "Eli's phone: no fixture before 19:10, 'standby, no fixtures' after", 'Player views need player sign-ins linked to the roster; run them on the walkthrough.');
+  if (!eliToken) rec.gap('2.player', "Eli's phone: no fixture before the lock; standby, no fixtures after", 'Skipped: no player sign-in for Eli (tokens JSON "player:Eli" and "player:Eli:email", or --dev-tokens locally).');
+  else await rec.step('2.player', "Eli's phone: no fixture before the lock; standby (late), not in the lineup, no fixtures after", async () => {
+    const after = await eliSees();
+    rec.check('2.player', 'before: session listed, not in lineup, not standby, 0 fixtures; after: standby and late, not in lineup, 0 fixtures', { before: eliBefore, after }, eliBefore?.listed === true && eliBefore.inLineup === false && eliBefore.standby === false && eliBefore.fixtures === 0 && after.listed && after.inLineup === false && after.standby === true && after.late === true && after.fixtures === 0);
+  });
 
   // ── Steps 3 and 4: fixtures on the shared court ──────────────────────────────
   for (const [step, expectation] of [

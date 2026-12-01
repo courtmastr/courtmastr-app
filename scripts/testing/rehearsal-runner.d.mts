@@ -94,4 +94,7 @@ export function createRecorder(): Recorder;
 export function race<C, R extends RaceResponse>(input: RaceInput<C, R>): Promise<RaceResult>;
 export function writeResults(out: string, meta: ResultMeta, rows: StepRow[]): Promise<RehearsalResult>;
 export function jsonDiff(a: unknown, b: unknown, limit?: number): string[];
+export function playerEmail(tokens: Map<string, string>, name: string, fallback: string): string;
+export function playerToken(options: RehearsalOptions, client: ApiClient, tokens: Map<string, string>, name: string, email: string): Promise<string | null>;
+export function staffRoles(tokens: Map<string, string>): Array<[string, string]>;
 export function zonedInstant(day: string, hhmm: string, timeZone: string): string;
