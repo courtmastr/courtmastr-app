@@ -17,7 +17,7 @@ import { loadItems } from '../src/load';
 import { checkParity, expectedMatches, httpApiReader, listAll, listedPersonsFromReport, rosterAliasesFromReport, type ApiReader } from '../src/parity';
 import { buildReport } from '../src/report';
 import { indexSnapshot } from '../src/transform/source-index';
-import { fixtureSnapshot, mergeFixtureDocs, OPTIONS } from './fixtures';
+import { fixtureSnapshot, mergeFixtureAuth, mergeFixtureDocs, OPTIONS } from './fixtures';
 import { SNAPSHOT_FILES, writeJsonl, type Snapshot } from '../src/snapshot';
 import { parseArgs } from '../cli/args';
 import { runParity, startInProcessApi } from '../cli/parity-command';
@@ -34,7 +34,7 @@ const BLOCKED = new Set([
 ]);
 const cleanSnapshot = (): Snapshot => {
   const s = fixtureSnapshot();
-  return { ...s, docs: [...s.docs.filter((d) => !BLOCKED.has(d.path)), ...mergeFixtureDocs()] };
+  return { ...s, docs: [...s.docs.filter((d) => !BLOCKED.has(d.path)), ...mergeFixtureDocs()], auth: [...s.auth, ...mergeFixtureAuth()] };
 };
 
 let server: RunningServer;
