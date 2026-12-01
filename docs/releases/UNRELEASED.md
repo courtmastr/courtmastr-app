@@ -149,3 +149,12 @@ This draft captures the known work that exists after the latest recorded product
 - Pending invites (spec 06 4.1): adding an email that has no account stores an invite (shown as Pending, with its expiry) instead of an error. The first sign-in with that verified email adds them, only while the admin who invited is still an admin. Invites expire after 14 days, an org holds at most 50, and admins can remove one. "Copy sign-in link" copies the plain sign-in address; it grants nothing by itself.
 - API: `POST /orgs/{orgId}/members` answers 202 with an `OrgMemberInvite` for an unknown email; `GET /orgs/{orgId}/members` returns `pendingInvites` on the first page to org and platform admins; new `DELETE /orgs/{orgId}/member-invites/{inviteId}`. New table item `ORGINVITE#<email> / ORG#<orgId>` with TTL. No infra change.
 - Invite limits worth knowing: the 50-invite cap is soft (two invites sent at the same moment can land one over). An `Idempotency-Key` is ignored when the add becomes an invite (202); a retry re-invites, which only resets the expiry. An invite from a platform admin is never re-checked at claim; one from an org admin is honoured only while that admin is still an org admin, checked inside the claim transaction.
+
+## On-screen defects (spec 06 6d)
+
+- New version after a deploy: the new service worker takes over at once, and an open page shows "New version ready" with Reload and Later. It never reloads by itself, and Reload stays disabled while a scorer has unsent points.
+- Tournament settings: a stored rest time of 0 now shows as 0, not 15.
+- Phone app bar: under 600 px the bug report button moves into the account menu, so the bar no longer overflows.
+- Platform user list: the row icon actions get tooltips (they already had labels for screen readers).
+- Public page: two `blob:` errors from the content security policy are gone. The page swapped in a per-tournament install manifest through a blob URL, which the policy always blocked, so it never worked. The page keeps the tournament name as the tab and home-screen title. No policy change.
+- Winner labels in the correction dialog: already fixed by spec 04 4b.

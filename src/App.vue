@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
+import { useAppUpdate } from '@/composables/useAppUpdate';
 import AppLayout from '@/components/layout/AppLayout.vue';
 import VolunteerLayout from '@/components/layout/VolunteerLayout.vue';
 
@@ -11,6 +12,8 @@ const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
 const tournamentStore = useTournamentStore();
 const route = useRoute();
+const appUpdate = useAppUpdate();
+const { updateReady, unsentCount } = appUpdate;
 
 const usesVolunteerLayout = computed(() => route.meta.volunteerLayout === true);
 const isLoading = computed(() => !usesVolunteerLayout.value && authStore.loading);
@@ -71,6 +74,33 @@ watch(
     <AppLayout
       v-else-if="!isLoading"
     />
+
+    <!-- New app version (spec 06 6d): never reloads by itself while points are unsent -->
+    <v-snackbar
+      :model-value="updateReady"
+      :timeout="-1"
+      location="bottom"
+      data-testid="app-update-snackbar"
+    >
+      {{ unsentCount > 0 ? `New version ready. Reload after ${unsentCount} unsent point${unsentCount === 1 ? '' : 's'} sync.` : 'New version ready.' }}
+      <template #actions>
+        <v-btn
+          variant="text"
+          color="primary"
+          :disabled="unsentCount > 0"
+          data-testid="app-update-reload"
+          @click="appUpdate.reloadNow()"
+        >
+          Reload
+        </v-btn>
+        <v-btn
+          variant="text"
+          @click="appUpdate.dismiss()"
+        >
+          Later
+        </v-btn>
+      </template>
+    </v-snackbar>
 
     <!-- Toast notifications -->
     <v-snackbar

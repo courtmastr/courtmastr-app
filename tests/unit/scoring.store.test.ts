@@ -182,6 +182,28 @@ describe('scoring store', () => {
     expect(api.calls.filter((c) => c.path.endsWith('/points'))).toHaveLength(2);
   });
 
+  it('spec 06 6d: a new app version cannot reload over queued points', async () => {
+    let refuse = true;
+    api.handlers.set('POST /tournaments/{tournamentId}/matches/{matchId}/points', (call) =>
+      refuse ? problem(401, 'UNAUTHORIZED') : { status: 200, body: { match: apiMatch({ lastSeq: call.init.body?.seq, version: 5 }) } },
+    );
+    const { scoringStore } = await setup();
+    const { useAppUpdate } = await import('@/composables/useAppUpdate');
+    const update = useAppUpdate();
+    const reload = vi.fn();
+
+    await scoringStore.updateScore('t1', 'm1', 'participant1');
+    await vi.waitFor(() => expect(scoringStore.pendingCount('m1')).toBe(1));
+    expect(update.unsentCount.value).toBeGreaterThanOrEqual(1);
+    expect(update.reloadNow(reload)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+
+    refuse = false;
+    const { useAuthStore } = await import('@/stores/auth');
+    useAuthStore().session = { sub: 'u1', email: 'staff@example.com', accessToken: 'new-token', expiresAtMs: Date.now() + 3_600_000 };
+    await vi.waitFor(() => expect(scoringStore.pendingCount('m1')).toBe(0));
+  });
+
   it('does not ask a PIN device for its PIN again when queued points of another tournament are refused (C-07)', async () => {
     // The tablet is PIN-ed into tournament tB; the point left for t1 has no credential on this device.
     api.volunteer = { tokenFor: () => null, isVolunteerDevice: true, currentSession: { tournamentId: 'tB' } };

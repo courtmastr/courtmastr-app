@@ -601,7 +601,7 @@ const buildTournamentSettingsUpdate = (
 
   return {
     ...currentSettings,
-    minRestTimeMinutes: currentSettings.minRestTimeMinutes || 15,
+    minRestTimeMinutes: currentSettings.minRestTimeMinutes ?? 15,
     matchDurationMinutes: currentSettings.matchDurationMinutes || 30,
     allowSelfRegistration: currentSettings.allowSelfRegistration ?? true,
     requireApproval: currentSettings.requireApproval ?? true,
@@ -639,7 +639,8 @@ const hydrateFormState = (): void => {
     : DEFAULT_RANKING_PROGRESSION;
 
   settings.value = {
-    minRestTimeMinutes: tournament.value.settings.minRestTimeMinutes || 15,
+    // 0 rest is a real setting (spec 06 6d); a match always lasts some minutes, so 0 duration still means unset.
+    minRestTimeMinutes: tournament.value.settings.minRestTimeMinutes ?? 15,
     matchDurationMinutes: tournament.value.settings.matchDurationMinutes || 30,
     allowSelfRegistration: tournament.value.settings.allowSelfRegistration ?? true,
     requireApproval: tournament.value.settings.requireApproval ?? true,
