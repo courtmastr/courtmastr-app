@@ -103,6 +103,21 @@ describe('placeScheduleSlot', () => {
     expect(res.body.code).toBe('COURT_OVERLAP');
     expect(res.body.conflicts).toEqual([expect.objectContaining({ matchId: b, code: 'COURT_OVERLAP', conflictingMatchId: a })]);
   });
+
+  it('plans a match on one venue day only and leaves the match version alone', async () => {
+    const { t, courts, matches } = await setup();
+    const [a] = matches;
+    const version = (await getMatch(h, owner, t, a!)).version;
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    // A plan copy is not a match change: a scorer's If-Match on the match still holds.
+    expect((await getMatch(h, owner, t, a!)).version).toBe(version);
+    const next = `/v1/tournaments/${t}/venue-days/2026-12-06`;
+    const other = await call('PUT', `${next}/schedule/slots/${a}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' });
+    expect(expectStatus(other, 409).body.code).toBe('MATCH_PLANNED_ON_OTHER_DAY');
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 1), 200);
+    expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' }), 200);
+    expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: '2026-12-06T09:00:00.000Z' });
+  });
 });
 
 describe('locks, publish and remove', () => {

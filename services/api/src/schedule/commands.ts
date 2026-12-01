@@ -195,6 +195,10 @@ export const placeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
     const existing = input.read.ledger.slots[matchId];
     if (existing && existing.owner !== input.own) throw errors.notFound('MATCH_NOT_FOUND', 'Match not found.');
     if (isFinal(ms.status)) throw errors.conflict('MATCH_NOT_PLAYABLE', 'A finished match cannot be scheduled.');
+    // One venue day per match: a plan on another day is removed there first, or the two copies would fight.
+    if (ms.planDay && ms.planDay !== input.day.day && ms.plannedStartAt) {
+      throw errors.conflict('MATCH_PLANNED_ON_OTHER_DAY', `Match ${matchId} is planned on ${ms.planDay}; remove it there first.`);
+    }
     await loadVenueCourt(ctx, input.day.venueId, request.courtId);
     const { start, end } = timeRange(input.day, request.startAt, request.endAt);
     if (existing && existing.courtId === request.courtId && existing.start === start && existing.end === end) return null;

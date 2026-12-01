@@ -181,7 +181,10 @@ commit. A command that changes nothing (a lock on a locked slot, a publish with 
 the version. Every response is the tournament's venue-day view with the new ETag. Placement conflicts return 409 with
 the first conflict as `code` and every conflict in `conflicts[]`, another event's match id as null. Another owner's slot
 or window answers 404 (`MATCH_NOT_FOUND`, `SLOT_NOT_FOUND`, `WINDOW_NOT_FOUND`), and publish touches only the
-tournament's own slots. The org venue routes, generate and preview follow in later 3b slices.
+tournament's own slots. A match is planned on one venue day at a time: placing it on a second day answers 409
+`MATCH_PLANNED_ON_OTHER_DAY` until it is removed from the first, and reconcile leaves another day's copy alone. Plan copies
+do not bump the match's `ver` (`planVer` orders them), so a scorer's If-Match survives a publish. The org venue routes,
+generate and preview follow in later 3b slices.
 
 Plan copies compare `planVer` only within the same `planDay` (versions count per venue day): a set from another day
 replaces the copy, a removal clears it only while it still names that day, and a removal also clears the published copy.

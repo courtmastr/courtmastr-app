@@ -139,7 +139,7 @@ const planFields = (slot: LedgerSlot | undefined, dayStart: Date): Record<string
  * Writes the plan copy of one match at ledger version `planVer` of `day`. Versions count per venue day, so they are
  * compared only within the same day: a copy from another day is replaced by a set (the match moved here), and left
  * alone by a removal (the match moved away and that day now owns the copy).
- * No condition on the match's own `ver`: the ledger, not the match, decides the plan.
+ * No condition on the match's own `ver`, and no bump of it: the ledger, not the match, decides the plan.
  */
 const writePlanCopy = async (table: Table, tournamentId: string, matchId: string, fields: Record<string, unknown>, planVer: number, day: string, now: string): Promise<void> => {
   let ref;
@@ -151,7 +151,7 @@ const writePlanCopy = async (table: Table, tournamentId: string, matchId: string
   const sets: string[] = ['planVer = :v', 'planDay = :day', 'updatedAt = :now'];
   const removes: string[] = [];
   const names: Record<string, string> = {};
-  const values: Record<string, unknown> = { ':v': planVer, ':day': day, ':one': 1, ':now': now };
+  const values: Record<string, unknown> = { ':v': planVer, ':day': day, ':now': now };
   for (const [field, value] of Object.entries(fields)) {
     names[`#${field}`] = field;
     if (value === null) removes.push(`#${field}`);
@@ -163,7 +163,8 @@ const writePlanCopy = async (table: Table, tournamentId: string, matchId: string
   try {
     await table.update({
       Key: bracketKeys.matchState(tournamentId, ref.scope, ref.bracketMatchId),
-      UpdateExpression: `SET ${sets.join(', ')}${removes.length ? ` REMOVE ${removes.join(', ')}` : ''} ADD ver :one`,
+      // No ADD ver: a plan copy is not a match change, so a scorer's If-Match on a live match stays valid (planVer orders copies).
+      UpdateExpression: `SET ${sets.join(', ')}${removes.length ? ` REMOVE ${removes.join(', ')}` : ''}`,
       ConditionExpression: fields.plannedStartAt === null
         ? 'attribute_exists(PK) AND planDay = :day AND planVer < :v'
         : 'attribute_exists(PK) AND (attribute_not_exists(planDay) OR planDay <> :day OR planVer < :v)',
@@ -227,6 +228,8 @@ export const reconcilePlanCopies = async (
       if (slot.owner !== own) return false;
       const copy = copies.get(matchId);
       if (!copy || (copy.planDay === ledger.day && (copy.planVer ?? 0) >= ledger.version)) return false;
+      // A copy planned on another day belongs to that day's ledger (a match is planned on one day only).
+      if (copy.planDay !== undefined && copy.planDay !== ledger.day && copy.plannedStartAt !== undefined) return false;
       const want = planFields(slot, dayStart);
       return (
         copy.plannedStartAt !== want.plannedStartAt ||

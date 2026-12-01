@@ -154,9 +154,12 @@ describe('plan copies', () => {
     await writePlanCopies(h.runtime.deps.table, dayA, goneA, [a!.id], venueDayStart('2026-12-05', 'UTC'), now());
     expect(await stateOf(t, a!.id)).toMatchObject({ planDay: '2026-12-06', plannedStartAt: '2026-12-06T10:00:00.000Z' });
     expect(await reconcilePlanCopies(h.runtime.deps.table, goneA, t, venueDayStart('2026-12-05', 'UTC'), new Map([[a!.id, { planVer: 3, planDay: '2026-12-06' }]]), now())).toEqual([]);
-    // A copy still naming day A at a higher version is repaired from day B's ledger by reconcile.
+    // A copy planned on day A belongs to day A: day B's reconcile leaves it alone (commands refuse a second day).
     const copy = { planVer: 12, planDay: '2026-12-05', plannedStartAt: '2026-12-05T09:00:00.000Z', plannedEndAt: '2026-12-05T09:30:00.000Z', plannedCourtId: 'C1', scheduleStatus: 'published' };
-    expect(await reconcilePlanCopies(h.runtime.deps.table, dayB, t, venueDayStart('2026-12-06', 'UTC'), new Map([[a!.id, copy]]), now())).toEqual([a!.id]);
+    expect(await reconcilePlanCopies(h.runtime.deps.table, dayB, t, venueDayStart('2026-12-06', 'UTC'), new Map([[a!.id, copy]]), now())).toEqual([]);
+    // Once day A cleared it, day B's reconcile repairs it.
+    const cleared = { planVer: 13, planDay: '2026-12-05' };
+    expect(await reconcilePlanCopies(h.runtime.deps.table, dayB, t, venueDayStart('2026-12-06', 'UTC'), new Map([[a!.id, cleared]]), now())).toEqual([a!.id]);
   });
 });
 
