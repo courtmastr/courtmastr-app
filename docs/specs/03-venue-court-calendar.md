@@ -53,6 +53,15 @@ Add the keys to `services/api/src/data/keys.ts` with id validation. Update `docs
 - `reconcilePlanCopies(venueId, day)`: for each slot whose match copy has `planVer` below the slot's last change, rewrite the copy. Run it at the start of every ledger command and inside `checkMatchConsistency`. Keep per-slot `changedAt` version in the encoded slot only if needed; otherwise compare values.
 - Published copy for the public page keeps using `publishedSlot(ms)` in `services/projector/src/serializers.ts`: it changes only on publish. Unpublish clears the `P` flag and leaves the published copy until the next publish. This fixes the slice 0 defect "re-planning blanks public times".
 
+### 4.1 Slot owner and window holder (planner ruling, 2026-12-01, before 3b)
+
+- **One competition token** names who owns a slot or holds a window: `t:<tournamentId>`, `l:<leagueId>` (slice 5), `x:<slug>` for an external holder with no record. It is the `competitionId` the planning domain already takes, and the `holder` string of the domain `CourtWindow`.
+- **Slot owner.** The domain `LedgerSlot` gains an optional 7th field `owner` (the token), encoded `court|start|end|flags|category|persons|owner`. Decode still accepts 6 fields (owner undefined). The domain carries it and never uses it in a rule. The store always writes it. The field is named `owner`, not `tournamentId`, so league fixtures need no change.
+- **Windows.** The store keeps `holder {kind, id?, name}` for display and passes the token to the domain. A slot is "own" when its `owner` equals the caller's token.
+- **Store rules that read the owner:** plan-copy writes go to the owner's `MatchState` key; `getTournamentVenueDay` returns own slots in `slots` and every other owner's as `busy` blocks (court, time, holder name, no people, no match id); place, move, remove, lock and unlock on a slot of another owner answer `404 MATCH_NOT_FOUND` (do not reveal it); `VENUE_HAS_PLAN` counts own slots only; `scheduleUpdated` and `reconcilePlanCopies` fan out per owner.
+- A slot with no owner (only possible from a 6-field encoding in tests) is owned by nobody: readable as busy, refused for every write.
+- **3b split accepted:** 3b-1 store, reconcile and venue-day read; 3b-2 commands and contract; 3b-3 preview and generate, adapters, old scheduler removed; 3b-4 floor window condition, `scheduleUpdated`, stream filter; 3b-5 race suite. The staging gate and the calendar checkpoint run once, after 3c.
+
 ## 5. Contract (OpenAPI first)
 
 All mutations take `Idempotency-Key`. Ledger commands take `If-Match: "<ledger version>"` (missing 428, mismatch 412) and return the new version as `ETag`. Errors are problems with `code` and `conflicts[]` as in `COMPETITION_CORE.md` "Shared rules". `override: {reason}` lifts `PLAYER_REST` only, for organizers.
