@@ -181,14 +181,18 @@ commit. A command that changes nothing (a lock on a locked slot, a publish with 
 the version. Every response is the tournament's venue-day view with the new ETag. Placement conflicts return 409 with
 the first conflict as `code` and every conflict in `conflicts[]`, another event's match id as null. Another owner's slot
 or window answers 404 (`MATCH_NOT_FOUND`, `SLOT_NOT_FOUND`, `WINDOW_NOT_FOUND`), and publish touches only the
-tournament's own slots. A match is planned on one venue day at a time: placing it sets a `planClaim = <day>` attribute on
-its MatchState in the ledger's transaction (conditioned on no claim or the same day) and removing clears it, so a second
-day answers 409 `MATCH_PLANNED_ON_OTHER_DAY` even while the first day's copy is still unwritten. A match planned before
-claims existed has no claim, so its plan copy (`planDay` with a planned time) stands in for it. Removing a slot releases
-the claim only when it names that day; a claim for another day never blocks the removal. A plan-copy set lands
-only while its day holds the claim (or none does), so a late copy from a day the match has left cannot overwrite the
-newer day's copy; reconcile leaves another day's copy alone. `planClaim`, like `bulkLease`, is not part of
-MatchStateRecord, so read-modify-write paths never copy it back; generate (3b-3) must set it too. Plan copies
+tournament's own slots. A match is planned on one venue day at a time: placing it sets a `planClaim = <day>@<version>` attribute on
+its MatchState in the ledger's transaction, the version being the one that save writes. A claim is never released.
+Another day may replace it only once it is stale: that day's ledger has reached the claim's version and holds no slot
+for the match. Until then a second day answers 409 `MATCH_PLANNED_ON_OTHER_DAY`, even while the first day's copy is
+still unwritten. A match planned before claims existed has no claim, so its plan copy (`planDay` with a planned time)
+stands in for it; a value without a version (PR 348) counts as version 0. Generate (3b-3) plans more matches than one
+transaction holds, so it claims each match new to the day just before its save, at the version the save will write: a
+racing command makes the save fail, and the claims it left go stale once the day moves past that version. A plan-copy
+set lands only while its day holds the claim (or none does), so a late copy from a day the match has left cannot
+overwrite the newer day's copy; reconcile leaves another day's copy alone. `planClaim`, like `bulkLease`, is not part of
+MatchStateRecord, so read-modify-write paths never copy it back; a bracket session's whole-item put carries over the
+claim it loaded. Generate plans a knockout match whose players are not known yet after its feeders plus the rest. Plan copies
 do not bump the match's `ver` (`planVer` orders them), so a scorer's If-Match survives a publish; in turn every
 `ver`-conditioned match write is an update that leaves plan fields it did not change as stored (`writeMatchState`), so a
 write from an older read never brings back a moved or cleared plan. A person clash with another event shows our own
