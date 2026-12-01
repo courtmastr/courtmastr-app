@@ -97,6 +97,8 @@ vi.mock('@/composables/useAsyncOperation', () => ({
   }),
 }));
 
+const pageHeaderStub = defineComponent({ template: '<div><slot name="actions" /></div>' });
+
 describe('PlayersListView', () => {
   beforeEach(() => {
     routerPush.mockReset().mockResolvedValue(undefined);
@@ -149,6 +151,7 @@ describe('PlayersListView', () => {
           'v-icon': passthroughStub,
           'v-chip': passthroughStub,
           'v-btn': buttonStub,
+          PageHeader: pageHeaderStub,
         },
       },
     });
@@ -191,5 +194,24 @@ describe('PlayersListView', () => {
     await row.trigger('keydown.enter');
 
     expect(routerPush).toHaveBeenCalledWith(expect.objectContaining({ name: 'player-profile' }));
+  });
+
+  it('counts possible duplicates by shared name and shows a second line to tell them apart (spec 06 6b)', async () => {
+    const twin: GlobalPlayer = { ...mockPlayers[0], id: 'p3', email: 'alex.two@example.com', emailNormalized: 'alex.two@example.com', isVerified: false };
+    mockPlayers.push(twin);
+    try {
+      const passthroughStub = defineComponent({ template: '<div v-bind="$attrs"><slot /></div>' });
+      const buttonStub = defineComponent({ template: '<button v-bind="$attrs"><slot /></button>' });
+      const wrapper = shallowMount(PlayersListView, {
+        global: { stubs: { 'v-container': passthroughStub, 'v-text-field': passthroughStub, 'v-progress-circular': passthroughStub, 'v-icon': passthroughStub, 'v-chip': buttonStub, 'v-btn': buttonStub, 'v-card': passthroughStub, 'v-table': passthroughStub, PageHeader: pageHeaderStub } },
+      });
+      const chip = wrapper.get('[data-testid="players-duplicates-chip"]');
+      expect(chip.text()).toContain('Possible duplicates (2)');
+      expect(wrapper.findAll('[data-testid="player-tell-apart"]').map((n) => n.text())).toEqual(['alex@example.com', 'alex.two@example.com']);
+      await chip.trigger('click');
+      expect(routerPush).toHaveBeenCalledWith({ name: 'player-merge' });
+    } finally {
+      mockPlayers.pop();
+    }
   });
 });

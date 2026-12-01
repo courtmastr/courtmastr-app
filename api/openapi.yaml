@@ -1470,6 +1470,10 @@ paths:
     post:
       operationId: addOrgMember
       summary: Add an org member
+      description: Adds a signed-up user by userId or verified email (201). When an email names nobody who has signed up, the server
+        stores a pending invite instead (202) that turns into a membership the first time someone signs in with that verified email
+        (GET /me or POST /me). Invites expire after 14 days; inviting the same email again replaces the role and resets the expiry. At
+        most 50 live invites per org (409 TOO_MANY_PENDING_INVITES). An ambiguous email stays 409 EMAIL_AMBIGUOUS.
       tags:
       - Organizations
       security:
@@ -1496,6 +1500,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OrganizationMember'
+        '202':
+          description: Pending invite stored (no signed-up user has this email yet)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrgMemberInvite'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1588,6 +1598,39 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /orgs/{orgId}/member-invites/{inviteId}:
+    delete:
+      operationId: removeOrgMemberInvite
+      summary: Remove a pending org invite
+      description: Removes a pending invite by its id. The email never appears in a path or query string.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        resource: org:{orgId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/InviteId'
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -12220,6 +12263,12 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Id'
+    InviteId:
+      name: inviteId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
     SponsorId:
       name: sponsorId
       in: path
@@ -13703,6 +13752,39 @@ components:
         - email
       - required:
         - userId
+    OrgMemberInvite:
+      type: object
+      description: A pending org membership for an email that has not signed up yet (item ORGINVITE#email / ORG#id). It becomes a
+        membership when someone signs in with that verified email, and only while the admin who sent it is still an org admin (or it
+        came from a platform admin). Listed to org admins and platform admins only.
+      required:
+      - id
+      - email
+      - role
+      - status
+      - invitedAt
+      - expiresAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        email:
+          type: string
+          readOnly: true
+        role:
+          $ref: '#/components/schemas/OrgMemberRole'
+        status:
+          type: string
+          enum:
+          - pending
+        invitedAt:
+          type: string
+          format: date-time
+          readOnly: true
+        expiresAt:
+          type: string
+          format: date-time
+          readOnly: true
+      additionalProperties: false
     PartnerCredentialScope:
       type: string
       enum:
@@ -17997,8 +18079,9 @@ components:
       additionalProperties: false
     ResultCorrectionRequest:
       type: object
-      description: Corrects the official result by appending a revision. When the change reaches started or used matches the server answers
-        409 with the choices to send back.
+      description: Corrects the official result by appending a revision. The winner follows the scores, so scores equal to the current
+        result are refused with 422 NO_CHANGE. When the change reaches started or used matches the server answers 409 with the
+        choices to send back.
       required:
       - scores
       - reason
@@ -21051,6 +21134,11 @@ components:
           - string
           - 'null'
           description: Opaque cursor for the next page; null when there are no more items.
+        pendingInvites:
+          type: array
+          description: Live pending invites, on the first page only and to org admins and platform admins only.
+          items:
+            $ref: '#/components/schemas/OrgMemberInvite'
     TournamentPage:
       type: object
       description: Cursor page of Tournament.

@@ -11,6 +11,7 @@ import { usePlayerCandidatePicker } from '@/composables/usePlayerCandidatePicker
 import { isApiError } from '@/services/api';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import FilterBar from '@/components/common/FilterBar.vue';
+import CountChipStrip, { type CountChip } from '@/components/common/CountChipStrip.vue';
 import PlayerCandidateSuggestions from '@/components/players/PlayerCandidateSuggestions.vue';
 
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
@@ -62,6 +63,11 @@ const tab = ref('registrations');
 // Filter state
 const filterCategory = ref<string | null>(null);
 const filterStatus = ref<string | null>(null);
+// The "All" chip stands for no status filter.
+const statusChip = computed<string | null>({
+  get: () => filterStatus.value ?? 'all',
+  set: (value) => { filterStatus.value = value === null || value === 'all' ? null : value; },
+});
 const searchQuery = ref('');
 const filterSort = ref<string | null>('default');
 
@@ -295,6 +301,7 @@ const registrationStats = computed(() => {
     checkedIn: regsToCount.filter((r) => r.status === 'checked_in').length,
     withdrawn: regsToCount.filter((r) => r.status === 'withdrawn').length,
     rejected: regsToCount.filter((r) => r.status === 'rejected').length,
+    noShow: regsToCount.filter((r) => r.status === 'no_show').length,
     seeded: regsToCount.filter((r) => r.seed !== undefined && r.seed !== null).length,
     bracketReady: regsToCount.filter((r) => r.status === 'approved' || r.status === 'checked_in').length,
     paid: regsToCount.filter((r) => r.paymentStatus === 'paid').length,
@@ -302,6 +309,17 @@ const registrationStats = computed(() => {
     byCategory,
   };
 });
+
+const statusChips = computed<CountChip[]>(() => [
+  { value: 'all', label: 'All', count: registrationStats.value.total },
+  { value: 'bracket_ready', label: 'Bracket ready', count: registrationStats.value.bracketReady, color: 'success' },
+  { value: 'pending', label: 'Pending', count: registrationStats.value.pending, color: 'warning' },
+  { value: 'approved', label: 'Approved', count: registrationStats.value.approved, color: 'info' },
+  { value: 'checked_in', label: 'Checked in', count: registrationStats.value.checkedIn },
+  { value: 'withdrawn', label: 'Withdrawn', count: registrationStats.value.withdrawn, color: 'secondary' },
+  { value: 'no_show', label: 'No show', count: registrationStats.value.noShow, color: 'error' },
+  { value: 'rejected', label: 'Rejected', count: registrationStats.value.rejected, color: 'error' },
+]);
 
 // Calculate bracket info for selected category
 const bracketInfo = computed(() => {
@@ -1028,8 +1046,8 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
 
     <!-- Header -->
     <!-- Compact Header -->
-    <div class="compact-header mb-6">
-      <div class="d-flex align-center justify-space-between flex-wrap gap-4">
+    <div class="compact-header mb-3">
+      <div class="d-flex align-center justify-space-between flex-wrap ga-2">
         <div>
           <div class="d-flex align-center">
             <v-btn
@@ -1040,12 +1058,12 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
               aria-label="Back to previous page"
               @click="router.back()"
             />
-            <h1 class="text-h4 font-weight-bold text-gradient mb-0">
+            <h1 class="text-h5 mb-0">
               Registration
             </h1>
           </div>
         </div>
-        <div class="d-flex flex-column flex-sm-row gap-2">
+        <div class="d-flex flex-wrap ga-2">
           <v-tooltip
             :text="PLAYER_FLOW_TIPS.import"
             location="bottom"
@@ -1085,7 +1103,6 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
                 v-bind="props"
                 color="primary"
                 prepend-icon="mdi-plus"
-                elevation="2"
                 @click="showAddRegistrationDialog = true"
               >
                 Add Registration
@@ -1205,180 +1222,49 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
       </v-card-text>
     </v-card>
 
-    <!-- Stats Grid (3x2 compact figures on phones, #303) -->
-    <v-row class="mb-6 registration-stats">
-      <v-col
-        cols="4"
-        sm="4"
-        md="2"
-      >
-        <div
-          class="stat-card pa-4 rounded-lg bg-surface cursor-pointer"
-          @click="filterStatus = null"
-        >
-          <div class="stat-icon-wrapper bg-grey-lighten-4 text-grey-darken-1">
-            <v-icon>mdi-account-group</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ registrationStats.total }}
-          </div>
-          <div class="text-caption font-weight-medium text-medium-emphasis text-uppercase">
-            Total
-          </div>
-        </div>
-      </v-col>
-      
-      <v-col
-        cols="4"
-        sm="4"
-        md="2"
-      >
-        <div class="stat-card stat-success pa-4 rounded-lg bg-surface">
-          <div class="stat-icon-wrapper">
-            <v-icon>mdi-check-decagram</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ registrationStats.bracketReady }}
-          </div>
-          <div class="text-caption font-weight-medium text-success text-uppercase">
-            Bracket Ready
-          </div>
-        </div>
-      </v-col>
+    <!-- Status counts that also filter (spec 06 6b) -->
+    <CountChipStrip
+      v-model="statusChip"
+      :items="statusChips"
+      class="mb-4"
+    />
 
-      <v-col
-        cols="4"
-        sm="4"
-        md="2"
+    <!-- Tabs, with the participants page one tap away (spec 06 6b: the table starts in the first screen) -->
+    <div class="d-flex align-center flex-wrap">
+      <v-tabs
+        v-model="tab"
+        color="primary"
+        class="flex-grow-1"
       >
-        <div
-          class="stat-card stat-warning pa-4 rounded-lg bg-surface cursor-pointer"
-          @click="filterStatus = filterStatus === 'pending' ? null : 'pending'"
-        >
-          <div class="stat-icon-wrapper">
-            <v-icon>mdi-clock-outline</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ registrationStats.pending }}
-          </div>
-          <div class="text-caption font-weight-medium text-warning text-uppercase">
-            Pending
-          </div>
-        </div>
-      </v-col>
-
-      <v-col
-        cols="4"
-        sm="4"
-        md="2"
-      >
-        <div
-          class="stat-card stat-info pa-4 rounded-lg bg-surface cursor-pointer"
-          @click="filterStatus = filterStatus === 'approved' ? null : 'approved'"
-        >
-          <div class="stat-icon-wrapper">
-            <v-icon>mdi-check</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ registrationStats.approved }}
-          </div>
-          <div class="text-caption font-weight-medium text-info text-uppercase">
-            Approved
-          </div>
-        </div>
-      </v-col>
-
-      <v-col
-        cols="4"
-        sm="4"
-        md="2"
-      >
-        <div
-          class="stat-card stat-primary pa-4 rounded-lg bg-surface cursor-pointer"
-          @click="filterStatus = filterStatus === 'checked_in' ? null : 'checked_in'"
-        >
-          <div class="stat-icon-wrapper">
-            <v-icon>mdi-ticket-account</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ registrationStats.checkedIn }}
-          </div>
-          <div class="text-caption font-weight-medium text-primary text-uppercase">
-            Checked In
-          </div>
-        </div>
-      </v-col>
-
-      <v-col
-        cols="4"
-        sm="4"
-        md="2"
-      >
-        <div
-          class="stat-card stat-secondary pa-4 rounded-lg bg-surface cursor-pointer"
-          @click="filterStatus = filterStatus === 'withdrawn' ? null : 'withdrawn'"
-        >
-          <div class="stat-icon-wrapper">
-            <v-icon>mdi-account-off</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ registrationStats.withdrawn }}
-          </div>
-          <div class="text-caption font-weight-medium text-secondary text-uppercase">
-            Withdrawn
-          </div>
-        </div>
-      </v-col>
-    </v-row>
-
-    <!-- Tabs -->
-    <v-tabs
-      v-model="tab"
-      color="primary"
-    >
-      <v-tab value="registrations">
-        <v-icon start>
-          mdi-account-multiple
-        </v-icon>
-        Registrations
-        <v-chip
-          size="x-small"
-          class="ml-2"
-        >
-          {{ filteredRegistrations.length }}
-        </v-chip>
-      </v-tab>
-      <v-tab value="check-in">
-        <v-icon start>
-          mdi-check-decagram
-        </v-icon>
-        Check-In
-      </v-tab>
-    </v-tabs>
-
-    <!-- Link to Participants Page -->
-    <v-alert
-      v-if="tab === 'registrations'"
-      type="info"
-      variant="tonal"
-      density="compact"
-      class="mt-4"
-    >
-      <div class="d-flex align-center justify-space-between">
-        <span>View and manage your tournament participants</span>
-        <v-btn
-          variant="text"
-          color="primary"
-          size="small"
-          :to="`/tournaments/${tournamentId}/participants`"
-        >
-          Go to Participants
-          <v-icon end>
-            mdi-arrow-right
+        <v-tab value="registrations">
+          <v-icon start>
+            mdi-account-multiple
           </v-icon>
-        </v-btn>
-      </div>
-    </v-alert>
+          Registrations
+          <v-chip
+            size="x-small"
+            class="ml-2"
+          >
+            {{ filteredRegistrations.length }}
+          </v-chip>
+        </v-tab>
+        <v-tab value="check-in">
+          <v-icon start>
+            mdi-check-decagram
+          </v-icon>
+          Check-In
+        </v-tab>
+      </v-tabs>
+      <v-btn
+        variant="text"
+        color="primary"
+        append-icon="mdi-arrow-right"
+        :to="`/tournaments/${tournamentId}/participants`"
+      >
+        Participants
+      </v-btn>
+    </div>
+
 
     <v-tabs-window v-model="tab">
       <!-- Registrations Tab -->
@@ -1392,7 +1278,7 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
               :status="filterStatus"
               :sort="filterSort"
               :enable-category="true"
-              :enable-status="true"
+              :enable-status="false"
               :enable-court="false"
               :category-options="categoryFilterOptions"
               :status-options="statusOptions"
@@ -2558,37 +2444,6 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
 </template>
 
 <style scoped>
-@media (max-width: 599.98px) {
-  .registration-stats {
-    margin: 0 -4px 16px !important;
-  }
-
-  .registration-stats > .v-col {
-    padding: 4px;
-  }
-
-  .registration-stats .stat-card {
-    min-height: 64px;
-    padding: 8px !important;
-    text-align: center;
-  }
-
-  .registration-stats .stat-icon-wrapper {
-    display: none;
-  }
-
-  .registration-stats .text-h4 {
-    font-size: 1.25rem !important;
-    line-height: 1.2;
-    margin-bottom: 2px !important;
-  }
-
-  .registration-stats .text-caption {
-    font-size: 11px !important;
-    line-height: 1.2;
-  }
-}
-
 .cursor-pointer {
   cursor: pointer;
 }

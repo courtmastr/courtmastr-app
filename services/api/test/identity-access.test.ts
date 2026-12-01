@@ -162,8 +162,12 @@ describe('addTournamentMember by email (identity directory lookup)', () => {
     const unverified = await add('coach@club.example.test');
     expect(unverified.status).toBe(404);
     expect(codeOf(unverified.body)).toBe('USER_NOT_FOUND');
+    // For an org, no verified match is a pending invite (spec 06 4.1): only a verified email claim can take it, never this squatter.
     const orgAdd = await h.call('POST', `/v1/orgs/${orgId}/members`, { token: owner.token, body: { email: 'coach@club.example.test', role: 'admin' } });
-    expect(orgAdd.status).toBe(404);
+    expect(orgAdd.status).toBe(202);
+    await h.call('GET', '/v1/me', { token: squatter.token });
+    const orgMembers = await h.call<{ items: { uid: string }[] }>('GET', `/v1/orgs/${orgId}/members`, { token: owner.token });
+    expect(orgMembers.body.items.some((m) => m.uid === squatter.id)).toBe(false);
 
     const coach = await h.user('email-coach');
     h.runtime.identity.upsert({ sub: coach.sub, email: 'coach@club.example.test', emailVerified: true });

@@ -75,6 +75,9 @@ export default defineConfig({
       // Every route chunk (the scorer included) is precached with the JS glob. The API is never served from the
       // precache; only GETs are runtime-cached (Workbox matches GET by default), so writes always hit the network.
       workbox: {
+        // Spec 06 6d: the new worker takes over at once; open pages get a "New version, reload" snackbar.
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{html,js,css,ico,png,svg,woff2}'],
         // C-02 / TO-15: the debug pages are removed from dist/ before upload; a precache entry for a missing file
         // fails the whole service-worker install. scripts/aws/check-precache.mjs checks this after each AWS build.

@@ -8,9 +8,12 @@ import { useNotificationStore } from '@/stores/notifications';
 import { useSuperAdminStore } from '@/stores/superAdmin';
 import { api, call } from '@/services/api';
 import type { Organization, OrganizationMember, OrgSponsor } from '@/types';
+import type { Schema } from '@courtmastr/api-types';
 import { validateBrandingFile } from '@/services/uploads';
 import { orgMemberRoleLabel, sportLabel, tournamentStatusLabel } from '@/constants/statusLabels';
 import PartnerKeysPanel from '@/features/org/components/PartnerKeysPanel.vue';
+import PageHeader from '@/components/common/PageHeader.vue';
+import BaseDialog from '@/components/common/BaseDialog.vue';
 
 const orgStore = useOrganizationsStore();
 const authStore = useAuthStore();
@@ -21,6 +24,8 @@ const superAdminStore = useSuperAdminStore();
 const tab = ref('profile');
 const org = ref<Organization | null>(null);
 const members = ref<OrganizationMember[]>([]);
+/** Pending invites for emails with no account yet (spec 06 4.1); org admins only. */
+const invites = ref<Schema<'OrgMemberInvite'>[]>([]);
 
 const showAddMemberDialog = ref(false);
 const newMemberUserId = ref<string | null>(null);
@@ -268,7 +273,7 @@ function loadOrg() {
         // The user directory is platform-admin only; org admins add members by email.
         authStore.isSuperAdmin ? userStore.fetchUsers() : Promise.resolve(),
       ]);
-      members.value = await orgStore.fetchOrgMembers(activeOrgId);
+      await loadStaff();
       await loadVolunteers();
     }
   });
@@ -302,17 +307,71 @@ async function handleAddMember() {
   if (!newMemberUserId.value || !org.value) return;
   addingMember.value = true;
   try {
-    await orgStore.addOrgMember(org.value.id, newMemberUserId.value, newMemberRole.value);
-    notificationStore.showToast('success', 'Member added successfully');
+    const outcome = await orgStore.addOrgMember(org.value.id, newMemberUserId.value, newMemberRole.value);
+    notificationStore.showToast('success', outcome === 'invited' ? 'Invite saved. Share the sign-in link with them.' : 'Member added successfully');
     showAddMemberDialog.value = false;
     newMemberUserId.value = null;
     newMemberRole.value = 'organizer';
-    members.value = await orgStore.fetchOrgMembers(org.value.id);
+    await loadStaff();
   } catch (e: unknown) {
     // The store surfaced the API's reason as a toast.
     console.error('Error adding org member:', e);
   } finally {
     addingMember.value = false;
+  }
+}
+
+async function loadStaff(): Promise<void> {
+  if (!org.value) return;
+  // Members first: whether the caller is an org admin is read from them.
+  members.value = await orgStore.fetchOrgMembers(org.value.id);
+  invites.value = currentUserIsAdmin.value ? await orgStore.fetchOrgInvites(org.value.id) : [];
+}
+
+/** The plain sign-in address: no token, email or org id. The verified email is what grants access (spec 06 4.1). */
+const signInLink = computed(() => `${window.location.origin}/login`);
+async function copySignInLink(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(signInLink.value);
+    notificationStore.showToast('success', 'Sign-in link copied');
+  } catch (e: unknown) {
+    console.error('Error copying sign-in link:', e);
+    notificationStore.showToast('error', `Copy failed. The link is ${signInLink.value}`);
+  }
+}
+
+const removingInvite = ref<Schema<'OrgMemberInvite'> | null>(null);
+async function confirmRemoveInvite(): Promise<void> {
+  if (!removingInvite.value || !org.value) return;
+  removingBusy.value = true;
+  try {
+    await orgStore.removeOrgInvite(org.value.id, removingInvite.value.id);
+    notificationStore.showToast('success', 'Invite removed');
+    removingInvite.value = null;
+    await loadStaff();
+  } catch (e: unknown) {
+    console.error('Error removing org invite:', e);
+  } finally {
+    removingBusy.value = false;
+  }
+}
+
+// Remove a staff member (spec 06 6c). Nobody removes themselves here; the server also refuses the last admin.
+const removingMember = ref<{ uid: string; displayName: string } | null>(null);
+const removingBusy = ref(false);
+async function confirmRemoveMember(): Promise<void> {
+  if (!removingMember.value || !org.value) return;
+  removingBusy.value = true;
+  try {
+    await orgStore.removeOrgMember(org.value.id, removingMember.value.uid);
+    notificationStore.showToast('success', 'Staff member removed');
+    removingMember.value = null;
+    await loadStaff();
+  } catch (e: unknown) {
+    // The store surfaced the API's reason as a toast.
+    console.error('Error removing org member:', e);
+  } finally {
+    removingBusy.value = false;
   }
 }
 
@@ -383,39 +442,33 @@ onMounted(loadOrg);
       </v-alert>
     </div>
 
-    <!-- Dark sports-scoreboard header -->
-    <div style="background: #0F172A; padding: 24px 24px 0;">
-      <div class="d-flex align-center ga-4 mb-4">
-        <div
-          style="width:52px;height:52px;border-radius:12px;background:linear-gradient(135deg,#1D4ED8,#D97706);
-                 display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:white;flex-shrink:0;"
-        >
-          {{ org.name.slice(0, 2).toUpperCase() }}
-        </div>
-        <div>
-          <div style="font-size:20px;font-weight:800;color:white;">
-            {{ org.name }}
-          </div>
-          <div style="font-size:12px;color:#64748b;">
-            {{ org.slug ? `courtmastr.com/${org.slug}` : 'No slug set' }}
-          </div>
-        </div>
-      </div>
-
+    <div class="org-profile pa-4 pb-0">
+      <PageHeader
+        :title="org.name"
+        :subtitle="org.slug ? `courtmastr.com/${org.slug}` : 'No slug set'"
+      />
       <v-tabs
         v-model="tab"
-        color="white"
-        bg-color="transparent"
-        class="text-white"
+        color="primary"
+        show-arrows
       >
         <v-tab value="profile">
           Profile
         </v-tab>
+        <v-tab
+          value="branding"
+          data-testid="org-tab-branding"
+        >
+          Branding
+        </v-tab>
         <v-tab value="tournaments">
           Tournaments
         </v-tab>
-        <v-tab value="members">
-          Members
+        <v-tab
+          value="members"
+          data-testid="org-tab-staff"
+        >
+          Staff
         </v-tab>
         <v-tab value="sponsors">
           Sponsors
@@ -425,7 +478,7 @@ onMounted(loadOrg);
           value="integrations"
           data-testid="org-tab-integrations"
         >
-          Integrations
+          Partner keys
         </v-tab>
       </v-tabs>
     </div>
@@ -436,110 +489,6 @@ onMounted(loadOrg);
     >
       <!-- Profile tab -->
       <v-window-item value="profile">
-        <!-- Logo & Banner -->
-        <v-card class="mb-4">
-          <v-card-title class="text-body-1 font-weight-bold pa-4 pb-2">
-            Logo &amp; Banner
-          </v-card-title>
-          <v-card-text>
-            <v-row>
-              <!-- Logo -->
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <p class="text-caption text-medium-emphasis mb-2">
-                  Logo — shown in the hero circle (square image, min 200×200px, max 2 MB)
-                </p>
-                <div
-                  v-if="org.logoUrl"
-                  class="d-flex align-center ga-3 mb-3"
-                >
-                  <img
-                    :src="org.logoUrl"
-                    alt="Current logo"
-                    style="width:64px;height:64px;object-fit:cover;border-radius:12px;border:1px solid rgba(0,0,0,0.1);"
-                  >
-                  <v-btn
-                    size="small"
-                    variant="tonal"
-                    color="error"
-                    prepend-icon="mdi-delete-outline"
-                    @click="removeLogo"
-                  >
-                    Remove
-                  </v-btn>
-                </div>
-                <v-file-input
-                  label="Upload new logo"
-                  accept="image/*"
-                  prepend-icon=""
-                  prepend-inner-icon="mdi-image-outline"
-                  :error-messages="logoFileError ? [logoFileError] : []"
-                  @update:model-value="onLogoFileChange"
-                />
-                <v-btn
-                  v-if="logoFile"
-                  color="primary"
-                  size="small"
-                  :loading="logoUploading"
-                  class="mt-2"
-                  @click="uploadLogo"
-                >
-                  Save Logo
-                </v-btn>
-              </v-col>
-
-              <!-- Banner -->
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <p class="text-caption text-medium-emphasis mb-2">
-                  Banner — shown behind the hero (wide image, min 1200×400px, max 2 MB)
-                </p>
-                <div
-                  v-if="org.bannerUrl"
-                  class="d-flex align-center ga-3 mb-3"
-                >
-                  <img
-                    :src="org.bannerUrl"
-                    alt="Current banner"
-                    style="width:120px;height:40px;object-fit:cover;border-radius:8px;border:1px solid rgba(0,0,0,0.1);"
-                  >
-                  <v-btn
-                    size="small"
-                    variant="tonal"
-                    color="error"
-                    prepend-icon="mdi-delete-outline"
-                    @click="removeBanner"
-                  >
-                    Remove
-                  </v-btn>
-                </div>
-                <v-file-input
-                  label="Upload new banner"
-                  accept="image/*"
-                  prepend-icon=""
-                  prepend-inner-icon="mdi-panorama-outline"
-                  :error-messages="bannerFileError ? [bannerFileError] : []"
-                  @update:model-value="onBannerFileChange"
-                />
-                <v-btn
-                  v-if="bannerFile"
-                  color="primary"
-                  size="small"
-                  :loading="bannerUploading"
-                  class="mt-2"
-                  @click="uploadBanner"
-                >
-                  Save Banner
-                </v-btn>
-              </v-col>
-            </v-row>
-          </v-card-text>
-        </v-card>
-
         <v-card class="mb-4">
           <v-card-title class="text-body-1 font-weight-bold pa-4 pb-2">
             Organization Profile
@@ -709,6 +658,113 @@ onMounted(loadOrg);
         </v-card>
       </v-window-item>
 
+      <!-- Branding tab (spec 06 6c) -->
+      <v-window-item value="branding">
+        <!-- Logo & Banner -->
+        <v-card class="mb-4">
+          <v-card-title class="text-body-1 font-weight-bold pa-4 pb-2">
+            Logo &amp; Banner
+          </v-card-title>
+          <v-card-text>
+            <v-row>
+              <!-- Logo -->
+              <v-col
+                cols="12"
+                md="6"
+              >
+                <p class="text-caption text-medium-emphasis mb-2">
+                  Logo — shown in the hero circle (square image, min 200×200px, max 2 MB)
+                </p>
+                <div
+                  v-if="org.logoUrl"
+                  class="d-flex align-center ga-3 mb-3"
+                >
+                  <img
+                    :src="org.logoUrl"
+                    alt="Current logo"
+                    style="width:64px;height:64px;object-fit:cover;border-radius:12px;border:1px solid rgba(0,0,0,0.1);"
+                  >
+                  <v-btn
+                    size="small"
+                    variant="tonal"
+                    color="error"
+                    prepend-icon="mdi-delete-outline"
+                    @click="removeLogo"
+                  >
+                    Remove
+                  </v-btn>
+                </div>
+                <v-file-input
+                  label="Upload new logo"
+                  accept="image/*"
+                  prepend-icon=""
+                  prepend-inner-icon="mdi-image-outline"
+                  :error-messages="logoFileError ? [logoFileError] : []"
+                  @update:model-value="onLogoFileChange"
+                />
+                <v-btn
+                  v-if="logoFile"
+                  color="primary"
+                  size="small"
+                  :loading="logoUploading"
+                  class="mt-2"
+                  @click="uploadLogo"
+                >
+                  Save Logo
+                </v-btn>
+              </v-col>
+
+              <!-- Banner -->
+              <v-col
+                cols="12"
+                md="6"
+              >
+                <p class="text-caption text-medium-emphasis mb-2">
+                  Banner — shown behind the hero (wide image, min 1200×400px, max 2 MB)
+                </p>
+                <div
+                  v-if="org.bannerUrl"
+                  class="d-flex align-center ga-3 mb-3"
+                >
+                  <img
+                    :src="org.bannerUrl"
+                    alt="Current banner"
+                    style="width:120px;height:40px;object-fit:cover;border-radius:8px;border:1px solid rgba(0,0,0,0.1);"
+                  >
+                  <v-btn
+                    size="small"
+                    variant="tonal"
+                    color="error"
+                    prepend-icon="mdi-delete-outline"
+                    @click="removeBanner"
+                  >
+                    Remove
+                  </v-btn>
+                </div>
+                <v-file-input
+                  label="Upload new banner"
+                  accept="image/*"
+                  prepend-icon=""
+                  prepend-inner-icon="mdi-panorama-outline"
+                  :error-messages="bannerFileError ? [bannerFileError] : []"
+                  @update:model-value="onBannerFileChange"
+                />
+                <v-btn
+                  v-if="bannerFile"
+                  color="primary"
+                  size="small"
+                  :loading="bannerUploading"
+                  class="mt-2"
+                  @click="uploadBanner"
+                >
+                  Save Banner
+                </v-btn>
+              </v-col>
+            </v-row>
+          </v-card-text>
+        </v-card>
+      </v-window-item>
+
       <!-- Tournaments tab -->
       <v-window-item value="tournaments">
         <v-card
@@ -723,17 +779,15 @@ onMounted(loadOrg);
           <div
             v-for="t in orgStore.orgTournaments"
             :key="t.id"
-            style="background:white;border:1px solid #e2e8f0;border-radius:8px;
-                   padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
-                   justify-content:space-between;"
+            class="org-row"
           >
             <div>
-              <div style="font-size:14px;font-weight:600;color:#0F172A;">
+              <div class="font-weight-medium">
                 {{ t.name }}
               </div>
               <div
                 v-if="t.sport"
-                style="font-size:12px;color:#64748b;"
+                class="text-caption text-medium-emphasis"
               >
                 {{ sportLabel(t.sport) }}
               </div>
@@ -759,59 +813,165 @@ onMounted(loadOrg);
       </v-window-item>
 
       <v-window-item value="members">
-        <div class="d-flex align-center justify-space-between mb-4 mt-2 px-1">
-          <h3 class="text-h6 mb-0">
-            Organization Members
-          </h3>
-          <v-btn
+        <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-4 mt-2 px-1">
+          <h2 class="text-h6 mb-0">
+            Staff
+          </h2>
+          <div
             v-if="currentUserIsAdmin"
-            color="primary"
-            prepend-icon="mdi-account-plus"
-            @click="showAddMemberDialog = true"
+            class="d-flex flex-wrap ga-2"
           >
-            Add Member
-          </v-btn>
+            <v-btn
+              variant="tonal"
+              prepend-icon="mdi-link-variant"
+              data-testid="org-staff-copy-link"
+              @click="copySignInLink"
+            >
+              Copy sign-in link
+            </v-btn>
+            <v-btn
+              color="primary"
+              prepend-icon="mdi-account-plus"
+              data-testid="org-staff-add"
+              @click="showAddMemberDialog = true"
+            >
+              Add staff
+            </v-btn>
+          </div>
         </div>
 
         <v-card
-          v-if="enrichedMembers.length === 0"
+          v-if="enrichedMembers.length === 0 && invites.length === 0"
           class="text-center pa-8"
         >
           <p class="text-medium-emphasis">
-            No members found.
+            No staff yet.
           </p>
         </v-card>
-        <div v-else>
-          <div
-            v-for="m in enrichedMembers"
-            :key="m.uid"
-            style="background:white;border:1px solid #e2e8f0;border-radius:8px;
-                   padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
-                   justify-content:space-between;"
-          >
-            <div>
-              <div style="font-size:14px;font-weight:600;color:#0F172A;">
-                {{ m.displayName }}
-              </div>
-              <div
-                v-if="m.email"
-                style="font-size:12px;color:#475569;"
+        <v-card v-else>
+          <v-table data-testid="org-staff-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th class="org-staff-joined">
+                  Joined
+                </th>
+                <th
+                  v-if="currentUserIsAdmin"
+                  class="text-right"
+                >
+                  <span class="d-sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="m in enrichedMembers"
+                :key="m.uid"
+                data-testid="org-staff-row"
               >
-                {{ m.email }}
-              </div>
-              <div style="font-size:12px;color:#64748b;">
-                Joined {{ m.joinedAt?.toLocaleDateString?.() ?? '—' }}
-              </div>
-            </div>
-            <v-chip
-              size="small"
-              :color="m.role === 'admin' ? 'primary' : 'default'"
-              label
-            >
-              {{ orgMemberRoleLabel(m.role) }}
-            </v-chip>
-          </div>
-        </div>
+                <td>
+                  <div class="font-weight-medium">
+                    {{ m.displayName }}
+                  </div>
+                  <div
+                    v-if="m.email"
+                    class="text-caption text-medium-emphasis"
+                  >
+                    {{ m.email }}
+                  </div>
+                </td>
+                <td>
+                  <v-chip :color="m.role === 'admin' ? 'primary' : undefined">
+                    {{ orgMemberRoleLabel(m.role) }}
+                  </v-chip>
+                </td>
+                <td>
+                  <v-chip color="success">
+                    Active
+                  </v-chip>
+                </td>
+                <td class="org-staff-joined">
+                  {{ m.joinedAt?.toLocaleDateString?.() ?? '—' }}
+                </td>
+                <td
+                  v-if="currentUserIsAdmin"
+                  class="text-right"
+                >
+                  <v-btn
+                    v-if="m.uid !== authStore.currentUser?.id"
+                    icon="mdi-account-remove-outline"
+                    variant="text"
+                    size="small"
+                    :aria-label="`Remove ${m.displayName}`"
+                    @click="removingMember = { uid: m.uid, displayName: m.displayName }"
+                  />
+                </td>
+              </tr>
+              <tr
+                v-for="i in invites"
+                :key="i.id"
+                data-testid="org-invite-row"
+              >
+                <td>
+                  <div class="font-weight-medium">
+                    {{ i.email }}
+                  </div>
+                  <div class="text-caption text-medium-emphasis">
+                    Joins on first sign-in with this email
+                  </div>
+                </td>
+                <td>
+                  <v-chip :color="i.role === 'admin' ? 'primary' : undefined">
+                    {{ orgMemberRoleLabel(i.role) }}
+                  </v-chip>
+                </td>
+                <td>
+                  <v-chip color="warning">
+                    Pending
+                  </v-chip>
+                </td>
+                <td class="org-staff-joined text-medium-emphasis">
+                  Expires {{ new Date(i.expiresAt).toLocaleDateString() }}
+                </td>
+                <td class="text-right">
+                  <v-btn
+                    icon="mdi-close"
+                    variant="text"
+                    size="small"
+                    :aria-label="`Remove invite for ${i.email}`"
+                    data-testid="org-invite-remove"
+                    @click="removingInvite = i"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </v-table>
+        </v-card>
+
+        <BaseDialog
+          :model-value="removingMember !== null"
+          title="Remove staff member"
+          :loading="removingBusy"
+          max-width="420"
+          @update:model-value="(open: boolean) => { if (!open) removingMember = null; }"
+          @confirm="confirmRemoveMember"
+        >
+          Remove {{ removingMember?.displayName }} from {{ org.name }}? They lose access to the club's tournaments.
+        </BaseDialog>
+
+        <BaseDialog
+          :model-value="removingInvite !== null"
+          title="Remove invite"
+          :loading="removingBusy"
+          max-width="420"
+          @update:model-value="(open: boolean) => { if (!open) removingInvite = null; }"
+          @confirm="confirmRemoveInvite"
+        >
+          Remove the pending invite for {{ removingInvite?.email }}? Signing in with that email will no longer add them.
+        </BaseDialog>
 
         <template v-if="currentUserIsAdmin">
           <h3 class="text-h6 mb-3 mt-6 px-1">
@@ -834,15 +994,13 @@ onMounted(loadOrg);
               v-for="v in volunteers"
               :key="v.key"
               data-testid="org-volunteer-row"
-              style="background:white;border:1px solid #e2e8f0;border-radius:8px;
-                     padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
-                     justify-content:space-between;"
+              class="org-row"
             >
               <div>
-                <div style="font-size:14px;font-weight:600;color:#0F172A;">
+                <div class="font-weight-medium">
                   {{ v.displayName }}
                 </div>
-                <div style="font-size:12px;color:#64748b;">
+                <div class="text-caption text-medium-emphasis">
                   {{ v.tournamentName }}
                 </div>
               </div>
@@ -861,7 +1019,7 @@ onMounted(loadOrg);
           max-width="500"
         >
           <v-card>
-            <v-card-title>Add Organization Member</v-card-title>
+            <v-card-title>Add staff</v-card-title>
             <v-card-text>
               <v-combobox
                 v-model="newMemberUserId"
@@ -869,7 +1027,7 @@ onMounted(loadOrg);
                 :return-object="false"
                 label="Search User"
                 placeholder="Type name or email"
-                hint="Pick a user or enter the email of an existing account"
+                hint="Pick a user or enter an email. Someone without an account joins when they first sign in with it."
                 item-title="title"
                 item-value="value"
                 variant="outlined"
@@ -896,7 +1054,7 @@ onMounted(loadOrg);
                 :disabled="!newMemberUserId"
                 @click="handleAddMember"
               >
-                Add Member
+                Add staff
               </v-btn>
             </v-card-actions>
           </v-card>
@@ -1001,7 +1159,7 @@ onMounted(loadOrg);
                 </div>
                 <div
                   v-if="sponsor.website"
-                  style="font-size:12px;color:#64748b;"
+                  class="text-caption text-medium-emphasis"
                 >
                   {{ sponsor.website }}
                 </div>
@@ -1032,6 +1190,24 @@ onMounted(loadOrg);
 </template>
 
 <style scoped>
+/* Theme-aware list rows (spec 06 6c): surface background and the theme's border, in light and dark. */
+.org-row {
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@media (max-width: 599.98px) {
+  .org-staff-joined {
+    display: none;
+  }
+}
+
 .org-club-picker {
   max-width: 360px;
 }

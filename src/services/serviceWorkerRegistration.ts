@@ -1,8 +1,6 @@
 import { logger } from '@/utils/logger';
-import {
-  beginServiceWorkerControllerRecovery,
-  clearServiceWorkerControllerRecoveryGuard,
-} from '@/utils/staleCacheRecovery';
+import { clearServiceWorkerControllerRecoveryGuard } from '@/utils/staleCacheRecovery';
+import { markAppUpdateReady } from '@/composables/useAppUpdate';
 
 const SERVICE_WORKER_URL = '/sw.js';
 
@@ -41,12 +39,9 @@ export const setupServiceWorkerRegistration = (): void => {
           return;
         }
 
-        if (!beginServiceWorkerControllerRecovery()) {
-          return;
-        }
-
-        logger.warn('Service worker controller changed, reloading current page');
-        window.location.reload();
+        // Spec 06 6d: never reload by itself (a scorer may have unsent points); offer "New version, reload".
+        logger.info('Service worker controller changed; offering a reload');
+        markAppUpdateReady();
       });
 
       void navigator.serviceWorker.ready

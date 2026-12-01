@@ -30,6 +30,8 @@ const { getParticipantName } = useParticipantResolver();
 const editedScores = ref<GameScore[]>([]);
 const selectedWinnerId = ref<string | undefined>(undefined);
 const correctionReason = ref('');
+/** A quick-reason chip, kept apart from the typed note and joined to it on send. */
+const quickReason = ref<string | null>(null);
 const correctionType = ref<'manual' | 'correction'>('correction');
 const validationErrors = ref<string[]>([]);
 const validationWarnings = ref<string[]>([]);
@@ -90,9 +92,19 @@ const winnerOptions = computed(() => [
 
 const hasErrors = computed(() => validationErrors.value.length > 0);
 const hasWarnings = computed(() => validationWarnings.value.length > 0);
+// "Live Entry Error: umpire sheet says 21-19", never the two run together.
+const fullReason = computed(() => [quickReason.value, correctionReason.value.trim()].filter(Boolean).join(': '));
+// The winner follows the scores (the API decides it from them), so a correction must change a game score.
+const scoresChanged = computed(() => {
+  const before = props.match?.scores ?? [];
+  const after = editedScores.value;
+  return after.length !== before.length || after.some((g, i) => g.score1 !== before[i].score1 || g.score2 !== before[i].score2);
+});
+const unchangedCorrection = computed(() => correctionType.value === 'correction' && !scoresChanged.value);
 const canSubmit = computed(() => {
   if (hasErrors.value) return false;
-  if (!correctionReason.value.trim()) return false;
+  if (fullReason.value.length < 3) return false;
+  if (unchangedCorrection.value) return false;
   if (editedScores.value.length === 0) return false;
   return true;
 });
@@ -102,6 +114,7 @@ watch(() => props.match, (newMatch) => {
     editedScores.value = JSON.parse(JSON.stringify(newMatch.scores || []));
     selectedWinnerId.value = newMatch.winnerId;
     correctionReason.value = '';
+    quickReason.value = null;
     expectedRevision.value = newMatch.resultRevision ?? 1;
     outcome.value = undefined;
     changedList.value = false;
@@ -144,7 +157,7 @@ watch(editedScores, () => {
 }, { deep: true });
 
 function applyQuickReason(reason: string) {
-  correctionReason.value = reason;
+  quickReason.value = quickReason.value === reason ? null : reason;
 }
 
 function determineWinnerFromScores() {
@@ -209,7 +222,7 @@ async function submitCorrection() {
       props.match.id,
       {
         scores: editedScores.value,
-        reason: correctionReason.value,
+        reason: fullReason.value,
         expectedRevision: expectedRevision.value,
         ...(sentChoice ? { choice: sentChoice } : {}),
         // The organizer confirms exactly the list they were shown.
@@ -490,18 +503,19 @@ function onGameComplete(game: GameScore) {
               md="6"
             >
               <div class="text-subtitle-2 font-weight-bold mb-2">
-                Winner Override
+                Winner
               </div>
-              <v-select
-                v-model="selectedWinnerId"
-                :items="winnerOptions"
-                label="Final Winner"
-                :disabled="!!validationErrors.length"
+              <v-text-field
+                :model-value="winnerOptions.find((o) => o.value === selectedWinnerId)?.title ?? 'Not decided yet'"
+                label="Decided by the scores"
+                readonly
                 variant="outlined"
                 density="comfortable"
                 prepend-inner-icon="mdi-trophy"
-                hide-details
+                hint="To change the winner, change the game scores."
+                persistent-hint
                 rounded="lg"
+                data-testid="winner-from-scores"
               />
             </v-col>
             <v-col
@@ -543,7 +557,7 @@ function onGameComplete(game: GameScore) {
                 v-for="reason in quickReasons"
                 :key="reason"
                 size="small"
-                variant="tonal"
+                :variant="quickReason === reason ? 'flat' : 'tonal'"
                 color="primary"
                 class="mr-2 mb-2 quick-reason-chip"
                 @click="applyQuickReason(reason)"
@@ -561,8 +575,18 @@ function onGameComplete(game: GameScore) {
               maxlength="500"
               variant="outlined"
               rounded="lg"
-              :rules="[(v: string) => !!v || 'Reason is required']"
+              :rules="[(v: string) => !!v || !!quickReason || 'Reason is required']"
             />
+            <v-alert
+              v-if="unchangedCorrection"
+              type="info"
+              variant="tonal"
+              density="compact"
+              class="rounded-lg"
+              data-testid="unchanged-scores"
+            >
+              The scores are the same as the current result. Change a game score to correct it.
+            </v-alert>
           </div>
 
           <v-expand-transition>

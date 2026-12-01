@@ -138,6 +138,8 @@ const userMenuItems = computed(() => {
       : []),
     { title: 'Account', icon: 'mdi-account-circle-outline', action: () => router.push('/profile') },
     { title: 'Help Center', icon: 'mdi-help-circle-outline', action: () => router.push('/help') },
+    // Spec 06 6d: under 600 px the bug button leaves the bar and lives here, so the bar never overflows.
+    ...(isPhone.value ? [{ title: 'Report a bug', icon: 'mdi-bug-outline', action: () => { showBugDialog.value = true; } }] : []),
     { divider: true },
     { title: 'Logout', icon: 'mdi-logout', action: handleLogout },
   ];
@@ -386,7 +388,7 @@ async function submitBugReport() {
 
       <!-- Bug Report Button -->
       <v-tooltip
-        v-if="isAuthenticated || !isPhone"
+        v-if="!isPhone"
         text="Report a Bug"
         location="bottom"
       >

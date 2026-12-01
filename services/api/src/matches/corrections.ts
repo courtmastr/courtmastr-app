@@ -353,6 +353,9 @@ export const correctMatchResult = async (ctx: RequestContext, tournamentId: stri
       const result = finalizeGameScores(request.scores, p1, p2, rules);
       if (result.error) throw errors.unprocessable(result.error.code, result.error.message);
       if (!result.winnerId) throw errors.unprocessable('MATCH_NOT_DECIDED', 'The corrected scores must decide the match.');
+      // The winner follows the scores: the same scores would only append a revision that changes nothing.
+      const sameScores = result.games.length === ms.scores.length && result.games.every((g, i) => g.score1 === ms.scores[i].score1 && g.score2 === ms.scores[i].score2);
+      if (sameScores) throw errors.unprocessable('NO_CHANGE', 'The scores are the same as the current result. Change a game score to correct it.');
       const winnerChanged = result.winnerId !== ms.winnerId;
       const impact = await impactOf(ctx, session, category, ms, {
         winnerChanges: winnerChanged,
