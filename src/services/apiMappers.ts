@@ -322,6 +322,7 @@ export const mapMatch = (m: ApiMatch): Match => ({
   score: m.score,
   bracketMatchId: m.bracketMatchId,
   version: m.version,
+  resultRevision: m.resultRevision ?? null,
   lastSeq: m.lastSeq,
   createdAt: toDate(m.createdAt) ?? new Date(),
   updatedAt: toDate(m.updatedAt) ?? new Date(),

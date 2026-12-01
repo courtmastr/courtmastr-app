@@ -170,6 +170,14 @@ Every applied change, a lock or publish included, bumps the ledger version by on
 | Correct (`resultsUsedBy`, `correctionDecision`, `appendRevision`) | `POST /tournaments/{t}/matches/{m}/corrections`, `correctMatchResult` | `{winner, games, reason, choice?, confirmedAffected?}` + `If-Match: "<current revision>"` / `{revision, resetContestIds, voidContestIds, activateContestIds, redrawIds}`; `409 DOWNSTREAM_STARTED` or `RESULTS_USED` with `{choices, affected}`; `409 LATER_STAGE_STARTED`; `412 STALE_REVISION` | `tournament:organizer` | `Put RESULT#m#<n+1>` `attribute_not_exists(PK)`; each reset contest released through the floor release path in the same transaction. The decision returns `CorrectionCondition`s: per contest it read, `ConditionCheck st = :read`; one `draws` condition: the corrected contest and the ids of every draw made from it. A contest of unknown status counts as started (fails closed). The direct downstream contest is reset; below it only through a completed feeder, also when the draw is kept. A grand-final reset match (`neededWhen`) fed directly by the corrected contest is activated when the corrected winner now needs it and voided when it no longer does; when the winner changes, `newWinner` is required for this (`422 WINNER_REQUIRED` otherwise). The cascade repeats until nothing is added, so the order of the contests does not matter. Started contests among those reset or voided must be confirmed by `confirmedAffected` naming exactly that list |
 | Void (`appendRevision` kind `void`) | part of `resetMatch` | `{reason}` | `tournament:organizer` | As correct |
 
+### Slice 4 as built (PR 4a)
+
+- Revision item `TOURN#t / RESULT#<m>#<0000n>` (`keys.resultRevision`), put in the finalize transaction of the command. `MatchState.resultRevision` is the current number; a write reads no revision item, because the domain only needs the current number and whether the match is final.
+- Draw ids are `elim-<stageId>` and `levels-<categoryId>` (the API `Id` pattern has no colon). The category scope header holds `usedStages`; level-bracket writes update it with the header version moved. A bulk-flush recovery leaves it alone, because the lease never changes it.
+- The per-contest conditions are `ConditionCheck ver = :read` on the downstream MatchStates the flush does not rewrite; the header version covers the draws condition.
+- A reset passes `newWinner: 'A'` to the decision: with no winner, a grand-final reset is not needed.
+- Revision `sides` hold registration and person ids; the API body leaves out `sides` and `rules`.
+
 ## Slice 5: league pilot
 
 | Command (domain function) | Route, `operationId` | Request / response | Authz | Items and conditions |

@@ -198,14 +198,14 @@ describe('corrections and roster swaps (M3)', () => {
     const c = await newCourt(t);
     expectStatus(await assign(t, final.id, c), 200);
     expect((await claimsOf(final.id)).length).toBe(2);
-    expectStatus(
-      await h.call('POST', `${base(t)}/matches/${semi1.id}/corrections`, {
-        token: owner.token,
-        body: { scores: [1, 2].map((gameNumber) => ({ gameNumber, score1: 0, score2: 21 })), reason: 'scores were swapped' },
-        headers: cmd((await getMatch(h, owner, t, semi1.id)).version),
-      }),
-      200,
-    );
+    // A match on court counts as started (spec 04): the organizer confirms it first.
+    const body = { scores: [1, 2].map((gameNumber) => ({ gameNumber, score1: 0, score2: 21 })), reason: 'scores were swapped' };
+    const revision = (await getMatch(h, owner, t, semi1.id)).resultRevision as number;
+    const asked = await h.call<{ code: string; affected: { matchId: string; status: string }[] }>('POST', `${base(t)}/matches/${semi1.id}/corrections`, { token: owner.token, body, headers: cmd(revision) });
+    expect(asked.status).toBe(409);
+    expect(asked.body.affected.map((a) => [a.matchId, a.status])).toEqual([[final.id, 'on_court']]);
+    expect((await claimsOf(final.id)).length).toBe(2);
+    expectStatus(await h.call('POST', `${base(t)}/matches/${semi1.id}/corrections`, { token: owner.token, body: { ...body, confirmedAffected: [final.id] }, headers: cmd(revision) }), 200);
     expect((await getMatch(h, owner, t, final.id)).courtId ?? null).toBeNull();
     expect(await claimsOf(final.id)).toEqual([]);
     expect(expectStatus(await h.call<{ status: string }>('GET', `${base(t)}/courts/${c}`, { token: owner.token }), 200).body.status).toBe('available');

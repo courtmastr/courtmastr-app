@@ -89,6 +89,8 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
     }
   }
 
+  issues.push(...(await resultIssues(ctx, tournamentId, states)));
+
   const tournament = await loadTournament(ctx, tournamentId);
   const byId = new Map(states.map((ms) => [ms.apiMatchId, ms]));
   const courts = await ctx.deps.repos.courts.list(await venueOf(ctx, tournament));
@@ -161,6 +163,47 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
   withIdempotency(ctx, response)(tx);
   await tx.commit();
   return response;
+};
+
+/**
+ * Spec 04 section 7: MatchState is the derived copy of the current official result revision. A final, non-bye match
+ * equals its current revision (winner, games, number); a match whose current revision is a void is not final. A final
+ * match with no revision at all predates revisions (read as revision 1, written by the slice 6 migration). Report only.
+ */
+const resultIssues = async (ctx: RequestContext, tournamentId: string, states: readonly MatchStateRecord[]): Promise<Issue[]> => {
+  const items = await ctx.deps.table.queryAll({
+    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+    ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': keys.resultRevisionsPrefix },
+    ConsistentRead: true,
+  });
+  const current = new Map<string, Record<string, unknown>>();
+  for (const item of items) {
+    const top = current.get(String(item.matchId));
+    if (!top || (item.number as number) > (top.number as number)) current.set(String(item.matchId), item);
+  }
+  const issues: Issue[] = [];
+  const issue = (ms: MatchStateRecord, detail: string): void => {
+    issues.push({ matchId: ms.apiMatchId, code: 'RESULT_REVISION_DRIFT', detail, fixed: false });
+  };
+  const sameGames = (a: unknown, b: unknown): boolean =>
+    JSON.stringify(((a ?? []) as { score1: number; score2: number }[]).map((g) => [g.score1, g.score2])) === JSON.stringify(((b ?? []) as { score1: number; score2: number }[]).map((g) => [g.score1, g.score2]));
+  for (const ms of states) {
+    if (ms.bye) continue;
+    const top = current.get(ms.apiMatchId);
+    const final = ms.status === 'completed' || ms.status === 'walkover';
+    if (!top) {
+      if (ms.resultRevision !== undefined) issue(ms, `The match names result revision ${ms.resultRevision}, but no revision is stored.`);
+      continue;
+    }
+    if (ms.resultRevision !== top.number) issue(ms, `The match names result revision ${ms.resultRevision ?? '-'}; the current one is ${String(top.number)}.`);
+    if (top.kind === 'void') {
+      if (final) issue(ms, `The current result revision ${String(top.number)} is a void, but the match is final.`);
+      continue;
+    }
+    if (!final) issue(ms, `The current result revision ${String(top.number)} is official, but the match is not final.`);
+    else if (top.winnerId !== ms.winnerId || !sameGames(top.games, ms.scores)) issue(ms, `The match result differs from its current result revision ${String(top.number)}.`);
+  }
+  return issues;
 };
 
 /** MISSING_PERSON_CLAIM (created on repair) and PERSON_CLAIM_CONFLICT (report only: the person is live elsewhere). */

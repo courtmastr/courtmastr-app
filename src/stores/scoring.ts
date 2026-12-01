@@ -440,7 +440,8 @@ export const useScoringStore = defineStore('scoring', () => {
       newWinnerId?: string;
       reason: string;
       correctionType: 'manual' | 'correction';
-      cascade?: boolean;
+      choice?: Schema<'CorrectionChoice'>;
+      confirmedAffected?: string[];
     },
     _categoryId?: string,
     _levelId?: string,
@@ -448,16 +449,24 @@ export const useScoringStore = defineStore('scoring', () => {
     loading.value = true;
     error.value = null;
     try {
-      await versioned(tournamentId, matchId, (version, headers) =>
-        call(
-          api.POST('/tournaments/{tournamentId}/matches/{matchId}/corrections', {
-            params: { path: { tournamentId, matchId }, header: commandHeader(version) },
-            headers,
-            body: { scores: toGameInputs(correction.newScores), reason: correction.reason, cascade: correction.cascade ?? false },
-          }),
-          { toast: false },
-        ),
+      // If-Match is the result revision, and a 412 is never retried here: someone else changed the result, and the
+      // organizer must see the current one before saving again (spec 04).
+      const headers = guardVolunteer(tournamentId);
+      const match = await ensureMatch(tournamentId, matchId);
+      const result = await call(
+        api.POST('/tournaments/{tournamentId}/matches/{matchId}/corrections', {
+          params: { path: { tournamentId, matchId }, header: commandHeader(match.resultRevision ?? 1) },
+          headers,
+          body: {
+            scores: toGameInputs(correction.newScores),
+            reason: correction.reason,
+            ...(correction.choice ? { choice: correction.choice } : {}),
+            ...(correction.confirmedAffected ? { confirmedAffected: correction.confirmedAffected } : {}),
+          },
+        }),
+        { toast: false },
       );
+      matchStore.applyServerMatch(result.match);
     } catch (err) {
       logger.error('Error correcting match score:', err);
       error.value = 'Failed to correct match score';
@@ -469,23 +478,30 @@ export const useScoringStore = defineStore('scoring', () => {
 
   async function fetchCorrectionHistory(tournamentId: string, matchId: string, _categoryId?: string, _levelId?: string): Promise<void> {
     try {
-      const page = await call(
-        api.GET('/tournaments/{tournamentId}/matches/{matchId}/corrections', { params: { path: { tournamentId, matchId }, query: { limit: 100 } } }),
+      const list = await call(
+        api.GET('/tournaments/{tournamentId}/matches/{matchId}/revisions', { params: { path: { tournamentId, matchId } } }),
         { toast: 'Failed to load correction history' },
       );
-      correctionHistory.value = page.items.map((c): ScoreCorrectionRecord => ({
-        id: c.id,
-        matchId: c.matchId,
-        originalScores: (c.before.scores ?? []) as GameScore[],
-        newScores: (c.after.scores ?? []) as GameScore[],
-        originalWinnerId: c.before.winnerId ?? undefined,
-        newWinnerId: c.after.winnerId ?? undefined,
-        reason: c.reason,
-        correctionType: 'correction',
-        correctedBy: c.correctedBy,
-        correctedByName: c.correctedBy,
-        correctedAt: toDate(c.correctedAt) ?? new Date(),
-      }));
+      // Newest first; each revision after the first replaced the one before it.
+      const byNumber = new Map(list.items.map((r) => [r.number, r]));
+      correctionHistory.value = list.items
+        .filter((r) => r.replaces !== null)
+        .map((r): ScoreCorrectionRecord => {
+          const previous = r.replaces === null ? undefined : byNumber.get(r.replaces);
+          return {
+            id: `${matchId}-${r.number}`,
+            matchId,
+            originalScores: (previous?.games ?? []) as GameScore[],
+            newScores: (r.games ?? []) as GameScore[],
+            originalWinnerId: previous?.winnerId ?? undefined,
+            newWinnerId: r.winnerId ?? undefined,
+            reason: r.reason ?? '',
+            correctionType: 'correction',
+            correctedBy: r.recordedBy,
+            correctedByName: r.recordedBy,
+            correctedAt: toDate(r.recordedAt) ?? new Date(),
+          };
+        });
     } catch (err) {
       logger.error('Error fetching correction history:', err);
       correctionHistory.value = [];

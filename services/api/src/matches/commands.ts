@@ -29,6 +29,7 @@ import { syncMatchStates } from './bracket-sync';
 import { autoAssignAfterRelease, commitMatchWrites, overrideOf, putMatchState } from './courts';
 import { Floor, holdsFloor, withFloorRetry } from './floor';
 import { andNotBulkLeased, firstGame, fromMatchStateItem, isFinal, matchToApi, RECENT_EVENTS, refreshQueue, stampScoreEvent, type MatchStateRecord } from './match-state';
+import { nextRevision, pinRules, putRevision, sidesOf } from './results';
 import { actorOf, activityItem, commandAudit, loadMatchState, loadTournament, resolveMatchRef, scoringConfigFor } from './support';
 import { matchParticipantNames } from '../workspace/stats';
 
@@ -85,7 +86,8 @@ export const scorePoint = async (ctx: RequestContext, target: MatchTarget, event
     const ms = await loadMatchState(ctx.deps.table, tournamentId, matchId, now);
     cache.scoring ??= await scoringContext(ctx, tournamentId, ms.categoryId);
     const scoring = cache.scoring;
-    const config = scoringConfigFor(scoring.tournament, scoring.category, ms.stageId);
+    const pinned = pinRules(ms, scoringConfigFor(scoring.tournament, scoring.category, ms.stageId));
+    const config = pinned.rules;
     if (request.seq <= ms.lastSeq) {
       // Duplicate replay of an applied event: 200 with the current state, no write (the outbox drops it).
       if (ms.recentEvents.includes(eventId)) return { ...scoreResponse(ms, config, { gameCompleted: false, matchCompleted: false }), headers: { etag: etag(ms.ver), 'idempotent-replayed': 'true' } };
@@ -118,6 +120,7 @@ export const scorePoint = async (ctx: RequestContext, target: MatchTarget, event
             ':ready': 'ready',
             ':now': now,
             ':by': actorOf(ctx).actorId,
+            ':rules': config,
             ':one': 1,
             ':expectedVer': ms.ver,
             ':previousSeq': ms.lastSeq,
@@ -129,7 +132,8 @@ export const scorePoint = async (ctx: RequestContext, target: MatchTarget, event
         Key: { ...bracketKeys.matchState(tournamentId, ms.scope, ms.bracketMatchId) },
         // Atomic increment of one side of one game (COR-05); a point never closes a game. Still one UpdateItem: the
         // bulk-lease fence is an attribute of this same item (DDB 4.2, 5.3).
-        UpdateExpression: `SET scores[${index}].#side = scores[${index}].#side + :delta, lastSeq = :seq, recentEvents = :events, #status = :inProgress, startedAt = if_not_exists(startedAt, :now), scoringBy = :by, updatedAt = :now, #ver = #ver + :one`,
+        // The first point pins the scoring rules (spec 04 decision 10).
+        UpdateExpression: `SET scores[${index}].#side = scores[${index}].#side + :delta, lastSeq = :seq, recentEvents = :events, #status = :inProgress, startedAt = if_not_exists(startedAt, :now), scoringRules = if_not_exists(scoringRules, :rules), scoringBy = :by, updatedAt = :now, #ver = #ver + :one`,
         ConditionExpression: condition.condition,
         ExpressionAttributeNames: condition.names,
         ExpressionAttributeValues: condition.values,
@@ -183,13 +187,25 @@ const completeInScope = async (
     // Activity and audit text name the event and the players, never registration ids (#296).
     cache.names ??= await matchParticipantNames(ctx, tournamentId, [ms]);
     const labels: ResultLabels = { categoryName: scoring.category?.name ?? null, names: cache.names };
-    const config = scoringConfigFor(scoring.tournament, scoring.category, ms.stageId);
+    // Judged by the rules pinned at first play (spec 04 decision 10); the official revision stores them.
+    const config = pinRules(ms, scoringConfigFor(scoring.tournament, scoring.category, ms.stageId)).rules;
     const decision = decide(ms, config);
     const p1 = ms.participant1Id as string;
     const p2 = ms.participant2Id as string;
     if (decision.winnerId !== p1 && decision.winnerId !== p2) {
       throw errors.unprocessable('INVALID_WINNER', 'The winner must be one of the two participants of this match.');
     }
+    const revision = nextRevision(ctx, ms, {
+      kind: 'official',
+      expectedCurrent: ms.resultRevision ?? null,
+      source: 'finalise',
+      sides: await sidesOf(ctx, tournamentId, ms),
+      winnerId: decision.winnerId,
+      games: decision.scores,
+      outcome: decision.status === 'walkover' ? (decision.earlyEnd === 'retired' ? 'retired' : 'walkover') : 'played',
+      ...(decision.walkoverReason ? { walkoverReason: decision.walkoverReason } : {}),
+      rules: config,
+    });
 
     const won = gamesWon(decision.scores, p1, p2);
     const p1Wins = decision.winnerId === p1;
@@ -216,6 +232,8 @@ const completeInScope = async (
         scores: decision.scores,
         completedAt: now,
         updatedAt: now,
+        scoringRules: config,
+        resultRevision: revision.number,
         ...(decision.walkoverReason ? { walkoverReason: decision.walkoverReason } : {}),
         ...(decision.earlyEnd ? { earlyEnd: decision.earlyEnd } : {}),
       },
@@ -261,6 +279,7 @@ const completeInScope = async (
       opId: ctx.deps.ids.next(),
       decorate: (tx) => {
         floor?.write(tx, new Set([...skip, ...staged]));
+        putRevision(tx, tournamentId, revision);
         tx.put(
           commandAudit(ctx, tournamentId, {
             action: audit.action,
@@ -334,7 +353,7 @@ export const completeGame = async (ctx: RequestContext, target: MatchTarget, req
     throw new ApiError(409, 'GAME_MISMATCH', { detail: `The current game is ${game?.gameNumber ?? 'none'}.`, extensions: { currentGame: game?.gameNumber ?? null } });
   }
   const scoring = await scoringContext(ctx, target.tournamentId, ms.categoryId);
-  const config = scoringConfigFor(scoring.tournament, scoring.category, ms.stageId);
+  const config = pinRules(ms, scoringConfigFor(scoring.tournament, scoring.category, ms.stageId)).rules;
   const closed = completeCurrentGame(ms.scores, ms.participant1Id as string, ms.participant2Id as string, config);
   if (!closed) throw errors.unprocessable('GAME_NOT_COMPLETE', `Game ${game.gameNumber} at ${game.score1}-${game.score2} is not a valid final score.`);
 
@@ -354,7 +373,7 @@ export const completeGame = async (ctx: RequestContext, target: MatchTarget, req
   const now = ctx.now.toISOString();
   const nextGames = closed.games.length < config.gamesPerMatch ? [...closed.games, { ...firstGame(), gameNumber: closed.games.length + 1 }] : closed.games;
   const tx = transaction(ctx.deps.table);
-  const written = putMatchState(tx, ms, { ...ms, scores: nextGames, status: 'in_progress', startedAt: ms.startedAt ?? now, updatedAt: now }, ctx);
+  const written = putMatchState(tx, ms, { ...ms, scores: nextGames, status: 'in_progress', startedAt: ms.startedAt ?? now, scoringRules: config, updatedAt: now }, ctx);
   const response = scoreResponse(written, config, { gameCompleted: true, gameCompletable: false, matchCompleted: false });
   tx.put(commandAudit(ctx, target.tournamentId, { action: 'match.game_completed', entityType: 'match', entityId: target.matchId, description: `Game ${game.gameNumber} completed (${game.score1}-${game.score2}).` }));
   withIdempotency(ctx, response)(tx);
@@ -421,7 +440,7 @@ export const replaceMatchScores = async (ctx: RequestContext, target: MatchTarge
   versionCheck(ctx, ms);
   assertPlayable(ms);
   const scoring = await scoringContext(ctx, target.tournamentId, ms.categoryId);
-  const config = scoringConfigFor(scoring.tournament, scoring.category, ms.stageId);
+  const config = pinRules(ms, scoringConfigFor(scoring.tournament, scoring.category, ms.stageId)).rules;
   const result = finalized(request.scores, ms, config, true);
   if (request.complete && result.winnerId) {
     return completeInScope(
@@ -439,7 +458,7 @@ export const replaceMatchScores = async (ctx: RequestContext, target: MatchTarge
   let games = result.games;
   if (!result.winnerId && games.every((g) => g.isComplete) && games.length < config.gamesPerMatch) games = [...games, { ...firstGame(), gameNumber: games.length + 1 }];
   const tx = transaction(ctx.deps.table);
-  const written = putMatchState(tx, ms, refreshQueue({ ...ms, scores: games, status: ms.status === 'scheduled' ? 'scheduled' : 'in_progress', updatedAt: now }, now), ctx);
+  const written = putMatchState(tx, ms, refreshQueue({ ...ms, scores: games, status: ms.status === 'scheduled' ? 'scheduled' : 'in_progress', scoringRules: config, updatedAt: now }, now), ctx);
   const response = scoreResponse(written, config, { gameCompleted: false, matchCompleted: false });
   tx.put(commandAudit(ctx, target.tournamentId, { action: 'match.scores_replaced', entityType: 'match', entityId: target.matchId, description: 'Scores replaced.', metadata: { scores: games } }));
   withIdempotency(ctx, response)(tx);
@@ -463,7 +482,10 @@ export const startMatch = async (ctx: RequestContext, target: MatchTarget, reque
     // decide and claim the people every time (R1). Rest and attendance yield only to an organizer with a reason.
     const override = overrideOf(request.force, request.overrideReason);
     const courtId = request.courtId ?? ms.courtId ?? ms.calledCourtId;
-    const floor = await Floor.load(ctx, await loadTournament(ctx, target.tournamentId), { matches: [ms], courtIds: courtId ? [courtId] : [], place: ms.courtId ? [] : [ms.apiMatchId] });
+    const tournament = await loadTournament(ctx, target.tournamentId);
+    // Starting pins the scoring rules (spec 04 decision 10).
+    const rules = ms.scoringRules ?? scoringConfigFor(tournament, await ctx.deps.repos.categories.get(target.tournamentId, ms.categoryId), ms.stageId);
+    const floor = await Floor.load(ctx, tournament, { matches: [ms], courtIds: courtId ? [courtId] : [], place: ms.courtId ? [] : [ms.apiMatchId] });
     if (courtId) {
       if (!floor.court(courtId)) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
       floor.start(ms.apiMatchId, courtId, override);
@@ -472,7 +494,7 @@ export const startMatch = async (ctx: RequestContext, target: MatchTarget, reque
     }
     floor.write(tx, new Set([ms.apiMatchId]));
     const { queuedAt: _queued, ...rest } = ms;
-    const started: MatchStateRecord = { ...rest, status: 'in_progress', startedAt: ms.startedAt ?? now, scoringBy: actorOf(ctx).actorId, scores: ms.scores.length > 0 ? ms.scores : [firstGame()], updatedAt: now };
+    const started: MatchStateRecord = { ...rest, status: 'in_progress', startedAt: ms.startedAt ?? now, scoringBy: actorOf(ctx).actorId, scores: ms.scores.length > 0 ? ms.scores : [firstGame()], scoringRules: rules, updatedAt: now };
     const written = putMatchState(tx, ms, floor.recordOf(started, now), ctx);
     const response = matchResponse(written);
     const overridden = floor.overriddenBlockers();
