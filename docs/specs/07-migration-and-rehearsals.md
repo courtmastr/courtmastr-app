@@ -54,6 +54,7 @@ Done when the acceptance report of section 7 exists with every line green or wit
 - `src/parity.ts` additions, all read back through the API:
   - every roster player resolves to a person, and no person id is shared by two different names unless the report lists it;
   - attendance per person and day equals the legacy check-ins of that person's registrations;
+    - Ruling 2026-12-01: through the API this covers the current check-in day only. No route reads a past day and none is added: past attendance gates nothing after migration (results and standings never read it). Past days are covered offline instead: `src/validate.ts` compares every transformed `ATT#<day>#<person>` item with the legacy check-ins of that person's registrations for that day, over the item set, and reports mismatches by id. The acceptance report lists this as "past-day attendance: checked on the item set, not read back".
   - revision 1 of each final match equals the `match_scores` winner and games;
   - `getTournamentVenueDay` slots equal each match's planned court, start and end;
   - the correction dialog's source (`listMatchRevisions`) returns exactly one revision per final match.
