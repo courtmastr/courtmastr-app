@@ -27,6 +27,10 @@ let h: Harness;
 let owner: TestUser;
 let cancelled = 0;
 const violations: string[] = [];
+// DynamoDB returns map attributes in any key order, so rows compare by value, not by their JSON text.
+const canonical = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, canonical(x)])) : v;
+const sameRows = (a: unknown, b: unknown): boolean => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 beforeAll(async () => {
   const unlimited = ['correctMatchResult', 'closeLeagueSession', 'lockLeagueLineup', 'recordPlayerAttendance', 'getMatch', 'completeMatch', 'createLeagueSession'] as const;
@@ -123,7 +127,7 @@ describe('league races (spec 05)', () => {
       const truth = liveStandings(after, await sessionFixtures(ctxFor(), after, await loadRoster(ctxFor(), leagueId)));
       const snapshot = after.snapshots.at(-1);
       const correctionWon = corrected.status === 200 && closed.status === 409 && after.state === 'locked' && after.counter === 4;
-      const closeWon = closed.status === 200 && corrected.status === 409 && corrected.body.code === 'SESSION_CLOSED' && after.state === 'closed' && JSON.stringify(snapshot) === JSON.stringify(truth);
+      const closeWon = closed.status === 200 && corrected.status === 409 && corrected.body.code === 'SESSION_CLOSED' && after.state === 'closed' && sameRows(snapshot, truth);
       check(run, 'correct vs close', correctionWon || closeWon, () => `correction ${corrected.status} ${corrected.body.code ?? ''}, close ${closed.status} ${closed.body.code ?? ''}, session ${after.state} counter ${after.counter}`);
     }
     expect(violations).toEqual([]);
@@ -140,7 +144,7 @@ describe('league races (spec 05)', () => {
       const after = await loadSession(ctxFor(), leagueId, sessionId);
       const truth = liveStandings(after, await sessionFixtures(ctxFor(), after, await loadRoster(ctxFor(), leagueId)));
       const resultWon = finished.status === 200 && closed.status === 409 && after.state === 'locked' && after.counter === 3;
-      const closeWon = closed.status === 200 && finished.status === 409 && finished.body.code === 'SESSION_CLOSED' && after.state === 'closed' && JSON.stringify(after.snapshots.at(-1)) === JSON.stringify(truth);
+      const closeWon = closed.status === 200 && finished.status === 409 && finished.body.code === 'SESSION_CLOSED' && after.state === 'closed' && sameRows(after.snapshots.at(-1), truth);
       check(run, 'finalise vs close', resultWon || closeWon, () => `finalise ${finished.status} ${finished.body.code ?? ''}, close ${closed.status} ${closed.body.code ?? ''}, session ${after.state} counter ${after.counter}`);
     }
     expect(violations).toEqual([]);
@@ -157,7 +161,7 @@ describe('league races (spec 05)', () => {
       const after = await loadSession(ctxFor(), leagueId, sessionId);
       const truth = liveStandings(after, await sessionFixtures(ctxFor(), after, await loadRoster(ctxFor(), leagueId)));
       const resetWon = reset.status === 200 && closed.status === 409 && after.state === 'locked' && after.counter === 4;
-      const closeWon = closed.status === 200 && reset.status === 409 && reset.body.code === 'SESSION_CLOSED' && after.state === 'closed' && JSON.stringify(after.snapshots.at(-1)) === JSON.stringify(truth);
+      const closeWon = closed.status === 200 && reset.status === 409 && reset.body.code === 'SESSION_CLOSED' && after.state === 'closed' && sameRows(after.snapshots.at(-1), truth);
       check(run, 'reset vs close', resetWon || closeWon, () => `reset ${reset.status} ${reset.body.code ?? ''}, close ${closed.status} ${closed.body.code ?? ''}, session ${after.state} counter ${after.counter}`);
     }
     expect(violations).toEqual([]);
