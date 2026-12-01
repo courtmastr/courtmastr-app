@@ -48,7 +48,7 @@ public player view `/tournaments/<id>/player` and the Hall of Champions. The sca
 |---|---|---|
 | Contrast failures (page views x elements) | 197 | 0 |
 | Distinct failing styles | 36 | 0 |
-| Unnamed controls (counted) | 54 | 0 (12 remain from Vuetify, see below) |
+| Unnamed controls (counted) | 54 | 0 (the 12 Vuetify wrappers are fixed too, see Remaining) |
 | Page views without exactly one h1 | 2 (Categories) | 0 |
 | Tap targets under 44px on the listed staff screens | 0 | 0 |
 
@@ -81,14 +81,18 @@ fix. The scan measured no pager, clear icon or button under 44px on the listed s
 
 ### Remaining
 
-- **12 unnamed `combobox` wrappers, from Vuetify 3.11.** On Registrations (4 per width), Match Control (1) and
-  Leaderboard (1), `VTextField` passes `role="combobox"` to both the focusable `<input>` and its `.v-field` wrapper
-  `div`. The input carries the name ("Category", "Status", "Sort", "Items per page:"); the wrapper never gets one.
-  The data-table footer's items-per-page select is one of them, and the app has no hook to name it. The fix is in
-  the library (an upgrade, or a custom table footer and field), so these were not changed.
-- **EN/ES language toggle, 36x44 at 390px,** on the login page and the dark public shell. `AppLayout.vue` narrows
-  it on purpose to fit the phone header. It is not on the Item 27 list of controls that must be 44px. WCAG 2.5.8
-  (24px minimum) passes.
+None as of 2026-12-01:
+
+- **Vuetify combobox wrappers.** Vuetify 3.11 puts `role="combobox"` (with the menu's aria-haspopup, aria-expanded
+  and aria-controls) on each select's `.v-field` wrapper as well as on its focusable, named `<input>`.
+  `src/plugins/comboboxWrappers.ts` removes those attributes from the wrapper app-wide, including the data-table
+  items-per-page select, and keeps them removed when the menu sets them again. The input stays the single named
+  combobox. Naming the wrapper instead would have announced every select twice under the same name, and broken
+  e2e locators.
+- **EN/ES language toggle:** now 44px wide on phones (#373).
+- `e2e/a11y-staff-screens.spec.ts` checks, at 1280px and 360px, that the tournament dashboard, Registrations, Match
+  Control and Check-in have no unnamed control and one `h1` each. It reads Chromium's accessibility tree (no axe-core
+  dependency).
 
 ### Not counted
 

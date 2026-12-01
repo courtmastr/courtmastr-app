@@ -11,6 +11,7 @@ import { setApiToaster } from '@/services/api';
 import { installClientErrorReporting } from '@/services/clientErrors';
 import { installI18n } from './i18n';
 import { logger } from '@/utils/logger';
+import { installComboboxWrapperFix } from './plugins/comboboxWrappers';
 import './style.scss'; // Import global styles
 
 // Unregister service workers in development
@@ -57,6 +58,8 @@ installI18n(app);
 // Mount immediately — App.vue loading overlay handles the auth-pending state
 const authStore = useAuthStore();
 app.mount('#app');
+// Vuetify repeats role=combobox, unnamed, on each select's wrapper; keep only the named input (#303).
+installComboboxWrapperFix();
 authStore.initAuth();
 
 if (import.meta.env.PROD) {
