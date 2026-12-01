@@ -7,7 +7,7 @@ import { offsetPage } from '../../views/workspace';
 import { todayKey } from '../../workspace/common';
 import { checkInsOfRegistrations } from '../../workspace/attendance';
 import { bibsOfRegistrations } from '../../workspace/bibs';
-import { registrationView } from '../../workspace/registrations';
+import { isListedRegistration, registrationView } from '../../workspace/registrations';
 
 export default defineHandler('listRegistrations', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
@@ -16,7 +16,7 @@ export default defineHandler('listRegistrations', async (ctx) => {
   const categoryId = queryString(ctx, 'categoryId');
   const statuses = queryList(ctx, 'status');
   const all = categoryId ? await ctx.deps.repos.registrations.listByCategory(tournamentId, categoryId) : await ctx.deps.repos.registrations.list(tournamentId);
-  const filtered = all.filter((r) => (statuses && statuses.length > 0 ? statuses.includes(r.status) : true)).sort((a, b) => a.registeredAt.localeCompare(b.registeredAt) || a.id.localeCompare(b.id));
+  const filtered = all.filter(isListedRegistration).filter((r) => (statuses && statuses.length > 0 ? statuses.includes(r.status) : true)).sort((a, b) => a.registeredAt.localeCompare(b.registeredAt) || a.id.localeCompare(b.id));
   const page = offsetPage(filtered, queryString(ctx, 'cursor'), pageLimit(ctx));
   // Fold in today's check-in, as getRegistration does: the match desk reads check-in state from this list.
   const checkIns = page.items.length > 0 ? await checkInsOfRegistrations(ctx, tournamentId, await todayKey(ctx, tournament), page.items) : new Map();

@@ -36,6 +36,11 @@
       "operations": 5,
       "volunteerSession": false
     },
+    "leagues": {
+      "tag": "Leagues",
+      "operations": 7,
+      "volunteerSession": false
+    },
     "levels": {
       "tag": "Levels",
       "operations": 5,
@@ -688,6 +693,24 @@
       "authorizer": "lambda",
       "publicWrite": false
     },
+    "GET /tournaments/{tournamentId}/league-sessions": {
+      "operationId": "listLeagueSessions",
+      "function": "leagues",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/league-sessions/{sessionId}": {
+      "operationId": "getLeagueSession",
+      "function": "leagues",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/league-standings": {
+      "operationId": "getLeagueStandings",
+      "function": "leagues",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "GET /tournaments/{tournamentId}/matches": {
       "operationId": "listMatches",
       "function": "matches",
@@ -1166,6 +1189,30 @@
       "operationId": "submitSelfCheckIn",
       "function": "check-in",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/league-sessions": {
+      "operationId": "createLeagueSession",
+      "function": "leagues",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/league-sessions/{sessionId}/close": {
+      "operationId": "closeLeagueSession",
+      "function": "leagues",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/league-sessions/{sessionId}/lineup": {
+      "operationId": "lockLeagueLineup",
+      "function": "leagues",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/league-sessions/{sessionId}/reopen": {
+      "operationId": "reopenLeagueSession",
+      "function": "leagues",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/matches/consistency-check": {

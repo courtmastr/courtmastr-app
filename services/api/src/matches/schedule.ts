@@ -4,6 +4,7 @@
 // idempotency record in the last chunk, so a replay only follows a complete run.
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
+import { keys } from '../data/keys';
 import { transaction } from '../data/transaction';
 import { json, withIdempotency } from '../handler-support';
 import { ApiError, errors } from '../http/problem';
@@ -269,8 +270,9 @@ export const updateMatchSchedule = async (ctx: RequestContext, tournamentId: str
   assertVersion(ctx.ifMatch, ms.ver, { current: ms.ver });
   if (isFinal(ms.status)) throw errors.conflict('MATCH_FINAL', 'A final match cannot be rescheduled.');
   if (ms.status === 'in_progress') throw errors.conflict('MATCH_IN_PROGRESS', 'An in-progress match cannot be rescheduled.');
-  if (request.plannedCourtId) {
-    const court = await ctx.deps.repos.courts.get(await venueOf(ctx, tournamentId), request.plannedCourtId);
+  const courtVenue = request.plannedCourtId ? await venueOf(ctx, tournamentId) : null;
+  if (request.plannedCourtId && courtVenue) {
+    const court = await ctx.deps.repos.courts.get(courtVenue, request.plannedCourtId);
     if (!court) throw errors.unprocessable('UNKNOWN_COURT', 'The planned court does not exist.');
   }
   const tournament = await loadTournament(ctx, tournamentId);
@@ -320,6 +322,13 @@ export const updateMatchSchedule = async (ctx: RequestContext, tournamentId: str
   }
   const tx = transaction(ctx.deps.table);
   const written = putMatchState(tx, ms, next, ctx);
+  // Counted on the venue use item, which a venue switch deletes conditioned on the count it read: a plan on this
+  // venue's court and a switch away from it cannot both commit.
+  if (courtVenue) {
+    tx.update(keys.venueUse(courtVenue, tournamentId), 'ADD plans :one', { condition: 'attribute_exists(PK)', values: { ':one': 1 } }, () =>
+      errors.conflict('VENUE_CHANGED', 'The tournament changed venue while planning. Reload and try again.'),
+    );
+  }
   const response = json(200, matchToApi(written), { etag: etag(written.ver) });
   tx.put(
     commandAudit(ctx, tournamentId, {

@@ -3,7 +3,7 @@
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
 import { formatResultLine } from '@courtmastr/domain';
-import { computeStandings, heldElsewhere, holderOf, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
+import { computeStandings, heldElsewhere, holderNameOf, holderOf, visibleHolderNames, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
 type PublicMatch = Schema<'PublicMatch'>;
@@ -157,6 +157,9 @@ const sponsorsOf = (sponsors: readonly { name: string; logoUrl: string; website?
 const TOURNAMENT_FORMATS = new Set(['single_elimination', 'double_elimination', 'round_robin', 'pool_to_elimination']);
 const CATEGORY_TYPES = new Set(['singles', 'doubles', 'mixed_doubles']);
 
+/** A league session's hidden category is not a public division (spec 05). */
+const isPublicCategory = <C extends { format: string }>(c: C): c is C & { format: Exclude<C['format'], 'league_session'> } => c.format !== 'league_session';
+
 export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTournament'> => {
   const { tournament: t, org } = index.source;
   return {
@@ -172,7 +175,7 @@ export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTourna
     logoUrl: isUri(t.tournamentLogo?.url) ? (t.tournamentLogo?.url ?? null) : null,
     sponsors: sponsorsOf(t.sponsors),
     org: org ? { name: org.name, slug: org.slug, logoUrl: isUri(org.logo?.url) ? (org.logo?.url ?? null) : null } : null,
-    categories: [...index.source.categories]
+    categories: index.source.categories.filter(isPublicCategory)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name))
       .map((c) => ({
         id: c.id,
@@ -245,6 +248,7 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
   const matches = visibleMatches(index.source);
   const byApiId = new Map(matches.map((ms) => [ms.apiMatchId, ms]));
   const tournamentId = index.source.tournament.id;
+  const holderNames = visibleHolderNames(index.source.orgTournaments);
   return {
     courts: [...index.source.courts]
       .sort((a, b) => a.number - b.number || a.name.localeCompare(b.name))
@@ -261,12 +265,13 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
           id: court.id,
           name: court.name,
           number: court.number,
-          status: court.status,
+          // Same rule as courtToApi: a court another event holds reads in_use, whatever its stored status.
+          status: foreign && court.status !== 'maintenance' ? 'in_use' : court.status,
           currentMatch: current ? toPublicMatch(index, current) : null,
           nextMatch: next ? toPublicMatch(index, next) : null,
           onDeckMatch: onDeck ? toPublicMatch(index, onDeck) : null,
           calledAt: onDeck ? (court.onDeck?.calledAt ?? null) : null,
-          ...(foreign ? { heldBy: { holderName: foreign.holderName ?? 'Another event' } } : {}),
+          ...(foreign ? { heldBy: { holderName: holderNameOf(foreign, court, holderNames) } } : {}),
         };
       }),
     updatedAt,
@@ -474,7 +479,7 @@ export const toSnapshot = (index: ProjectionIndex, builtAt: string): Schema<'Tou
       ...optional('logoUrl', logoUrl),
       pushedAt: builtAt,
     },
-    categories: [...index.source.categories]
+    categories: index.source.categories.filter(isPublicCategory)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name))
       .map((category) => {
         const scope: Scope = { category, levelId: null };

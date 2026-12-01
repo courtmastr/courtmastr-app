@@ -42,7 +42,9 @@ export interface CategoryRecord {
   readonly type: string;
   readonly gender: string;
   readonly ageGroup: string;
-  readonly format: 'single_elimination' | 'double_elimination' | 'round_robin' | 'pool_to_elimination';
+  readonly format: 'single_elimination' | 'double_elimination' | 'round_robin' | 'pool_to_elimination' | 'league_session';
+  /** The league session that owns a `league_session` category (spec 05). */
+  readonly leagueSessionId?: string;
   readonly seedingEnabled: boolean;
   readonly status: 'setup' | 'registration' | 'active' | 'completed';
   readonly order?: number;
@@ -295,6 +297,8 @@ export interface RegistrationRecord {
   readonly registeredBy: string;
   /** Registered by the player themselves (selfRegister): registeredBy is then the registrant's user id. */
   readonly selfRegistered?: boolean;
+  /** A league fixture side (spec 05 decision 5): hidden from registration lists, counts and reports. */
+  readonly source?: 'league_fixture';
   readonly registeredAt: string;
   readonly createdAt: string;
   readonly approvedAt?: string;

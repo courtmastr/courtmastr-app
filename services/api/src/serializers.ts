@@ -42,6 +42,7 @@ export const tournamentToApi = (t: TournamentRecord): Tournament =>
     description: t.description,
     sport: t.sport,
     format: t.format as Tournament['format'],
+    kind: t.kind,
     status: t.status,
     state: t.state as Tournament['state'],
     startDate: t.startDate,

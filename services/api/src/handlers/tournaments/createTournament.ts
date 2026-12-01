@@ -32,6 +32,7 @@ export default defineHandler('createTournament', async (ctx) => {
       description: input.description,
       sport: input.sport,
       format: input.format,
+      ...(input.kind === 'league' ? { kind: 'league' as const } : {}),
       status: 'draft',
       state: 'DRAFT',
       startDate: input.startDate,
@@ -40,7 +41,8 @@ export default defineHandler('createTournament', async (ctx) => {
       location: input.location,
       timezone: input.timezone,
       maxParticipants: input.maxParticipants,
-      settings: { ...DEFAULT_TOURNAMENT_SETTINGS, ...(input.settings ?? {}) },
+      // Spec 05 decision 13: a league runs without bibs.
+      settings: { ...DEFAULT_TOURNAMENT_SETTINGS, ...(input.settings ?? {}), ...(input.kind === 'league' ? { bibsEnabled: false } : {}) },
       orgId: input.orgId,
       ...(input.externalRefs?.length ? { externalRefs: input.externalRefs } : {}),
       createdBy: userId,

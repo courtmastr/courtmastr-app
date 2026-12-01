@@ -10,11 +10,12 @@ import { changePersonBib } from '../../workspace/bibs';
 import { personOfPlayer } from '../../workspace/persons';
 import { etag } from '../../middleware/conditional';
 import { registrationToApi } from '../../views/workspace';
+import { assertNotLeagueCategory } from '../../workspace/registrations';
 
 export default defineHandler('createRegistration', async (ctx) => {
   const { tournamentId } = ctx.request.pathParams;
   const input = body<Schema<'RegistrationCreate'>>(ctx);
-  await loadCategory(ctx, tournamentId, input.categoryId);
+  assertNotLeagueCategory(await loadCategory(ctx, tournamentId, input.categoryId));
   if (input.participantType === 'team' && !input.partnerPlayerId) throw errors.unprocessable('PARTNER_REQUIRED', 'A team registration needs partnerPlayerId.');
   if (input.partnerPlayerId === input.playerId) throw errors.unprocessable('PARTNER_IS_PLAYER', 'The partner must be a different player.');
   for (const playerId of [input.playerId, input.partnerPlayerId].filter((p): p is string => typeof p === 'string')) {

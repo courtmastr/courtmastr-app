@@ -319,6 +319,14 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   resetQueue: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/queue/reset`, body: { mode: 'fifo', categoryId: 'no-category' } }),
   getCategoryStandings: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/standings` }),
   getLeaderboard: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/leaderboard` }),
+  // League sessions (spec 05): the fixture tournament is not a league, so writes answer 409/404 once allowed.
+  listLeagueSessions: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-sessions` }),
+  createLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions`, body: { name: 'Week 1', day: '2026-12-05', startAt: '2026-12-05T18:00:00Z', endAt: '2026-12-05T21:00:00Z' } }),
+  getLeagueSession: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session` }),
+  lockLeagueLineup: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/lineup`, body: { personIds: ['p1'] } }),
+  closeLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/close`, body: { expectedCounter: 0 } }),
+  reopenLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/reopen`, body: { reason: 'fix' } }),
+  getLeagueStandings: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-standings` }),
   listMatchEvents: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/events` }),
   checkMatchConsistency: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/consistency-check` }),
   submitScoreEvents: async (f) => ({

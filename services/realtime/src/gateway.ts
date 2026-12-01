@@ -4,7 +4,7 @@
 // replays the matches changed after it straight from the table (spec 01), so catch-up never waits on the CDN copy.
 import { componentValidators } from '@courtmastr/api-schema/readmodel-validators';
 import { LiveAccessCache, MAX_CONNECTIONS_PER_DISPLAY, MAX_CONNECTIONS_PER_TICKET, publicLiveAllowed, type AppDeps } from '@courtmastr/services-api';
-import { indexSource, loadTournamentSource } from '@courtmastr/services-projector';
+import { indexSource, loadTournamentSource, withoutLeagueSessions } from '@courtmastr/services-projector';
 import { authenticateConnection, authorizeChannel, ConnectionRejected, parseChannel, type Channel } from './auth';
 import { CONNECTION_TTL_SECONDS, ConnectionStore, MAX_PUBLIC_CONNECTIONS_PER_TOURNAMENT, TicketExhausted, TooManySubscriptions, viewerCounterId, type ConnectionRecord } from './connections';
 import { envelope, errorEnvelope, type Envelope } from './envelope';
@@ -178,8 +178,10 @@ export class RealtimeGateway {
     if (Number.isNaN(sinceMs)) return;
     const resync = (hint: string): Promise<void> => this.send(connectionId, envelope('resync', now, { channel: channel.name, data: { tournamentId: channel.tournamentId, hint } }));
     if (now.getTime() - sinceMs > REPLAY_WINDOW_MS) return resync('since too old');
-    const source = await loadTournamentSource(this.options.deps.table, channel.tournamentId);
-    if (!source) return;
+    const loaded = await loadTournamentSource(this.options.deps.table, channel.tournamentId);
+    if (!loaded) return;
+    // A public ticket never replays league session fixtures (spec 05).
+    const source = connection.principal.kind === 'ticket' ? withoutLeagueSessions(loaded) : loaded;
     const changed = source.matches
       .filter((ms) => Date.parse(ms.updatedAt) > sinceMs && (!channel.matchId || ms.apiMatchId === channel.matchId))
       .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));

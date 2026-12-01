@@ -88,6 +88,21 @@ const orgFiles = (source: TournamentSource, nowIso: string): ReadModelFile[] => 
   ].map((f) => ({ ...f, orgLevel: true as const }));
 };
 
+/**
+ * Spec 05: a league session's hidden category, its fixtures and the fixture-side registrations are never public (no
+ * schedule, live, court board, bracket, match or participant file). One filter before every projection.
+ */
+export const withoutLeagueSessions = (source: TournamentSource): TournamentSource => {
+  const hidden = new Set(source.categories.filter((c) => c.format === 'league_session').map((c) => c.id));
+  if (hidden.size === 0) return source;
+  return {
+    ...source,
+    categories: source.categories.filter((c) => !hidden.has(c.id)),
+    matches: source.matches.filter((m) => !hidden.has(m.categoryId)),
+    registrations: source.registrations.filter((r) => !hidden.has(r.categoryId) && r.source !== 'league_fixture'),
+  };
+};
+
 export interface BuildOptions {
   readonly now: Date;
 }
@@ -96,9 +111,10 @@ export interface BuildOptions {
  * Every public file of one tournament. A tournament that is not publicly visible gets no tournament files (the org
  * lists are still rebuilt, so it drops out of them); stale files of a hidden tournament are left to expire.
  */
-export const buildReadModels = (source: TournamentSource, options: BuildOptions): ReadModelFile[] => {
+export const buildReadModels = (all: TournamentSource, options: BuildOptions): ReadModelFile[] => {
   const nowIso = options.now.toISOString();
-  const files: ReadModelFile[] = [...orgFiles(source, nowIso)];
+  const files: ReadModelFile[] = [...orgFiles(all, nowIso)];
+  const source = withoutLeagueSessions(all);
   const t = source.tournament;
   if (!isPubliclyVisible(t)) return files;
   const index = indexSource(source);
