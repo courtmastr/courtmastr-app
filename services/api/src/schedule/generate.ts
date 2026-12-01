@@ -61,7 +61,7 @@ export interface DayPlan {
   readonly unscheduled: readonly Unscheduled[];
   /** The planner's candidates: their drafts are replaced by the plan. */
   readonly candidateIds: ReadonlySet<string>;
-  readonly personIds: Readonly<Record<string, string[]>>;
+  readonly peopleByMatch: Readonly<Record<string, string[]>>;
   readonly states: ReadonlyMap<string, MatchStateRecord>;
   /** Another day's stale claim on a candidate, which the claim may replace. */
   readonly staleClaims: ReadonlyMap<string, string>;
@@ -182,7 +182,7 @@ export const planVenueDay = async (ctx: RequestContext, input: CommandInput, req
 
   const regs = plannable.flatMap((ms) => (ms.personIds ? [] : [ms.participant1Id, ms.participant2Id])).filter((r): r is string => Boolean(r));
   const byReg = regs.length > 0 ? await personsOfRegistrations(ctx, tournamentId, regs) : new Map<string, { personId: string }[]>();
-  const personIds: Record<string, string[]> = Object.fromEntries(
+  const peopleByMatch: Record<string, string[]> = Object.fromEntries(
     plannable.map((ms) => [ms.apiMatchId, ms.personIds ?? [...new Set([ms.participant1Id, ms.participant2Id].flatMap((r) => (r ? (byReg.get(r) ?? []).map((p) => p.personId) : [])))]]),
   );
 
@@ -202,7 +202,7 @@ export const planVenueDay = async (ctx: RequestContext, input: CommandInput, req
     matches: plannable.map((ms) => ({
       id: ms.apiMatchId,
       categoryId: ms.categoryId,
-      participantIds: personIds[ms.apiMatchId],
+      participantIds: peopleByMatch[ms.apiMatchId],
       roundNumber: ms.round,
       status: 'pending',
       // The planner orders a round by createdAt: the match number keeps bracket order.
@@ -219,7 +219,7 @@ export const planVenueDay = async (ctx: RequestContext, input: CommandInput, req
     result,
     unscheduled: [...unscheduled, ...result.unscheduled.map((u) => ({ matchId: u.matchId, categoryId: u.categoryId, reason: u.reason }))],
     candidateIds,
-    personIds,
+    peopleByMatch,
     states,
     staleClaims,
     waitedForFeeders: result.assignments.filter((a) => waiting.has(a.matchId)).length,
@@ -265,7 +265,7 @@ export const generateChange = async (ctx: RequestContext, input: CommandInput, p
   const ledger = read.ledger;
   const live = new Set(rules.liveMatchIds ?? []);
   const fixed = (matchId: string): boolean => isFixed(ledger.slots[matchId]?.flags) || live.has(matchId);
-  const planned = slotsFromPlan(plan.result.assignments, { ...plan.personIds }, input.day.dayStart, own);
+  const planned = slotsFromPlan(plan.result.assignments, { ...plan.peopleByMatch }, input.day.dayStart, own);
   const changes: Record<string, LedgerSlot | null> = {};
   for (const [matchId, slot] of Object.entries(ledger.slots)) {
     if (slot.owner === own && plan.candidateIds.has(matchId) && !fixed(matchId) && !(matchId in planned)) changes[matchId] = null;
@@ -292,7 +292,7 @@ export const previewVenueDaySchedule = (ctx: RequestContext): Promise<ApiRespons
     async (input) => {
       const request = body<Schema<'VenueDayScheduleRequest'>>(ctx);
       const plan = await planVenueDay(ctx, input, request);
-      const dated = plan.result.assignments.map((a) => ({ ...a, participantIds: plan.personIds[a.matchId] ?? [], plannedStartAt: new Date(a.plannedStartAt), plannedEndAt: new Date(a.plannedEndAt) }));
+      const dated = plan.result.assignments.map((a) => ({ ...a, participantIds: plan.peopleByMatch[a.matchId] ?? [], plannedStartAt: new Date(a.plannedStartAt), plannedEndAt: new Date(a.plannedEndAt) }));
       const recommendations = buildScheduleRecommendations({
         startAt: plan.startAt,
         courtIds: [...new Set(dated.map((a) => a.courtId))],

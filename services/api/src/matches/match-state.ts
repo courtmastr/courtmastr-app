@@ -223,6 +223,9 @@ export const writeMatchState = (tx: Transaction, previous: MatchStateRecord, nex
  */
 export const BULK_LEASE_ATTRIBUTE = 'bulkLease';
 
+/** The venue day planning the match (schedule/ledger-store.ts). Not part of MatchStateRecord either. */
+export const PLAN_CLAIM_ATTRIBUTE = 'planClaim';
+
 export interface BulkLease {
   readonly opId: string;
   readonly leaseUntil: string;

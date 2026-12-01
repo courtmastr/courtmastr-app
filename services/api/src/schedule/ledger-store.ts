@@ -8,6 +8,7 @@ import { keys } from '../data/keys';
 import { isConditionalCheckFailed, type Item, type Table } from '../data/table';
 import type { Transaction } from '../data/transaction';
 import { errors } from '../http/problem';
+import { PLAN_CLAIM_ATTRIBUTE } from '../matches/match-state';
 import { resolveMatchRef } from '../matches/support';
 
 /** Who holds a window, for display. The domain sees only the competition token (`holderToken`). */
@@ -71,9 +72,9 @@ const MAX_LEDGER_BYTES = 350_000;
  * ledger's save (a place) or just before it at the version the save will write (a generate, whose matches do not fit
  * one transaction). It makes "one venue day per match" atomic (two days cannot both claim it) and orders plan copies
  * across days (a copy from a day that no longer holds the claim is refused). Like `bulkLease` it is not part of
- * MatchStateRecord; a bracket session carries it over from the item it loaded.
+ * MatchStateRecord; a bracket session carries it over from the item it loaded (bracket-session.ts stateItem).
  */
-export const PLAN_CLAIM_ATTRIBUTE = 'planClaim';
+export { PLAN_CLAIM_ATTRIBUTE };
 
 /**
  * A claim's value is `<day>@<version>`: the day, and the version of that day's ledger that took it. A claim is never
