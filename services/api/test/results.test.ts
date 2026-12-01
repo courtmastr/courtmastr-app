@@ -250,3 +250,17 @@ describe('legacy matches and pinned rules', () => {
     expectStatus(await completeWith(h, owner, t, semi2, 'participant1', 3), 200);
   });
 });
+
+describe('consistency check (section 7)', () => {
+  it('MatchState equals the current official revision; drift is reported', async () => {
+    const { semi1, final } = await playedSemis();
+    expectStatus(await correct(semi1.id, 1), 200);
+    const check = async (): Promise<{ matchId: string; code: string }[]> =>
+      expectStatus(await h.call<{ issues: { matchId: string; code: string }[] }>('POST', `/v1/tournaments/${tournamentId}/matches/consistency-check`, { token: owner.token, headers: cmd() }), 200).body.issues.filter((i) => i.code === 'RESULT_REVISION_DRIFT');
+    expect(await check()).toEqual([]);
+    const state = (await h.scanTable()).find((i) => i.type === 'MatchState' && i.apiMatchId === semi1.id) as Record<string, unknown>;
+    await h.runtime.deps.table.update({ Key: { PK: state.PK as string, SK: state.SK as string }, UpdateExpression: 'SET winnerId = :w', ExpressionAttributeValues: { ':w': semi1.participant1Id } });
+    expect((await check()).map((i) => i.matchId)).toEqual([semi1.id]);
+    expect(final.id).toBeTruthy();
+  });
+});

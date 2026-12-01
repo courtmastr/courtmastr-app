@@ -447,7 +447,7 @@ export class BracketSession {
       deleted.map(async (item) => {
         const revisions = await this.table.queryAll({
           KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-          ExpressionAttributeValues: { ':pk': partition, ':prefix': `RESULT#${String(item.apiMatchId)}#` },
+          ExpressionAttributeValues: { ':pk': partition, ':prefix': keys.resultRevisionPrefix(String(item.apiMatchId)) },
           ConsistentRead: true,
         });
         for (const r of revisions) this.deleteExtra({ PK: partition, SK: r.SK as string });

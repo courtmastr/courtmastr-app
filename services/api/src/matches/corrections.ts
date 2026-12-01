@@ -14,6 +14,7 @@ import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { notificationItem, usersOfRegistrations } from '../workspace/notifications';
 import { matchParticipantNames } from '../workspace/stats';
+import { venueOf } from '../workspace/venues';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { deleteEliminationStage, deleteLevelBracket } from './bracket-service';
 import { syncMatchStates } from './bracket-sync';
@@ -191,7 +192,8 @@ const impactOf = async (
   const byId = new Map([...session.matchStates(), ...drawn].map((m) => [m.apiMatchId, m]));
   const rows = async (ids: readonly string[]): Promise<Schema<'AffectedMatch'>[]> => {
     const matches = ids.map((id) => byId.get(id)).filter((m): m is MatchStateRecord => Boolean(m));
-    const [names, courts] = await Promise.all([matchParticipantNames(ctx, session.tournamentId, matches), ctx.deps.repos.courts.list(session.tournamentId)]);
+    const venueId = await venueOf(ctx, session.tournamentId);
+    const [names, courts] = await Promise.all([matchParticipantNames(ctx, session.tournamentId, matches), ctx.deps.repos.courts.list(venueId)]);
     return affectedRows(matches, names, new Map(courts.map((c) => [c.id, c.name])));
   };
   if (decision.decision === 'needs_organizer_choice' && decision.code === 'RESULTS_USED') {

@@ -5,7 +5,7 @@
 import type { Schema } from '@courtmastr/api-types';
 import { appendRevision, type ContestNode, type ContestStatus, type GameScore, type ResultRevision, type ScoringConfig, type Side } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
-import { id, keys, type TableKey } from '../data/keys';
+import { keys } from '../data/keys';
 import type { Item, Table } from '../data/table';
 import type { Transaction } from '../data/transaction';
 import { ApiError, errors } from '../http/problem';
@@ -19,11 +19,6 @@ export type RevisionSource = ApiRevision['source'];
 export type RevisionOutcome = NonNullable<ApiRevision['outcome']>;
 export type CorrectionChoice = Schema<'CorrectionChoice'>;
 
-// TODO(spec 04): move into data/keys.ts once PR 337 (which edits keys.ts) has merged.
-export const resultKeys = {
-  revisionPrefix: (matchId: string): string => `RESULT#${id(matchId)}#`,
-  revision: (t: string, matchId: string, n: number): TableKey => ({ PK: keys.tournamentPartition(t), SK: `RESULT#${id(matchId)}#${String(n).padStart(4, '0')}` }),
-};
 
 /** One side of a revision: the registration and its people (the person ids standings by person read). */
 export interface RevisionSide {
@@ -177,7 +172,7 @@ export const backfilledChain = (ms: MatchStateRecord): ResultRevision[] => [{ co
 
 export const putRevision = (tx: Transaction, tournamentId: string, revision: RevisionItem): void => {
   tx.put(
-    { ...resultKeys.revision(tournamentId, revision.matchId, revision.number), type: 'ResultRevision', tournamentId, ...revision },
+    { ...keys.resultRevision(tournamentId, revision.matchId, revision.number), type: 'ResultRevision', tournamentId, ...revision },
     { condition: 'attribute_not_exists(PK)' },
     () => new ApiError(412, 'STALE_REVISION', { detail: 'The result changed since you loaded it.' }),
   );
@@ -207,7 +202,7 @@ const fromItem = (item: Item): RevisionItem => {
 export const revisionsOf = async (table: Table, tournamentId: string, matchId: string): Promise<RevisionItem[]> => {
   const items = await table.queryAll({
     KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-    ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': resultKeys.revisionPrefix(matchId) },
+    ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': keys.resultRevisionPrefix(matchId) },
     ConsistentRead: true,
   });
   return items.map(fromItem).sort((a, b) => a.number - b.number);
