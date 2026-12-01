@@ -1,5 +1,6 @@
 // Validators (DDB 10.2 step 4): checks over the transformed items that must hold before anything is written. A
 // blocking finding fails the dry run (exit code 2); warnings are printed in the report and need a human decision.
+import { formatCheckInDateKey } from '@courtmastr/domain';
 import { bracketKeys, keys, type Item } from '@courtmastr/services-api';
 import type { SourceDoc } from './snapshot';
 import { BLOCKING_REJECTS, isValidId, maskKey, shownId } from './transform/common';
@@ -101,6 +102,7 @@ export const validate = (result: TransformResult, docs: readonly SourceDoc[]): V
   }
   if (!byKey.has(`${keys.platformCounters.PK}|${keys.platformCounters.SK}`)) out.hit('platform_counters_missing', true, 'PLATFORM|COUNTERS');
   peopleChecks(result.items, byKey, out);
+  attendanceAgainstSource(result, docs, out);
   return out.result();
 };
 
@@ -161,3 +163,53 @@ const peopleChecks = (items: readonly Item[], byKey: ReadonlyMap<string, Item>, 
     }
   }
 };
+
+const REGISTRATION_DOC = /^tournaments\/([^/]+)\/registrations\/([^/]+)$/;
+const rec = (v: unknown): Record<string, unknown> | undefined => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+
+/**
+ * Spec 07 7a (planner ruling): past-day attendance has no API read path, so it is checked on the item set. Every
+ * ATT#<day>#<person> item must equal the legacy check-ins of that person's registrations on that day (present when any
+ * entry had them present), and every legacy check-in must have its item. Report-only.
+ */
+const attendanceAgainstSource = (result: TransformResult, docs: readonly SourceDoc[], out: Collector): void => {
+  const aliases = result.sections.rosterAliases instanceof Map ? (result.sections.rosterAliases as Map<string, { survivorRowId: string }>) : new Map<string, { survivorRowId: string }>();
+  const zoneOf = new Map<string, string>();
+  const personOf = new Map<string, string>();
+  const actual = new Map<string, { present: boolean; key: string }>();
+  for (const item of result.items) {
+    if (item.type === 'Tournament' && typeof item.timezone === 'string') zoneOf.set(String(item.id), item.timezone);
+    else if (item.type === 'TournamentPlayer' && typeof item.globalPlayerId === 'string') personOf.set(`${String(item.tournamentId)}|${String(item.id)}`, item.globalPlayerId);
+    else if (item.type === 'Attendance') actual.set(`${String(item.tournamentId)}|${String(item.dateKey)}|${String(item.personId)}`, { present: item.disposition === 'present', key: itemKey(item) });
+  }
+  const expected = new Map<string, boolean>();
+  for (const doc of docs) {
+    const m = REGISTRATION_DOC.exec(doc.path);
+    if (!m || !doc.data || !result.outcomes.has(doc.path) || result.rejects.some((r) => r.path === doc.path)) continue;
+    const t = m[1];
+    const data = doc.data;
+    const days: { day: string; presence?: Record<string, unknown> }[] = [];
+    const daily = rec(data.dailyCheckIns);
+    if (daily) {
+      for (const [day, v] of Object.entries(daily)) if (/^\d{4}-\d{2}-\d{2}$/.test(day) && rec(v)) days.push({ day, presence: rec(rec(v)?.presence) });
+    } else if ((data.status === 'checked_in' || data.isCheckedIn === true) && typeof data.checkedInAt === 'string' && !Number.isNaN(Date.parse(data.checkedInAt))) {
+      days.push({ day: formatCheckInDateKey(new Date(data.checkedInAt), zoneOf.get(t) ?? 'America/Chicago'), presence: rec(data.participantPresence) });
+    }
+    for (const { day, presence } of days) {
+      for (const source of [data.playerId, data.partnerPlayerId]) {
+        if (typeof source !== 'string' || source === '') continue;
+        const row = aliases.get(`${t}/${source}`)?.survivorRowId ?? source;
+        const key = `${t}|${day}|${personOf.get(`${t}|${row}`) ?? row}`;
+        const present = presence ? presence[source] === true || presence[row] === true : true;
+        expected.set(key, (expected.get(key) ?? false) || present);
+      }
+    }
+  }
+  for (const [key, present] of expected) {
+    const a = actual.get(key);
+    if (!a) out.hit('attendance_missing_for_legacy_check_in', false, key);
+    else if (a.present !== present) out.hit('attendance_differs_from_legacy', false, a.key);
+  }
+  for (const [key, a] of actual) if (!expected.has(key)) out.hit('attendance_without_legacy_check_in', false, a.key);
+};
+

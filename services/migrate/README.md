@@ -99,7 +99,7 @@ registration that pairs two merged duplicates, and items over 380 KB. The valida
 
 Report-only checks (spec 07 7a) list, without blocking: one person on two courts at once, a person holding two bibs,
 attendance for a person not on the roster, a played final without revision 1, and a revision whose winner differs
-from its MatchState. The slot check waits for the calendar transform (spec 03 3b-3).
+from its MatchState, and attendance items that differ from the legacy check-ins (past days included). The slot check waits for the calendar transform (spec 03 3b-3).
 
 People (spec 07 decision 2): every roster row gets a person (an unclaimed global player). Rows share a person when
 the scope (org, or the tournament without one), the email and the normalized name match. The report's People section
@@ -121,8 +121,9 @@ the transform, the load and the API's read mapping. Per tournament, it compares:
   court's name, so a corrupted item fails parity, not only a missing one;
 - people: every roster player has a person, and a person carries one name unless the report lists it (merged
   duplicates, `possible_duplicate` pairs);
-- attendance on the API's current check-in day: the people present equal the legacy check-ins of that day. Earlier
-  days have no API read path and are not compared;
+- attendance on the API's current check-in day: the people present equal the legacy check-ins of that day.
+  Past-day attendance: checked on the item set, not read back. The validator compares every `ATT#<day>#<person>`
+  item with the legacy check-ins of that person's registrations on that day and reports mismatches by id;
 - each played final has exactly one revision (`listMatchRevisions`), number 1, with the `match_scores` winner and games.
 
 Pass `--report report.json` so that documents the dry run rejected are not expected. `--check-public` also requests

@@ -386,6 +386,22 @@ describe('validation and report', () => {
     expect(findings.every((f) => !f.blocking && f.count === 1)).toBe(true);
   });
 
+  it('checks past-day attendance against the legacy check-ins on the item set (spec 07 7a)', () => {
+    const ATT = ['attendance_differs_from_legacy', 'attendance_missing_for_legacy_check_in', 'attendance_without_legacy_check_in'];
+    expect(validation.findings.filter((f) => ATT.includes(f.check))).toEqual([]);
+    const att = result.items.filter((i) => i.type === 'Attendance');
+    expect(att.length).toBeGreaterThan(1);
+    const [flipped, dropped] = att;
+    const items = [
+      ...result.items.filter((i) => i !== flipped && i !== dropped),
+      { ...flipped, disposition: flipped.disposition === 'present' ? 'absent' : 'present' },
+      { ...keys.attendance('t1', '2020-01-01', 'nobody'), type: 'Attendance', tournamentId: 't1', personId: 'nobody', dateKey: '2020-01-01', disposition: 'present' },
+    ];
+    const found = validate({ ...result, items }, snapshot.docs).findings.filter((f) => ATT.includes(f.check));
+    expect(found.map((f) => f.check)).toEqual(ATT);
+    expect(found.every((f) => !f.blocking)).toBe(true);
+  });
+
   it('renders JSON and markdown reports with masked emails', () => {
     const report = buildReport(result, snapshot.docs, validation, RUN_AT);
     expect(report.ok).toBe(false);
