@@ -5,6 +5,7 @@ import { usePublicTournament } from '@/composables/usePublicTournament';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
+import CalledCourtsPanel from '@/features/public/components/CalledCourtsPanel.vue';
 import { gamesWonBy, toDisplayCourt, toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { Court, GameScore, Match } from '@/types';
 import '../overlay.css';
@@ -286,6 +287,11 @@ onUnmounted(() => {
       </section>
 
       <aside class="board-sidebar">
+        <CalledCourtsPanel
+          :courts="publicStore.courts"
+          size="overlay"
+          class="board-called"
+        />
         <section class="sidebar-card">
           <h2 class="sidebar-title">
             UP NEXT
