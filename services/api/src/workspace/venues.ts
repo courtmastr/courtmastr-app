@@ -1,6 +1,7 @@
 // Venues (slice 3): a venue belongs to an org and owns courts; a tournament names one venue. Transition 3a gives each
 // existing tournament its own venue (id = the tournament id, so racing transitions converge) and moves its courts there
 // in one transaction, the first time anything reads the tournament's courts.
+import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { keys } from '../data/keys';
 import type { CourtCurrentMatch, CourtRecord, TournamentRecord, VenueRecord } from '../data/repositories';
@@ -99,3 +100,21 @@ export const holderOf = (ref: CourtCurrentMatch, court: CourtRecord): string | n
 /** The ref of another tournament on this court (current match first), or null when the court is free or ours. */
 export const heldElsewhere = (court: CourtRecord, tournamentId: string): CourtCurrentMatch | null =>
   [court.currentMatch, court.onDeck].find((r): r is CourtCurrentMatch => r !== undefined && (holderOf(r, court) ?? tournamentId) !== tournamentId) ?? null;
+
+export const venueToApi = (venue: VenueRecord): Schema<'Venue'> => ({
+  id: venue.id,
+  ...(venue.orgId ? { orgId: venue.orgId } : {}),
+  name: venue.name,
+  timezone: venue.timezone ?? null,
+  address: venue.address ?? null,
+  version: venue.ver,
+  createdAt: venue.createdAt,
+  updatedAt: venue.updatedAt,
+});
+
+/** A venue of the org in the path; another org's venue is reported as missing so ids do not leak across orgs. */
+export const loadOrgVenue = async (ctx: RequestContext, orgId: string, venueId: string): Promise<VenueRecord> => {
+  const venue = await ctx.deps.repos.venues.get(venueId);
+  if (!venue || venue.orgId !== orgId) throw errors.notFound('VENUE_NOT_FOUND', 'Venue not found.');
+  return venue;
+};
