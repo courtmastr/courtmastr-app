@@ -170,6 +170,10 @@ const writePlanCopy = async (table: Table, tournamentId: string, matchId: string
 /** Concurrent copy writes per command (the spec's chunk size). */
 const COPY_CHUNK = 95;
 
+const inChunks = async (jobs: readonly (() => Promise<void>)[]): Promise<void> => {
+  for (let i = 0; i < jobs.length; i += COPY_CHUNK) await Promise.all(jobs.slice(i, i + COPY_CHUNK).map((job) => job()));
+};
+
 /**
  * After a ledger commit: copy the plan of each changed match to its owner's MatchState. `before` gives the owner of a
  * removed slot. Slots of a league or external owner (and unowned ones) have no MatchState and are skipped.
@@ -182,7 +186,7 @@ export const writePlanCopies = async (table: Table, before: VenueDayLedger, next
       return tournamentId ? () => writePlanCopy(table, tournamentId, matchId, planFields(slot, dayStart), next.version, next.day, now) : null;
     })
     .filter((job): job is () => Promise<void> => job !== null);
-  for (let i = 0; i < jobs.length; i += COPY_CHUNK) await Promise.all(jobs.slice(i, i + COPY_CHUNK).map((job) => job()));
+  await inChunks(jobs);
 };
 
 /** The plan copy fields of a match that reconcile compares. */
@@ -227,8 +231,7 @@ export const reconcilePlanCopies = async (
     .map(([matchId]) => matchId);
   // A slot removed after its copy was written: the copy still names this day, so clear it.
   const removed = [...copies].filter(([matchId, copy]) => copy.planDay === ledger.day && (copy.planVer ?? 0) < ledger.version && !ledger.slots[matchId]).map(([matchId]) => matchId);
-  const owned = { ...ledger, slots: { ...ledger.slots } };
-  for (const matchId of removed) owned.slots[matchId] = { courtId: '', start: 0, end: 0, flags: '', categoryId: '', personIds: [], owner: own };
-  await writePlanCopies(table, owned, ledger, [...stale, ...removed], dayStart, now);
+  await writePlanCopies(table, ledger, ledger, stale, dayStart, now);
+  await inChunks(removed.map((matchId) => () => writePlanCopy(table, tournamentId, matchId, planFields(undefined, dayStart), ledger.version, ledger.day, now)));
   return [...stale, ...removed];
 };

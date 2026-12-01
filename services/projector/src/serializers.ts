@@ -255,8 +255,8 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
         const current = own(court.currentMatch) ? byApiId.get(court.currentMatch.matchId) : undefined;
         const onDeck = own(court.onDeck) ? byApiId.get(court.onDeck.matchId) : undefined;
         const next = matches
-          .filter((ms) => ms.status === 'scheduled' && ms.scheduleStatus === 'published' && ms.plannedCourtId === court.id && ms.plannedStartAt)
-          .sort((a, b) => (a.plannedStartAt ?? '').localeCompare(b.plannedStartAt ?? ''))[0];
+          .filter((ms) => ms.status === 'scheduled' && publishedSlot(ms).courtId === court.id && publishedSlot(ms).start)
+          .sort((a, b) => (publishedSlot(a).start ?? '').localeCompare(publishedSlot(b).start ?? ''))[0];
         return {
           id: court.id,
           name: court.name,
