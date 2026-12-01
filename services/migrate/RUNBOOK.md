@@ -147,8 +147,12 @@ delta.
    Take the final snapshot with `--bucket courtmaster-v2.firebasestorage.app`.
 2. Run transform, then load or import into the production table, then storage-copy, then parity. Then run the
    Cognito import and the admin group plan. Flip DNS.
-3. Record the cutover time `T0` (ISO, UTC).
-4. For the next 72 h, a rollback means:
+3. Owner step (issue 322): run `migrate cognito split-check --user-pool-id <prod pool> --table <prod table> --out <dir
+   outside the repo>` (read-only) and share the counts only. After RamC's go, run it again with
+   `--apply --confirm-env prod`. It repairs only splits whose Google account owns nothing (`empty`); `has_data` and
+   `ambiguous` entries stay for a person to decide. The report holds subs, never emails or names.
+4. Record the cutover time `T0` (ISO, UTC).
+5. For the next 72 h, a rollback means:
    1. Freeze the API.
    2. Run `migrate reverse-delta --table <prod> --cutover T0 --out rd`, review the plan, then run it again with
       `--execute --token env:FIREBASE_RW_TOKEN`.
