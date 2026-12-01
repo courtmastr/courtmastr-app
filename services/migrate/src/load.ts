@@ -105,3 +105,23 @@ export const writeCheckpoint = async (file: string, itemsFile: string, itemCount
   const cp: Checkpoint = { itemsFile, itemCount, next, updatedAt: new Date().toISOString() };
   await writeFile(file, `${JSON.stringify(cp)}\n`);
 };
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', 'dynamodb-local', 'ddb-local']);
+
+/**
+ * `load --execute` writes only where the operator said it would: an --endpoint must be DynamoDB Local, and a real table
+ * must belong to the environment named by --env staging or --confirm-env <name> (`courtmastr-<name>`, or a throwaway
+ * `courtmastr-<name>-<suffix>` such as the shadow tables). Production therefore needs `--confirm-env prod` spelled out.
+ */
+export const assertLoadTarget = (tableName: string, flags: { endpoint?: string; env?: string; confirmEnv?: string }): void => {
+  if (flags.endpoint) {
+    const host = new URL(flags.endpoint).hostname;
+    if (!LOCAL_HOSTS.has(host)) throw new Error(`load --execute refused: --endpoint must be DynamoDB Local, not ${host}`);
+    return;
+  }
+  const wanted = (flags.confirmEnv ?? (flags.env === 'staging' ? 'staging' : undefined))?.toLowerCase();
+  if (!wanted) throw new Error('load --execute on a real table needs --env staging, or --confirm-env <name> for another environment');
+  if (flags.env && flags.confirmEnv && flags.env !== flags.confirmEnv) throw new Error('--env and --confirm-env disagree');
+  const table = tableName.trim().toLowerCase();
+  if (table !== `courtmastr-${wanted}` && !table.startsWith(`courtmastr-${wanted}-`)) throw new Error(`load --execute refused: the table "${tableName}" is not courtmastr-${wanted}`);
+};

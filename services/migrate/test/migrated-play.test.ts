@@ -321,6 +321,14 @@ describe('spec 07 7a: migrated results and the floor', () => {
     expect(after.body).toMatchObject({ version: 2, slots: [{ courtId: 'k2', startAt: '2026-05-02T16:00:00.000Z' }] });
     const match = (await bracket('pl')).find((m) => m.id === slot.matchId) as Match;
     expect(match).toMatchObject({ plannedCourtId: 'k2', plannedStartAt: '2026-05-02T16:00:00.000Z' });
+    // Reload: the migrated version is spent, so a client still holding it is refused; the reloaded version moves again.
+    const stale = await call('PUT', `/venue-days/${PLANNED_DAY}/schedule/slots/${slot.matchId}`, { courtId: 'k1', startAt: '2026-05-02T17:00:00.000Z', endAt: '2026-05-02T17:30:00.000Z' }, 1);
+    expect([409, 412]).toContain(stale.status);
+    const again = await call('PUT', `/venue-days/${PLANNED_DAY}/schedule/slots/${slot.matchId}`, { courtId: 'k1', startAt: '2026-05-02T17:00:00.000Z', endAt: '2026-05-02T17:30:00.000Z' }, after.body.version);
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    const reloaded = await call<{ version: number; slots: { courtId: string; startAt: string }[] }>('GET', `/venue-days/${PLANNED_DAY}`);
+    expect(reloaded.body).toMatchObject({ version: 3, slots: [{ courtId: 'k1', startAt: '2026-05-02T17:00:00.000Z' }] });
+    expect((await bracket('pl')).find((m) => m.id === slot.matchId)).toMatchObject({ plannedCourtId: 'k1', plannedStartAt: '2026-05-02T17:00:00.000Z' });
   });
 
   it('checks a migrated person in and calls a migrated match to a migrated court', async () => {

@@ -26,8 +26,12 @@ import type { TransformState } from './common';
 /** The version every migrated ledger day starts at: one write, by the migration. */
 export const MIGRATED_LEDGER_VERSION = 1;
 
-/** A slot that could not be written: its court is not a court of the tournament, or it does not fit one venue day. */
-export type SkipCode = 'COURT_MISSING' | 'OUTSIDE_VENUE_DAY' | 'BAD_SLOT_FIELD' | 'VENUE_DAY_FULL';
+/**
+ * A plan that could not become a slot: it names no court (legacy saveTimedSchedule wrote time-only plans), its court is
+ * not a court of the tournament, it does not fit one venue day, a field holds a separator, the day is full, or the
+ * tournament's time zone is not a valid IANA zone.
+ */
+export type SkipCode = 'COURT_UNSET' | 'COURT_MISSING' | 'OUTSIDE_VENUE_DAY' | 'BAD_SLOT_FIELD' | 'VENUE_DAY_FULL' | 'BAD_TIME_ZONE';
 export type BreakCode = PlacementConflictCode | SkipCode;
 
 export interface CalendarBreak {
@@ -39,6 +43,8 @@ export interface CalendarBreak {
 export interface CalendarSection {
   /** `<tournamentId>|<day>` -> slots written. */
   slotsPerVenueDay: Record<string, number>;
+  /** Every planned match is either a written slot or a skip: plannedIn = slots + skipped, over all tournaments. */
+  reconcile: { plannedIn: number; slots: number; skipped: number };
   breaks: {
     /** Days before the run day: counted by code only. */
     past: Partial<Record<BreakCode, number>>;
@@ -48,7 +54,16 @@ export interface CalendarSection {
 }
 
 export const calendarSection = (state: TransformState): CalendarSection =>
-  state.section<CalendarSection>('calendar', () => ({ slotsPerVenueDay: {}, breaks: { past: {}, future: [] } }));
+  state.section<CalendarSection>('calendar', () => ({ slotsPerVenueDay: {}, reconcile: { plannedIn: 0, slots: 0, skipped: 0 }, breaks: { past: {}, future: [] } }));
+
+const validTimeZone = (timeZone: string): boolean => {
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const MINUTE_MS = 60_000;
 
@@ -67,27 +82,42 @@ export interface LedgerInput {
 export const transformLedger = (input: LedgerInput, state: TransformState): void => {
   const { tournamentId: t, timeZone } = input;
   const section = calendarSection(state);
+  const planned = input.matchStates.filter((ms) => Boolean(ms.plannedStartAt));
+  section.reconcile.plannedIn += planned.length;
+  if (!validTimeZone(timeZone)) {
+    // No venue day can be computed: every plan is listed (blocking), since its day is unknown.
+    for (const ms of planned) section.breaks.future.push({ matchId: ms.apiMatchId, code: 'BAD_TIME_ZONE' });
+    section.reconcile.skipped += planned.length;
+    return;
+  }
   const today = dayOfInstant(state.options.runAt, timeZone);
   const record = (day: string, b: CalendarBreak): void => {
     if (day < today) section.breaks.past[b.code] = (section.breaks.past[b.code] ?? 0) + 1;
     else section.breaks.future.push(b);
   };
+  const skip = (day: string, matchId: string, code: SkipCode): void => {
+    record(day, { matchId, code });
+    section.reconcile.skipped += 1;
+  };
   const duration = durationMinutes(input.settings);
   const owner = tournamentToken(t);
 
   const byDay = new Map<string, { ms: MatchStateRecord; slot: Omit<LedgerSlot, 'flags'>; flags: string }[]>();
-  for (const ms of input.matchStates) {
-    const startAt = ms.plannedStartAt;
+  for (const ms of planned) {
+    const startAt = ms.plannedStartAt as string;
     const courtId = plannedCourt(ms);
-    if (!startAt || !courtId) continue;
     const day = dayOfInstant(startAt, timeZone);
+    if (!courtId) {
+      skip(day, ms.apiMatchId, 'COURT_UNSET');
+      continue;
+    }
     if (!state.has(keys.court(t, courtId).PK, keys.court(t, courtId).SK)) {
-      record(day, { matchId: ms.apiMatchId, code: 'COURT_MISSING' });
+      skip(day, ms.apiMatchId, 'COURT_MISSING');
       continue;
     }
     const endAt = ms.plannedEndAt && Date.parse(ms.plannedEndAt) > Date.parse(startAt) ? ms.plannedEndAt : new Date(Date.parse(startAt) + duration * MINUTE_MS).toISOString();
     if (dayOfInstant(new Date(Date.parse(endAt) - MINUTE_MS).toISOString(), timeZone) !== day) {
-      record(day, { matchId: ms.apiMatchId, code: 'OUTSIDE_VENUE_DAY' });
+      skip(day, ms.apiMatchId, 'OUTSIDE_VENUE_DAY');
       continue;
     }
     const regs = [ms.participant1Id, ms.participant2Id].filter((r): r is string => Boolean(r));
@@ -95,11 +125,15 @@ export const transformLedger = (input: LedgerInput, state: TransformState): void
     const [slot] = Object.values(
       slotsFromPlan([{ matchId: ms.apiMatchId, categoryId: ms.categoryId ?? '', courtId, plannedStartAt: startAt, plannedEndAt: endAt }], { [ms.apiMatchId]: personIds }, venueDayStart(day, timeZone), owner),
     );
-    const flags = `${ms.lockedTime ? 'L' : ''}${ms.scheduleStatus === 'published' || ms.publishedAt ? 'P' : ''}`;
+    // The status decides when it is set: legacy regenerate wrote 'draft' without clearing publishedAt, and a P flag would
+    // publish (and freeze) that draft time. Only a plan from before scheduleStatus existed falls back to publishedAt,
+    // which is how the legacy web app read it.
+    const published = ms.scheduleStatus ? ms.scheduleStatus === 'published' : Boolean(ms.publishedAt);
+    const flags = `${ms.lockedTime ? 'L' : ''}${published ? 'P' : ''}`;
     try {
       encodeLedgerSlot({ ...slot, flags });
     } catch {
-      record(day, { matchId: ms.apiMatchId, code: 'BAD_SLOT_FIELD' });
+      skip(day, ms.apiMatchId, 'BAD_SLOT_FIELD');
       continue;
     }
     byDay.set(day, [...(byDay.get(day) ?? []), { ms, slot, flags }]);
@@ -108,7 +142,7 @@ export const transformLedger = (input: LedgerInput, state: TransformState): void
   const rest = restMinutes(input.settings);
   for (const [day, entries] of [...byDay].sort(([a], [b]) => a.localeCompare(b))) {
     if (entries.length > MAX_LEDGER_SLOTS) {
-      for (const e of entries) record(day, { matchId: e.ms.apiMatchId, code: 'VENUE_DAY_FULL' });
+      for (const e of entries) skip(day, e.ms.apiMatchId, 'VENUE_DAY_FULL');
       continue;
     }
     // Every pair once: the same rules the calendar applies to a move (court overlap, person overlap, rest).
@@ -127,6 +161,7 @@ export const transformLedger = (input: LedgerInput, state: TransformState): void
     };
     state.add(ledgerItem(ledger, {}, input.createdAt), `tournaments/${t}`);
     section.slotsPerVenueDay[`${t}|${day}`] = entries.length;
+    section.reconcile.slots += entries.length;
 
     // The plan copy and claim of ledger version 1 on each MatchState (written by the bracket transform before this).
     const dayStart = venueDayStart(day, timeZone);

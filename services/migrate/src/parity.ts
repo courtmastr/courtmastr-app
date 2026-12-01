@@ -480,7 +480,9 @@ export const checkParity = async (
         const endAt = end && Date.parse(end) > Date.parse(startAt) ? end : new Date(Date.parse(startAt) + duration * 60_000).toISOString();
         const day = dayOfInstant(startAt, zone);
         if (dayOfInstant(new Date(Date.parse(endAt) - 60_000).toISOString(), zone) !== day) continue;
-        wanted.set(day, [...(wanted.get(day) ?? []), { key, matchId: String(m.id), slot: [courtId, startAt, endAt] }]);
+        // Slots hold whole minutes (slotsFromPlan rounds), so a legacy time with seconds compares at its minute.
+        const toMinute = (at: string): string => new Date(Math.round(Date.parse(at) / 60_000) * 60_000).toISOString();
+        wanted.set(day, [...(wanted.get(day) ?? []), { key, matchId: String(m.id), slot: [courtId, toMinute(startAt), toMinute(endAt)] }]);
       }
     }
     for (const [day, slots] of [...wanted].sort(([a], [b]) => a.localeCompare(b))) {

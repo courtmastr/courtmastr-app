@@ -133,7 +133,7 @@ migrate extract --firestore-host https://firestore.googleapis.com --project <pro
 migrate transform --snapshot snap-$(date +%F) --out out-$(date +%F) --pin-secret env:VOLUNTEER_PIN_SECRET \
   --pin-pepper env:VOLUNTEER_PIN_PEPPER --approved-admins approved-admins.txt --run-at "$(date -u +%FT%T.000Z)"
 # exit 2: alert (a new blocking finding). Otherwise diff out-*/report.json against yesterday's and alert on new reject reasons.
-migrate load --items out-$(date +%F)/items.jsonl --table courtmastr-shadow-$(date +%F) --execute   # a new throwaway table
+migrate load --items out-$(date +%F)/items.jsonl --table courtmastr-shadow-$(date +%F) --confirm-env shadow --execute   # a new throwaway table
 migrate parity --snapshot snap-$(date +%F) --api <shadow API>/v1 --token env:PARITY_TOKEN --report out-$(date +%F)/report.json
 ```
 

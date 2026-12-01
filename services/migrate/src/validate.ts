@@ -181,8 +181,11 @@ const calendarChecks = (result: TransformResult, out: Collector): void => {
       if (tournamentId && !matches.has(`${tournamentId}|${matchId}`)) out.hit('ledger_slot_without_match', false, `${itemKey(item)} -> ${shownId(matchId)}`);
     }
   }
-  const future = (result.sections.calendar as { breaks?: { future?: { matchId: string; code: string }[] } } | undefined)?.breaks?.future ?? [];
-  for (const b of future) out.hit('calendar_future_break', true, `${shownId(b.matchId)} (${b.code})`);
+  const calendar = result.sections.calendar as { reconcile?: { plannedIn: number; slots: number; skipped: number }; breaks?: { future?: { matchId: string; code: string }[] } } | undefined;
+  for (const b of calendar?.breaks?.future ?? []) out.hit('calendar_future_break', true, `${shownId(b.matchId)} (${b.code})`);
+  // Every planned match is a slot or a reported skip: a gap means a plan was dropped without a line in the report.
+  const r = calendar?.reconcile;
+  if (r && r.plannedIn !== r.slots + r.skipped) out.hit('calendar_plans_unaccounted', true, `planned ${r.plannedIn} != slots ${r.slots} + skipped ${r.skipped}`);
 };
 
 const REGISTRATION_DOC = /^tournaments\/([^/]+)\/registrations\/([^/]+)$/;
