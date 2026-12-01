@@ -81,6 +81,8 @@ export interface ResultMeta {
 }
 
 export interface RehearsalResult extends ResultMeta {
+  /** The commit under test (REHEARSAL_COMMIT, GITHUB_SHA or git HEAD); null when unknown. */
+  commit: string | null;
   finishedAt: string;
   totals: Record<Outcome, number>;
   rows: StepRow[];
@@ -98,3 +100,5 @@ export function playerEmail(tokens: Map<string, string>, name: string, fallback:
 export function playerToken(options: RehearsalOptions, client: ApiClient, tokens: Map<string, string>, name: string, email: string): Promise<string | null>;
 export function staffRoles(tokens: Map<string, string>): Array<[string, string]>;
 export function zonedInstant(day: string, hhmm: string, timeZone: string): string;
+
+export function currentCommit(env?: Record<string, string | undefined>): string | null;
