@@ -20615,9 +20615,6 @@ components:
       - org_member_update
       - org_member_remove
       - org_member_leave
-      - org_member_invite
-      - org_member_invite_claim
-      - org_member_invite_remove
       - platform_role_change
       - user_update
       - volunteer_pin_set

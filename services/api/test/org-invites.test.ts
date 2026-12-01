@@ -73,8 +73,10 @@ describe('pending org invites', () => {
     const coach = await signUp('inv-first-login', 'first.login@club.example.test');
     expect(await roleIn(coach.id)).toBe('organizer');
     expect((await members(orgAdmin)).body.pendingInvites?.some((i) => i.email === 'first.login@club.example.test')).toBe(false);
-    const actions = (await h.scanTable()).filter((i) => i.PK === `ORG#${orgId}#LOG`).map((i) => i.action);
-    expect(actions).toEqual(expect.arrayContaining(['org_member_invite', 'org_member_invite_claim']));
+    const log = (await h.scanTable()).filter((i) => i.PK === `ORG#${orgId}#LOG` && i.action === 'org_member_add');
+    const meta = log.map((i) => i.metadata as Record<string, unknown> | undefined);
+    expect(meta.some((m) => m?.pending === true)).toBe(true);
+    expect(meta.some((m) => m?.fromInvite === true && m?.claimedBy === coach.id)).toBe(true);
   });
 
   it('is claimed on GET /me by an existing account that later carries the email', async () => {

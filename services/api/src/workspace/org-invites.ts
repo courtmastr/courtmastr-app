@@ -90,11 +90,11 @@ export const createOrgInvite = async (
   };
   const audit = scopedAuditFor(ctx, {
     actorId: input.callerId,
-    action: 'org_member_invite',
+    action: 'org_member_add', // metadata.pending marks an invite (the AuditAction enum stays closed)
     entityType: 'org_member',
     entityId: invite.inviteId,
     description: `Invited a new org ${input.role}`,
-    metadata: { orgId: input.orgId, role: input.role, inviteId: invite.inviteId },
+    metadata: { orgId: input.orgId, role: input.role, inviteId: invite.inviteId, pending: true },
   });
   await transaction(ctx.deps.table)
     .conditionCheck(keys.org(input.orgId), { condition: 'attribute_exists(PK)' }, () => errors.notFound('ORG_NOT_FOUND', 'Organization not found.'))
@@ -110,11 +110,11 @@ export const removeOrgInvite = async (ctx: RequestContext, orgId: string, invite
   if (!invite) throw errors.notFound('INVITE_NOT_FOUND', 'No pending invite with this id.');
   const audit = scopedAuditFor(ctx, {
     actorId: callerId,
-    action: 'org_member_invite_remove',
+    action: 'org_member_remove',
     entityType: 'org_member',
     entityId: inviteId,
     description: `Removed a pending org ${invite.role} invite`,
-    metadata: { orgId, role: invite.role, inviteId },
+    metadata: { orgId, role: invite.role, inviteId, pending: true },
   });
   await transaction(ctx.deps.table)
     .delete(keys.orgInvite(invite.email, orgId), { condition: 'inviteId = :id', values: { ':id': inviteId } }, () =>
@@ -146,11 +146,11 @@ const claimOne = async (ctx: RequestContext, invite: OrgInvite, userId: string):
       invite,
       scopedAuditFor(ctx, {
         actorId: userId,
-        action: 'org_member_invite_remove',
+        action: 'org_member_remove',
         entityType: 'org_member',
         entityId: invite.inviteId,
         description: 'Pending invite dropped: the inviter is no longer an org admin',
-        metadata: { orgId: invite.orgId, role: invite.role, inviteId: invite.inviteId, addedBy: invite.addedBy },
+        metadata: { orgId: invite.orgId, role: invite.role, inviteId: invite.inviteId, addedBy: invite.addedBy, pending: true },
       }),
     );
     return;
@@ -163,11 +163,11 @@ const claimOne = async (ctx: RequestContext, invite: OrgInvite, userId: string):
   const now = ctx.now.toISOString();
   const audit = scopedAuditFor(ctx, {
     actorId: userId,
-    action: 'org_member_invite_claim',
+    action: 'org_member_add',
     entityType: 'org_member',
     entityId: userId,
     description: `Joined the org as ${invite.role} from a pending invite`,
-    metadata: { orgId: invite.orgId, role: invite.role, inviteId: invite.inviteId, addedBy: invite.addedBy, claimedBy: userId },
+    metadata: { orgId: invite.orgId, role: invite.role, inviteId: invite.inviteId, addedBy: invite.addedBy, claimedBy: userId, fromInvite: true },
   });
   const tx = transaction(ctx.deps.table)
     .delete(keys.orgInvite(invite.email, invite.orgId), {
