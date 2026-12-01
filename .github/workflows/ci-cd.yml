@@ -214,6 +214,10 @@ jobs:
       - name: Playwright persona journeys
         run: npx playwright test --project=personas
 
+      # The player and scorer app (apps/mobile) at phone size, on a fresh local stack and seed.
+      - name: Playwright mobile app
+        run: npx playwright test --project=mobile
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4

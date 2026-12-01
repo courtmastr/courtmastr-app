@@ -46,6 +46,13 @@ const apiStackServers: NonNullable<PlaywrightTestConfig['webServer']> = [
     // Live tickets on, as on staging (spec 01); only tournaments with live scores or a display key take one.
     env: { VITE_BACKEND: 'local', VITE_PUBLIC_WS_ENABLED: 'true' },
   },
+  {
+    // The player and scorer app (apps/mobile) for the 'mobile' project; it proxies /v1 to the same local API.
+    command: 'npm run mobile:dev',
+    url: 'http://localhost:3100',
+    reuseExistingServer: !process.env.CI,
+    timeout: 60000,
+  },
 ];
 
 /**
@@ -172,6 +179,16 @@ export default defineConfig({
       },
       dependencies: ['setup'],
       testMatch: [/personas\/.+\.journey\.spec\.ts$/],
+    },
+    {
+      // The mobile app (apps/mobile) at phone size: scorer and player flows on the local API stack.
+      name: 'mobile',
+      use: {
+        ...devices['Pixel 7'],
+        baseURL: 'http://localhost:3100',
+      },
+      dependencies: ['setup'],
+      testMatch: [/mobile\/.+\.mobile\.spec\.ts$/],
     },
     {
       // Read-only smoke of a deployed environment (TO-11 prep). Skipped unless SMOKE_BASE_URL is set; no setup.
