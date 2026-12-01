@@ -1,6 +1,6 @@
 // Planner page (spec 03 PR 3c): it loads the tournament's start day, follows scheduleUpdated, previews and applies
 // one request built from the form, lists what could not be planned, and shows the store's banner.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, reactive } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 
@@ -59,7 +59,13 @@ const mountView = () =>
   });
 
 describe('PlannerView', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 1, 12));
     deps.showToast.mockReset();
     deps.store = reactive({
       venueDay: venueDay(2),
@@ -71,7 +77,7 @@ describe('PlannerView', () => {
       previewDay: vi.fn().mockResolvedValue({
         basedOnVersion: 2,
         assignments: [{ matchId: 'm1', categoryId: 'ms', courtId: 'c1', startAt: '2026-12-05T15:00:00.000Z', endAt: '2026-12-05T15:30:00.000Z' }],
-        unscheduled: [{ matchId: 'm9', categoryId: 'ws', reason: 'NO_COURT_TIME' }],
+        unscheduled: [{ matchId: 'm9', categoryId: 'ws', reason: 'NO_ELIGIBLE_SLOT' }],
         recommendations: [{ type: 'borrow_idle_courts', message: 'Let the singles borrow idle courts', affectedCategoryIds: ['ws'], affectedMatchIds: ['m9'], confidence: 'high' }],
       }),
       generateDay: vi.fn().mockResolvedValue({ venueDay: venueDay(3), unscheduled: [] }),
@@ -80,6 +86,7 @@ describe('PlannerView', () => {
     deps.matchStore.matches = [
       { id: 'm1', categoryId: 'ms', courtId: 'c2', plannedStartAt: new Date('2026-12-05T14:00:00.000Z') },
       { id: 'm2', categoryId: 'ms' },
+      { id: 'm9', tournamentId: 't1', categoryId: 'ws', matchNumber: 9 },
     ];
   });
 
@@ -104,8 +111,9 @@ describe('PlannerView', () => {
     expect(previewDay).toHaveBeenCalledWith('t1', '2026-12-05', expect.objectContaining({ categoryIds: ['ms', 'ws'], mode: 'sequential', matchDurationMinutes: 30, minRestMinutes: 15 }));
     const result = wrapper.get('[data-testid="planner-result"]').text();
     expect(result).toContain('1 matches would be planned.');
-    expect(result).toContain("No court time left in the window|Women's Singles");
-    expect(result).toContain('borrow idle courts');
+    expect(result).toMatch(/Women's Singles, \S+\|No free court time left in the plan window/);
+    expect(result).not.toContain('NO_ELIGIBLE_SLOT');
+    expect(wrapper.findAll('[data-testid="planner-suggestion"]').map((l) => l.text())).toEqual([expect.stringMatching(/^Women's Singles: \S+ could borrow idle courts\|$/)]);
   });
 
   it('applies the plan and says so', async () => {
@@ -148,5 +156,12 @@ describe('PlannerView', () => {
     grid().vm.$emit('toggle-lock', 'm1', true);
     await flushPromises();
     expect(store.setLocks).toHaveBeenCalledWith('t1', '2026-12-05', ['m1'], true);
+  });
+
+  it('opens on today when the tournament started in the past', async () => {
+    vi.setSystemTime(new Date(2026, 11, 8, 12));
+    mountView();
+    await flushPromises();
+    expect((deps.store as { loadVenueDay: ReturnType<typeof vi.fn> }).loadVenueDay).toHaveBeenCalledWith('t1', '2026-12-08');
   });
 });

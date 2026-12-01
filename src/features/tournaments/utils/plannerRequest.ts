@@ -48,15 +48,53 @@ export const plannerRequest = (form: PlannerForm): Schema<'VenueDayScheduleReque
   };
 };
 
+// The codes the domain planner and the generate handler return (packages/domain/src/planning/planner.ts).
 const REASONS: Record<string, string> = {
-  NO_COURT_TIME: 'No court time left in the window',
-  PLAYER_REST: 'A player would not get their rest',
+  NO_ELIGIBLE_SLOT: 'No free court time left in the plan window',
+  NO_COURTS: 'No courts to plan on',
+  NO_USABLE_COURTS: 'None of the chosen courts can be used',
+  NO_RESERVED_COURTS: 'No courts left for this category when courts are split',
+  WAITING_FOR_FEEDERS: 'Waits for earlier matches to be planned',
   PLACEHOLDER_PARTICIPANTS: 'Players not known yet',
-  WAITING_FOR_FEEDERS: 'Waits for earlier matches',
-  PLANNED_ON_OTHER_DAY: 'Planned on another day',
+  PLANNED_ON_OTHER_DAY: 'Already planned on another day',
 };
 
-export const reasonText = (reason: string): string => REASONS[reason] ?? reason;
+export const reasonText = (reason: string): string => REASONS[reason] ?? 'Could not be planned';
+
+type Recommendation = Schema<'VenueDaySchedulePreview'>['recommendations'][number];
+
+const SUGGESTION_TAIL: Record<Recommendation['type'], string> = {
+  move_category_earlier: 'could start earlier in idle court time',
+  pull_matches_forward: 'could move forward',
+  borrow_idle_courts: 'could borrow idle courts',
+};
+
+/** One line per category and kind of suggestion, naming each match once, e.g. "Men's Singles: MS-3, MS-5 could start earlier". */
+export const suggestionLines = (
+  recommendations: readonly Recommendation[],
+  categoryName: (id: string) => string,
+  matchLabel: (matchId: string) => string,
+): string[] => {
+  const seen = new Set<string>();
+  const groups = new Map<string, { categoryId: string; type: Recommendation['type']; labels: string[] }>();
+  for (const r of recommendations) {
+    const categoryId = r.affectedCategoryIds[0] ?? '';
+    const key = `${categoryId}|${r.type}`;
+    const group = groups.get(key) ?? { categoryId, type: r.type, labels: [] };
+    for (const id of r.affectedMatchIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      group.labels.push(matchLabel(id));
+    }
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .filter((g) => g.labels.length > 0)
+    .map((g) => `${categoryName(g.categoryId)}: ${g.labels.join(', ')} ${SUGGESTION_TAIL[g.type]}`);
+};
+
+/** The tournament's first day when it is still ahead, else today (YYYY-MM-DD keys compare as dates). */
+export const defaultPlannerDay = (firstDay: string, today: string): string => (firstDay && firstDay >= today ? firstDay : today);
 
 /** Moves one category up (-1) or down (+1) in the priority order. */
 export const moveInOrder = (ids: readonly string[], id: string, by: -1 | 1): string[] => {
