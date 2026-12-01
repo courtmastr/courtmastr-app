@@ -1,7 +1,7 @@
 // Server messages: the spec's WsEnvelope {type, channel?, sentAt, requestId?, data}. Ordering is by the match
 // `version` inside each event (clients drop versions they already hold); `seq` is not sent (ADR-001 R8 leaves it
 // optional), so a reconnect always means refetch over REST, then resume.
-export type EnvelopeType = 'subscribed' | 'unsubscribed' | 'matchUpdated' | 'courtUpdated' | 'standingsUpdated' | 'resync' | 'error' | 'pong';
+export type EnvelopeType = 'subscribed' | 'unsubscribed' | 'matchUpdated' | 'courtUpdated' | 'standingsUpdated' | 'scheduleUpdated' | 'resync' | 'error' | 'pong';
 
 export interface Envelope {
   readonly type: EnvelopeType;

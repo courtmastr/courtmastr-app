@@ -7242,7 +7242,7 @@ export interface components {
         WsChannel: string;
         WsEnvelope: {
             /** @enum {string} */
-            type: "subscribed" | "unsubscribed" | "matchUpdated" | "courtUpdated" | "standingsUpdated" | "resync" | "error" | "pong";
+            type: "subscribed" | "unsubscribed" | "matchUpdated" | "courtUpdated" | "standingsUpdated" | "scheduleUpdated" | "resync" | "error" | "pong";
             channel?: components["schemas"]["WsChannel"];
             /** @description Per-channel monotonic sequence; a gap means the client should resync. */
             seq?: number;
@@ -7278,6 +7278,14 @@ export interface components {
             categoryId: components["schemas"]["Id"];
             levelId?: components["schemas"]["Id"] | null;
             standings: components["schemas"]["Standings"] | components["schemas"]["PublicStandings"];
+        };
+        /** @description A venue day's plan changed (spec 03). Sent on the tournament channel to staff and volunteers only, never to a public ticket. Reload that venue day when `version` is higher than the one held. */
+        ScheduleUpdatedEvent: {
+            tournamentId: components["schemas"]["Id"];
+            venueId: components["schemas"]["Id"];
+            /** Format: date */
+            day: string;
+            version: number;
         };
         ResyncEvent: {
             tournamentId: components["schemas"]["Id"];

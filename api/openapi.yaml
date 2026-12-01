@@ -21844,6 +21844,7 @@ components:
           - matchUpdated
           - courtUpdated
           - standingsUpdated
+          - scheduleUpdated
           - resync
           - error
           - pong
@@ -21939,6 +21940,26 @@ components:
           - $ref: '#/components/schemas/Standings'
           - $ref: '#/components/schemas/PublicStandings'
       additionalProperties: false
+    ScheduleUpdatedEvent:
+      type: object
+      description: A venue day's plan changed (spec 03). Sent on the tournament channel to staff and volunteers only, never to a public ticket. Reload that venue day when `version` is higher than the one held.
+      required:
+      - tournamentId
+      - venueId
+      - day
+      - version
+      properties:
+        tournamentId:
+          $ref: '#/components/schemas/Id'
+        venueId:
+          $ref: '#/components/schemas/Id'
+        day:
+          type: string
+          format: date
+        version:
+          type: integer
+          minimum: 0
+      additionalProperties: false
     ResyncEvent:
       type: object
       required:
@@ -22011,6 +22032,7 @@ x-websocket:
       - matchUpdated
       - courtUpdated
       - standingsUpdated
+      - scheduleUpdated
       - resync
     match/{tournamentId}/{matchId}:
       x-courtmastr-authz:
@@ -22044,6 +22066,8 @@ x-websocket:
       $ref: '#/components/schemas/CourtUpdatedEvent'
     standingsUpdated:
       $ref: '#/components/schemas/StandingsUpdatedEvent'
+    scheduleUpdated:
+      $ref: '#/components/schemas/ScheduleUpdatedEvent'
     resync:
       $ref: '#/components/schemas/ResyncEvent'
     error:
