@@ -4080,6 +4080,8 @@ export interface components {
             maxPoints: number | null;
             rankingPresetDefault?: components["schemas"]["RankingPresetId"];
             progressionModeDefault?: components["schemas"]["RankingProgressionMode"];
+            /** @description Off skips the bib workflow. A league is created with bibs off (spec 05). */
+            bibsEnabled?: boolean;
         };
         /** @description Partial settings update (merge). */
         TournamentSettingsUpdate: {
