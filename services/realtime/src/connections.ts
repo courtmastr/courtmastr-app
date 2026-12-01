@@ -170,8 +170,10 @@ export class ConnectionStore {
       throw err;
     }
     if (connection.principal.kind === 'ticket') {
-      await this.releaseTicket(connection.principal.ticketId);
-      if (!connection.principal.displayId) await this.releaseTicket(viewerCounterId(connection.principal.tournamentId));
+      const counters = [connection.principal.ticketId, ...(connection.principal.displayId ? [] : [viewerCounterId(connection.principal.tournamentId)])];
+      // Each release on its own: a throttled one must not skip the other (the record is gone, so no retry frees it).
+      const failed = (await Promise.allSettled(counters.map((c) => this.releaseTicket(c)))).find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed) throw failed.reason;
     }
   }
 
