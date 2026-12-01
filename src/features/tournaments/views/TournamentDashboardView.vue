@@ -222,6 +222,11 @@ onMounted(async () => {
     router.replace('/tournaments');
     return;
   }
+  // Spec 05: a league opens on the league home.
+  if (t?.kind === 'league') {
+    router.replace(`/tournaments/${tournamentId.value}/league`);
+    return;
+  }
 
   try {
     await Promise.all([
