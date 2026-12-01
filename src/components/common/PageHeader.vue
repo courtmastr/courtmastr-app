@@ -15,8 +15,11 @@ withDefaults(defineProps<{
   subtitle?: string;
   primaryAction?: PageAction;
   overflow?: readonly PageAction[];
+  /** data-testid for the h1, for screens whose tests already name it. */
+  titleTestId?: string;
 }>(), {
   subtitle: undefined,
+  titleTestId: undefined,
   primaryAction: undefined,
   overflow: () => [],
 });
@@ -25,7 +28,10 @@ withDefaults(defineProps<{
 <template>
   <div class="page-header d-flex align-center flex-wrap ga-2 mb-4">
     <div class="page-header__text flex-grow-1">
-      <h1 class="text-h5">
+      <h1
+        class="text-h5"
+        :data-testid="titleTestId"
+      >
         {{ title }}
       </h1>
       <div
