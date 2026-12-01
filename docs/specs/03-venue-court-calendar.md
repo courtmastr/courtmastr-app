@@ -131,7 +131,7 @@ Domain additions, tests first: `unlockSlots` and `unpublishCategory` (flag remov
 
 Load `ui-ux-pro-max` and `coding-patterns` first.
 
-- Route `/tournaments/:tournamentId/schedule` (exists at `src/router/index.ts:262`) becomes the planner page. Match Control's schedule mode becomes a link to it; delete that mode's code from `MatchControlView.vue`.
+- Ruling 2026-12-01: the planner is a new staff route, `/tournaments/:tournamentId/planner` (requires sign-in, organizer). `/tournaments/:tournamentId/schedule` is the legacy public schedule link (no sign-in, redirects to `/t/:slug`, and `/tournaments/:id/live` redirects into it for TV boards) and is left alone. Match Control's schedule mode becomes a link to the planner; delete that mode's code from `MatchControlView.vue`.
 - `src/stores/schedule.ts`: state `venueDay`, `version`; actions for every route in section 5; each sends `If-Match`.
 - **Re-check flow.** On 412 or `STALE_WRITE`: reload the venue-day, resend the same intent once with the new version and a new idempotency key, then show a banner: "Someone else changed the schedule. Your change was re-checked and applied." or "...and refused: {conflict text}". Never silent.
 - Subscribe to `scheduleUpdated`; reload when `version` is higher than held. Show "Updated by another organizer" for 5 s.
