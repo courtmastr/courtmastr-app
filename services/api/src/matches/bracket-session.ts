@@ -64,8 +64,15 @@ export interface BracketMeta {
   readonly nextId: Partial<NextIds>;
   readonly generatedAt?: string;
   readonly generatedBy?: string;
+  /**
+   * Stages whose results a later draw was made from (spec 04 decision 11): pool stage id -> draw ids
+   * (`elim-<stageId>`, `levels-<categoryId>`). Only on a category scope header.
+   */
+  readonly usedStages?: UsedStages;
   readonly createdAt: string;
 }
+
+export type UsedStages = Readonly<Record<string, readonly string[]>>;
 
 /** Transactions hold at most 100 items; the rest of the budget is the caller's (court, audit, idempotency ...). */
 const TRANSACTION_LIMIT = 100;
@@ -122,6 +129,7 @@ export class BracketSession {
   private readonly extraDeletes = new Map<string, TableKey>();
   /** loadForWrite found an expired journaled lease it must not recover (see recoverExpiredJournal). */
   private journalUnrecoverable = false;
+  private nextUsedStages: UsedStages | undefined;
 
   private constructor(
     readonly table: Table,
@@ -185,6 +193,16 @@ export class BracketSession {
 
   get version(): number {
     return this.meta?.ver ?? 0;
+  }
+
+  /** The used mark of this scope header, with this session's change (spec 04 decision 11). */
+  get usedStages(): UsedStages {
+    return this.nextUsedStages ?? this.meta?.usedStages ?? {};
+  }
+
+  /** Written with the header in the commit; the header version moves with it, so a reader that ranked the pool fails. */
+  setUsedStages(used: UsedStages): void {
+    this.nextUsedStages = used;
   }
 
   get hasBracket(): boolean {
@@ -296,6 +314,7 @@ export class BracketSession {
 
   /** Flushes the session; see the file header for the two modes. Throws TransactionConflictError on a lost race. */
   async commit(options: CommitOptions): Promise<void> {
+    await this.dropRevisionsOfDeleted();
     const writes = this.plan();
     const reserve = options.reserve ?? 12;
     if (!options.bulk && writes.length + 1 + reserve <= TRANSACTION_LIMIT) {
@@ -345,6 +364,7 @@ export class BracketSession {
       nextId: this.store.nextIds,
       createdAt: this.meta?.createdAt ?? options.now,
       updatedAt: options.now,
+      ...(this.nextUsedStages ? { usedStages: this.nextUsedStages } : {}),
       ...extra,
     };
   }
@@ -359,6 +379,11 @@ export class BracketSession {
     const names: Record<string, string> = { '#ver': 'ver', '#state': 'state', '#nextId': 'nextId', '#updatedAt': 'updatedAt' };
     const values: Record<string, unknown> = { ':nextVer': this.version + 1, ':ready': 'ready', ':nextId': this.store.nextIds, ':now': options.now };
     const sets = ['#ver = :nextVer', '#state = :ready', '#nextId = :nextId', '#updatedAt = :now'];
+    if (this.nextUsedStages) {
+      names['#used'] = 'usedStages';
+      values[':used'] = this.nextUsedStages;
+      sets.push('#used = :used');
+    }
     if (options.generatedBy) {
       names['#ga'] = 'generatedAt';
       names['#gb'] = 'generatedBy';
@@ -407,6 +432,27 @@ export class BracketSession {
     for (const check of checks) tx.raw(check.item, check.onConditionFailed);
     await tx.commit();
     return { opId: lock.opId, leaseUntil };
+  }
+
+  /**
+   * Decision 9 of spec 04: a deleted match takes its result revisions with it (same flush and journal). Only matches
+   * that had a revision are queried, one Query each on their `RESULT#<m>#` prefix.
+   */
+  private async dropRevisionsOfDeleted(): Promise<void> {
+    const deleted = [...this.originals.values()].filter(
+      (item) => item.type === 'MatchState' && typeof item.resultRevision === 'number' && !this.states.has(String(item.bracketMatchId)),
+    );
+    const partition = keys.tournamentPartition(this.tournamentId);
+    await Promise.all(
+      deleted.map(async (item) => {
+        const revisions = await this.table.queryAll({
+          KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':pk': partition, ':prefix': `RESULT#${String(item.apiMatchId)}#` },
+          ConsistentRead: true,
+        });
+        for (const r of revisions) this.deleteExtra({ PK: partition, SK: r.SK as string });
+      }),
+    );
   }
 
   /** The header before this session's lease: a release or a recovery of its flush puts exactly this back. */

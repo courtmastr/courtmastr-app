@@ -262,7 +262,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   getMatch: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}` }),
   listMatches: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches` }),
   listCategoryMatches: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/matches` }),
-  listMatchCorrections: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/corrections` }),
+  listMatchRevisions: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/revisions` }),
   assignMatchCourt: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/court-assignment`, body: { courtId: f.courtId } }),
   unassignMatchCourt: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/court-assignment` }),
   startMatch: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/start`, body: {} }),
@@ -271,7 +271,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   replaceMatchScores: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/scores`, body: { scores: [{ gameNumber: 1, score1: 1, score2: 0 }] } }),
   completeMatch: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/complete`, body: {} }),
   recordWalkover: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/walkover`, body: { winnerId: f.registrationIds[0], reason: 'other' } }),
-  correctMatchScore: async (f) => ({
+  correctMatchResult: async (f) => ({
     method: 'POST',
     path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/corrections`,
     body: { scores: [{ gameNumber: 1, score1: 21, score2: 0 }, { gameNumber: 2, score1: 21, score2: 0 }], reason: 'matrix check' },

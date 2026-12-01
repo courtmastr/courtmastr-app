@@ -450,7 +450,7 @@ describe('the partner allow-list in the contract', () => {
   ];
   const MANAGE: OperationId[] = [
     // announceMatch stays as a deprecated alias of callCourtMatch for partners (slice 2a, R7).
-    'announceMatch', 'assignMatchCourt', 'checkInRegistration', 'clearSchedule', 'completeGame', 'completeMatch', 'correctMatchScore', 'createTbdScheduleEntry',
+    'announceMatch', 'assignMatchCourt', 'checkInRegistration', 'clearSchedule', 'completeGame', 'completeMatch', 'correctMatchResult', 'createTbdScheduleEntry',
     'delayMatch', 'deleteBracket', 'deleteCategory', 'deleteCourt', 'deleteEliminationStage', 'deleteLevelBracket', 'deleteRegistration', 'deleteTbdScheduleEntry',
     'deleteTournament', 'deleteTournamentPlayer', 'generateBracket', 'generateEliminationFromPool', 'generateLevelBracket', 'generateLevels', 'generateSchedule',
     'markMatchReady', 'markNoShow', 'overrideLevelAssignment', 'publishSchedule', 'recordWalkover', 'regeneratePools', 'releaseCourt', 'reorderQueue',

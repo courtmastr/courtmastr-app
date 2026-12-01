@@ -544,6 +544,8 @@ export interface Match {
   queuedAt?: Date;
   /** Optimistic-concurrency version (the ETag); sent back as If-Match on commands. */
   version?: number;
+  /** Current result revision (official results): sent as If-Match to correct or reset a final match. */
+  resultRevision?: number | null;
   /** Sequence number of the last applied scoring event; the next point uses lastSeq + 1. */
   lastSeq?: number;
   createdAt: Date;

@@ -53,6 +53,10 @@ export interface MatchStateRecord {
   bye?: boolean;
   corrected?: boolean;
   correctionCount?: number;
+  /** Number of the current result revision (official or void); absent when the match never had one (spec 04). */
+  resultRevision?: number;
+  /** The scoring rules pinned at first play (start, first point, score entry or finalise); a reset clears them. */
+  scoringRules?: ScoringConfig;
   scoringBy?: string;
   plannedStartAt?: string;
   plannedEndAt?: string;
@@ -110,6 +114,8 @@ const MATCH_STATE_FIELDS: readonly (keyof MatchStateRecord)[] = [
   'bye',
   'corrected',
   'correctionCount',
+  'resultRevision',
+  'scoringRules',
   'scoringBy',
   'plannedStartAt',
   'plannedEndAt',
@@ -234,6 +240,13 @@ export const outcomeOf = (ms: Pick<MatchStateRecord, 'status' | 'earlyEnd' | 'by
   return ms.earlyEnd ?? 'walkover';
 };
 
+/**
+ * The current result revision of a match: the stored number, else 1 for a final, non-bye match finalised before
+ * revisions existed (spec 04 decision 6), else null.
+ */
+export const resultRevisionOf = (ms: Pick<MatchStateRecord, 'resultRevision' | 'status' | 'bye'>): number | null =>
+  ms.resultRevision ?? ((ms.status === 'completed' || ms.status === 'walkover') && ms.bye !== true ? 1 : null);
+
 export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {}): Match => {
   const view: Record<string, unknown> = {
     id: ms.apiMatchId,
@@ -275,6 +288,7 @@ export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {})
     isLosersBracket: ms.bracket === 'losers',
     corrected: ms.corrected === true,
     correctionCount: ms.correctionCount ?? 0,
+    resultRevision: resultRevisionOf(ms),
     score: formatResultLine(ms.scores, outcomeOf(ms)),
     outcome: outcomeOf(ms),
     version: ms.ver,

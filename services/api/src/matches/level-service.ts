@@ -5,7 +5,7 @@ import { assignByGlobalBands, assignByPoolPosition, buildDefaultPoolMappings, ge
 import type { RequestContext } from '../context';
 import type { LevelAssignmentRecord, LevelConfigRecord, LevelRecord } from '../data/repositories';
 import { LEVELS_LOCK_ATTRIBUTE, levelsLeaseFree } from '../data/repositories/workspace';
-import { scopeOf } from '../data/bracket/scope';
+import { bracketKeys, scopeOf } from '../data/bracket/scope';
 import { keys } from '../data/keys';
 import { transaction, type Transaction } from '../data/transaction';
 import { errors } from '../http/problem';
@@ -184,6 +184,11 @@ export const generateLevels = async (ctx: RequestContext, tournamentId: string, 
         },
       },
       () => errors.conflict('LEVELS_BUSY', 'Another operation took over the levels lease; retry.'),
+    );
+    // The levels are built from the pool as ranked above: a pool correction committed since then moved the category
+    // scope header, and this generate is refused instead of recording levels from the old table (spec 04 decision 11).
+    finalize.conditionCheck(bracketKeys.meta(tournamentId, scopeOf(categoryId)), { condition: '#ver = :rankedVer', names: { '#ver': 'ver' }, values: { ':rankedVer': session.version } }, () =>
+      errors.conflict('POOL_CHANGED', 'A pool result changed while the levels were generated; generate them again.'),
     );
     finalize.put(commandAudit(ctx, tournamentId, { action: 'levels.generated', entityType: 'category', entityId: categoryId, description: `Generated ${request.levelCount} levels (${request.mode}).` }));
     decorate(finalize);

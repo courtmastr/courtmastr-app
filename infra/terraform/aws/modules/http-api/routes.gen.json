@@ -682,16 +682,16 @@
       "authorizer": "lambda",
       "publicWrite": false
     },
-    "GET /tournaments/{tournamentId}/matches/{matchId}/corrections": {
-      "operationId": "listMatchCorrections",
-      "function": "matches",
-      "authorizer": "jwt",
-      "publicWrite": false
-    },
     "GET /tournaments/{tournamentId}/matches/{matchId}/events": {
       "operationId": "listMatchEvents",
       "function": "matches",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/matches/{matchId}/revisions": {
+      "operationId": "listMatchRevisions",
+      "function": "matches",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "GET /tournaments/{tournamentId}/members": {
@@ -1139,7 +1139,7 @@
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/matches/{matchId}/corrections": {
-      "operationId": "correctMatchScore",
+      "operationId": "correctMatchResult",
       "function": "match-commands",
       "authorizer": "lambda",
       "publicWrite": false
