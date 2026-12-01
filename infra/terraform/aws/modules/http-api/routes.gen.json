@@ -28,7 +28,7 @@
     },
     "courts": {
       "tag": "Courts",
-      "operations": 18,
+      "operations": 21,
       "volunteerSession": true
     },
     "feeds": {
@@ -191,6 +191,12 @@
     },
     "DELETE /orgs/{orgId}/venues/{venueId}/courts/{courtId}": {
       "operationId": "deleteVenueCourt",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "DELETE /orgs/{orgId}/venues/{venueId}/days/{day}/windows/{windowId}": {
+      "operationId": "releaseVenueWindow",
       "function": "courts",
       "authorizer": "jwt",
       "publicWrite": false
@@ -497,6 +503,12 @@
     },
     "GET /orgs/{orgId}/venues/{venueId}": {
       "operationId": "getVenue",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /orgs/{orgId}/venues/{venueId}/days/{day}": {
+      "operationId": "getVenueDay",
       "function": "courts",
       "authorizer": "jwt",
       "publicWrite": false
@@ -1061,6 +1073,12 @@
     },
     "POST /orgs/{orgId}/venues/{venueId}/courts": {
       "operationId": "createVenueCourt",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /orgs/{orgId}/venues/{venueId}/days/{day}/windows": {
+      "operationId": "bookVenueWindow",
       "function": "courts",
       "authorizer": "jwt",
       "publicWrite": false

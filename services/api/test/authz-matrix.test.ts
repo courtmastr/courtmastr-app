@@ -467,6 +467,13 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     const { venueId, courtId } = await matrixVenue(f, h);
     return { method: 'DELETE', path: `/v1/orgs/${f.orgId}/venues/${venueId}/courts/${courtId}` };
   },
+  getVenueDay: async (f, h) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/venues/${(await matrixVenue(f, h)).venueId}/days/2026-12-05` }),
+  // Ledger version 0 against the matrix's If-Match "1": an allowed caller gets 412 and nothing is written.
+  bookVenueWindow: async (f, h) => {
+    const { venueId, courtId } = await matrixVenue(f, h);
+    return { method: 'POST', path: `/v1/orgs/${f.orgId}/venues/${venueId}/days/2026-12-05/windows`, body: { courtId, startAt: '2026-12-05T09:00:00.000Z', endAt: '2026-12-05T12:00:00.000Z', holder: { kind: 'external', name: 'Matrix club' } } };
+  },
+  releaseVenueWindow: async (f, h) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/venues/${(await matrixVenue(f, h)).venueId}/days/2026-12-05/windows/no-window` }),
   setTournamentVenue: async (f, h) => {
     // A tournament of its own with T's organizer (who must be refused), so moving it leaves T's venue and courts alone.
     const t = await h.tournament(f.users.orgAdmin, f.orgId);
