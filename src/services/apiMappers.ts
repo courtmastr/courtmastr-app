@@ -41,6 +41,7 @@ export const mapTournament = (t: ApiTournament): Tournament => ({
   description: t.description,
   sport: t.sport,
   format: t.format,
+  ...(t.kind ? { kind: t.kind } : {}),
   status: t.status,
   state: t.state,
   startDate: toDate(t.startDate) ?? new Date(),

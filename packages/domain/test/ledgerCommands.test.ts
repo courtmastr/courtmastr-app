@@ -85,6 +85,14 @@ describe('ledger commands for slice 3', () => {
     expect(releaseCourtWindow(booked, 'nope', [])).toEqual({ ok: false, code: 'WINDOW_NOT_FOUND' });
   });
 
+  it('a window never covers another competition\'s slot; its own slots and unowned ones do not block', () => {
+    const ledger = must(replanCategories(createLedger('v1', 'd'), ['singles'], { m1: { ...slot('c1', 60, ['a']), owner: 'l:league' }, m2: { ...slot('c2', 60, ['b']), owner: 't:t1' }, m3: slot('c3', 60, ['c']) }, ctx)).ledger;
+    expect(bookCourtWindow(ledger, { id: 'w1', courtId: 'c1', holder: 't:t1', start: 0, end: 180 })).toEqual({ ok: false, code: 'COURT_WINDOW_CONFLICT', holder: 'l:league', courtId: 'c1', until: 90 });
+    expect(bookCourtWindow(ledger, { id: 'w1', courtId: 'c1', holder: 't:t1', start: 90, end: 180 }).ok).toBe(true);
+    expect(bookCourtWindow(ledger, { id: 'w2', courtId: 'c2', holder: 't:t1', start: 0, end: 180 }).ok).toBe(true);
+    expect(bookCourtWindow(ledger, { id: 'w3', courtId: 'c3', holder: 't:t1', start: 0, end: 180 }).ok).toBe(true);
+  });
+
   it('plan conflicts: a person filled in later who is also planned on another court at that time', () => {
     const ledger = must(replanCategories(createLedger('v1', 'd'), ['singles'], { m1: slot('c1', 0, ['a', 'b']), final: slot('c2', 10, []) }, ctx)).ledger;
     expect(planConflictsOf(ledger, {})).toEqual([]);

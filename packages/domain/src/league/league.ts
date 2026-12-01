@@ -121,6 +121,38 @@ export function lockLineup(session: LeagueSession, attendance: AttendanceBook, l
   return { ok: true, session: { ...session, state: 'locked', lineup: [...lineup] } };
 }
 
+/**
+ * Re-lock, step one: a locked lineup opens again for changes. The old lineup stays on the session until the next
+ * lock, so that lock can check which started fixtures it would change (see checkRelock).
+ */
+export function unlockLineup(session: LeagueSession): SessionResult {
+  if (session.state === 'closed') return { ok: false, code: 'SESSION_CLOSED' };
+  if (session.state !== 'locked') return { ok: false, code: 'LINEUP_NOT_LOCKED' };
+  return { ok: true, session: { ...session, state: 'open' } };
+}
+
+const sideKey = (side: readonly string[]): string => [...side].sort().join('+');
+const pairingKey = (f: Pick<LeagueFixture, 'sideA' | 'sideB'>): string => [sideKey(f.sideA), sideKey(f.sideB)].sort().join(' v ');
+
+/**
+ * Re-lock, step two: a new lineup may not change the pairs of a fixture that has started or has an official result.
+ * Fixtures are compared by group and round, as publishing replaces unstarted ones in place by fixture key.
+ */
+export function checkRelock(
+  sessionId: string,
+  previous: readonly string[],
+  next: readonly string[],
+  started: readonly { group: number; round: number }[],
+): { ok: true } | { ok: false; code: 'FIXTURE_STARTED'; fixtureIds: string[] } {
+  const before = rotatingDoublesFixtures(sessionId, previous).fixtures;
+  const after = rotatingDoublesFixtures(sessionId, next).fixtures;
+  const changed = started
+    .map((s) => ({ s, was: before.find((f) => f.group === s.group && f.round === s.round), now: after.find((f) => f.group === s.group && f.round === s.round) }))
+    .filter(({ was, now }) => !now || !was || pairingKey(was) !== pairingKey(now))
+    .map(({ s }) => fixtureId(sessionId, s.group, s.round));
+  return changed.length > 0 ? { ok: false, code: 'FIXTURE_STARTED', fixtureIds: changed } : { ok: true };
+}
+
 /** Publishing needs a locked lineup; every fixture person must be in it. */
 export function checkFixturesAgainstLineup(
   session: LeagueSession,

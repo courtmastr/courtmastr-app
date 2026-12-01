@@ -139,6 +139,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/league-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the caller's league sessions (today's, or open or locked)
+         * @description Spec 05 5c player view. Sessions that are today's (in the league's timezone) or open or locked, in leagues where one of the caller's linked roster entries is enrolled. Says whether the caller is in the lineup, on standby, and late, so the phone can say "Standby, no fixtures". Lineup players get their fixtures from listMyMatches. Only the caller's own data.
+         */
+        get: operations["listMyLeagueSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/player-links": {
         parameters: {
             query?: never;
@@ -764,6 +784,66 @@ export interface paths {
         patch: operations["updateVenueCourt"];
         trace?: never;
     };
+    "/orgs/{orgId}/venues/{venueId}/days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One day of a venue for the org
+         * @description The venue-day ledger as the org sees it (spec 03): the court windows of every holder, and every planned slot as a busy block (court, time, holder name), never people or match ids. The version is the ledger version the window routes take in If-Match.
+         */
+        get: operations["getVenueDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}/days/{day}/windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Book a court window for a league or an outside group
+         * @description Reserves a venue court for part of the day for a league of the org or an external holder (spec 03). Tournaments book their own windows. 409 COURT_WINDOW_CONFLICT when another holder's window or planned match overlaps, with `holderName`, `courtId` and `until`. 409 VENUE_DAY_FULL at the day's window cap. Ledger version in If-Match.
+         */
+        post: operations["bookVenueWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}/days/{day}/windows/{windowId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Release a league or outside group's court window
+         * @description Releases a league or external window. A tournament's window is released by the tournament (409 WINDOW_HELD_BY_TOURNAMENT). 409 OUTSIDE_WINDOW while the holder's slots sit in it, listing their match ids in `matchIds`.
+         */
+        delete: operations["releaseVenueWindow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orgs/{orgId}/dashboard": {
         parameters: {
             query?: never;
@@ -1212,6 +1292,130 @@ export interface paths {
         get: operations["getTournamentVenueDay"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}/windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Book a court window for the tournament
+         * @description Reserves a court for this tournament for part of the venue day (spec 03). 409 COURT_WINDOW_CONFLICT when another holder's window overlaps, with `holderName` ("In use" unless a published tournament of the same org), `courtId` and `until`. Ledger version in If-Match.
+         */
+        post: operations["bookCourtWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}/windows/{windowId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Release a court window of the tournament
+         * @description Releases a window this tournament holds. Another holder's window is 404 WINDOW_NOT_FOUND. 409 OUTSIDE_WINDOW while this tournament's slots sit in it, listing their match ids in `matchIds`.
+         */
+        delete: operations["releaseCourtWindow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}/schedule/slots/{matchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Place or move a match on the venue day
+         * @description Places an unscheduled match as a draft slot, or moves its slot. 409 with `conflicts[]` (COURT_OVERLAP, PLAYER_OVERLAP, PLAYER_REST, OUTSIDE_WINDOW, SCHEDULE_ASSIGNMENT_LOCKED); the problem `code` is the first conflict's. `override.reason` lifts PLAYER_REST only and is written to the audit. Another holder's match id is never named.
+         */
+        put: operations["placeScheduleSlot"];
+        post?: never;
+        /**
+         * Remove a draft slot
+         * @description Takes a draft slot off the venue day; the match shows as unscheduled. Locked, published and live slots are refused with 409 SCHEDULE_ASSIGNMENT_LOCKED.
+         */
+        delete: operations["removeScheduleSlot"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}/schedule/locks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lock or unlock slots
+         * @description Locks or unlocks this tournament's slots. A locked slot never moves, including on generate. Ids with no slot of this tournament are 404 MATCH_NOT_FOUND.
+         */
+        post: operations["setScheduleLocks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}/schedule/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish the slots of a category for the day
+         * @description Marks every slot of the category on this venue day as published; public pages show those times from then on.
+         */
+        post: operations["publishCategorySchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}/schedule/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unpublish the slots of a category for the day
+         * @description Clears the published flag of the category's slots on this venue day. Public pages keep the last published times until the next publish.
+         */
+        post: operations["unpublishCategorySchedule"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3144,6 +3348,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/tournaments/{slug}/league-standings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * League table (season and latest closed session)
+         * @description Spec 05 5c. Written for a league only (a tournament has no such file and answers 404). Names and numbers only, from closed sessions.
+         */
+        get: operations["getPublicLeagueStandings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/tournaments/{slug}/announcements": {
         parameters: {
             query?: never;
@@ -3455,10 +3679,14 @@ export interface paths {
         put?: never;
         /**
          * Lock the lineup of a league session
-         * @description Locks the lineup in the order given. Everyone must have present attendance for the session day. Copies the league scoring settings onto the session. 409 NOT_PRESENT or DUPLICATE_PERSON with `personIds`, 409 LINEUP_LOCKED. If-Match is the session version.
+         * @description Locks the lineup in the order given. Everyone must have present attendance for the session day. Copies the league scoring settings onto the session. 409 NOT_PRESENT or DUPLICATE_PERSON with `personIds`, 409 LINEUP_LOCKED. After an unlock, 409 FIXTURE_STARTED with `fixtureKeys` when the new lineup changes the pairs of a fixture that has started or has an official result. If-Match is the session version.
          */
         post: operations["lockLeagueLineup"];
-        delete?: never;
+        /**
+         * Open a locked lineup again for changes
+         * @description Re-lock, step one (spec 05 5c): unlocks the lineup. The session goes back to open and keeps its lineup until the next lock, which refuses with 409 FIXTURE_STARTED (`fixtureKeys`) a lineup that changes the pairs of a fixture that has started or has an official result. 409 LINEUP_NOT_LOCKED, 409 SESSION_CLOSED, 409 FIXTURES_IN_PLAY (`matchIds`) while a fixture is called, on court or in progress. If-Match is the session version.
+         */
+        delete: operations["unlockLeagueLineup"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3588,6 +3816,8 @@ export interface components {
             /** Format: date-time */
             plannedStartAt?: string;
             status: components["schemas"]["MatchStatus"];
+            /** @description Not final and not in progress, with one of its four people withdrawn or absent that day: it counts for nobody and cannot be assigned, called or started (derived on read). */
+            incomplete?: boolean;
         };
         LeagueSessionDetail: {
             session: components["schemas"]["LeagueSession"];
@@ -4537,6 +4767,38 @@ export interface components {
             unscheduled: components["schemas"]["Id"][];
             planConflicts: components["schemas"]["VenueDayPlanConflict"][];
         };
+        CourtWindowRequest: {
+            courtId: components["schemas"]["Id"];
+            /** Format: date-time */
+            startAt: string;
+            /**
+             * Format: date-time
+             * @description After startAt and on the same venue day.
+             */
+            endAt: string;
+        };
+        ScheduleSlotPlacement: {
+            courtId: components["schemas"]["Id"];
+            /** Format: date-time */
+            startAt: string;
+            /**
+             * Format: date-time
+             * @description After startAt and on the same venue day.
+             */
+            endAt: string;
+            override?: components["schemas"]["ScheduleOverride"];
+        };
+        /** @description Lifts PLAYER_REST only; organizers. The reason is written to the audit entry. */
+        ScheduleOverride: {
+            reason: string;
+        };
+        ScheduleLocksRequest: {
+            matchIds: components["schemas"]["Id"][];
+            locked: boolean;
+        };
+        CategoryScheduleRequest: {
+            categoryId: components["schemas"]["Id"];
+        };
         VenueDayWindow: {
             id: components["schemas"]["Id"];
             courtId: components["schemas"]["Id"];
@@ -4571,6 +4833,49 @@ export interface components {
             /** Format: date-time */
             endAt: string;
             holderName: string;
+        };
+        /** @description A venue day as the org sees it (spec 03). */
+        VenueDayOverview: {
+            venueId: components["schemas"]["Id"];
+            /** @description Venue-local date, YYYY-MM-DD. */
+            day: string;
+            /** @description Ledger version (0 before the first write). */
+            version: number;
+            windows: components["schemas"]["VenueDayHolderWindow"][];
+            busy: components["schemas"]["VenueDayBusy"][];
+        };
+        VenueDayHolderWindow: {
+            id: components["schemas"]["Id"];
+            courtId: components["schemas"]["Id"];
+            holder: components["schemas"]["WindowHolder"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+        };
+        /** @description Who holds a court window. */
+        WindowHolder: {
+            /** @enum {string} */
+            kind: "tournament" | "league" | "external";
+            id: components["schemas"]["Id"];
+            name: string;
+        };
+        VenueWindowRequest: {
+            courtId: components["schemas"]["Id"];
+            /** Format: date-time */
+            startAt: string;
+            /**
+             * Format: date-time
+             * @description After startAt and on the same venue day.
+             */
+            endAt: string;
+            /** @description A league of the org (`id` is the league id; its own name is used) or an external group. A new one needs `name` and gets a generated id, and `id` alone rebooks an external holder already booked that day. */
+            holder: {
+                /** @enum {string} */
+                kind: "league" | "external";
+                id?: components["schemas"]["Id"];
+                name?: string;
+            };
         };
         /** @description A person in two overlapping slots, found after planning (a result filled them in). Never blocks a call. */
         VenueDayPlanConflict: {
@@ -5044,6 +5349,23 @@ export interface components {
             location?: string | null;
             /** @description The player view may subscribe to live events for this tournament. */
             liveScores?: boolean;
+        };
+        MyLeagueSession: {
+            tournament: components["schemas"]["MyMatchTournament"];
+            session: {
+                id: components["schemas"]["Id"];
+                name: string;
+                day: components["schemas"]["DateKey"];
+                state: components["schemas"]["LeagueSessionState"];
+            };
+            inLineup: boolean;
+            /** @description Present that day and not in the lineup (no fixtures this session). */
+            standby: boolean;
+            /** @description On standby because attendance was recorded after the lineup was locked. */
+            late: boolean;
+        };
+        MyLeagueSessionList: {
+            items: components["schemas"]["MyLeagueSession"][];
         };
         /** @description One of the caller's matches, for the mobile Today card and My matches list. */
         MyMatch: {
@@ -5965,6 +6287,7 @@ export interface components {
             description?: string;
             sport?: string | null;
             format?: components["schemas"]["TournamentFormat"];
+            kind?: components["schemas"]["TournamentKind"];
             status: components["schemas"]["TournamentStatus"];
             /** Format: date-time */
             startDate: string;
@@ -6099,6 +6422,27 @@ export interface components {
         PublicParticipantSchedule: {
             participant: components["schemas"]["PublicParticipant"];
             matches: components["schemas"]["PublicMatch"][];
+        };
+        PublicLeagueRow: {
+            rank: number;
+            name: string;
+            played: number;
+            won: number;
+            pointsFor: number;
+            pointsAgainst: number;
+            pointsDifference: number;
+        };
+        PublicLeagueStandings: {
+            tournamentId: components["schemas"]["Id"];
+            /** @description Sum of the closed sessions, ranked. */
+            season: components["schemas"]["PublicLeagueRow"][];
+            sessionsPlayed: number;
+            /** @description The most recent closed session's table. */
+            latestSession: {
+                name: string;
+                day: components["schemas"]["DateKey"];
+                rows: components["schemas"]["PublicLeagueRow"][];
+            } | null;
         };
         PublicChampions: {
             tournamentId: components["schemas"]["Id"];
@@ -6405,7 +6749,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "tournament_reopen" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.generated";
+        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "tournament_reopen" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.category_published" | "schedule.category_unpublished" | "schedule.generated" | "schedule.slot_placed" | "schedule.slot_removed" | "schedule.slots_locked" | "schedule.slots_unlocked" | "schedule.window_booked" | "schedule.window_released";
         /** @enum {string} */
         AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access" | "category" | "level" | "level_assignment" | "player" | "merge_request" | "org" | "partner_credential" | "review" | "snapshot" | "schedule";
         /** @description Written only by the server as a side effect of commands; there is no client write path. */
@@ -6933,6 +7277,9 @@ export interface components {
         PartnerCredentialId: components["schemas"]["Id"];
         /** @description Venue-local date, YYYY-MM-DD. */
         VenueDay: string;
+        WindowId: components["schemas"]["Id"];
+        /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+        LedgerIfMatch: string;
         VenueId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
@@ -7225,6 +7572,30 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listMyLeagueSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyLeagueSessionList"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
@@ -8691,6 +9062,125 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getVenueDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDayOverview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    bookVenueWindow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueWindowRequest"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDayOverview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    releaseVenueWindow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The venue day after the change. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDayOverview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     getOrgDashboard: {
         parameters: {
             query?: never;
@@ -9834,6 +10324,311 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    bookCourtWindow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourtWindowRequest"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change, as the tournament sees it. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    releaseCourtWindow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The venue day after the change, as the tournament sees it. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    placeScheduleSlot: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+                /** @description API match ID (globally unique). */
+                matchId: components["parameters"]["MatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleSlotPlacement"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change, as the tournament sees it. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeScheduleSlot: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+                /** @description API match ID (globally unique). */
+                matchId: components["parameters"]["MatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The venue day after the change, as the tournament sees it. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    setScheduleLocks: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleLocksRequest"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change, as the tournament sees it. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    publishCategorySchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change, as the tournament sees it. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    unpublishCategorySchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change, as the tournament sees it. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
@@ -14548,6 +15343,34 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getPublicLeagueStandings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tournament slug. Every tournament has one. Clients holding only a tournamentId (legacy public, overlay and OBS URLs) first read the CloudFront object public/tid/{tournamentId}.json = {slug}. */
+                slug: components["parameters"]["Slug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicLeagueStandings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     listPublicAnnouncements: {
         parameters: {
             query?: never;
@@ -15125,6 +15948,43 @@ export interface operations {
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    unlockLeagueLineup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the match ("<version>") as last read. Missing returns 428; stale returns 412 with the current match in the problem body extension `current`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                sessionId: components["parameters"]["LeagueSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueSession"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];

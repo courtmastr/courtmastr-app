@@ -169,13 +169,49 @@ slots with people and every other slot as a busy block `{courtId, startAt, endAt
 only when it is a publicly visible tournament of the same org, resolved at read time; everyone else (another org, a
 draft, a league or external holder, an unowned slot) reads as "In use". Plan conflicts hide the other side's match id, and
 `PUT /tournaments/{t}/venue` refuses `VENUE_HAS_PLAN` while the old venue's ledger holds an open slot owned by `t`.
-Writes on another owner's slot (3b-2) answer 404 `MATCH_NOT_FOUND`.
+
+**Tournament ledger commands (as built in 3b-2).** Under `/tournaments/{t}/venue-days/{day}`: `POST windows`
+(`bookCourtWindow`), `DELETE windows/{w}` (`releaseCourtWindow`), `PUT` and `DELETE schedule/slots/{m}`
+(`placeScheduleSlot`, `removeScheduleSlot`), `POST schedule/locks` (`setScheduleLocks`), `POST schedule/publish` and
+`schedule/unpublish` (`publishCategorySchedule`, `unpublishCategorySchedule`); organizers and org admins only. Each
+requires `If-Match` with the ledger version (428 missing, 412 stale), repairs stale plan copies first, runs one domain
+function, and commits the ledger save, an `ADD plans` on the `USE#t` item (conditioned on it existing, else 409
+`VENUE_CHANGED`), the audit entry and the idempotency record in one transaction. Plan copies are written after the
+commit. A command that changes nothing (a lock on a locked slot, a publish with nothing new) writes nothing and keeps
+the version. Every response is the tournament's venue-day view with the new ETag. Placement conflicts return 409 with
+the first conflict as `code` and every conflict in `conflicts[]`, another event's match id as null. Another owner's slot
+or window answers 404 (`MATCH_NOT_FOUND`, `SLOT_NOT_FOUND`, `WINDOW_NOT_FOUND`), and publish touches only the
+tournament's own slots. A match is planned on one venue day at a time: placing it sets a `planClaim = <day>` attribute on
+its MatchState in the ledger's transaction (conditioned on no claim or the same day) and removing clears it, so a second
+day answers 409 `MATCH_PLANNED_ON_OTHER_DAY` even while the first day's copy is still unwritten. A match planned before
+claims existed has no claim, so its plan copy (`planDay` with a planned time) stands in for it. Removing a slot releases
+the claim only when it names that day; a claim for another day never blocks the removal. A plan-copy set lands
+only while its day holds the claim (or none does), so a late copy from a day the match has left cannot overwrite the
+newer day's copy; reconcile leaves another day's copy alone. `planClaim`, like `bulkLease`, is not part of
+MatchStateRecord, so read-modify-write paths never copy it back; generate (3b-3) must set it too. Plan copies
+do not bump the match's `ver` (`planVer` orders them), so a scorer's If-Match survives a publish; in turn every
+`ver`-conditioned match write is an update that leaves plan fields it did not change as stored (`writeMatchState`), so a
+write from an older read never brings back a moved or cleared plan. A person clash with another event shows our own
+court and no end time. A window never covers another owner's slot (409 `COURT_WINDOW_CONFLICT` with that owner and the
+slot's end). A ledger save that grows the day past 500 windows or 1000 slots, or grows the stored item past 350 KB (UTF-8
+bytes, a moved slot or a long name included), answers 409 `VENUE_DAY_FULL`; a save that shrinks it always goes through.
+
+**Org venue-day routes (as built in 3b-2).** Under `/orgs/{orgId}/venues/{venueId}/days/{day}` (org admins and
+organizers): `GET` (`getVenueDay`) shows every holder's windows with their stored holder and every slot as a busy block
+named for a tournament or league of the org, never people or match ids. `POST windows` (`bookVenueWindow`) books for a
+league of the org (its own name is stored) or an external group (a new one gets a generated id, `x:<id>`, so lookalike names never merge; `id` alone rebooks a
+holder already booked that day), and `DELETE
+windows/{w}` (`releaseVenueWindow`) releases league and external windows only (409 `WINDOW_HELD_BY_TOURNAMENT`). Same
+If-Match, ledger save, org audit (`schedule.window_booked` / `released`) and idempotency as the tournament commands, with
+no plan copies. Both views turn ledger minutes into instants with the venue's timezone, else its org's, never the
+reader's. A venue day must be a calendar date (400 `INVALID_VENUE_DAY`), and the org routes do not serve a tournament's
+own transition venue (404). League windows are `l:<id>` while league fixtures plan as `t:<id>`, so a league window's
+release does not yet see the league's slots (5a-2). Routing the legacy schedule routes through the ledger, generate and preview follow in later 3b slices.
 
 Plan copies compare `planVer` only within the same `planDay` (versions count per venue day): a set from another day
 replaces the copy, a removal clears it only while it still names that day, and a removal also clears the published copy.
-Open for 3b-2: the venue switch reads the ledger before its transaction, so a ledger command racing the switch is not
-covered; the ledger commands must condition on the tournament still using that venue (the `USE#t` item), and the switch on
-nothing having planned since it read.
+The venue switch deletes `USE#t` only while its `plans` counter is unchanged from its read (PR 344), and every ledger
+command bumps that counter, so a command racing the switch either fails or makes the switch refuse.
 
 ## Slice 4: official results
 

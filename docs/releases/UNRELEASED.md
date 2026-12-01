@@ -58,6 +58,22 @@ This draft captures the known work that exists after the latest recorded product
 - `courtUpdated` realtime events carry `onDeckMatch` and `calledAt`; public pages patch the called match in place instead of refetching the courts.
 - `Match.calledCourtName` names the court a match is called to where names are resolved (`GET /me/matches`). The mobile card reads "On deck, Court 2".
 
+## League re-lock, withdrawal, player view and public table (spec 05 5c)
+
+- `unlockLeagueLineup` (`DELETE .../league-sessions/{s}/lineup`, If-Match) opens a locked lineup again; refused with 409 `FIXTURES_IN_PLAY` while a fixture is called, on court or in progress. The next lock refuses with 409 `FIXTURE_STARTED` (`fixtureKeys`) a lineup that changes the pairs of a started or final fixture. Results wait while the lineup is open.
+- A fixture that is not final and not in progress, with someone withdrawn or absent that day, shows `incomplete: true`, counts for nobody, and assign, call and start answer 409 `FIXTURE_INCOMPLETE` (`personIds`). Setting the person present again makes it playable. Nothing is regenerated.
+- `listMyLeagueSessions` (`GET /me/league-sessions`) tells a player, for today's or still-running sessions, whether they are in the lineup, on standby, and late.
+- The projector writes `public/t/{slug}/league-standings.json` for a league (`getPublicLeagueStandings`: season and latest closed session, names and numbers only); `PublicTournament` gains `kind`. The public page shows the league table instead of division tabs. The projector now reacts to `LeagueSession` changes (stream filter updated).
+- Staff session page: "Change lineup" unlocks; incomplete fixtures are marked.
+- When a league stops being public (back to draft, or archived) the projector overwrites its table with an empty one, so names do not stay readable. A lineup too large for one transaction (about 56 people with fixtures) is refused with 422 `LINEUP_TOO_LARGE` instead of a 500. The player view reads at most the 20 newest leagues and only player records that still name the caller.
+- Known gaps for 5a-2: after an unlock, `assertFixtureOpen` still allows assign, call and start, so a fixture called while the lineup is open keeps its old pairs through the re-lock (`checkRelock` counts only in-progress and final fixtures as started). Fix: refuse floor commands while the session is open, or count `isInPlay` as started in `checkRelock`. The session name is staff free text and is now public on the league table.
+
+## League staff screens (spec 05 5b)
+
+- "New league" on the org page and in the navigation creates a tournament with `kind: 'league'`. A league opens on its league home: sessions by day, "New session", and the season table.
+- The session page has four panels: attendance (tap a name to mark present, remove to mark absent, late shown), lineup (present people ordered by drag or arrows, groups of four drawn as ordered, leftover "No fixtures (needs four)", lock asks once and names anyone not checked in), fixtures (groups by rounds, read-only until publishing lands in 5a-2), and results and close (pending count, live table, close sends the counter it read, unplayed warning, reopen with a reason, history).
+- A league hides Categories, Brackets and Registrations in the navigation.
+
 ## API additions (league sessions, spec 05 5a-1)
 
 - A league is a tournament created with `kind: 'league'`; it starts with `settings.bibsEnabled: false`.
@@ -70,6 +86,17 @@ This draft captures the known work that exists after the latest recorded product
 - `Match` gains `fixtureKey` and `group`.
 - Status changes (approve, reject, withdraw, reinstate, no-show), check-in, seeds and the check-in window also refuse league data (409 `LEAGUE_CATEGORY`). Realtime never sends a league fixture, its court card match or its standings to a public ticket, and replay skips them. Player history and stats leave out fixture sides.
 - Known gaps for 5a-2: the closed-session check on assign, call, replace call and start is a read before the write, not a condition in the same transaction, so a close that lands between them can let one floor write through (the result hook stays conditioned). A close that loses a fixture version check reports `FIXTURES_IN_PLAY` for that fixture, even when the concurrent write was not a call or start (retrying the close is then correct). `late` compares the attendance `updatedAt` with `lockedAt`, so re-recording an early arrival after the lock shows them as late.
+
+## API additions (venue court calendar, spec 03 3b-2)
+
+- Tournament venue-day routes under `/tournaments/{t}/venue-days/{day}`: read the day, book and release court windows, place and remove slots, lock and unlock, publish and unpublish a category. Every write takes `If-Match` with the ledger version (428 missing, 412 stale) and an `Idempotency-Key`.
+- Org venue-day routes under `/orgs/{orgId}/venues/{venueId}/days/{day}`: `getVenueDay` shows every holder's windows and every planned match as busy time (no people, no match ids); `bookVenueWindow` and `releaseVenueWindow` handle windows for a league of the org or an outside group. A tournament's window is released by the tournament (409 `WINDOW_HELD_BY_TOURNAMENT`).
+- A match is planned on one venue day at a time, enforced in the same transaction as the ledger save (409 `MATCH_PLANNED_ON_OTHER_DAY`).
+- A court window can no longer cover another event's planned match (409 `COURT_WINDOW_CONFLICT`, naming the holder and when the match ends).
+- A venue day holds at most 500 windows and 1000 planned matches (409 `VENUE_DAY_FULL`). Removing is always allowed.
+- `getMatch` no longer answers 304: plan copies change a match without bumping its version.
+- Venue days must be calendar dates (400 `INVALID_VENUE_DAY` for `2026-02-31`). The org venue-day routes do not serve a tournament's own transition venue (404).
+- Known gap until 5a-2: league windows are held as `l:<id>` while league fixtures plan as their tournament (`t:<id>`), so releasing a league window does not yet check the league's planned matches (`OUTSIDE_WINDOW`).
 
 ## Verification
 
@@ -94,3 +121,15 @@ This draft captures the known work that exists after the latest recorded product
 
 - The current package version is still `1.1.0`, so the next production release must bump the version before deploy.
 - This draft mixes pushed and local-only work; trim it into a concrete release scope before the next production deployment.
+
+## League pilot fixes (from the 5b staging walk)
+
+- League home has a Players card: add someone from the club's player list or a new player, and remove a player. Sessions, attendance and the lineup draw from this roster (`createTournamentPlayer`, `deleteTournamentPlayer`).
+- New session: the name field starts empty with "Session N" as a placeholder, so typing no longer appends to it. A blank name saves as "Session N".
+- The tournament list card says "League" for a league instead of "Round Robin".
+- Match Control, All matches: completed and walkover rows have "Correct result" in the row menu, which opens the score correction dialog. Organizers only, never in a volunteer session.
+## Theme pass and shared patterns (spec 06 6a)
+
+- Vuetify defaults: buttons are filled without a shadow (`flat`), cards are flat with a 1px outline, chips are tonal and small, tabs use the primary colour, data tables are comfortable with a sticky header. An outlined card without a colour now draws its line in the theme's border colour instead of near-black.
+- New shared components in `src/components/common/`: `StatusBandCard` (coloured top band with a state label), `CountChipStrip` (count chips that filter; selecting the active chip clears it), `PageHeader` (title, one primary action, overflow menu). `EmptyState` now follows the theme (surface background, medium-emphasis text) instead of fixed grey and black.
+- The five screens adopt these in 6b and 6c.

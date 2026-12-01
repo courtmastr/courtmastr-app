@@ -84,18 +84,28 @@ export default createVuetify({
     global: {
       ripple: false,
     },
+    // Spec 06 6a: flat surfaces. Buttons are filled without a shadow; screens mark secondary actions variant="text".
     VBtn: {
-      variant: 'elevated',
+      variant: 'flat',
       style: 'border-radius: 8px;',
       ripple: false,
     },
     VListItem: {
       ripple: false,
     },
+    // Flat card with a 1px outline in the theme's border colour (see .v-card--variant-outlined in style.scss).
     VCard: {
       style: 'border-radius: 12px;',
+      variant: 'flat',
       elevation: 0,
       border: true,
+    },
+    VChip: {
+      variant: 'tonal',
+      size: 'small',
+    },
+    VTabs: {
+      color: 'primary',
     },
     VTextField: {
       variant: 'outlined',
@@ -107,6 +117,8 @@ export default createVuetify({
     },
     VDataTable: {
       hover: true,
+      density: 'comfortable',
+      fixedHeader: true,
     },
     VDialog: {
       scrim: 'black',

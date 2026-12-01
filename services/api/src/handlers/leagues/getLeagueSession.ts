@@ -4,7 +4,7 @@
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { json } from '../../handler-support';
-import { isLateFor, loadSession, sessionToApi } from '../../league/session';
+import { isIncomplete, isLateFor, loadSession, sessionToApi } from '../../league/session';
 import { loadRoster, sessionFixtures } from '../../league/standings';
 import { isFinal } from '../../matches/match-state';
 import { etag } from '../../middleware/conditional';
@@ -36,6 +36,8 @@ export default defineHandler('getLeagueSession', async (ctx) => {
       ...(f.match.courtId ?? f.match.plannedCourtId ? { courtId: (f.match.courtId ?? f.match.plannedCourtId) as string } : {}),
       ...(f.match.plannedStartAt ? { plannedStartAt: f.match.plannedStartAt } : {}),
       status: f.match.status,
+      // 5c: someone withdrew or is absent today; it counts for nobody and cannot be played (derived on read).
+      ...(isIncomplete(f.match.status, [...f.sideA, ...f.sideB], (p) => attendance.get(p)?.disposition) ? { incomplete: true } : {}),
     })),
     incomplete: session.lineup ? lineup.slice(groups * 4).map(person) : [],
     pendingResults: fixtures.filter((f) => !isFinal(f.match.status)).length,

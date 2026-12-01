@@ -304,6 +304,25 @@ const routes: RouteRecordRaw[] = [
     component: TournamentCreate,
     meta: { requiresAuth: true, requiresAdmin: true },
   },
+  // Leagues (spec 05): a league is a tournament with kind 'league'; its staff screens hang under the tournament.
+  {
+    path: '/leagues/create',
+    name: 'league-create',
+    component: () => import('@/features/league/views/LeagueCreateView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
+  {
+    path: '/tournaments/:tournamentId/league',
+    name: 'league-home',
+    component: () => import('@/features/league/views/LeagueHomeView.vue'),
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
+  },
+  {
+    path: '/tournaments/:tournamentId/league/sessions/:sessionId',
+    name: 'league-session',
+    component: () => import('@/features/league/views/LeagueSessionView.vue'),
+    meta: { requiresAuth: true, requiresTournamentStaff: true },
+  },
   {
     path: '/tournaments/archived',
     redirect: '/tournaments',

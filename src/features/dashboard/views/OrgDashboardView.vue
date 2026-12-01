@@ -50,7 +50,7 @@ interface TournamentAction {
 
 /** The one action each role can use on a tournament (#248): organizers manage, volunteers go straight to their task. */
 const actionFor = (t: Tournament): TournamentAction => {
-  if (authStore.canManageTournament(t.id, t.orgId)) return { label: 'Manage', to: `/tournaments/${t.id}` };
+  if (authStore.canManageTournament(t.id, t.orgId)) return { label: 'Manage', to: t.kind === 'league' ? `/tournaments/${t.id}/league` : `/tournaments/${t.id}` };
   const role = authStore.tournamentRole(t.id);
   if (role === 'scorekeeper') return { label: 'Score matches', to: `/tournaments/${t.id}/matches` };
   if (role === 'checkin') return { label: 'Check in players', to: `/tournaments/${t.id}/checkin` };
@@ -167,6 +167,16 @@ onMounted(async () => {
         >
           {{ dashboardStore.totalPlayerCount }} players
         </v-chip>
+        <v-spacer />
+        <v-btn
+          v-if="authStore.isOrganizer"
+          to="/leagues/create"
+          size="small"
+          variant="tonal"
+          prepend-icon="mdi-account-group"
+        >
+          New league
+        </v-btn>
       </div>
 
       <!-- Live tournaments -->

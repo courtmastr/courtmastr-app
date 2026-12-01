@@ -726,12 +726,12 @@ describe('corrections and resets (COR-08, COR-09)', () => {
 });
 
 describe('reads and lists', () => {
-  it('getMatch has an ETag and answers 304; lists filter by category and registration and paginate', async () => {
+  it('getMatch has an ETag and never answers 304 (plan copies do not bump ver); lists filter by category and registration and paginate', async () => {
     const { bracket, semi1 } = await semis();
     const read = await h.call<MatchView>('GET', matchPath(semi1.id), { token: owner.token });
     expectStatus(read, 200);
     expect(read.headers.get('etag')).toBe(`"${read.body.version}"`);
-    expect((await h.call('GET', matchPath(semi1.id), { token: owner.token, headers: { 'if-none-match': `"${read.body.version}"` } })).status).toBe(304);
+    expect((await h.call('GET', matchPath(semi1.id), { token: owner.token, headers: { 'if-none-match': `"${read.body.version}"` } })).status).toBe(200);
     expect((await h.call('GET', matchPath('missing-match'), { token: owner.token })).status).toBe(404);
 
     const categoryId = bracket.categoryId as string;

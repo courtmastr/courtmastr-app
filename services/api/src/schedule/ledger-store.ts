@@ -47,6 +47,36 @@ export const loadLedger = async (table: Table, venueId: string, day: string): Pr
   };
 };
 
+/** Per venue day, every holder together (the VenueDay contract's maxItems): keeps the one item well under 400 KB. */
+export const MAX_LEDGER_WINDOWS = 500;
+export const MAX_LEDGER_SLOTS = 1000;
+/** Stored size guard on top of the counts (slots with many people and long ids). */
+const MAX_LEDGER_BYTES = 350_000;
+
+/**
+ * The plan claim on a MatchState: the venue day whose ledger plans the match, set and cleared in the same transaction as
+ * that ledger's save. It makes "one venue day per match" atomic (two days cannot both claim it) and orders plan copies
+ * across days (a copy from a day that no longer holds the claim is refused). Like `bulkLease` it is not part of
+ * MatchStateRecord, so read-modify-write paths never copy it back.
+ */
+export const PLAN_CLAIM_ATTRIBUTE = 'planClaim';
+
+const ledgerItem = (ledger: VenueDayLedger, holders: Readonly<Record<string, WindowHolder>>, now: string): Item => ({
+  ...keys.ledger(ledger.venueId, ledger.day),
+  type: 'Ledger',
+  venueId: ledger.venueId,
+  day: ledger.day,
+  ver: ledger.version,
+  windowsVer: ledger.windowsVersion,
+  slots: Object.fromEntries(Object.entries(ledger.slots).map(([id, s]) => [id, encodeLedgerSlot(s)])),
+  windows: ledger.windows.map((w) => {
+    const holder = w.id ? holders[w.id] : undefined;
+    if (!w.id || !holder) throw new Error(`ledger window without a stored holder: ${w.id ?? '(no id)'}`);
+    return { id: w.id, courtId: w.courtId, holder, start: w.start, end: w.end };
+  }),
+  updatedAt: now,
+});
+
 /**
  * Adds the conditional save of `next` to a command transaction: conditioned on the version read (or on the item not
  * existing yet), so a racing command fails with 409 STALE_WRITE. `holders` must name every window of `next`.
@@ -55,22 +85,16 @@ export const saveLedger = (tx: Transaction, read: StoredLedger, next: VenueDayLe
   if (next.version !== read.ledger.version + 1 || next.venueId !== read.ledger.venueId || next.day !== read.ledger.day) {
     throw new Error(`ledger save out of step: read ${read.ledger.venueId}/${read.ledger.day} v${read.ledger.version}, next ${next.venueId}/${next.day} v${next.version}`);
   }
-  const windows = next.windows.map((w) => {
-    const holder = w.id ? holders[w.id] : undefined;
-    if (!w.id || !holder) throw new Error(`ledger window without a stored holder: ${w.id ?? '(no id)'}`);
-    return { id: w.id, courtId: w.courtId, holder, start: w.start, end: w.end };
-  });
-  const item: Item = {
-    ...keys.ledger(next.venueId, next.day),
-    type: 'Ledger',
-    venueId: next.venueId,
-    day: next.day,
-    ver: next.version,
-    windowsVer: next.windowsVersion,
-    slots: Object.fromEntries(Object.entries(next.slots).map(([id, s]) => [id, encodeLedgerSlot(s)])),
-    windows,
-    updatedAt: now,
-  };
+  const item = ledgerItem(next, holders, now);
+  // Shrinking is always allowed, so a day already over a cap can still be cleaned up; bytes are checked whenever the
+  // stored item grows (a moved slot or a long name can grow it without adding anything).
+  const bytes = (i: Item): number => Buffer.byteLength(JSON.stringify(i), 'utf8');
+  const grows = next.windows.length > read.ledger.windows.length || Object.keys(next.slots).length > Object.keys(read.ledger.slots).length;
+  const tooMany = grows && (next.windows.length > MAX_LEDGER_WINDOWS || Object.keys(next.slots).length > MAX_LEDGER_SLOTS);
+  const tooBig = bytes(item) > MAX_LEDGER_BYTES && bytes(item) > bytes(ledgerItem(read.ledger, read.holders, now));
+  if (tooMany || tooBig) {
+    throw errors.conflict('VENUE_DAY_FULL', `This venue day holds the most windows (${MAX_LEDGER_WINDOWS}) or matches (${MAX_LEDGER_SLOTS}) it can.`);
+  }
   const stale = (): Error => errors.conflict('STALE_WRITE', 'The schedule changed while saving. Reload and try again.');
   if (read.exists) tx.put(item, { condition: 'ver = :read', values: { ':read': read.ledger.version } }, stale);
   else tx.put(item, { condition: 'attribute_not_exists(PK)' }, stale);
@@ -139,7 +163,7 @@ const planFields = (slot: LedgerSlot | undefined, dayStart: Date): Record<string
  * Writes the plan copy of one match at ledger version `planVer` of `day`. Versions count per venue day, so they are
  * compared only within the same day: a copy from another day is replaced by a set (the match moved here), and left
  * alone by a removal (the match moved away and that day now owns the copy).
- * No condition on the match's own `ver`: the ledger, not the match, decides the plan.
+ * No condition on the match's own `ver`, and no bump of it: the ledger, not the match, decides the plan.
  */
 const writePlanCopy = async (table: Table, tournamentId: string, matchId: string, fields: Record<string, unknown>, planVer: number, day: string, now: string): Promise<void> => {
   let ref;
@@ -151,7 +175,7 @@ const writePlanCopy = async (table: Table, tournamentId: string, matchId: string
   const sets: string[] = ['planVer = :v', 'planDay = :day', 'updatedAt = :now'];
   const removes: string[] = [];
   const names: Record<string, string> = {};
-  const values: Record<string, unknown> = { ':v': planVer, ':day': day, ':one': 1, ':now': now };
+  const values: Record<string, unknown> = { ':v': planVer, ':day': day, ':now': now };
   for (const [field, value] of Object.entries(fields)) {
     names[`#${field}`] = field;
     if (value === null) removes.push(`#${field}`);
@@ -163,11 +187,14 @@ const writePlanCopy = async (table: Table, tournamentId: string, matchId: string
   try {
     await table.update({
       Key: bracketKeys.matchState(tournamentId, ref.scope, ref.bracketMatchId),
-      UpdateExpression: `SET ${sets.join(', ')}${removes.length ? ` REMOVE ${removes.join(', ')}` : ''} ADD ver :one`,
+      // No ADD ver: a plan copy is not a match change, so a scorer's If-Match on a live match stays valid (planVer orders copies).
+      UpdateExpression: `SET ${sets.join(', ')}${removes.length ? ` REMOVE ${removes.join(', ')}` : ''}`,
+      // A set lands only while this day holds the plan claim (or no day does), so a late copy from a day the match has
+      // since left cannot overwrite the newer day's copy.
       ConditionExpression: fields.plannedStartAt === null
         ? 'attribute_exists(PK) AND planDay = :day AND planVer < :v'
-        : 'attribute_exists(PK) AND (attribute_not_exists(planDay) OR planDay <> :day OR planVer < :v)',
-      ExpressionAttributeNames: names,
+        : 'attribute_exists(PK) AND (attribute_not_exists(#claim) OR #claim = :day) AND (attribute_not_exists(planDay) OR planDay <> :day OR planVer < :v)',
+      ExpressionAttributeNames: { ...names, ...(fields.plannedStartAt === null ? {} : { '#claim': PLAN_CLAIM_ATTRIBUTE }) },
       ExpressionAttributeValues: values,
     });
   } catch (err) {
@@ -227,6 +254,8 @@ export const reconcilePlanCopies = async (
       if (slot.owner !== own) return false;
       const copy = copies.get(matchId);
       if (!copy || (copy.planDay === ledger.day && (copy.planVer ?? 0) >= ledger.version)) return false;
+      // A copy planned on another day belongs to that day's ledger (a match is planned on one day only).
+      if (copy.planDay !== undefined && copy.planDay !== ledger.day && copy.plannedStartAt !== undefined) return false;
       const want = planFields(slot, dayStart);
       return (
         copy.plannedStartAt !== want.plannedStartAt ||

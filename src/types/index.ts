@@ -83,6 +83,8 @@ export interface User {
 export type UserAccessRole = 'platform_admin' | 'club_admin' | 'organizer' | 'scorekeeper' | 'checkin' | 'player';
 
 // Tournament Types
+/** A league is a tournament record with kind 'league' (spec 05); absent means a tournament. */
+export type TournamentKind = 'tournament' | 'league';
 export type TournamentStatus = 'draft' | 'registration' | 'active' | 'completed' | 'cancelled';
 export type TournamentFormat = 'single_elimination' | 'double_elimination' | 'round_robin' | 'pool_to_elimination';
 export type TournamentLifecycleState =
@@ -118,6 +120,7 @@ export interface Tournament {
   description?: string;
   sport?: string | null; // Multi-sport support
   format: TournamentFormat;
+  kind?: TournamentKind;
   status: TournamentStatus;
   state?: TournamentLifecycleState;
   startDate: Date;

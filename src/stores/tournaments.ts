@@ -324,6 +324,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
       const body = {
         ...pick(tournamentData, TOURNAMENT_UPDATE_FIELDS),
         orgId,
+        ...(tournamentData.kind ? { kind: tournamentData.kind } : {}),
         settings: pick(tournamentData.settings ?? {}, SETTINGS_FIELDS),
       } as Schema<'TournamentCreate'>;
       const created = await call(

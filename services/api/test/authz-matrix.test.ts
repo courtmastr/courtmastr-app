@@ -310,6 +310,14 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   undoCourtCall: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/call?matchId=no-match` }),
   getCourtBoard: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/court-board` }),
   getTournamentVenueDay: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05` }),
+  // Ledger commands: the matrix sends If-Match "1" against version 0, so an allowed caller gets 412 and nothing is written.
+  bookCourtWindow: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05/windows`, body: { courtId: f.courtId, startAt: '2026-12-05T09:00:00.000Z', endAt: '2026-12-05T12:00:00.000Z' } }),
+  releaseCourtWindow: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05/windows/no-window` }),
+  placeScheduleSlot: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05/schedule/slots/${f.matchId}`, body: { courtId: f.courtId, startAt: '2026-12-05T09:00:00.000Z', endAt: '2026-12-05T09:30:00.000Z' } }),
+  removeScheduleSlot: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05/schedule/slots/${f.matchId}` }),
+  setScheduleLocks: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05/schedule/locks`, body: { matchIds: [f.matchId], locked: true } }),
+  publishCategorySchedule: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05/schedule/publish`, body: { categoryId: f.categoryId } }),
+  unpublishCategorySchedule: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05/schedule/unpublish`, body: { categoryId: f.categoryId } }),
   recordPlayerAttendance: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/players/no-player/attendance`, body: { disposition: 'present' } }),
   claimPlayerBib: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/players/no-player/bib`, body: {} }),
   changePlayerBib: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/players/no-player/bib`, body: { bib: 7 } }),
@@ -325,6 +333,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   getLeagueSession: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session` }),
   lockLeagueLineup: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/lineup`, body: { personIds: ['p1'] } }),
   closeLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/close`, body: { expectedCounter: 0 } }),
+  unlockLeagueLineup: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/lineup` }),
   reopenLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/reopen`, body: { reason: 'fix' } }),
   getLeagueStandings: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-standings` }),
   listMatchEvents: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/events` }),
@@ -349,6 +358,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   deleteNotification: async () => ({ method: 'DELETE', path: '/v1/me/notifications/no-notification' }),
   // ---- Me: mobile (self-scoped; no path ID belongs to anyone else)
   listMyMatches: async () => ({ method: 'GET', path: '/v1/me/matches?status=all' }),
+  listMyLeagueSessions: async () => ({ method: 'GET', path: '/v1/me/league-sessions' }),
   putMyDevice: async () => ({ method: 'PUT', path: `/v1/me/devices/matrix-${uuid().slice(0, 8)}`, body: { platform: 'android', pushToken: 'matrix-token-0001' } }),
   deleteMyDevice: async () => ({ method: 'DELETE', path: '/v1/me/devices/no-device' }),
   getMyNotificationPreferences: async () => ({ method: 'GET', path: '/v1/me/notification-preferences' }),
@@ -459,6 +469,13 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     const { venueId, courtId } = await matrixVenue(f, h);
     return { method: 'DELETE', path: `/v1/orgs/${f.orgId}/venues/${venueId}/courts/${courtId}` };
   },
+  getVenueDay: async (f, h) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/venues/${(await matrixVenue(f, h)).venueId}/days/2026-12-05` }),
+  // Ledger version 0 against the matrix's If-Match "1": an allowed caller gets 412 and nothing is written.
+  bookVenueWindow: async (f, h) => {
+    const { venueId, courtId } = await matrixVenue(f, h);
+    return { method: 'POST', path: `/v1/orgs/${f.orgId}/venues/${venueId}/days/2026-12-05/windows`, body: { courtId, startAt: '2026-12-05T09:00:00.000Z', endAt: '2026-12-05T12:00:00.000Z', holder: { kind: 'external', name: 'Matrix club' } } };
+  },
+  releaseVenueWindow: async (f, h) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/venues/${(await matrixVenue(f, h)).venueId}/days/2026-12-05/windows/no-window` }),
   setTournamentVenue: async (f, h) => {
     // A tournament of its own with T's organizer (who must be refused), so moving it leaves T's venue and courts alone.
     const t = await h.tournament(f.users.orgAdmin, f.orgId);

@@ -40,7 +40,7 @@ import { todayKey, withoutKeys } from '../workspace/common';
 import { claimPartition, personsOfRegistrations } from '../workspace/persons';
 import type { BracketSession } from './bracket-session';
 import { withScopeRetry } from './bracket-session';
-import { andNotBulkLeased, fromMatchStateItem, isFinal, refreshQueue, toMatchStateItem, type MatchStateRecord } from './match-state';
+import { andNotBulkLeased, fromMatchStateItem, isFinal, refreshQueue, writeMatchState, type MatchStateRecord } from './match-state';
 import { isOrganizerLevel, loadTournament } from './support';
 import { holderOf, venueOf } from '../workspace/venues';
 
@@ -750,7 +750,7 @@ export class Floor {
 
     for (const ms of this.changedMatches(skip)) {
       const next = { ...this.recordOf(ms, now), ver: ms.ver + 1, updatedAt: now };
-      tx.put(toMatchStateItem(next), andNotBulkLeased({ condition: '#ver = :expectedVer', names: { '#ver': 'ver' }, values: { ':expectedVer': ms.ver } }, now));
+      writeMatchState(tx, ms, next, andNotBulkLeased({ condition: '#ver = :expectedVer', names: { '#ver': 'ver' }, values: { ':expectedVer': ms.ver } }, now));
     }
   }
 
