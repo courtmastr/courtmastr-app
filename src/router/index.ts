@@ -369,6 +369,13 @@ const routes: RouteRecordRaw[] = [
     component: MatchControl,
     meta: { requiresAuth: true, requiresAdmin: true },
   },
+  // Schedule planner (spec 03 PR 3c). Staff only; the legacy public link /tournaments/:id/schedule stays as it is.
+  {
+    path: '/tournaments/:tournamentId/planner',
+    name: 'schedule-planner',
+    component: () => import('@/features/tournaments/views/PlannerView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
   {
     path: '/tournaments/:tournamentId/checkin',
     name: 'tournament-checkin',
