@@ -19,6 +19,7 @@ import { StreamPump } from '../../api/dev/stream-pump';
 import {
   ApiGatewayPoster,
   THROTTLE_RETRY_BUDGET_MS,
+  WARM_CONNECTION_ID,
   authenticateConnection,
   authorizeChannel,
   Broadcaster,
@@ -492,6 +493,18 @@ describe('ApiGatewayPoster', () => {
     await expect(poster.post('c1', '{}')).rejects.toThrow('Too Many Requests');
     expect(waits.reduce((a, b) => a + b, 0)).toBeLessThan(THROTTLE_RETRY_BUDGET_MS);
     expect(calls).toBe(waits.length + 1);
+  });
+
+  it('warms the socket pool with one ignored probe per socket, aimed at a connection that cannot exist', async () => {
+    const targets: string[] = [];
+    const poster = new ApiGatewayPoster('https://x', {
+      send: (command) => {
+        targets.push(String((command.input as { ConnectionId?: string }).ConnectionId));
+        return targets.length % 2 ? Promise.reject(Object.assign(new Error('gone'), { name: 'GoneException', $metadata: { httpStatusCode: 410 } })) : Promise.resolve({});
+      },
+    });
+    await expect(poster.warm(4)).resolves.toBeUndefined();
+    expect(targets).toEqual(Array(4).fill(WARM_CONNECTION_ID));
   });
 
   it('does not retry an error that is not a throttle', async () => {

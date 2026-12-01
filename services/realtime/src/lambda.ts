@@ -19,7 +19,7 @@ import { ConnectionRejected } from './auth';
 import { Broadcaster, PUBLIC_FANOUT_CAP } from './broadcaster';
 import { ConnectionStore } from './connections';
 import { RealtimeGateway } from './gateway';
-import { ApiGatewayPoster } from './post';
+import { ApiGatewayPoster, POST_MAX_SOCKETS } from './post';
 import { PushConsumer } from './push';
 import { pushApplicationsFromEnv, SnsPushSender } from './sns';
 
@@ -93,7 +93,11 @@ const venueUseCache = new Map<string, { tournamentIds: string[]; loadedAtMs: num
 
 export const streamHandler = async (event: DynamoStreamEvent, context?: InvocationContext): Promise<StreamBatchResponse> => {
   beginInvocation(context);
-  runtime ??= coldStart();
+  if (!runtime) {
+    runtime = coldStart();
+    // Not awaited: the handshakes run while the batch's events are built, so the first fan-out finds open sockets.
+    void runtime.poster.warm(POST_MAX_SOCKETS);
+  }
   accessCache ??= new LiveAccessCache(runtime.deps);
   const cap = Number(process.env.PUBLIC_FANOUT_CAP);
   const { failed } = await new Broadcaster({
