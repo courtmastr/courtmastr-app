@@ -32,10 +32,32 @@ Done when each of the five screens matches its platform counterpart in before an
 
 ## 4. Server pieces
 
-1. **Pending org membership** (decision 4). `addOrgMember` already takes a member; check whether it accepts an email with no user yet. If not: contract first, add `status: 'active' | 'pending'` to the member and an `email` on pending rows; a pending row becomes active on the first authenticated request from a verified email that matches. This touches permissions, so it gets the security review. If `addOrgMember` already binds by email, only the screen changes.
+1. **Pending org membership** (decision 4). Ruled on 2026-12-01, see §4.1. Contract first. This touches permissions, so it gets the security review.
 2. **Court reorder.** If no route sets `Court.number` for several courts at once, add `reorderCourts` (`PUT .../courts/order`, body `{courtIds}`), organizer only, one transaction.
 
 Nothing else on the server.
+### 4.1 Pending org invites (security ruling, 2026-12-01)
+
+Checked on master. The verified-email claim is trustworthy, and three settings carry that. Do not change them in this slice.
+
+- `services/cognito-triggers/src/pre-token-generation.ts`: `email` enters the access token only when Cognito reports `email_verified = true`, and is suppressed otherwise.
+- `infra/terraform/aws/modules/cognito/main.tf`: `attributes_require_verification_before_update = ["email"]`. A changed email stays pending until its code is confirmed; the old verified address stays active. A token minted before a change keeps the old address only for the access token lifetime.
+- Same file: Google maps `email_verified` from Google. Migrated Firebase users with an unverified email get no claim until they verify (`migrate-user.ts`).
+- `principal.email` in the API is that claim (`auth/verifiers.ts`, `middleware/authenticate.ts`). `createMyProfile` already refuses a token without it (`EMAIL_CLAIM_MISSING`).
+
+Rules:
+
+1. **Binding point.** Not `POST /me` alone and not every request. Add `claimOrgInvitesQuietly(ctx, userId, email)` in `services/api/src/workspace/` and call it exactly where `autoLinkQuietly` runs in `getMe` and `createMyProfile` (both paths, after the user record exists). `POST /me` runs once per account, so it would miss an account that verifies or changes its email later. Every request would add a read to every route. No email claim means no lookup.
+2. **Item.** One item, keyed by email, never under `ORG#`: `ORGINVITE#<normalized-email> / ORG#<orgId>` with `GSI1PK = ORGINVITES#<orgId>`, `GSI1SK = <normalized-email>`. Fields: `inviteId` (random), `orgId`, `email`, `role`, `addedBy`, `addedByPlatformAdmin`, `createdAt`, `expiresAt` (14 days), and the table's TTL attribute set to the same instant. Claim reads the partition by key; `listOrgMembers` reads GSI1. If GSI1 does not project all attributes, write a second list copy under `ORGINVITES#<orgId>` in the same transaction. Normalise with `normalizeEmailAddress` and validate with the `EMAIL#` key check (`422 INVALID_EMAIL`). Exact match only: no Gmail dot or plus folding.
+3. **Create.** `addOrgMember` with an email tries `resolveMemberTarget` first. Only `USER_NOT_FOUND` creates an invite; `EMAIL_AMBIGUOUS` stays a 409. Inviting the same email again replaces the role and resets the expiry. At most 50 live invites per org (`409 TOO_MANY_PENDING_INVITES`). Audit row on create.
+4. **Claim, one transaction per invite.** Delete the invite with a condition (`attribute_exists`, same `inviteId`, `expiresAt > now`); put the member with `attribute_not_exists`; add 1 to `adminCount` when the role is admin; write an audit row with `addedBy` and `claimedBy`. If the user is already a member, delete the invite and keep the existing role. TTL deletes late, so `expiresAt` is the check, never the item's presence.
+5. **Inviter re-check.** Before the claim transaction, read the inviter's membership. Honour the invite only if `addedBy` is still an admin of that org, or `addedByPlatformAdmin` is true. Otherwise delete the invite and grant nothing. This stops a removed admin from leaving an admin invite behind.
+6. **Quiet.** The claim never fails `/me`. A conflict or error is logged with the org id and invite id, never the email.
+7. **Remove.** Pending rows carry `id = inviteId` and `status: 'pending'`. Removal is by invite id (`DELETE /orgs/{orgId}/member-invites/{inviteId}`, org admin or platform admin). No email in any path or query string.
+8. **Link.** The copy-link is the plain sign-in address. It carries no token, email or org id. The link grants nothing; the verified email does.
+9. **Scope.** Org members only. Tournament members keep today's behaviour.
+
+Tests (API suite and authorization matrix): claim on `GET /me` and on `POST /me`; no claim without the email claim; expired invite ignored while the item still exists; inviter demoted or removed; already a member keeps role; admin invite moves `adminCount` once under two concurrent claims; cap; re-invite resets expiry; remove by a non-admin is refused; an invite for one org never grants another.
 
 ## 5. Pull requests
 
