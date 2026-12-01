@@ -68,6 +68,12 @@ watch(
   { immediate: true },
 );
 const draftGroups = computed(() => lineupGroups(draft.value));
+// Before the lock the draft groups are the lineup: only people outside a full group are "not in the lineup".
+const hereNotInLineup = computed(() => {
+  if (!isOpen.value) return detail.value?.standby ?? [];
+  const grouped = new Set(draftGroups.value.groups.flat());
+  return [...(detail.value?.lineup ?? []), ...(detail.value?.standby ?? [])].filter((p) => !grouped.has(p.personId));
+});
 const lockedGroups = computed(() => lineupGroups(session.value?.lineup ?? []));
 const move = (index: number, by: -1 | 1): void => {
   draft.value = movePerson(draft.value, index, by);
@@ -251,7 +257,7 @@ onMounted(async () => {
           </div>
           <div class="d-flex flex-wrap ga-2">
             <v-chip
-              v-for="p in detail.standby"
+              v-for="p in hereNotInLineup"
               :key="p.personId"
               color="success"
               variant="tonal"
@@ -271,9 +277,9 @@ onMounted(async () => {
               </v-chip>
             </v-chip>
             <span
-              v-if="detail.standby.length === 0"
+              v-if="hereNotInLineup.length === 0"
               class="text-medium-emphasis text-body-2"
-            >Nobody yet.</span>
+            >Nobody.</span>
           </div>
         </v-card-text>
       </v-card>

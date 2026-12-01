@@ -216,6 +216,14 @@ class Names {
   }
 }
 
+/** One name sequence per club across its tournaments, so a club never seeds two different people with one name. */
+const clubNames = new Map<string, Names>();
+const namesOf = (club: ClubPlan): Names => {
+  const existing = clubNames.get(club.key) ?? new Names(club.nameOffset);
+  clubNames.set(club.key, existing);
+  return existing;
+};
+
 const genderOf = (c: CategoryPlan, member: number): 'men' | 'women' => (c.gender === 'mixed' ? (member === 0 ? 'men' : 'women') : c.gender);
 
 /** A tournament with its courts, categories, players and approved registrations. */
@@ -245,7 +253,7 @@ const createTournament = async (creator: User, club: ClubPlan, orgId: string, pl
   if (plan.stage === 'DRAFT') return { t, categoryIds: [], courtIds };
   await t.transition('REG_OPEN');
 
-  const names = new Names(club.nameOffset);
+  const names = namesOf(club);
   const categoryIds: string[] = [];
   for (const [ci, c] of plan.categories.entries()) {
     const format = c.format ?? 'single_elimination';
