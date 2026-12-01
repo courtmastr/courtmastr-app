@@ -19,7 +19,7 @@ import { fromMatchStateItem, isFinal, isQueued, matchToApi, type MatchStateRecor
 import { bracketKeys } from '../data/bracket/scope';
 import { activityItem, commandAudit, loadMatchState, loadTournament } from './support';
 import type { CourtRecord, TournamentRecord } from '../data/repositories';
-import { heldElsewhere, holderNamesFor, venueOf } from '../workspace/venues';
+import { heldElsewhere, holderNamesFor, holderOf, venueOf } from '../workspace/venues';
 
 type Mode = 'call' | 'replace';
 
@@ -124,7 +124,10 @@ export const getCourtBoard = async (ctx: RequestContext, tournamentId: string): 
   await ensureFloorTransition(ctx, await loadTournament(ctx, tournamentId));
   const tournament = await loadTournament(ctx, tournamentId);
   const courts = (await ctx.deps.repos.courts.list(await venueOf(ctx, tournament))).sort((a, b) => a.number - b.number);
-  const refs = courts.flatMap((c) => [c.currentMatch, c.onDeck]).filter((r): r is NonNullable<CourtRecord['currentMatch']> => Boolean(r));
+  // Only this tournament's refs: another event's match key is never read, even if its ids collide with ours.
+  const refs = courts.flatMap((c) =>
+    [c.currentMatch, c.onDeck].filter((r): r is NonNullable<CourtRecord['currentMatch']> => r !== undefined && (holderOf(r, c) ?? tournamentId) === tournamentId),
+  );
   const held = refs.length > 0 ? await ctx.deps.table.batchGet(refs.map((r) => bracketKeys.matchState(tournamentId, r.scope, r.bracketMatchId)), { consistent: true }) : [];
   const byId = new Map(held.map(fromMatchStateItem).map((ms) => [ms.apiMatchId, ms]));
   const names = await holderNamesFor(ctx, tournament, courts);

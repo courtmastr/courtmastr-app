@@ -2,7 +2,9 @@
 // Slice 3, PR 3a part 2: org venue routes, the tournament venue switch, and courts shared by two tournaments at one
 // venue (the tournament view shows another holder's match as in_use with heldBy, and cannot release it).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { RequestContext } from '../src/context';
 import { keys } from '../src/data/keys';
+import { repairVenueUse } from '../src/workspace/venues';
 import { startHarness, type Harness, type TestUser } from './support/harness';
 import { cmd, createCourt, expectStatus, generate, playable, workspace } from './support/workspace';
 
@@ -203,6 +205,21 @@ describe('consistency repair', () => {
     expect(expectStatus(await check(true), 200).body.issues).toContainEqual(expect.objectContaining({ code: 'MISSING_VENUE_USE', fixed: true }));
     expect(await h.runtime.deps.table.get(keys.venueUse(venue.id, t), { consistent: true })).toMatchObject({ tournamentId: t, status: 'active' });
     expect(expectStatus(await check(false), 200).body.issues.map((i) => i.code)).not.toContain('MISSING_VENUE_USE');
+  });
+
+  it('does not recreate the use item of a venue the tournament moved away from during the repair', async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    const left = await createVenue('Left Hall');
+    const joined = await createVenue('Joined Hall');
+    expectStatus(await setVenue(t, left.id), 200);
+    const stale = (await h.runtime.deps.repos.tournaments.get(t))!;
+    await h.runtime.deps.table.delete({ Key: keys.venueUse(left.id, t) });
+    expectStatus(await setVenue(t, joined.id), 200);
+    // The repair read the tournament before the switch: it must not bring back USE#left/t.
+    const ctx = { deps: h.runtime.deps } as unknown as RequestContext;
+    expect(await repairVenueUse(ctx, stale, true)).toEqual([expect.objectContaining({ code: 'MISSING_VENUE_USE', fixed: false })]);
+    expect(await h.runtime.deps.table.get(keys.venueUse(left.id, t), { consistent: true })).toBeUndefined();
+    expect(await h.runtime.deps.table.get(keys.venueUse(joined.id, t), { consistent: true })).toBeDefined();
   });
 });
 

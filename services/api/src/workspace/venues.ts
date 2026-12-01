@@ -128,10 +128,13 @@ export const repairVenueUse = async (ctx: RequestContext, tournament: Tournament
   try {
     await transaction(ctx.deps.table)
       .put({ ...keys.venueUse(venueId, tournament.id), type: 'VenueUse', venueId, tournamentId: tournament.id, holderName: tournament.name, status: 'active' }, { condition: 'attribute_not_exists(PK)' })
+      // A venue switch racing the repair: never recreate the use item of the venue the tournament just left.
+      .conditionCheck(keys.tournament(tournament.id), { condition: 'venueId = :venue', values: { ':venue': venueId } })
       .commit();
   } catch (err) {
-    // A racing write created it: the item exists either way.
     if (!(err instanceof TransactionConflictError)) throw err;
+    // Index 0: a racing write created the item, which exists either way. Index 1: the tournament moved; nothing to fix here.
+    if (err.failedIndex !== 0) return [issue];
   }
   return [{ ...issue, fixed: true }];
 };
