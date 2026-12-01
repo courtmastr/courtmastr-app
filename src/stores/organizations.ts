@@ -182,13 +182,29 @@ export const useOrganizationsStore = defineStore('organizations', () => {
   };
 
   /** Adds an existing user by id or email. */
-  const addOrgMember = async (orgId: string, member: string, role: OrgMemberRole | string): Promise<void> => {
+  /** 'invited' when the email has no account yet: the server stored a pending invite (spec 06 4.1). */
+  const addOrgMember = async (orgId: string, member: string, role: OrgMemberRole | string): Promise<'added' | 'invited'> => {
     const memberRole: OrgMemberRole = role === 'admin' ? 'admin' : 'organizer';
     const body: Schema<'OrgMemberAdd'> = member.includes('@') ? { email: member, role: memberRole } : { userId: member, role: memberRole };
-    await call(
+    const result = await call(
       api.POST('/orgs/{orgId}/members', { params: { path: { orgId }, header: { 'Idempotency-Key': newIdempotencyKey() } }, body }),
       { toast: 'Failed to add member' },
     );
+    return 'status' in result && result.status === 'pending' ? 'invited' : 'added';
+  };
+
+  /** Live pending invites; the server lists them on the first page, to org and platform admins only. */
+  const fetchOrgInvites = async (orgId: string): Promise<Schema<'OrgMemberInvite'>[]> => {
+    const page = await call(api.GET('/orgs/{orgId}/members', { params: { path: { orgId }, query: { limit: 1 } } }), {
+      toast: 'Failed to load pending invites',
+    });
+    return page.pendingInvites ?? [];
+  };
+
+  const removeOrgInvite = async (orgId: string, inviteId: string): Promise<void> => {
+    await call(api.DELETE('/orgs/{orgId}/member-invites/{inviteId}', { params: { path: { orgId, inviteId } } }), {
+      toast: 'Failed to remove invite',
+    });
   };
 
   const removeOrgMember = async (orgId: string, userId: string): Promise<void> => {
@@ -215,6 +231,8 @@ export const useOrganizationsStore = defineStore('organizations', () => {
     fetchOrgMembers,
     addOrgMember,
     removeOrgMember,
+    fetchOrgInvites,
+    removeOrgInvite,
     addOrgSponsor,
     removeOrgSponsor,
     reorderOrgSponsors,

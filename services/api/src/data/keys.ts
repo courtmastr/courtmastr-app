@@ -248,6 +248,9 @@ export const keys = {
   org: (o: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: 'PROFILE' }),
   orgMember: (o: string, u: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `MEMBER#${id(u)}` }),
   orgSlug: (s: string): TableKey => ({ PK: `OSLUG#${slug(s)}`, SK: 'CLAIM' }),
+  /** Pending org invite (spec 06 4.1): keyed by the normalized email, never under ORG#, so a claim reads one partition. */
+  orgInvite: (normalizedEmail: string, o: string): TableKey => ({ PK: `ORGINVITE#${email(normalizedEmail)}`, SK: `ORG#${id(o)}` }),
+  orgInvitePartition: (normalizedEmail: string): string => `ORGINVITE#${email(normalizedEmail)}`,
   orgPartition: (o: string): string => `ORG#${id(o)}`,
 
   // ---- venues (slice 3): a venue owns courts; a tournament names one venue
@@ -361,6 +364,9 @@ export const gsiKeys = {
   }),
   /** AP17b: a user's org memberships. */
   orgMemberByUser: (u: string, o: string): { GSI1PK: string; GSI1SK: string } => ({ GSI1PK: `USER#${id(u)}`, GSI1SK: `ORG#${id(o)}` }),
+  /** An org's pending invites, listed by email (GSI1 projects all attributes). */
+  orgInviteByOrg: (o: string, normalizedEmail: string): { GSI1PK: string; GSI1SK: string } => ({ GSI1PK: `ORGINVITES#${id(o)}`, GSI1SK: email(normalizedEmail) }),
+  orgInvitesPartition: (o: string): string => `ORGINVITES#${id(o)}`,
   /** Admin user list. */
   userList: (createdAt: string, u: string): { GSI2PK: string; GSI2SK: string } => ({ GSI2PK: 'USERS', GSI2SK: `${time(createdAt)}#${id(u)}` }),
   /** AP29: admin org list. */

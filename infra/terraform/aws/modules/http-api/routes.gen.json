@@ -73,7 +73,7 @@
     },
     "organizations": {
       "tag": "Organizations",
-      "operations": 30,
+      "operations": 31,
       "volunteerSession": false
     },
     "platform-admin": {
@@ -162,6 +162,12 @@
     "DELETE /me/notifications/{notificationId}": {
       "operationId": "deleteNotification",
       "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "DELETE /orgs/{orgId}/member-invites/{inviteId}": {
+      "operationId": "removeOrgMemberInvite",
+      "function": "organizations",
       "authorizer": "jwt",
       "publicWrite": false
     },

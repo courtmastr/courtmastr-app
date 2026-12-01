@@ -489,7 +489,10 @@ export interface paths {
         /** List org members */
         get: operations["listOrgMembers"];
         put?: never;
-        /** Add an org member */
+        /**
+         * Add an org member
+         * @description Adds a signed-up user by userId or verified email (201). When an email names nobody who has signed up, the server stores a pending invite instead (202) that turns into a membership the first time someone signs in with that verified email (GET /me or POST /me). Invites expire after 14 days; inviting the same email again replaces the role and resets the expiry. At most 50 live invites per org (409 TOO_MANY_PENDING_INVITES). An ambiguous email stays 409 EMAIL_AMBIGUOUS.
+         */
         post: operations["addOrgMember"];
         delete?: never;
         options?: never;
@@ -513,6 +516,26 @@ export interface paths {
         head?: never;
         /** Change an org member's role */
         patch: operations["updateOrgMember"];
+        trace?: never;
+    };
+    "/orgs/{orgId}/member-invites/{inviteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a pending org invite
+         * @description Removes a pending invite by its id. The email never appears in a path or query string.
+         */
+        delete: operations["removeOrgMemberInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/orgs/{orgId}/partner-credentials": {
@@ -4203,6 +4226,18 @@ export interface components {
             userId?: components["schemas"]["Id"];
             role: components["schemas"]["OrgMemberRole"];
         } & (unknown | unknown);
+        /** @description A pending org membership for an email that has not signed up yet (item ORGINVITE#email / ORG#id). It becomes a membership when someone signs in with that verified email, and only while the admin who sent it is still an org admin (or it came from a platform admin). Listed to org admins and platform admins only. */
+        OrgMemberInvite: {
+            id: components["schemas"]["Id"];
+            readonly email: string;
+            role: components["schemas"]["OrgMemberRole"];
+            /** @enum {string} */
+            status: "pending";
+            /** Format: date-time */
+            readonly invitedAt: string;
+            /** Format: date-time */
+            readonly expiresAt: string;
+        };
         /**
          * @description `read`: read operations on the organization's data. `sync` (the partner default): additionally the writes a facility sync needs (members, rosters, tournaments, categories, courts, registrations). `manage`: additionally every organizer-equivalent write inside the organization (deletes, brackets, scheduling, score corrections); grant it only when the partner needs it.
          * @enum {string}
@@ -6749,7 +6784,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "tournament_reopen" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.category_published" | "schedule.category_unpublished" | "schedule.generated" | "schedule.slot_placed" | "schedule.slot_removed" | "schedule.slots_locked" | "schedule.slots_unlocked" | "schedule.window_booked" | "schedule.window_released";
+        AuditAction: "score_submit" | "score_edit" | "match_complete" | "check_in" | "check_in_undo" | "no_show_mark" | "no_show_restore" | "court_assign" | "court_release" | "tournament_state_change" | "tournament_state_unlock" | "tournament_reopen" | "registration_approve" | "registration_reject" | "bracket_generate" | "bracket_delete" | "tournament_member_add" | "tournament_member_update" | "tournament_member_remove" | "tournament_member_leave" | "org_member_add" | "org_member_update" | "org_member_remove" | "org_member_leave" | "org_member_invite" | "org_member_invite_claim" | "org_member_invite_remove" | "platform_role_change" | "user_update" | "volunteer_pin_set" | "volunteer_pin_disable" | "volunteer_sessions_revoke" | "volunteer_pin_lockout" | "tournament_delete" | "category_delete" | "court_maintenance_set" | "court_maintenance_clear" | "registration_create" | "registration_import" | "registration_delete" | "registration_withdraw" | "registration_reinstate" | "level_assignment_override" | "player_contact_read" | "merge_request_approve" | "merge_request_reject" | "merge_execute" | "org_create" | "org_slug_change" | "org_suspend" | "org_unsuspend" | "partner_credential_create" | "partner_credential_rotate" | "partner_credential_revoke" | "review_moderate" | "snapshot_publish" | "bracket.deleted" | "bracket.elimination_deleted" | "bracket.elimination_generated" | "bracket.level_deleted" | "bracket.level_generated" | "court.released" | "levels.generated" | "match.completed" | "match.corrected" | "match.court_assigned" | "match.court_auto_assigned" | "match.court_unassigned" | "match.game_completed" | "match.reset" | "match.scores_replaced" | "match.started" | "match.walkover" | "schedule.category_published" | "schedule.category_unpublished" | "schedule.generated" | "schedule.slot_placed" | "schedule.slot_removed" | "schedule.slots_locked" | "schedule.slots_unlocked" | "schedule.window_booked" | "schedule.window_released";
         /** @enum {string} */
         AuditEntityType: "match" | "registration" | "court" | "tournament" | "bracket" | "tournament_member" | "org_member" | "user" | "volunteer_access" | "category" | "level" | "level_assignment" | "player" | "merge_request" | "org" | "partner_credential" | "review" | "snapshot" | "schedule";
         /** @description Written only by the server as a side effect of commands; there is no client write path. */
@@ -6936,6 +6971,8 @@ export interface components {
             items: components["schemas"]["OrganizationMember"][];
             /** @description Opaque cursor for the next page; null when there are no more items. */
             nextCursor: string | null;
+            /** @description Live pending invites, on the first page only and to org admins and platform admins only. */
+            pendingInvites?: components["schemas"]["OrgMemberInvite"][];
         };
         /** @description Cursor page of Tournament. */
         TournamentPage: {
@@ -7281,6 +7318,7 @@ export interface components {
         /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
         LedgerIfMatch: string;
         VenueId: components["schemas"]["Id"];
+        InviteId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
         ReviewId: components["schemas"]["Id"];
@@ -8421,6 +8459,15 @@ export interface operations {
                     "application/json": components["schemas"]["OrganizationMember"];
                 };
             };
+            /** @description Pending invite stored (no signed-up user has this email yet) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgMemberInvite"];
+                };
+            };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -8483,6 +8530,27 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeOrgMemberInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                inviteId: components["parameters"]["InviteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

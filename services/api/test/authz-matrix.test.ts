@@ -207,6 +207,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     await h.runtime.deps.repos.memberships.putOrgMember({ orgId: f.orgId, userId: target.id, role: 'organizer', addedBy: f.users.orgAdmin.id, now: h.clock.now().toISOString() });
     return { method: 'DELETE', path: `/v1/orgs/${f.orgId}/members/${target.id}` };
   },
+  removeOrgMemberInvite: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/member-invites/no-invite` }),
   // ---- INT-01: partner credentials (org admins only; rotate and revoke name a credential that does not exist)
   listPartnerCredentials: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/partner-credentials` }),
   createPartnerCredential: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/partner-credentials`, body: { name: 'Matrix partner', scope: 'read' } }),

@@ -8,6 +8,7 @@ import { useNotificationStore } from '@/stores/notifications';
 import { useSuperAdminStore } from '@/stores/superAdmin';
 import { api, call } from '@/services/api';
 import type { Organization, OrganizationMember, OrgSponsor } from '@/types';
+import type { Schema } from '@courtmastr/api-types';
 import { validateBrandingFile } from '@/services/uploads';
 import { orgMemberRoleLabel, sportLabel, tournamentStatusLabel } from '@/constants/statusLabels';
 import PartnerKeysPanel from '@/features/org/components/PartnerKeysPanel.vue';
@@ -23,6 +24,8 @@ const superAdminStore = useSuperAdminStore();
 const tab = ref('profile');
 const org = ref<Organization | null>(null);
 const members = ref<OrganizationMember[]>([]);
+/** Pending invites for emails with no account yet (spec 06 4.1); org admins only. */
+const invites = ref<Schema<'OrgMemberInvite'>[]>([]);
 
 const showAddMemberDialog = ref(false);
 const newMemberUserId = ref<string | null>(null);
@@ -270,7 +273,7 @@ function loadOrg() {
         // The user directory is platform-admin only; org admins add members by email.
         authStore.isSuperAdmin ? userStore.fetchUsers() : Promise.resolve(),
       ]);
-      members.value = await orgStore.fetchOrgMembers(activeOrgId);
+      await loadStaff();
       await loadVolunteers();
     }
   });
@@ -304,17 +307,52 @@ async function handleAddMember() {
   if (!newMemberUserId.value || !org.value) return;
   addingMember.value = true;
   try {
-    await orgStore.addOrgMember(org.value.id, newMemberUserId.value, newMemberRole.value);
-    notificationStore.showToast('success', 'Member added successfully');
+    const outcome = await orgStore.addOrgMember(org.value.id, newMemberUserId.value, newMemberRole.value);
+    notificationStore.showToast('success', outcome === 'invited' ? 'Invite saved. Share the sign-in link with them.' : 'Member added successfully');
     showAddMemberDialog.value = false;
     newMemberUserId.value = null;
     newMemberRole.value = 'organizer';
-    members.value = await orgStore.fetchOrgMembers(org.value.id);
+    await loadStaff();
   } catch (e: unknown) {
     // The store surfaced the API's reason as a toast.
     console.error('Error adding org member:', e);
   } finally {
     addingMember.value = false;
+  }
+}
+
+async function loadStaff(): Promise<void> {
+  if (!org.value) return;
+  // Members first: whether the caller is an org admin is read from them.
+  members.value = await orgStore.fetchOrgMembers(org.value.id);
+  invites.value = currentUserIsAdmin.value ? await orgStore.fetchOrgInvites(org.value.id) : [];
+}
+
+/** The plain sign-in address: no token, email or org id. The verified email is what grants access (spec 06 4.1). */
+const signInLink = computed(() => `${window.location.origin}/login`);
+async function copySignInLink(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(signInLink.value);
+    notificationStore.showToast('success', 'Sign-in link copied');
+  } catch (e: unknown) {
+    console.error('Error copying sign-in link:', e);
+    notificationStore.showToast('error', `Copy failed. The link is ${signInLink.value}`);
+  }
+}
+
+const removingInvite = ref<Schema<'OrgMemberInvite'> | null>(null);
+async function confirmRemoveInvite(): Promise<void> {
+  if (!removingInvite.value || !org.value) return;
+  removingBusy.value = true;
+  try {
+    await orgStore.removeOrgInvite(org.value.id, removingInvite.value.id);
+    notificationStore.showToast('success', 'Invite removed');
+    removingInvite.value = null;
+    await loadStaff();
+  } catch (e: unknown) {
+    console.error('Error removing org invite:', e);
+  } finally {
+    removingBusy.value = false;
   }
 }
 
@@ -328,7 +366,7 @@ async function confirmRemoveMember(): Promise<void> {
     await orgStore.removeOrgMember(org.value.id, removingMember.value.uid);
     notificationStore.showToast('success', 'Staff member removed');
     removingMember.value = null;
-    members.value = await orgStore.fetchOrgMembers(org.value.id);
+    await loadStaff();
   } catch (e: unknown) {
     // The store surfaced the API's reason as a toast.
     console.error('Error removing org member:', e);
@@ -775,23 +813,35 @@ onMounted(loadOrg);
       </v-window-item>
 
       <v-window-item value="members">
-        <div class="d-flex align-center justify-space-between mb-4 mt-2 px-1">
+        <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-4 mt-2 px-1">
           <h2 class="text-h6 mb-0">
             Staff
           </h2>
-          <v-btn
+          <div
             v-if="currentUserIsAdmin"
-            color="primary"
-            prepend-icon="mdi-account-plus"
-            data-testid="org-staff-add"
-            @click="showAddMemberDialog = true"
+            class="d-flex flex-wrap ga-2"
           >
-            Add staff
-          </v-btn>
+            <v-btn
+              variant="tonal"
+              prepend-icon="mdi-link-variant"
+              data-testid="org-staff-copy-link"
+              @click="copySignInLink"
+            >
+              Copy sign-in link
+            </v-btn>
+            <v-btn
+              color="primary"
+              prepend-icon="mdi-account-plus"
+              data-testid="org-staff-add"
+              @click="showAddMemberDialog = true"
+            >
+              Add staff
+            </v-btn>
+          </div>
         </div>
 
         <v-card
-          v-if="enrichedMembers.length === 0"
+          v-if="enrichedMembers.length === 0 && invites.length === 0"
           class="text-center pa-8"
         >
           <p class="text-medium-emphasis">
@@ -860,6 +910,43 @@ onMounted(loadOrg);
                   />
                 </td>
               </tr>
+              <tr
+                v-for="i in invites"
+                :key="i.id"
+                data-testid="org-invite-row"
+              >
+                <td>
+                  <div class="font-weight-medium">
+                    {{ i.email }}
+                  </div>
+                  <div class="text-caption text-medium-emphasis">
+                    Joins on first sign-in with this email
+                  </div>
+                </td>
+                <td>
+                  <v-chip :color="i.role === 'admin' ? 'primary' : undefined">
+                    {{ orgMemberRoleLabel(i.role) }}
+                  </v-chip>
+                </td>
+                <td>
+                  <v-chip color="warning">
+                    Pending
+                  </v-chip>
+                </td>
+                <td class="org-staff-joined text-medium-emphasis">
+                  Expires {{ new Date(i.expiresAt).toLocaleDateString() }}
+                </td>
+                <td class="text-right">
+                  <v-btn
+                    icon="mdi-close"
+                    variant="text"
+                    size="small"
+                    :aria-label="`Remove invite for ${i.email}`"
+                    data-testid="org-invite-remove"
+                    @click="removingInvite = i"
+                  />
+                </td>
+              </tr>
             </tbody>
           </v-table>
         </v-card>
@@ -873,6 +960,17 @@ onMounted(loadOrg);
           @confirm="confirmRemoveMember"
         >
           Remove {{ removingMember?.displayName }} from {{ org.name }}? They lose access to the club's tournaments.
+        </BaseDialog>
+
+        <BaseDialog
+          :model-value="removingInvite !== null"
+          title="Remove invite"
+          :loading="removingBusy"
+          max-width="420"
+          @update:model-value="(open: boolean) => { if (!open) removingInvite = null; }"
+          @confirm="confirmRemoveInvite"
+        >
+          Remove the pending invite for {{ removingInvite?.email }}? Signing in with that email will no longer add them.
         </BaseDialog>
 
         <template v-if="currentUserIsAdmin">
@@ -929,7 +1027,7 @@ onMounted(loadOrg);
                 :return-object="false"
                 label="Search User"
                 placeholder="Type name or email"
-                hint="Pick a user or enter the email of an existing account"
+                hint="Pick a user or enter an email. Someone without an account joins when they first sign in with it."
                 item-title="title"
                 item-value="value"
                 variant="outlined"
