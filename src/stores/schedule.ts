@@ -1,11 +1,12 @@
 // Match Schedule Store - planned times, schedule generation and publishing over the API (E8, ARCH-05).
 // Scheduling runs on the server and writes draft times only; publishing flips a draft version to published.
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
-import { api, call, newIdempotencyKey, toIso, type Schema } from '@/services/api';
-import { withMatchVersion } from '@/stores/matchApiSupport';
+import { api, call, isApiErrorWith, newIdempotencyKey, toIso, type Schema } from '@/services/api';
+import { getRealtimeClient, tournamentChannel } from '@/services/realtime';
+import { ifMatch, isStaleVersion, withMatchVersion } from '@/stores/matchApiSupport';
 import { logger } from '@/utils/logger';
 
 export interface GenerateScheduleInput {
@@ -33,11 +34,131 @@ export interface GeneratedSchedule {
   readonly minRestTimeMinutes: number | null;
 }
 
+export type VenueDay = Schema<'VenueDay'>;
+
+/** The banner after a venue-day command that raced another organizer, or after another organizer's change arrived. */
+export interface ScheduleNotice {
+  readonly kind: 'rechecked' | 'refused' | 'remote';
+  readonly text: string;
+}
+
+/** How long "Updated by another organizer" stays up. */
+export const REMOTE_NOTICE_MS = 5000;
+
+interface LedgerHeaders {
+  readonly 'If-Match': string;
+  readonly 'Idempotency-Key': string;
+}
+
+/** The ledger moved under us: 412 on If-Match, or 409 STALE_WRITE when another write won the commit. */
+const isLedgerRace = (err: unknown): boolean => isStaleVersion(err) || isApiErrorWith(err, { status: 409, code: 'STALE_WRITE' });
+
 export const useMatchScheduleStore = defineStore('matchSchedule', () => {
   const matchStore = useMatchStore();
   const running = ref(false);
   const publishing = ref(false);
   const error = ref<string | null>(null);
+
+  // Venue-day planner state (spec 03 PR 3c): the day as this tournament sees it, and its ledger version.
+  const venueDay = ref<VenueDay | null>(null);
+  const notice = ref<ScheduleNotice | null>(null);
+  const version = computed<number>(() => venueDay.value?.version ?? 0);
+  let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const showNotice = (next: ScheduleNotice | null, ms?: number): void => {
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = null;
+    notice.value = next;
+    if (next && ms) noticeTimer = setTimeout(() => (notice.value = null), ms);
+  };
+
+  async function loadVenueDay(tournamentId: string, day: string): Promise<VenueDay> {
+    const loaded = await call(api.GET('/tournaments/{tournamentId}/venue-days/{day}', { params: { path: { tournamentId, day } } }), { toast: 'Failed to load the schedule' });
+    venueDay.value = loaded;
+    return loaded;
+  }
+
+  /**
+   * Sends one ledger command with the held version. When another organizer changed the day first, reloads it and
+   * resends the same intent once with the new version and a new idempotency key; the server re-checks it. Either way
+   * the organizer is told: a raced command is never applied or refused silently.
+   */
+  async function ledgerCommand<T>(tournamentId: string, day: string, send: (header: LedgerHeaders) => Promise<T>, dayOf: (result: T) => VenueDay): Promise<T> {
+    const attempt = async (): Promise<T> => {
+      const result = await send({ 'If-Match': ifMatch(version.value), 'Idempotency-Key': newIdempotencyKey() });
+      venueDay.value = dayOf(result);
+      return result;
+    };
+    if (venueDay.value?.day !== day) await loadVenueDay(tournamentId, day);
+    try {
+      return await attempt();
+    } catch (err) {
+      if (!isLedgerRace(err)) throw err;
+    }
+    await loadVenueDay(tournamentId, day);
+    try {
+      const result = await attempt();
+      showNotice({ kind: 'rechecked', text: 'Someone else changed the schedule. Your change was re-checked and applied.' });
+      return result;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'it no longer fits';
+      showNotice({ kind: 'refused', text: `Someone else changed the schedule. Your change was re-checked and refused: ${reason}` });
+      throw err;
+    }
+  }
+
+  const sameDay = (day: VenueDay): VenueDay => day;
+  const path = (tournamentId: string, day: string) => ({ tournamentId, day });
+
+  const placeSlot = (tournamentId: string, day: string, matchId: string, body: Schema<'ScheduleSlotPlacement'>): Promise<VenueDay> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.PUT('/tournaments/{tournamentId}/venue-days/{day}/schedule/slots/{matchId}', { params: { path: { ...path(tournamentId, day), matchId }, header }, body }), { toast: false }), sameDay);
+
+  const removeSlot = (tournamentId: string, day: string, matchId: string): Promise<VenueDay> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.DELETE('/tournaments/{tournamentId}/venue-days/{day}/schedule/slots/{matchId}', { params: { path: { ...path(tournamentId, day), matchId }, header } }), { toast: false }), sameDay);
+
+  const setLocks = (tournamentId: string, day: string, matchIds: string[], locked: boolean): Promise<VenueDay> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.POST('/tournaments/{tournamentId}/venue-days/{day}/schedule/locks', { params: { path: path(tournamentId, day), header }, body: { matchIds, locked } }), { toast: false }), sameDay);
+
+  const publishDay = (tournamentId: string, day: string, categoryId: string): Promise<VenueDay> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.POST('/tournaments/{tournamentId}/venue-days/{day}/schedule/publish', { params: { path: path(tournamentId, day), header }, body: { categoryId } }), { toast: false }), sameDay);
+
+  const unpublishDay = (tournamentId: string, day: string, categoryId: string): Promise<VenueDay> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.POST('/tournaments/{tournamentId}/venue-days/{day}/schedule/unpublish', { params: { path: path(tournamentId, day), header }, body: { categoryId } }), { toast: false }), sameDay);
+
+  const bookWindow = (tournamentId: string, day: string, body: Schema<'CourtWindowRequest'>): Promise<VenueDay> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.POST('/tournaments/{tournamentId}/venue-days/{day}/windows', { params: { path: path(tournamentId, day), header }, body }), { toast: false }), sameDay);
+
+  const releaseWindow = (tournamentId: string, day: string, windowId: string): Promise<VenueDay> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.DELETE('/tournaments/{tournamentId}/venue-days/{day}/windows/{windowId}', { params: { path: { ...path(tournamentId, day), windowId }, header } }), { toast: false }), sameDay);
+
+  /** Applies a planner run: the day after it, and the matches it could not place with reasons. */
+  const generateDay = (tournamentId: string, day: string, body: Schema<'VenueDayScheduleRequest'>): Promise<Schema<'VenueDayGenerateResult'>> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.POST('/tournaments/{tournamentId}/venue-days/{day}/schedule/generate', { params: { path: path(tournamentId, day), header }, body }), { toast: false }), (result) => result.venueDay);
+
+  /** A planner run that writes nothing (ghost slots on the grid); no version needed. */
+  const previewDay = (tournamentId: string, day: string, body: Schema<'VenueDayScheduleRequest'>): Promise<Schema<'VenueDaySchedulePreview'>> =>
+    call(api.POST('/tournaments/{tournamentId}/venue-days/{day}/schedule/preview', { params: { path: path(tournamentId, day) }, body }), { toast: false });
+
+  /**
+   * Follows the tournament channel: another organizer's change to the held day reloads it and shows a notice for
+   * 5 s; a reconnect reloads too. Returns the unsubscribe.
+   */
+  function watchVenueDay(tournamentId: string): () => void {
+    const reload = (): void => {
+      const day = venueDay.value?.day;
+      if (day) void loadVenueDay(tournamentId, day).catch((err: unknown) => logger.error('Error reloading the venue day:', err));
+    };
+    return getRealtimeClient().subscribe(tournamentChannel(tournamentId), {
+      onEvents: (events) => {
+        const held = venueDay.value;
+        const newer = events.some((e) => e.type === 'scheduleUpdated' && held && e.venueId === held.venueId && e.day === held.day && e.version > held.version);
+        if (!newer) return;
+        reload();
+        showNotice({ kind: 'remote', text: 'Updated by another organizer' }, REMOTE_NOTICE_MS);
+      },
+      onResync: reload,
+    });
+  }
 
   const activeCourtIds = (): string[] =>
     [...useTournamentStore().courts].filter((c) => c.status !== 'maintenance').sort((a, b) => a.number - b.number).map((c) => c.id);
@@ -202,6 +323,21 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
     running,
     publishing,
     error,
+    venueDay,
+    version,
+    notice,
+    showNotice,
+    loadVenueDay,
+    placeSlot,
+    removeSlot,
+    setLocks,
+    publishDay,
+    unpublishDay,
+    bookWindow,
+    releaseWindow,
+    generateDay,
+    previewDay,
+    watchVenueDay,
     generateSchedule,
     clearSchedule,
     resetScheduleForCategory,
