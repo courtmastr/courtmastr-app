@@ -122,6 +122,12 @@ This draft captures the known work that exists after the latest recorded product
 - The current package version is still `1.1.0`, so the next production release must bump the version before deploy.
 - This draft mixes pushed and local-only work; trim it into a concrete release scope before the next production deployment.
 
+## League pilot fixes (from the 5b staging walk)
+
+- League home has a Players card: add someone from the club's player list or a new player, and remove a player. Sessions, attendance and the lineup draw from this roster (`createTournamentPlayer`, `deleteTournamentPlayer`).
+- New session: the name field starts empty with "Session N" as a placeholder, so typing no longer appends to it. A blank name saves as "Session N".
+- The tournament list card says "League" for a league instead of "Round Robin".
+- Match Control, All matches: completed and walkover rows have "Correct result" in the row menu, which opens the score correction dialog. Organizers only, never in a volunteer session.
 ## Theme pass and shared patterns (spec 06 6a)
 
 - Vuetify defaults: buttons are filled without a shadow (`flat`), cards are flat with a 1px outline, chips are tonal and small, tabs use the primary colour, data tables are comfortable with a sticky header. An outlined card without a colour now draws its line in the theme's border colour instead of near-black.

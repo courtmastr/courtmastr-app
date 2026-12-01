@@ -23,6 +23,8 @@ import CallMatchDialog from '@/features/tournaments/dialogs/CallMatchDialog.vue'
 import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
 import MoveAnywayDialog from '@/features/tournaments/dialogs/MoveAnywayDialog.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
+import ScoreCorrectionDialog from '@/features/scoring/components/ScoreCorrectionDialog.vue';
+import { resolveMatchScoringConfig } from '@courtmastr/domain';
 import AutoScheduleDialog from '@/features/tournaments/dialogs/AutoScheduleDialog.vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import FilterBar from '@/components/common/FilterBar.vue';
@@ -1195,6 +1197,21 @@ function openScoreDialog(match: Match): void {
 // Alias: "Force Complete" opens the same score dialog
 const openCompleteMatchDialog = openScoreDialog;
 
+// Result corrections from the All matches menu, gated like the scoring list (MatchListView): organizers only, never a
+// volunteer or PIN session.
+const canCorrectResult = computed(() => authStore.isOrganizer && !route.meta.volunteerRole);
+const correctionMatch = ref<Match | null>(null);
+const showCorrectionDialog = ref(false);
+const correctionScoringConfig = computed(() => resolveMatchScoringConfig(
+  tournament.value?.settings,
+  categories.value.find((c) => c.id === correctionMatch.value?.categoryId),
+  correctionMatch.value?.stageId,
+));
+const openCorrectionDialog = (match: Match): void => {
+  correctionMatch.value = match;
+  showCorrectionDialog.value = true;
+};
+
 function openManualScoreDialog(match: Match): void {
   if (!match.participant1Id || !match.participant2Id) {
     logger.error('[openManualScoreDialog] Match missing participants:', match.id);
@@ -1995,6 +2012,13 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                       @click="handleUnschedule({ matchId: item.id, categoryId: item.categoryId, levelId: item.levelId })"
                     />
                     <v-list-item
+                      v-if="canCorrectResult && (item.status === 'completed' || item.status === 'walkover')"
+                      prepend-icon="mdi-pencil-box-outline"
+                      title="Correct result"
+                      data-testid="match-control-correct-result"
+                      @click="openCorrectionDialog(item)"
+                    />
+                    <v-list-item
                       prepend-icon="mdi-content-copy"
                       title="Copy match ID"
                       @click="copyMatchId(item)"
@@ -2351,6 +2375,16 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       :tournament="tournament"
       :categories="categories"
       @saved="showManualScoreDialog = false"
+    />
+
+    <ScoreCorrectionDialog
+      v-if="canCorrectResult"
+      v-model="showCorrectionDialog"
+      :match="correctionMatch"
+      :tournament-id="tournamentId"
+      :category-id="correctionMatch?.categoryId"
+      :scoring-config="correctionScoringConfig"
+      @corrected="showCorrectionDialog = false"
     />
 
     <BaseDialog
