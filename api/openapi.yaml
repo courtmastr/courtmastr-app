@@ -17571,6 +17571,9 @@ components:
           type:
           - integer
           - 'null'
+        partnerPresent:
+          type: boolean
+          description: Whether the doubles partner's attendance for the check-in day is present. Omitted when the entry has no partner. Only present or not; never the disposition or a time.
       additionalProperties: false
     PlayerSelfCheckInRequest:
       type: object

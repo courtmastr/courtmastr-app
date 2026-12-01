@@ -14,7 +14,7 @@ interface Problem {
 interface MyCheckIn {
   readonly tournament: { id: string; name: string };
   readonly selfCheckInEnabled: boolean;
-  readonly entries: { registrationId: string; categoryName: string; partnerName: string | null; checkInOpen: boolean; checkedIn: boolean; checkedInAt: string | null }[];
+  readonly entries: { registrationId: string; categoryName: string; partnerName: string | null; checkInOpen: boolean; checkedIn: boolean; checkedInAt: string | null; partnerPresent?: boolean }[];
 }
 
 let h: Harness;
@@ -78,6 +78,45 @@ describe('automatic link by verified email (PD-2)', () => {
     const other = await h.user('pl-other');
     expect((await myCheckIn(other, t)).entries).toEqual([]);
     expect((await h.call<{ items: unknown[] }>('GET', '/v1/me/registrations', { token: other.token })).body.items).toEqual([]);
+  });
+});
+
+describe('partner presence on My check-in (spec 07 7b ruling)', () => {
+  it('shows only whether the partner in that entry is present: doubles yes or no, singles omits it, no one else', async () => {
+    const mia = await h.user('pl-mia');
+    const ola = await h.user('pl-ola');
+    const { t, singles, doubles } = await setup();
+    const miaP = await rosterPlayer(t, 'Mia', emailOf(mia));
+    const noah = await rosterPlayer(t, 'Noah');
+    const olaP = await rosterPlayer(t, 'Ola', emailOf(ola));
+    const ivo = await rosterPlayer(t, 'Ivo');
+    const miaSingles = await register(t, singles, miaP);
+    const miaDoubles = await register(t, doubles, miaP, noah);
+    const olaDoubles = await register(t, doubles, olaP, ivo);
+    const present = async (playerId: string): Promise<void> => {
+      expectStatus(await h.call('PUT', `${base(t)}/players/${playerId}/attendance`, { token: owner.token, headers: cmd(), body: { disposition: 'present' } }), 200);
+    };
+    const entry = (c: MyCheckIn, id: string) => c.entries.find((e) => e.registrationId === id);
+
+    // Nobody present: the doubles entry says the partner is not here; the singles entry has no such field.
+    let mine = await myCheckIn(mia, t);
+    expect(entry(mine, miaDoubles)?.partnerPresent).toBe(false);
+    expect(entry(mine, miaSingles)).not.toHaveProperty('partnerPresent');
+
+    // Someone else's partner arriving changes nothing for Mia; Ola sees her own partner.
+    await present(ivo);
+    mine = await myCheckIn(mia, t);
+    expect(mine.entries.map((e) => e.registrationId).sort()).toEqual([miaDoubles, miaSingles].sort());
+    expect(entry(mine, miaDoubles)?.partnerPresent).toBe(false);
+    expect(entry(await myCheckIn(ola, t), olaDoubles)?.partnerPresent).toBe(true);
+
+    // Mia's partner arrives: true, and still nothing beyond present or not (no disposition or time of the partner).
+    await present(noah);
+    mine = await myCheckIn(mia, t);
+    const d = entry(mine, miaDoubles);
+    expect(d?.partnerPresent).toBe(true);
+    expect(d?.checkedIn).toBe(false);
+    expect(Object.keys(d ?? {}).filter((k) => k.toLowerCase().includes('partner')).sort()).toEqual(['partnerName', 'partnerPresent']);
   });
 });
 

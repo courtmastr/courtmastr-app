@@ -90,6 +90,8 @@ export interface MyEntry {
   readonly registrationId: string;
   readonly categoryName: string;
   readonly partnerName: string | null;
+  /** Doubles only: whether the partner is present today (null for singles). */
+  readonly partnerPresent: boolean | null;
   readonly checkedIn: boolean;
 }
 
@@ -103,6 +105,7 @@ export const myEntries = async (tournamentId: string): Promise<MyEntry[]> => {
     registrationId: e.registrationId,
     categoryName: e.categoryName,
     partnerName: e.partnerName,
+    partnerPresent: e.partnerPresent ?? null,
     checkedIn: e.checkedIn,
   }));
 };

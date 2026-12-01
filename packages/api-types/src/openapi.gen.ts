@@ -5660,6 +5660,8 @@ export interface components {
             /** Format: date-time */
             checkedInAt: string | null;
             bibNumber: number | null;
+            /** @description Whether the doubles partner's attendance for the check-in day is present. Omitted when the entry has no partner. Only present or not; never the disposition or a time. */
+            partnerPresent?: boolean;
         };
         PlayerSelfCheckInRequest: {
             /** @description The venue QR code. Optional while the tournament allows self check-in (`allowSelfCheckIn`, default on); required when the organizer turned it off. */
