@@ -258,7 +258,8 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
           id: court.id,
           name: court.name,
           number: court.number,
-          status: court.status,
+          // Same rule as courtToApi: a court another event holds reads in_use, whatever its stored status.
+          status: foreign && court.status !== 'maintenance' ? 'in_use' : court.status,
           currentMatch: current ? toPublicMatch(index, current) : null,
           nextMatch: next ? toPublicMatch(index, next) : null,
           onDeckMatch: onDeck ? toPublicMatch(index, onDeck) : null,
