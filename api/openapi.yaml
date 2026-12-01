@@ -2098,13 +2098,11 @@ paths:
       - Courts
       security:
       - cognitoJwt: []
-      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - org:organizer
-        - partner:read
         resource: org:{orgId}
       parameters:
       - $ref: '#/components/parameters/OrgId'
@@ -2182,13 +2180,11 @@ paths:
       - Courts
       security:
       - cognitoJwt: []
-      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - org:organizer
-        - partner:read
         resource: org:{orgId}
       parameters:
       - $ref: '#/components/parameters/OrgId'

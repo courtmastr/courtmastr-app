@@ -475,13 +475,13 @@
     "GET /orgs/{orgId}/venues": {
       "operationId": "listVenues",
       "function": "courts",
-      "authorizer": "lambda",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "GET /orgs/{orgId}/venues/{venueId}": {
       "operationId": "getVenue",
       "function": "courts",
-      "authorizer": "lambda",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "GET /players": {
