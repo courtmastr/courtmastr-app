@@ -5811,7 +5811,7 @@ export interface components {
             outcome?: "walkover" | "retired";
             note?: string;
         };
-        /** @description Corrects the official result by appending a revision. When the change reaches started or used matches the server answers 409 with the choices to send back. */
+        /** @description Corrects the official result by appending a revision. The winner follows the scores, so scores equal to the current result are refused with 422 NO_CHANGE. When the change reaches started or used matches the server answers 409 with the choices to send back. */
         ResultCorrectionRequest: {
             scores: components["schemas"]["GameScoreInput"][];
             reason: string;
