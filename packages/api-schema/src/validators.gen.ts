@@ -110,6 +110,7 @@ export const requestValidators = {
   getSchedule: () => import('./validators/getSchedule.gen.js'),
   getTournament: () => import('./validators/getTournament.gen.js'),
   getTournamentSummary: () => import('./validators/getTournamentSummary.gen.js'),
+  getTournamentVenueDay: () => import('./validators/getTournamentVenueDay.gen.js'),
   getUpload: () => import('./validators/getUpload.gen.js'),
   getUser: () => import('./validators/getUser.gen.js'),
   getVenue: () => import('./validators/getVenue.gen.js'),

@@ -66,6 +66,13 @@ export interface MatchStateRecord {
   /** Set when the planned time was published (publishSchedule). */
   publishedAt?: string;
   publishedBy?: string;
+  /** Ledger version that wrote the plan copy, and the venue-local day of that ledger (spec 03). */
+  planVer?: number;
+  planDay?: string;
+  /** The published copy of the plan: written only while the ledger slot is published, read by the public page. */
+  publishedStartAt?: string;
+  publishedEndAt?: string;
+  publishedCourtId?: string;
   /** The organizer pinned the planned time; regeneration leaves it alone. */
   lockedTime?: boolean;
   /** Players were called to the court (Call to Court, the court's on-deck match). */
@@ -124,6 +131,11 @@ const MATCH_STATE_FIELDS: readonly (keyof MatchStateRecord)[] = [
   'scheduleStatus',
   'publishedAt',
   'publishedBy',
+  'planVer',
+  'planDay',
+  'publishedStartAt',
+  'publishedEndAt',
+  'publishedCourtId',
   'lockedTime',
   'calledAt',
   'calledCourtId',

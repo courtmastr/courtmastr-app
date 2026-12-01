@@ -37,6 +37,8 @@ const slug = (value: string): string => check('slug', SLUG_PATTERN, value);
 const sub = (value: string): string => check('sub', SUB_PATTERN, value);
 const segment = (value: string): string => check('segment', SEGMENT_PATTERN, value);
 const time = (value: string): string => check('timestamp', SORTABLE_TIME_PATTERN, value);
+/** A venue-local calendar date, YYYY-MM-DD (ledger day). */
+const day = (value: string): string => check('day', /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, value);
 /** Bracket scope token `S#<categoryId|_>#<levelId|_>` (DDB 4.1). */
 const SCOPE_PATTERN = /^S#(?:[A-Za-z0-9_-]{1,64})#(?:[A-Za-z0-9_-]{1,64})$/;
 export const scopeToken = (value: string): string => check('scope', SCOPE_PATTERN, value);
@@ -257,6 +259,9 @@ export const keys = {
   /** A tournament using the venue: routes court and ledger stream events to its channels and read models. */
   venueUse: (v: string, t: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: `USE#${id(t)}` }),
   venueUsePrefix: 'USE#',
+  /** The venue-day ledger (spec 03): every planned slot and court window of one venue on one venue-local day. */
+  ledger: (v: string, d: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: `LEDGER#${day(d)}` }),
+  ledgerPrefix: 'LEDGER#',
   /**
    * The person claim (slice 2a): the match a person is called to or playing, in any competition of the organization,
    * and their last finish. Org-less legacy tournaments (O20) keep their claims in the tournament partition.

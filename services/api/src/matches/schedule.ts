@@ -29,7 +29,7 @@ const isPlanned = (ms: MatchStateRecord): boolean => typeof ms.plannedStartAt ==
 
 /** Removes the planned-slot fields (unschedule, clear). */
 const withoutPlan = (ms: MatchStateRecord, now: string): MatchStateRecord => {
-  const { plannedStartAt: _s, plannedEndAt: _e, plannedCourtId: _c, scheduleVersion: _v, scheduleStatus: _st, publishedAt: _p, publishedBy: _pb, lockedTime: _l, ...rest } = ms;
+  const { plannedStartAt: _s, plannedEndAt: _e, plannedCourtId: _c, scheduleVersion: _v, scheduleStatus: _st, publishedAt: _p, publishedBy: _pb, lockedTime: _l, publishedStartAt: _ps, publishedEndAt: _pe, publishedCourtId: _pc, ...rest } = ms;
   return { ...rest, updatedAt: now };
 };
 
@@ -316,7 +316,7 @@ export const updateMatchSchedule = async (ctx: RequestContext, tournamentId: str
     const { publishedAt: _p, publishedBy: _pb, ...rest } = next;
     next = isPlanned(next) ? { ...rest, scheduleStatus: 'draft', scheduleVersion: ms.scheduleVersion ?? 1 } : rest;
     if (!isPlanned(next)) {
-      const { scheduleStatus: _st, scheduleVersion: _v, ...unplanned } = next;
+      const { scheduleStatus: _st, scheduleVersion: _v, publishedStartAt: _ps, publishedEndAt: _pe, publishedCourtId: _pc, ...unplanned } = next;
       next = unplanned;
     }
   }

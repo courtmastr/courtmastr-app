@@ -1198,6 +1198,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/venue-days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One venue day of the tournament's schedule
+         * @description The venue-day ledger as this tournament sees it (spec 03): its own slots with people, every other holder's slots as busy blocks (court, time, holder name only), court windows, its unscheduled matches and plan conflicts. The version is the ledger version that ledger commands take in If-Match.
+         */
+        get: operations["getTournamentVenueDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tournaments/{tournamentId}/venue": {
         parameters: {
             query?: never;
@@ -4280,6 +4300,64 @@ export interface components {
             /** Format: date-time */
             readonly updatedAt: string;
         };
+        /** @description A venue day as one tournament sees it (spec 03). */
+        VenueDay: {
+            venueId: components["schemas"]["Id"];
+            /** @description Venue-local date, YYYY-MM-DD. */
+            day: string;
+            /** @description Ledger version (0 before the first write). */
+            version: number;
+            windows: components["schemas"]["VenueDayWindow"][];
+            slots: components["schemas"]["VenueDaySlot"][];
+            busy: components["schemas"]["VenueDayBusy"][];
+            /** @description This tournament's open matches with no planned time. */
+            unscheduled: components["schemas"]["Id"][];
+            planConflicts: components["schemas"]["VenueDayPlanConflict"][];
+        };
+        VenueDayWindow: {
+            id: components["schemas"]["Id"];
+            courtId: components["schemas"]["Id"];
+            holderName: string;
+            /** @description True for this tournament's own window. */
+            own: boolean;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+        };
+        VenueDaySlot: {
+            matchId: components["schemas"]["Id"];
+            categoryId: components["schemas"]["Id"];
+            courtId: components["schemas"]["Id"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            locked: boolean;
+            published: boolean;
+            people: {
+                personId: components["schemas"]["Id"];
+                name: string;
+            }[];
+        };
+        /** @description Another holder's planned slot; no people and no match id. */
+        VenueDayBusy: {
+            courtId: components["schemas"]["Id"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            holderName: string;
+        };
+        /** @description A person in two overlapping slots, found after planning (a result filled them in). Never blocks a call. */
+        VenueDayPlanConflict: {
+            matchId: components["schemas"]["Id"];
+            personId: components["schemas"]["Id"];
+            personName: string;
+            /** @description Null when the other match belongs to another holder. */
+            conflictingMatchId: components["schemas"]["Id"] | null;
+            courtId: components["schemas"]["Id"];
+        };
         VenueDetail: {
             venue: components["schemas"]["Venue"];
             courts: components["schemas"]["VenueCourt"][];
@@ -6616,6 +6694,8 @@ export interface components {
         OrgId: components["schemas"]["Id"];
         DisplayId: components["schemas"]["Id"];
         PartnerCredentialId: components["schemas"]["Id"];
+        /** @description Venue-local date, YYYY-MM-DD. */
+        VenueDay: string;
         VenueId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
@@ -9486,6 +9566,37 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getTournamentVenueDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

@@ -44,7 +44,7 @@ one item each, whichever competition writes them.
 | Attendance | `PK=TOURN#t SK=ATT#<occurrence>#p` | `disposition`, `ver` | check-in desk |
 | Bib | `PK=TOURN#t SK=BIB#n` and `SK=PERSONBIB#p` | `personId` / `bib` | check-in desk |
 | Result revision | `PK=TOURN#t SK=RESULT#m#<n>` | `kind`, `winner?`, `games?`, `replaces`, `reason?` | results |
-| Venue-day ledger | `PK=VENUE#v SK=LEDGER#<day>` | `ver`, `slots` map: matchId to `court\|start\|end\|flags\|category\|persons`; `windows` list: `court\|holder\|start\|end`; `windowsVer` | schedule and window commands |
+| Venue-day ledger | `PK=VENUE#v SK=LEDGER#<day>` | `ver`, `slots` map: matchId to `court\|start\|end\|flags\|category\|persons\|owner` (owner `t:<id>`, `l:<id>` or `x:<slug>`; six-field slots still decode, unowned); `windows` list: `{id, courtId, holder {kind, id, name}, start, end}`; `windowsVer` | schedule and window commands |
 | League session | `PK=LEAGUE#l SK=SESSION#s` | `state`, `lineup`, `counter`, `snapshots`, `reopenReasons` | league |
 
 **Where court windows live.** Only on the venue-day ledger item, in its `windows` attribute; there is no separate
@@ -161,6 +161,21 @@ Where the build differs from the table above, the build wins:
 | Publish category (`publishCategory`) | `POST /venues/{v}/days/{day}/schedule/publish`, `publishCategorySchedule` | `{categoryId}` + `If-Match` | `tournament:organizer` | Same ledger condition; the projector writes the public schedule |
 
 Every applied change, a lock or publish included, bumps the ledger version by one. An empty regenerate also bumps it.
+
+**Owners (section 4.1, as built in 3b-1).** A slot's `owner` is a competition token, compared directly with a window's
+holder. The domain uses it in no rule. The store does: plan copies go to the owner's MatchState only (a league or
+external slot has none), `GET /tournaments/{t}/venue-days/{day}` (`getTournamentVenueDay`) returns the tournament's own
+slots with people and every other slot as a busy block `{courtId, startAt, endAt, holderName}`. Another holder is named
+only when it is a publicly visible tournament of the same org, resolved at read time; everyone else (another org, a
+draft, a league or external holder, an unowned slot) reads as "In use". Plan conflicts hide the other side's match id, and
+`PUT /tournaments/{t}/venue` refuses `VENUE_HAS_PLAN` while the old venue's ledger holds an open slot owned by `t`.
+Writes on another owner's slot (3b-2) answer 404 `MATCH_NOT_FOUND`.
+
+Plan copies compare `planVer` only within the same `planDay` (versions count per venue day): a set from another day
+replaces the copy, a removal clears it only while it still names that day, and a removal also clears the published copy.
+Open for 3b-2: the venue switch reads the ledger before its transaction, so a ledger command racing the switch is not
+covered; the ledger commands must condition on the tournament still using that venue (the `USE#t` item), and the switch on
+nothing having planned since it read.
 
 ## Slice 4: official results
 

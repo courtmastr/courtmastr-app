@@ -139,6 +139,20 @@ describe('setTournamentVenue with a plan', () => {
     const res = await h.call('PATCH', `/v1/tournaments/${t}/matches/${match!.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-10T10:00:00Z', plannedCourtId: courtId }, headers: cmd(version) });
     expect(expectStatus(res, 409).body).toMatchObject({ code: 'VENUE_CHANGED' });
   });
+
+  it("refuses VENUE_HAS_PLAN while the venue's ledger holds an open slot of this tournament, not another's", async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    await createCourt(h, owner, t, 1);
+    const ws = await workspace(h, owner, t, 2);
+    const [match] = playable(await generate(h, owner, ws));
+    const slot = (by: string): string => `C1|540|570||${ws.categoryId}||${by}`;
+    const ledger = { ...keys.ledger(t, '2026-12-10'), type: 'Ledger', ver: 1, windowsVer: 0, windows: [] };
+    const target = await createVenue('Ledger Hall');
+    await h.runtime.deps.table.put({ Item: { ...ledger, slots: { [match!.id]: slot(`t:${t}`) } } });
+    expect(expectStatus(await setVenue(t, target.id), 409).body).toMatchObject({ code: 'VENUE_HAS_PLAN' });
+    await h.runtime.deps.table.put({ Item: { ...ledger, slots: { 'their-match': slot('t:someone-else') } } });
+    expectStatus(await setVenue(t, target.id), 200);
+  });
 });
 
 describe('tournament court routes on a venue the tournament does not have to itself', () => {
