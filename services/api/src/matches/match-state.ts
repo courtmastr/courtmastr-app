@@ -5,7 +5,8 @@ import { formatResultLine, type EarlyEndOutcome, type GameScore, type ScoringCon
 import { gsiKeys, keys } from '../data/keys';
 import { bracketKeys } from '../data/bracket/scope';
 import type { Item } from '../data/table';
-import type { ConditionParts } from '../data/transaction';
+import { isDeepStrictEqual } from 'node:util';
+import type { ConditionParts, Transaction } from '../data/transaction';
 import { ApiError as ApiErrorClass, errors, type ApiError } from '../http/problem';
 
 export type MatchStatus = 'scheduled' | 'ready' | 'in_progress' | 'completed' | 'walkover' | 'cancelled';
@@ -165,6 +166,53 @@ export const toMatchStateItem = (ms: MatchStateRecord): Item => {
   for (const field of MATCH_STATE_FIELDS) if (ms[field] !== undefined) item[field] = structuredClone(ms[field]);
   if (isQueued(ms) && ms.queuedAt) Object.assign(item, gsiKeys.matchQueue(ms.tournamentId, ms.queueOrder, ms.queuedAt, ms.scope, ms.bracketMatchId));
   return item;
+};
+
+/** Fields a ledger plan copy writes (schedule/ledger-store writePlanCopy) without bumping `ver`. */
+const PLAN_COPY_FIELDS: ReadonlySet<string> = new Set([
+  'planVer',
+  'planDay',
+  'plannedStartAt',
+  'plannedEndAt',
+  'plannedCourtId',
+  'lockedTime',
+  'scheduleStatus',
+  'publishedStartAt',
+  'publishedEndAt',
+  'publishedCourtId',
+]);
+
+/**
+ * Writes `next` over the MatchState read as `previous`, as an update instead of a put: plan-copy fields the writer did
+ * not change are left as stored. Plan copies do not bump `ver`, so a `ver`-conditioned put from a read taken before a
+ * copy would otherwise bring back a plan the ledger has since moved or cleared.
+ */
+export const writeMatchState = (tx: Transaction, previous: MatchStateRecord, next: MatchStateRecord, parts: ConditionParts, onConditionFailed?: () => Error): void => {
+  const before = toMatchStateItem(previous);
+  const after = toMatchStateItem(next);
+  const names: Record<string, string> = { ...parts.names };
+  const values: Record<string, unknown> = { ...parts.values };
+  const sets: string[] = [];
+  const removes: string[] = [];
+  const name = (field: string): string => {
+    const placeholder = `#w${Object.keys(names).length}`;
+    names[placeholder] = field;
+    return placeholder;
+  };
+  for (const [field, value] of Object.entries(after)) {
+    if (field === 'PK' || field === 'SK') continue;
+    if (PLAN_COPY_FIELDS.has(field) && isDeepStrictEqual(before[field], value)) continue;
+    const placeholder = `:w${sets.length}`;
+    sets.push(`${name(field)} = ${placeholder}`);
+    values[placeholder] = value;
+  }
+  for (const field of Object.keys(before)) {
+    // Absent from `next` but read in `previous`: the writer dropped it on purpose (a plan field included).
+    if (field in after) continue;
+    removes.push(name(field));
+  }
+  const update = `SET ${sets.join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`;
+  tx.update({ PK: after.PK as string, SK: after.SK as string }, update, { ...parts, names, values }, onConditionFailed);
 };
 
 /**

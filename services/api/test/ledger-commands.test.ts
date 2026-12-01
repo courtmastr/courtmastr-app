@@ -1,0 +1,238 @@
+// @vitest-environment node
+// Spec 03 PR 3b-2: venue-day ledger commands. If-Match on the ledger version, conflicts reported whole, plan copies on
+// MatchState, no-op commands that keep the version, and two tournaments at one org venue that see each other only as
+// busy time: never a match id, a person or a window they could release.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { RequestContext } from '../src/context';
+import { keys } from '../src/data/keys';
+import { transaction } from '../src/data/transaction';
+import { putMatchState } from '../src/matches/courts';
+import { loadMatchState } from '../src/matches/support';
+import { loadLedger, saveLedger, tournamentToken } from '../src/schedule/ledger-store';
+import { startHarness, uuid, type Harness, type TestUser } from './support/harness';
+import { cmd, expectStatus, generate, getMatch, playable, workspace } from './support/workspace';
+
+let h: Harness;
+let owner: TestUser;
+let orgId: string;
+
+beforeAll(async () => {
+  h = await startHarness();
+  owner = await h.user('ledger-commands-owner');
+  orgId = await h.org(owner);
+});
+
+afterAll(async () => {
+  await h.close();
+});
+
+const DAY = '2026-12-05';
+const at = (hhmm: string): string => `${DAY}T${hhmm}:00.000Z`; // the venue runs on UTC
+
+interface View {
+  version: number;
+  windows: { id: string; courtId: string; holderName: string; own: boolean }[];
+  slots: { matchId: string; courtId: string; startAt: string; locked: boolean; published: boolean }[];
+  busy: { courtId: string; startAt: string; endAt: string; holderName: string }[];
+  unscheduled: string[];
+}
+interface Problem {
+  code: string;
+  conflicts?: { matchId: string; code: string; conflictingMatchId: string | null }[];
+  holderName?: string;
+  until?: string;
+  matchIds?: string[];
+}
+type Reply = View & Problem;
+
+let cupCounter = 0;
+/** A tournament at an org venue (a new one with two courts unless given), with playable matches. */
+const setup = async (venueId?: string): Promise<{ t: string; venueId: string; courts: string[]; categoryId: string; matches: string[] }> => {
+  let venue = venueId;
+  if (!venue) {
+    venue = expectStatus(await h.call<{ id: string }>('POST', `/v1/orgs/${orgId}/venues`, { token: owner.token, body: { name: 'Ledger Hall', timezone: 'UTC' }, headers: cmd() }), 201).body.id;
+    for (const n of [1, 2]) expectStatus(await h.call('POST', `/v1/orgs/${orgId}/venues/${venue}/courts`, { token: owner.token, body: { name: `Court ${n}`, number: n }, headers: cmd() }), 201);
+  }
+  cupCounter += 1;
+  const t = (await h.tournament(owner, orgId, { name: `Cup ${cupCounter}` })).id;
+  expectStatus(await h.call('PUT', `/v1/tournaments/${t}/venue`, { token: owner.token, body: { venueId: venue }, headers: cmd() }), 200);
+  const courts = expectStatus(await h.call<{ courts: { id: string; number: number }[] }>('GET', `/v1/orgs/${orgId}/venues/${venue}`, { token: owner.token }), 200)
+    .body.courts.sort((a, b) => a.number - b.number)
+    .map((c) => c.id);
+  const ws = await workspace(h, owner, t, 4);
+  const matches = playable(await generate(h, owner, ws)).map((m) => m.id);
+  return { t, venueId: venue, courts, categoryId: ws.categoryId, matches };
+};
+
+const base = (t: string): string => `/v1/tournaments/${t}/venue-days/${DAY}`;
+const call = (method: string, path: string, version: number | undefined, body?: unknown, key?: string) =>
+  h.call<Reply>(method, path, { token: owner.token, body, headers: cmd(version, key) });
+const place = (t: string, matchId: string, version: number, courtId: string, start: string, end: string) =>
+  call('PUT', `${base(t)}/schedule/slots/${matchId}`, version, { courtId, startAt: at(start), endAt: at(end) });
+
+describe('placeScheduleSlot', () => {
+  it('needs the ledger version, places a draft, copies the plan and replays by idempotency key', async () => {
+    const { t, venueId, courts, matches } = await setup();
+    const [a] = matches;
+    expectStatus(await call('PUT', `${base(t)}/schedule/slots/${a}`, undefined, { courtId: courts[0], startAt: at('09:00'), endAt: at('09:30') }), 428);
+    expectStatus(await place(t, a!, 3, courts[0]!, '09:00', '09:30'), 412);
+
+    const key = uuid();
+    const first = expectStatus(await call('PUT', `${base(t)}/schedule/slots/${a}`, 0, { courtId: courts[0], startAt: at('09:00'), endAt: at('09:30') }, key), 200);
+    expect(first.headers.get('etag')).toBe('"1"');
+    expect(first.body.slots).toEqual([expect.objectContaining({ matchId: a, courtId: courts[0], startAt: at('09:00'), locked: false, published: false })]);
+    expect(first.body.unscheduled).not.toContain(a);
+    expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: at('09:00'), plannedCourtId: courts[0], scheduleStatus: 'draft' });
+
+    const replay = expectStatus(await call('PUT', `${base(t)}/schedule/slots/${a}`, 0, { courtId: courts[0], startAt: at('09:00'), endAt: at('09:30') }, key), 200);
+    expect(replay.body.version).toBe(1);
+    // Placing it where it already is changes nothing and keeps the version.
+    expect(expectStatus(await place(t, a!, 1, courts[0]!, '09:00', '09:30'), 200).headers.get('etag')).toBe('"1"');
+    // The write bumped the use item's plan counter, which a venue switch conditions on.
+    expect(Number((await h.runtime.deps.table.get(keys.venueUse(venueId, t), { consistent: true }))?.plans)).toBe(1);
+  });
+
+  it('refuses times off the venue day and courts of another venue', async () => {
+    const { t, courts, matches } = await setup();
+    const off = await call('PUT', `${base(t)}/schedule/slots/${matches[0]}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' });
+    expect(expectStatus(off, 422).body.code).toBe('OUTSIDE_VENUE_DAY');
+    expect(expectStatus(await place(t, matches[0]!, 0, courts[0]!, '09:30', '09:00'), 422).body.code).toBe('INVALID_TIME_RANGE');
+    expect(expectStatus(await place(t, matches[0]!, 0, 'no-court', '09:00', '09:30'), 404).body.code).toBe('COURT_NOT_FOUND');
+  });
+
+  it('reports a court overlap with the match it collides with', async () => {
+    const { t, courts, matches } = await setup();
+    const [a, b] = matches;
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    const res = expectStatus(await place(t, b!, 1, courts[0]!, '09:15', '09:45'), 409);
+    expect(res.body.code).toBe('COURT_OVERLAP');
+    expect(res.body.conflicts).toEqual([expect.objectContaining({ matchId: b, code: 'COURT_OVERLAP', conflictingMatchId: a })]);
+  });
+
+  it('plans a match on one venue day only and leaves the match version alone', async () => {
+    const { t, courts, matches } = await setup();
+    const [a] = matches;
+    const version = (await getMatch(h, owner, t, a!)).version;
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    // A plan copy is not a match change: a scorer's If-Match on the match still holds.
+    expect((await getMatch(h, owner, t, a!)).version).toBe(version);
+    const next = `/v1/tournaments/${t}/venue-days/2026-12-06`;
+    const other = await call('PUT', `${next}/schedule/slots/${a}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' });
+    expect(expectStatus(other, 409).body.code).toBe('MATCH_PLANNED_ON_OTHER_DAY');
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 1), 200);
+    expectStatus(await call('PUT', `${next}/schedule/slots/${a}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' }), 200);
+    expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: '2026-12-06T09:00:00.000Z' });
+  });
+});
+
+describe('locks, publish and remove', () => {
+  it('locks a slot in place, publishes a category once and clears the copy on remove', async () => {
+    const { t, courts, categoryId, matches } = await setup();
+    const [a] = matches;
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    expect(expectStatus(await call('POST', `${base(t)}/schedule/locks`, 1, { matchIds: [a], locked: true }), 200).body.slots[0]).toMatchObject({ locked: true });
+    expect(expectStatus(await place(t, a!, 2, courts[1]!, '10:00', '10:30'), 409).body.code).toBe('SCHEDULE_ASSIGNMENT_LOCKED');
+    // Locking again is a no-op: same version.
+    expect(expectStatus(await call('POST', `${base(t)}/schedule/locks`, 2, { matchIds: [a], locked: true }), 200).headers.get('etag')).toBe('"2"');
+    expectStatus(await call('POST', `${base(t)}/schedule/locks`, 2, { matchIds: [a], locked: false }), 200);
+
+    expect(expectStatus(await call('POST', `${base(t)}/schedule/publish`, 3, { categoryId }), 200).headers.get('etag')).toBe('"4"');
+    expect(await getMatch(h, owner, t, a!)).toMatchObject({ scheduleStatus: 'published' });
+    expect(expectStatus(await call('POST', `${base(t)}/schedule/publish`, 4, { categoryId }), 200).headers.get('etag')).toBe('"4"');
+    expectStatus(await call('POST', `${base(t)}/schedule/unpublish`, 4, { categoryId }), 200);
+
+    expect(expectStatus(await call('DELETE', `${base(t)}/schedule/slots/no-match`, 5), 404).body.code).toBe('SLOT_NOT_FOUND');
+    const removed = expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 5), 200);
+    expect(removed.body.slots).toEqual([]);
+    expect(removed.body.unscheduled).toContain(a);
+    expect(await getMatch(h, owner, t, a!)).toMatchObject({ plannedStartAt: null, plannedCourtId: null });
+  });
+
+  it('keeps a cleared plan cleared when a match write from an older read lands', async () => {
+    const { t, courts, categoryId, matches } = await setup();
+    const [a] = matches;
+    expectStatus(await place(t, a!, 0, courts[0]!, '09:00', '09:30'), 200);
+    expectStatus(await call('POST', `${base(t)}/schedule/publish`, 1, { categoryId }), 200);
+    const stale = await loadMatchState(h.runtime.deps.table, t, a!);
+    expectStatus(await call('POST', `${base(t)}/schedule/unpublish`, 2, { categoryId }), 200);
+    expectStatus(await call('DELETE', `${base(t)}/schedule/slots/${a}`, 3), 200);
+    // A desk write built from the read before the removal: plan copies left ver alone, so its condition still holds.
+    const tx = transaction(h.runtime.deps.table);
+    const ctx = { ifMatch: null, now: new Date(), scoreEvent: null } as unknown as RequestContext;
+    putMatchState(tx, stale, { ...stale, calledCourtId: courts[1] }, ctx);
+    await tx.commit();
+    const after = await loadMatchState(h.runtime.deps.table, t, a!);
+    expect(after).toMatchObject({ calledCourtId: courts[1], ver: stale.ver + 1 });
+    expect(after.plannedStartAt).toBeUndefined();
+    expect(after.publishedStartAt).toBeUndefined();
+    expect(after.scheduleStatus).toBeUndefined();
+  });
+});
+
+describe('two tournaments at one venue', () => {
+  it('see each other only as busy time and cannot touch the other side', async () => {
+    const first = await setup();
+    const second = await setup(first.venueId);
+    const [a] = first.matches;
+    const [b] = second.matches;
+    expectStatus(await place(first.t, a!, 0, first.courts[0]!, '09:00', '09:30'), 200);
+
+    const clash = expectStatus(await place(second.t, b!, 1, first.courts[0]!, '09:15', '09:45'), 409);
+    expect(clash.body.conflicts).toEqual([expect.objectContaining({ code: 'COURT_OVERLAP', conflictingMatchId: null })]);
+    expect(JSON.stringify(clash.body)).not.toContain(a!);
+
+    // Another event's match is not a slot here: remove, lock and place all answer 404.
+    expectStatus(await call('DELETE', `${base(second.t)}/schedule/slots/${a}`, 1), 404);
+    expectStatus(await call('POST', `${base(second.t)}/schedule/locks`, 1, { matchIds: [a], locked: true }), 404);
+    expectStatus(await place(second.t, a!, 1, first.courts[1]!, '11:00', '11:30'), 404);
+
+    expectStatus(await call('POST', `${base(second.t)}/schedule/locks`, 1, { matchIds: [a], locked: false }), 404);
+    expectStatus(await call('POST', `${base(second.t)}/schedule/publish`, 1, { categoryId: first.categoryId }), 404);
+    expectStatus(await call('POST', `${base(second.t)}/schedule/unpublish`, 1, { categoryId: first.categoryId }), 404);
+
+    const view = expectStatus(await call('GET', base(second.t), undefined), 200).body;
+    expect(view.slots).toEqual([]);
+    expect(view.busy).toEqual([{ courtId: first.courts[0], startAt: at('09:00'), endAt: at('09:30'), holderName: 'In use' }]);
+  });
+
+  it("report a person clash with another event at our own court, without its court or end time", async () => {
+    const first = await setup();
+    const second = await setup(first.venueId);
+    const [a] = first.matches;
+    expectStatus(await place(first.t, a!, 0, first.courts[0]!, '09:00', '09:30'), 200);
+    // The other event plans a match with one of our people on court 2 at 10:00 (as a shared player would).
+    const read = await loadLedger(h.runtime.deps.table, first.venueId, DAY);
+    const tx = transaction(h.runtime.deps.table);
+    const person = read.ledger.slots[a!]!.personIds[0]!;
+    const theirs = { courtId: first.courts[1]!, start: 600, end: 630, flags: '', categoryId: 'their-cat', personIds: [person], owner: tournamentToken(second.t) };
+    saveLedger(tx, read, { ...read.ledger, version: 2, slots: { ...read.ledger.slots, theirs } }, read.holders, new Date().toISOString());
+    await tx.commit();
+
+    const clash = expectStatus(await place(first.t, a!, 2, first.courts[0]!, '10:15', '10:45'), 409);
+    expect(clash.body.conflicts).toEqual([
+      expect.objectContaining({ matchId: a, code: 'PLAYER_OVERLAP', conflictingMatchId: null, courtId: first.courts[0], personId: person, nextFreeAt: null }),
+    ]);
+    expect(JSON.stringify(clash.body)).not.toContain(first.courts[1]!);
+  });
+
+  it('book court windows that never overlap, and release only their own', async () => {
+    const first = await setup();
+    const second = await setup(first.venueId);
+    const booked = expectStatus(await call('POST', `${base(first.t)}/windows`, 0, { courtId: first.courts[0], startAt: at('09:00'), endAt: at('12:00') }), 200);
+    const windowId = booked.body.windows[0]!.id;
+    expect(booked.body.windows[0]).toMatchObject({ courtId: first.courts[0], own: true });
+
+    const refused = expectStatus(await call('POST', `${base(second.t)}/windows`, 1, { courtId: first.courts[0], startAt: at('11:00'), endAt: at('13:00') }), 409);
+    // The first event is not published, so it is not named.
+    expect(refused.body).toMatchObject({ code: 'COURT_WINDOW_CONFLICT', holderName: 'In use', until: at('12:00') });
+    expectStatus(await call('POST', `${base(second.t)}/windows`, 1, { courtId: first.courts[0], startAt: at('12:00'), endAt: at('13:00') }), 200);
+    expectStatus(await call('DELETE', `${base(second.t)}/windows/${windowId}`, 2), 404);
+
+    // The first event plans a match inside its own window, so the window cannot go until the match moves.
+    expectStatus(await place(first.t, first.matches[0]!, 2, first.courts[0]!, '09:00', '09:30'), 200);
+    expect(expectStatus(await call('DELETE', `${base(first.t)}/windows/${windowId}`, 3), 409).body).toMatchObject({ code: 'OUTSIDE_WINDOW', matchIds: [first.matches[0]] });
+    expectStatus(await call('DELETE', `${base(first.t)}/schedule/slots/${first.matches[0]}`, 3), 200);
+    const released = expectStatus(await call('DELETE', `${base(first.t)}/windows/${windowId}`, 4), 200);
+    expect(released.body.windows.map((w) => w.own)).toEqual([false]);
+  });
+});

@@ -118,7 +118,7 @@
     },
     "scheduling": {
       "tag": "Scheduling",
-      "operations": 14,
+      "operations": 21,
       "volunteerSession": false
     },
     "standings": {
@@ -319,6 +319,18 @@
       "operationId": "deleteTbdScheduleEntry",
       "function": "scheduling",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "DELETE /tournaments/{tournamentId}/venue-days/{day}/schedule/slots/{matchId}": {
+      "operationId": "removeScheduleSlot",
+      "function": "scheduling",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "DELETE /tournaments/{tournamentId}/venue-days/{day}/windows/{windowId}": {
+      "operationId": "releaseCourtWindow",
+      "function": "scheduling",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "DELETE /tournaments/{tournamentId}/volunteer-access/{role}/sessions": {
@@ -1407,6 +1419,30 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/locks": {
+      "operationId": "setScheduleLocks",
+      "function": "scheduling",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/publish": {
+      "operationId": "publishCategorySchedule",
+      "function": "scheduling",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/unpublish": {
+      "operationId": "unpublishCategorySchedule",
+      "function": "scheduling",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/venue-days/{day}/windows": {
+      "operationId": "bookCourtWindow",
+      "function": "scheduling",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "POST /uploads": {
       "operationId": "createUpload",
       "function": "uploads",
@@ -1560,6 +1596,12 @@
     "PUT /tournaments/{tournamentId}/venue": {
       "operationId": "setTournamentVenue",
       "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "PUT /tournaments/{tournamentId}/venue-days/{day}/schedule/slots/{matchId}": {
+      "operationId": "placeScheduleSlot",
+      "function": "scheduling",
       "authorizer": "jwt",
       "publicWrite": false
     },

@@ -199,7 +199,7 @@ const durationMinutes = (settings: Record<string, unknown> | undefined): number 
 };
 
 const DEFAULT_REST_MINUTES = 15;
-const restMinutes = (settings: Record<string, unknown> | undefined): number => {
+export const restMinutes = (settings: Record<string, unknown> | undefined): number => {
   const value = settings?.minRestTimeMinutes;
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : DEFAULT_REST_MINUTES;
 };
