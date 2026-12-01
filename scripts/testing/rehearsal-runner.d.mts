@@ -28,6 +28,7 @@ export interface CallOptions {
 }
 
 export interface ApiClient {
+  stats: { throttled: number };
   call: (method: string, path: string, opts?: CallOptions) => Promise<ApiResult>;
   v1: (method: string, path: string, opts?: CallOptions) => Promise<ApiResult>;
 }
@@ -87,9 +88,10 @@ export interface RehearsalResult extends ResultMeta {
 
 export function parseArgs(argv: readonly string[]): RehearsalArgs;
 export function optionsFrom(args: RehearsalArgs, env?: Record<string, string | undefined>): RehearsalOptions;
-export function apiClient(base: string): ApiClient;
+export function apiClient(base: string, options?: { sleep?: (seconds: number) => Promise<void> }): ApiClient;
 export function loadTokens(options: RehearsalOptions, client: ApiClient, roles: readonly string[]): Promise<Map<string, string>>;
 export function createRecorder(): Recorder;
 export function race<C, R extends RaceResponse>(input: RaceInput<C, R>): Promise<RaceResult>;
 export function writeResults(out: string, meta: ResultMeta, rows: StepRow[]): Promise<RehearsalResult>;
+export function jsonDiff(a: unknown, b: unknown, limit?: number): string[];
 export function zonedInstant(day: string, hhmm: string, timeZone: string): string;

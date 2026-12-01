@@ -12,7 +12,7 @@
 // Steps 3 and 4 and the corrections of step 5 need fixtures on courts; the publish route is not built yet (spec 05
 // 5a-2), so they are reported as gaps with their step numbers.
 import { pathToFileURL } from 'node:url';
-import { apiClient, createRecorder, loadTokens, optionsFrom, parseArgs, race, writeResults, zonedInstant } from './rehearsal-runner.mjs';
+import { apiClient, createRecorder, jsonDiff, loadTokens, optionsFrom, parseArgs, race, writeResults, zonedInstant } from './rehearsal-runner.mjs';
 
 const TZ = 'America/Chicago';
 const ROLES = ['admin', 'organizer', 'staff2'];
@@ -261,7 +261,8 @@ export const runRehearsalB = async (options) => {
     const replay = await close(copy, s.session, l.counter, key);
     const fresh = await close(copy, s.session, l.counter);
     const after = await readSession(copy, s.session);
-    rec.check('5.3', 'replay equals the first answer; new key 409 ALREADY_CLOSED; one snapshot', { first: first.status, sameAnswer: JSON.stringify(first.body) === JSON.stringify(replay.body), fresh: [fresh.status, fresh.body.code], snapshots: after.session?.snapshotCount }, ok(first) && JSON.stringify(first.body) === JSON.stringify(replay.body) && fresh.status === 409 && fresh.body.code === 'ALREADY_CLOSED' && after.session?.snapshotCount === 1, first.ms);
+    const diff = jsonDiff(first.body, replay.body);
+    rec.check('5.3', 'replay equals the first answer; new key 409 ALREADY_CLOSED; one snapshot', { first: first.status, replay: replay.status, diff, fresh: [fresh.status, fresh.body.code], snapshots: after.session?.snapshotCount }, ok(first) && replay.status === first.status && diff.length === 0 && fresh.status === 409 && fresh.body.code === 'ALREADY_CLOSED' && after.session?.snapshotCount === 1, first.ms);
   });
   rec.gap('5.3b', 'Correction retries: same key stored; new key naming revision 1 gives 412 STALE_REVISION', PUBLISH_GAP);
   rec.gap('5.race', 'Correction and close together: never a snapshot that disagrees with official revisions', PUBLISH_GAP);
@@ -292,7 +293,7 @@ export const runRehearsalB = async (options) => {
     rec.check('5.verify', 'standings read from the snapshot', { status: res.status, source: res.body.source }, res.status === 200 && res.body.source === 'snapshot', res.ms);
   });
 
-  return writeResults(options.out, { rehearsal: 'Rehearsal B', seed: options.seed, api: options.api, races: options.races, startedAt, day, orgId, leagueId: main.league.id, tournamentId: main.tournament.id }, rec.rows);
+  return writeResults(options.out, { rehearsal: 'Rehearsal B', seed: options.seed, api: options.api, races: options.races, startedAt, day, orgId, leagueId: main.league.id, tournamentId: main.tournament.id, throttled: client.stats.throttled }, rec.rows);
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
