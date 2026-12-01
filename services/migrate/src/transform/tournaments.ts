@@ -3,6 +3,7 @@ import { formatCheckInDateKey } from '@courtmastr/domain';
 import {
   auditItem,
   categoryItem,
+  globalPlayerItem,
   gsiKeys,
   keys,
   LevelRepository,
@@ -23,8 +24,8 @@ import {
 import { createHash } from 'node:crypto';
 import type { SourceData, SourceDoc } from '../snapshot';
 import { transformBrackets } from './brackets';
-import { bool, createdAtOf, dataOf, defined, idString, isValidId, iso, num, plain, record, str, updatedAtOf, type TransformState } from './common';
-import { playerMerges, rosterAliases, roleReport, sponsorsOf, urlRewrites } from './identity';
+import { bool, createdAtOf, dataOf, defined, idString, isValidId, iso, MIGRATION_ACTOR, num, plain, record, str, updatedAtOf, type TransformState } from './common';
+import { normalizedName, playerMerges, rosterAliases, roleReport, sponsorsOf, urlRewrites } from './identity';
 import { rewriteAssetUrl } from '../storage';
 import type { SourceIndex, TournamentSource } from './source-index';
 import { transformVolunteerAccess } from './volunteer';
@@ -224,8 +225,71 @@ const transformLevels = (t: TournamentSource, categoryId: string, state: Transfo
 
 const globalIdOf = (doc: SourceDoc): string | undefined => (isValidId(doc.data?.globalPlayerId) ? doc.data?.globalPlayerId : undefined);
 
-/** Roster row id -> person id (the global player, else the row: R3 keeps the roster id for legacy rows). */
-const transformPlayers = (t: TournamentSource, state: TransformState): Map<string, string> => {
+/** Report section "People" (spec 07 decision 2): ids only, never names or emails. */
+export interface PeopleReport {
+  created: number;
+  shared: number;
+  possible_duplicate: { personId: string; otherPersonId: string }[];
+}
+const peopleReport = (state: TransformState): PeopleReport =>
+  state.section<PeopleReport>('people', () => ({ created: 0, shared: 0, possible_duplicate: [] }));
+/** org|email|name -> person id, and org|email -> {name -> person id}, across every tournament of the run. */
+const rosterPeople = (state: TransformState): { byIdentity: Map<string, string>; byEmail: Map<string, Map<string, string>> } =>
+  state.section('rosterPeople', () => ({ byIdentity: new Map<string, string>(), byEmail: new Map<string, Map<string, string>>() }));
+const personIdFor = (seed: string): string => `gp_${createHash('sha256').update(seed).digest('hex').slice(0, 24)}`;
+
+/**
+ * Decision 2 (R3 closed): a roster row with no global player gets a new, unclaimed one. Rows of one org with the same
+ * normalized email and the same normalized name share it; the same email with different names stays separate people,
+ * listed as possible_duplicate. Never merged on name alone, and never across orgs.
+ */
+const personForRow = (t: TournamentSource, orgId: string | undefined, rowId: string, data: SourceData, createdAt: string, state: TransformState): string => {
+  const email = str(data.email) ? normalizeEmail(str(data.email) as string) : undefined;
+  const name = normalizedName(data.firstName, data.lastName);
+  const people = rosterPeople(state);
+  const report = peopleReport(state);
+  const scope = orgId ?? `t:${t.id}`;
+  const identity = email && name ? `${scope}|${email}|${name}` : undefined;
+  const existing = identity ? people.byIdentity.get(identity) : undefined;
+  if (existing) {
+    report.shared += 1;
+    return existing;
+  }
+  const personId = personIdFor(identity ?? `row|${t.id}|${rowId}`);
+  if (identity) {
+    people.byIdentity.set(identity, personId);
+    const emailKey = `${scope}|${email}`;
+    const names = people.byEmail.get(emailKey) ?? new Map<string, string>();
+    for (const [, other] of names) report.possible_duplicate.push({ personId, otherPersonId: other });
+    names.set(name, personId);
+    people.byEmail.set(emailKey, names);
+  }
+  report.created += 1;
+  state.add(
+    globalPlayerItem(
+      defined({
+        id: personId,
+        firstName: str(data.firstName) ?? '',
+        lastName: str(data.lastName) ?? '',
+        skillLevel: num(data.skillLevel) ?? null,
+        userId: null,
+        isActive: true,
+        isVerified: false,
+        identityStatus: 'active',
+        mergedIntoPlayerId: null,
+        createdBy: MIGRATION_ACTOR,
+        ver: 1,
+        createdAt,
+        updatedAt: createdAt,
+      }),
+    ),
+    `tournaments/${t.id}/players/${rowId}`,
+  );
+  return personId;
+};
+
+/** Roster row id -> person id (the global player; a row without one gets a new person, decision 2). */
+const transformPlayers = (t: TournamentSource, orgId: string | undefined, state: TransformState): Map<string, string> => {
   const ids = new Map<string, string>();
   const merges = playerMerges(state);
   const aliases = rosterAliases(state);
@@ -261,7 +325,7 @@ const transformPlayers = (t: TournamentSource, state: TransformState): Map<strin
       firstName: str(data.firstName) ?? '',
       lastName: str(data.lastName) ?? '',
       skillLevel: num(data.skillLevel),
-      globalPlayerId: merge ? merge.survivorId : sourceGlobalId,
+      globalPlayerId: merge ? merge.survivorId : (sourceGlobalId ?? personForRow(t, orgId, id, data, createdAt, state)),
       userId,
       createdAt,
       updatedAt: updatedAtOf(doc, createdAt),
@@ -735,7 +799,7 @@ export const transformTournament = (t: TournamentSource, index: SourceIndex, use
     if (categories.has(id)) transformLevels(t, id, state);
     else for (const d of [...c.levels.values(), ...c.levelAssignments, ...(c.levelConfig ? [c.levelConfig] : [])]) state.reject(d.path, 'Level', 'orphan', `category ${id} was not imported`);
   }
-  const players = transformPlayers(t, state);
+  const players = transformPlayers(t, orgId, state);
   const { ids: registrations } = transformRegistrations(t, categories, players, meta.timezone as string, state);
   const { matchStates } = transformBrackets(t, registrations, categories, createdAt, state);
   transformCourts(t, matchStates, state);

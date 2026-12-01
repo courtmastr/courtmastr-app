@@ -10,7 +10,7 @@ import { TransformState, iso, maskEmail, maskKey, plain, idString } from '../src
 import { decryptLegacyPin, transformVolunteerAccess } from '../src/transform/volunteer';
 import { validate } from '../src/validate';
 import { buildReport, renderMarkdown } from '../src/report';
-import { encryptPin, fixtureSnapshot, OPTIONS, PIN_PEPPER, PIN_SECRET, RUN_AT } from './fixtures';
+import { doc, encryptPin, fixtureSnapshot, OPTIONS, PIN_PEPPER, PIN_SECRET, RUN_AT } from './fixtures';
 
 const run = (): TransformResult => transform(fixtureSnapshot(), OPTIONS);
 const result = run();
@@ -284,7 +284,8 @@ describe('determinism, platform counters and helpers', () => {
   });
 
   it('seeds PLATFORM/COUNTERS', () => {
-    expect(get(keys.platformCounters)).toMatchObject({ orgs: 2, users: 5, tournaments: 2, players: 4, tournamentsCreatedLast30d: 1 });
+    // 4 legacy global players plus one new person each for roster rows p3, p4 and p5, which had none (spec 07 decision 2).
+    expect(get(keys.platformCounters)).toMatchObject({ orgs: 2, users: 5, tournaments: 2, players: 7, tournamentsCreatedLast30d: 1 });
   });
 
   it('builds the storage manifest', () => {
@@ -391,3 +392,41 @@ describe('venues (spec 03, transition 3a at import)', () => {
   });
 });
 
+
+describe('people (spec 07 decision 2)', () => {
+  const snapshot = fixtureSnapshot();
+  snapshot.docs.push(
+    doc('tournaments/t1/players/q1', { firstName: 'Pat', lastName: 'Kim', email: 'pat@example.test' }),
+    doc('tournaments/t1/players/q2', { firstName: 'Sam', lastName: 'Kim', email: 'PAT@example.test' }),
+    doc('tournaments/t3', { name: 'Second Open', status: 'draft', orgId: 'org1', startDate: '2026-07-01T09:00:00.000Z' }),
+    doc('tournaments/t3/players/q3', { firstName: ' pat', lastName: 'KIM', email: 'pat@example.test' }),
+    doc('tournaments/t2/players/q4', { firstName: 'Pat', lastName: 'Kim', email: 'pat@example.test' }),
+  );
+  const people = transform(snapshot, OPTIONS);
+  const row = (t: string, p: string): Item | undefined => people.items.find((i) => i.PK === keys.player(t, p).PK && i.SK === keys.player(t, p).SK);
+  const personOf = (t: string, p: string): string => String(row(t, p)?.globalPlayerId);
+
+  it('gives every roster row a person; same org, email and name share one', () => {
+    for (const [t, p] of [['t1', 'q1'], ['t1', 'q2'], ['t3', 'q3'], ['t2', 'q4'], ['t1', 'p3']]) expect(personOf(t, p)).toMatch(/^gp_/);
+    expect(personOf('t3', 'q3')).toBe(personOf('t1', 'q1'));
+    // Same email, different name: two people. Another org (t2 is org-less): never shared.
+    expect(personOf('t1', 'q2')).not.toBe(personOf('t1', 'q1'));
+    expect(personOf('t2', 'q4')).not.toBe(personOf('t1', 'q1'));
+    const person = people.items.find((i) => i.type === 'GlobalPlayer' && i.id === personOf('t1', 'q1'));
+    expect(person).toMatchObject({ userId: null, isVerified: false, identityStatus: 'active' });
+    expect(person).not.toHaveProperty('emailClaim');
+  });
+
+  it('reports created, shared and possible duplicates by id only', () => {
+    const section = people.sections.people as { created: number; shared: number; possible_duplicate: { personId: string; otherPersonId: string }[] };
+    expect(section.shared).toBe(1);
+    expect(section.possible_duplicate).toContainEqual({ personId: personOf('t1', 'q2'), otherPersonId: personOf('t1', 'q1') });
+    const report = JSON.stringify(buildReport(people, snapshot.docs, validate(people, snapshot.docs), RUN_AT).sections);
+    expect(report).not.toContain('pat@example.test');
+    expect(report).not.toContain('rosterPeople');
+  });
+
+  it('is deterministic across runs', () => {
+    expect(personOf('t1', 'q1')).toBe(String(transform(snapshot, OPTIONS).items.find((i) => i.PK === keys.player('t1', 'q1').PK && i.SK === keys.player('t1', 'q1').SK)?.globalPlayerId));
+  });
+});
