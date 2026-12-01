@@ -10,6 +10,7 @@ import CategorySelector from '@/features/public/components/snapshot/CategorySele
 import ScheduleTab from '@/features/public/components/snapshot/ScheduleTab.vue';
 import PoolsTab from '@/features/public/components/snapshot/PoolsTab.vue';
 import StandingsTab from '@/features/public/components/snapshot/StandingsTab.vue';
+import LeagueTableTab from '@/features/public/components/snapshot/LeagueTableTab.vue';
 import BracketTab from '@/features/public/components/snapshot/BracketTab.vue';
 import AddToHomeScreen from '@/features/public/components/snapshot/AddToHomeScreen.vue';
 import { withWinnerSide } from '@/features/public/utils/publicMatch';
@@ -135,6 +136,8 @@ const provisional = computed(() => (selectedCategory.value ? provisionalLabels(s
 
 // ── Registration open (#292) ──────────────────────────────────────────
 const publicTournament = computed(() => publicStore.tournament);
+/** A league (spec 05 5c) has no divisions on the public page: it shows its table instead of the tabs. */
+const isLeague = computed(() => publicTournament.value?.kind === 'league');
 const registrationOpen = computed(() => publicTournament.value?.status === 'registration');
 const registerTo = computed((): RouteLocationRaw | null =>
   publicTournament.value ? { name: 'self-registration', params: { tournamentId: publicTournament.value.id } } : null,
@@ -411,7 +414,7 @@ onUnmounted(() => {
       />
 
       <CategorySelector
-        v-if="snapshot.categories.length > 1"
+        v-if="!isLeague && snapshot.categories.length > 1"
         v-model="selectedCategoryId"
         :categories="snapshot.categories"
         :entry-counts="entryCounts"
@@ -419,6 +422,7 @@ onUnmounted(() => {
 
       <!-- Tab bar -->
       <nav
+        v-if="!isLeague"
         class="pub-tabs"
         aria-label="Tournament sections"
       >
@@ -444,8 +448,12 @@ onUnmounted(() => {
         />
       </nav>
 
+      <LeagueTableTab
+        v-if="isLeague"
+        :slug="String(route.params.slug ?? '')"
+      />
       <!-- Tab content -->
-      <template v-if="selectedCategory">
+      <template v-else-if="selectedCategory">
         <Transition
           :name="tabTransitionName"
           mode="out-in"

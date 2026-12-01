@@ -24,6 +24,7 @@ import {
   toTournamentSummary,
   visibleMatches,
 } from './serializers';
+import { toPublicLeagueStandings } from './league';
 import type { TournamentSource } from './source';
 
 export interface ReadModelFile {
@@ -129,6 +130,7 @@ export const buildReadModels = (all: TournamentSource, options: BuildOptions): R
     file('listPublicAnnouncements', { slug }, toAnnouncements(index)),
     { key: `public/tid/${t.id}.json`, body: { slug }, cacheControl: 'public, max-age=300', operationId: null },
   );
+  if (t.kind === 'league') files.push(file('getPublicLeagueStandings', { slug }, toPublicLeagueStandings(source)));
   // The snapshot follows live scoring (#282): every change of a public tournament rebuilds it, not only "Update now".
   files.push(file('getPublicSnapshot', { slug }, toSnapshot(index, nowIso)));
   for (const scope of scopesOf(index)) {

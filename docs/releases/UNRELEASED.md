@@ -58,6 +58,14 @@ This draft captures the known work that exists after the latest recorded product
 - `courtUpdated` realtime events carry `onDeckMatch` and `calledAt`; public pages patch the called match in place instead of refetching the courts.
 - `Match.calledCourtName` names the court a match is called to where names are resolved (`GET /me/matches`). The mobile card reads "On deck, Court 2".
 
+## League re-lock, withdrawal, player view and public table (spec 05 5c)
+
+- `unlockLeagueLineup` (`DELETE .../league-sessions/{s}/lineup`, If-Match) opens a locked lineup again; refused with 409 `FIXTURES_IN_PLAY` while a fixture is called, on court or in progress. The next lock refuses with 409 `FIXTURE_STARTED` (`fixtureKeys`) a lineup that changes the pairs of a started or final fixture. Results wait while the lineup is open.
+- A fixture that is not final and not in progress, with someone withdrawn or absent that day, shows `incomplete: true`, counts for nobody, and assign, call and start answer 409 `FIXTURE_INCOMPLETE` (`personIds`). Setting the person present again makes it playable. Nothing is regenerated.
+- `listMyLeagueSessions` (`GET /me/league-sessions`) tells a player, for today's or still-running sessions, whether they are in the lineup, on standby, and late.
+- The projector writes `public/t/{slug}/league-standings.json` for a league (`getPublicLeagueStandings`: season and latest closed session, names and numbers only); `PublicTournament` gains `kind`. The public page shows the league table instead of division tabs. The projector now reacts to `LeagueSession` changes (stream filter updated).
+- Staff session page: "Change lineup" unlocks; incomplete fixtures are marked.
+
 ## League staff screens (spec 05 5b)
 
 - "New league" on the org page and in the navigation creates a tournament with `kind: 'league'`. A league opens on its league home: sessions by day, "New session", and the season table.

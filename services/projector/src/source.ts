@@ -15,6 +15,7 @@ import {
   type TournamentPlayerRecord,
   type TournamentRecord,
 } from '@courtmastr/services-api';
+import type { StandingsRow } from '@courtmastr/domain';
 
 export interface AnnouncementSource {
   readonly id: string;
@@ -61,10 +62,20 @@ export interface TournamentSource {
   readonly matches: readonly MatchStateRecord[];
   readonly announcements: readonly AnnouncementSource[];
   readonly tbd: readonly TbdSource[];
+  /** League sessions (spec 05); only their names, days, states and closed-session snapshots are used (5c table). */
+  readonly leagueSessions: readonly LeagueSessionSource[];
+}
+
+export interface LeagueSessionSource {
+  readonly id: string;
+  readonly name: string;
+  readonly day: string;
+  readonly state: 'open' | 'locked' | 'closed';
+  readonly snapshots: readonly (readonly StandingsRow[])[];
 }
 
 /** The only prefixes the projector reads (an allow-list; PII# and PRIVATE# are never queried). COURT# is read in the venue partition. */
-export const READ_PREFIXES = ['CAT#', 'LEVEL#', 'COURT#', 'PLAYER#', 'REG#', 'ANN#', 'TBD#'] as const;
+export const READ_PREFIXES = ['CAT#', 'LEVEL#', 'COURT#', 'PLAYER#', 'REG#', 'ANN#', 'TBD#', 'SESSION#'] as const;
 
 const strip = (item: Item): Item => {
   const { PK: _pk, SK: _sk, GSI1PK: _a, GSI1SK: _b, GSI2PK: _c, GSI2SK: _d, GSI3PK: _e, GSI3SK: _f, type: _type, ...rest } = item;
@@ -91,7 +102,7 @@ export const loadTournamentSource = async (
   if (!tournament) return null;
   if (tournament.orgId) await options.beforeOrgReads?.(tournament.orgId);
   const pk = keys.tournamentPartition(tournamentId);
-  const [categories, levels, courts, players, registrations, announcements, tbd, bracketItems, orgItem, orgTournaments] = await Promise.all([
+  const [categories, levels, courts, players, registrations, announcements, tbd, bracketItems, orgItem, orgTournaments, sessions] = await Promise.all([
     byPrefix(table, pk, 'CAT#'),
     byPrefix(table, pk, 'LEVEL#'),
     // Courts live under the venue (slice 3); a tournament transition 3a has not reached yet still has them under itself.
@@ -103,6 +114,7 @@ export const loadTournamentSource = async (
     byPrefix(table, keys.bracketPartition(tournamentId), 'S#'),
     tournament.orgId ? table.get(keys.org(tournament.orgId), { consistent: true }) : Promise.resolve(undefined),
     tournament.orgId ? tournaments.listByOrg(tournament.orgId) : Promise.resolve([] as TournamentRecord[]),
+    tournament.kind === 'league' ? byPrefix(table, pk, 'SESSION#') : Promise.resolve([] as Item[]),
   ]);
   return {
     tournament,
@@ -116,5 +128,8 @@ export const loadTournamentSource = async (
     matches: bracketItems.filter((i) => i.type === 'MatchState').map(fromMatchStateItem),
     announcements: announcements.filter((i) => i.type === 'Announcement').map((i) => strip(i) as unknown as AnnouncementSource),
     tbd: tbd.filter((i) => i.type === 'TbdEntry').map((i) => strip(i) as unknown as TbdSource),
+    leagueSessions: sessions
+      .filter((i) => i.type === 'LeagueSession')
+      .map((i) => ({ id: String(i.id), name: String(i.name), day: String(i.day), state: i.state as LeagueSessionSource['state'], snapshots: (i.snapshots ?? []) as StandingsRow[][] })),
   };
 };

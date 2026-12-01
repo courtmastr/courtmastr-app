@@ -10,6 +10,9 @@ import {
   type LeagueSession,
   type SessionResult,
   type StandingsRow,
+  checkRelock,
+  unlockLineup as decideUnlock,
+  fixtureId as domainFixtureId,
 } from '@courtmastr/domain';
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
@@ -20,7 +23,8 @@ import { transaction, type Transaction } from '../data/transaction';
 import { ApiError, errors } from '../http/problem';
 import { bracketKeys, parseScope } from '../data/bracket/scope';
 import { resolveMatchRef, scoringConfigFor } from '../matches/support';
-import { isFinal, type MatchStateRecord } from '../matches/match-state';
+import { fromMatchStateItem, isFinal, type MatchStateRecord } from '../matches/match-state';
+import { personIdOf } from '../workspace/persons';
 import { tournamentAudit, withoutKeys } from '../workspace/common';
 
 export interface LeagueSessionRecord extends LeagueSession {
@@ -129,6 +133,34 @@ export const assertFixtureOpen = async (ctx: RequestContext, tournamentId: strin
   if (category?.format !== 'league_session' || !category.leagueSessionId) return;
   const session = await getSession(ctx, tournamentId, category.leagueSessionId);
   if (session?.state === 'closed') throw sessionError({ ok: false, code: 'SESSION_CLOSED' });
+  if (!session) return;
+  // 5c: a fixture someone withdrew from (or is absent for) that day cannot be put on court; no override.
+  const item = await ctx.deps.table.get(bracketKeys.matchState(tournamentId, ref.scope, ref.bracketMatchId), { consistent: true });
+  if (!item) return;
+  const ms = fromMatchStateItem(item);
+  if (isFinal(ms.status) || ms.status === 'in_progress') return;
+  const people = await fixturePeople(ctx, tournamentId, ms);
+  const attendance = people.length > 0 ? await ctx.deps.table.batchGet(people.map((p) => keys.attendance(tournamentId, session.day, p)), { consistent: true }) : [];
+  const gone = attendance.filter((a) => GONE.has(String(a.disposition))).map((a) => String(a.personId));
+  if (gone.length > 0) throw fixtureIncomplete(gone);
+};
+
+/** Withdrawn or absent that day: the person's unplayed fixtures are incomplete (5c, derived on read). */
+const GONE = new Set(['withdrawn', 'absent']);
+
+export const fixtureIncomplete = (personIds: string[]): ApiError =>
+  new ApiError(409, 'FIXTURE_INCOMPLETE', { detail: 'Someone in this fixture withdrew or is absent today. It counts for nobody and cannot be played.', extensions: { personIds } });
+
+/** True when an unplayed fixture has a withdrawn or absent person (decision 5c); it counts for nobody. */
+export const isIncomplete = (status: MatchStateRecord['status'], people: readonly string[], disposition: (personId: string) => string | undefined): boolean =>
+  !isFinal(status) && status !== 'in_progress' && people.some((p) => GONE.has(disposition(p) ?? ''));
+
+/** The four person ids of a fixture, from its two side registrations. */
+const fixturePeople = async (ctx: RequestContext, tournamentId: string, ms: MatchStateRecord): Promise<string[]> => {
+  const regs = await Promise.all([ms.participant1Id, ms.participant2Id].filter((r): r is string => Boolean(r)).map((r) => ctx.deps.repos.registrations.get(tournamentId, r)));
+  const playerIds = regs.flatMap((r) => (r ? [r.playerId, r.partnerPlayerId] : [])).filter((p): p is string => Boolean(p));
+  const players = await Promise.all(playerIds.map((p) => ctx.deps.repos.players.get(tournamentId, p)));
+  return players.map((p, i) => (p ? personIdOf(p) : playerIds[i]));
 };
 
 // ------------------------------------------------------------------ create
@@ -183,9 +215,19 @@ export const lockLineup = async (
   current: LeagueSessionRecord,
   personIds: readonly string[],
   respond: (session: LeagueSessionRecord) => (tx: Transaction) => void,
+  /** On a re-lock, the session's fixtures (with group and round) as read: started ones keep their pairs. */
+  fixtures: readonly { group: number; round: number; match: MatchStateRecord }[] = [],
 ): Promise<LeagueSessionRecord> => {
   const now = ctx.now.toISOString();
   const unique = [...new Set(personIds)];
+  const isStarted = (m: MatchStateRecord): boolean => isFinal(m.status) || m.status === 'in_progress';
+  if (current.state === 'open' && current.lineup) {
+    const check = checkRelock(current.id, current.lineup, personIds, fixtures.filter((f) => isStarted(f.match)));
+    if (!check.ok) {
+      const fixtureKeys = fixtures.filter((f) => check.fixtureIds.includes(domainFixtureId(current.id, f.group, f.round))).map((f) => f.match.fixtureKey ?? '');
+      throw new ApiError(409, 'FIXTURE_STARTED', { detail: 'The new lineup changes the pairs of a fixture that has started.', extensions: { fixtureKeys } });
+    }
+  }
   const items = unique.length > 0 ? await ctx.deps.table.batchGet(unique.map((p) => keys.attendance(tournament.id, current.day, p)), { consistent: true }) : [];
   const book: AttendanceBook = Object.fromEntries(items.map((i) => [String(i.personId), { disposition: i.disposition as AttendanceBook[string]['disposition'], version: Number(i.ver) }]));
   const decision = decideLock(domainOf(current), book, personIds);
@@ -199,6 +241,12 @@ export const lockLineup = async (
     { condition: '#ver = :ver AND #state = :open', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'], '#rules': 'rules', '#lineup': 'lineup', '#lockedAt': 'lockedAt', '#updatedAt': 'updatedAt' }, values: { ':locked': 'locked', ':open': 'open', ':lineup': next.lineup, ':rules': rules, ':now': now, ':ver': current.ver, ':next': next.ver } },
     () => errors.preconditionFailed('The session changed. Read it again.'),
   );
+  // A fixture started after the read would join the kept set unseen: its version must still match.
+  for (const { match: m } of fixtures.filter((f) => !isStarted(f.match))) {
+    tx.conditionCheck(bracketKeys.matchState(tournament.id, m.scope, m.bracketMatchId), { condition: '#ver = :ver', names: { '#ver': 'ver' }, values: { ':ver': m.ver } }, () =>
+      errors.preconditionFailed('A fixture changed while the lineup was locked. Read the session again.'),
+    );
+  }
   for (const p of unique) {
     tx.conditionCheck(
       keys.attendance(tournament.id, current.day, p),
@@ -212,6 +260,40 @@ export const lockLineup = async (
     { condition: 'attribute_exists(PK)', names: { '#ver': 'ver', '#override': 'scoringOverrideEnabled', '#scoring': 'scoringConfig', '#updatedAt': 'updatedAt' }, values: { ':on': true, ':rules': rules, ':now': now, ':one': 1 } },
   );
   tx.put(tournamentAudit(ctx, tournament.id, { action: 'league.lineup_locked', entityType: 'league_session', entityId: current.id, description: `Lineup locked with ${unique.length} people.`, metadata: { lineup: next.lineup } }));
+  respond(next)(tx);
+  await tx.commit();
+  return next;
+};
+
+/**
+ * Re-lock, step one (5c): locked back to open, keeping the lineup for the next lock's check. Refused while a fixture
+ * is in play, since results are refused while the session is open; the fixtures' versions guard a start in between.
+ */
+export const unlockLineup = async (
+  ctx: RequestContext,
+  current: LeagueSessionRecord,
+  fixtures: readonly MatchStateRecord[],
+  respond: (session: LeagueSessionRecord) => (tx: Transaction) => void,
+): Promise<LeagueSessionRecord> => {
+  const now = ctx.now.toISOString();
+  const decision = decideUnlock(domainOf(current));
+  if (!decision.ok) throw sessionError(decision);
+  const inPlay = fixtures.filter(isInPlay).map((m) => m.apiMatchId);
+  if (inPlay.length > 0) throw fixturesInPlay(inPlay);
+  const next: LeagueSessionRecord = { ...current, ...decision.session, lineup: current.lineup, ver: current.ver + 1, updatedAt: now };
+  const tx = transaction(ctx.deps.table);
+  tx.update(
+    keys.leagueSession(current.tournamentId, current.id),
+    'SET #state = :open, #updatedAt = :now, #ver = :next',
+    { condition: '#ver = :ver AND #state = :locked', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'], '#updatedAt': 'updatedAt' }, values: { ':open': 'open', ':locked': 'locked', ':now': now, ':ver': current.ver, ':next': next.ver } },
+    () => errors.preconditionFailed('The session changed. Read it again.'),
+  );
+  for (const m of fixtures.filter((f) => !isFinal(f.status))) {
+    tx.conditionCheck(bracketKeys.matchState(current.tournamentId, m.scope, m.bracketMatchId), { condition: '#ver = :ver', names: { '#ver': 'ver' }, values: { ':ver': m.ver } }, () =>
+      fixturesInPlay([m.apiMatchId]),
+    );
+  }
+  tx.put(tournamentAudit(ctx, current.tournamentId, { action: 'league.lineup_unlocked', entityType: 'league_session', entityId: current.id, description: 'Lineup unlocked for changes.' }));
   respond(next)(tx);
   await tx.commit();
   return next;

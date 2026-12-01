@@ -56,10 +56,11 @@ const mark = async (personId: string, disposition: Schema<'AttendanceDisposition
 
 // ── Lineup ────────────────────────────────────────────────────────────────────
 const draft = ref<string[]>([]);
-const benched = computed(() => (detail.value?.standby ?? []).filter((p) => !draft.value.includes(p.personId)));
-// New arrivals join the end of the draft; people who left drop out. Staff reorder from there.
+const benched = computed(() => [...(detail.value?.lineup ?? []), ...(detail.value?.standby ?? [])].filter((p) => !draft.value.includes(p.personId)));
+// New arrivals join the end of the draft; people who left drop out. Staff reorder from there. After an unlock the
+// previous lineup comes first, in its order, so a re-lock keeps the groups that have started.
 watch(
-  () => detail.value?.standby.map((p) => p.personId) ?? [],
+  () => (isOpen.value ? [...(detail.value?.lineup ?? []), ...(detail.value?.standby ?? [])].map((p) => p.personId) : []),
   (present, before) => {
     const added = present.filter((p) => !(before ?? []).includes(p) && !draft.value.includes(p));
     draft.value = [...draft.value.filter((p) => present.includes(p)), ...added];
@@ -104,6 +105,22 @@ const lock = async (): Promise<void> => {
     await load();
   } finally {
     locking.value = false;
+  }
+};
+
+const unlocking = ref(false);
+const unlock = async (): Promise<void> => {
+  if (!session.value) return;
+  unlocking.value = true;
+  lockError.value = '';
+  try {
+    await leagueStore.unlockLineup(tournamentId.value, session.value);
+    notificationStore.showToast('success', 'Lineup open for changes. Results wait until it is locked again.');
+  } catch (err) {
+    console.error('Error unlocking the lineup:', err);
+    notificationStore.showToast('error', leagueErrorMessage(err, nameOf));
+  } finally {
+    unlocking.value = false;
   }
 };
 
@@ -395,6 +412,16 @@ onMounted(async () => {
             <div>{{ detail.incomplete.map((p) => p.name).join(', ') }}</div>
           </template>
         </v-card-text>
+        <v-card-actions v-if="session.state === 'locked'">
+          <v-spacer />
+          <v-btn
+            variant="text"
+            :loading="unlocking"
+            @click="unlock"
+          >
+            Change lineup
+          </v-btn>
+        </v-card-actions>
         <v-card-actions v-if="isOpen">
           <v-spacer />
           <v-btn
@@ -449,6 +476,15 @@ onMounted(async () => {
                         {{ courtName(cell.courtId) }}<span v-if="cell.plannedStartAt">, {{ timeLabel(cell.plannedStartAt) }}</span>
                         · {{ STATUS_LABELS[cell.status] ?? cell.status }}
                       </div>
+                      <v-chip
+                        v-if="cell.incomplete"
+                        size="x-small"
+                        color="warning"
+                        variant="tonal"
+                        class="mt-1"
+                      >
+                        Incomplete: counts for nobody
+                      </v-chip>
                     </template>
                   </td>
                 </tr>

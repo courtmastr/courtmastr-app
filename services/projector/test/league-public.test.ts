@@ -6,7 +6,7 @@ import type { RequestContext } from '../../api/src/context';
 import { createSessionFixtures } from '../../api/src/league/fixtures';
 import { loadSession } from '../../api/src/league/session';
 import { loadRoster } from '../../api/src/league/standings';
-import { cmd, createPlayer, expectStatus } from '../../api/test/support/workspace';
+import { cmd, createPlayer, expectStatus, getMatch } from '../../api/test/support/workspace';
 import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
 import { buildReadModels, loadTournamentSource, validateReadModels } from '../src';
 
@@ -16,6 +16,8 @@ let owner: TestUser;
 let leagueId: string;
 let categoryId: string;
 let matchIds: string[] = [];
+let sessionId: string;
+const persons: string[] = [];
 
 beforeAll(async () => {
   h = await startHarness();
@@ -23,7 +25,6 @@ beforeAll(async () => {
   const orgId = await h.org(owner);
   leagueId = (await h.tournament(owner, orgId, { kind: 'league' })).id;
   expectStatus(await h.call('POST', `/v1/tournaments/${leagueId}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
-  const persons: string[] = [];
   for (const name of ['Ana', 'Ben', 'Cal', 'Dee']) {
     const playerId = await createPlayer(h, owner, leagueId, name);
     persons.push(
@@ -35,6 +36,7 @@ beforeAll(async () => {
     201,
   ).body;
   categoryId = session.categoryId;
+  sessionId = session.id;
   expectStatus(await h.call('POST', `/v1/tournaments/${leagueId}/league-sessions/${session.id}/lineup`, { token: owner.token, body: { personIds: persons }, headers: cmd(session.version) }), 200);
   const ctx = { deps: h.runtime.deps, now: h.clock.now(), principal: { kind: 'user', sub: owner.sub, userId: owner.id }, authz: {}, ifMatch: null, idempotency: null, logger: h.logger } as unknown as RequestContext;
   matchIds = [...(await createSessionFixtures(ctx, await loadSession(ctx, leagueId, session.id), await loadRoster(ctx, leagueId))).matchIds.values()];
@@ -55,5 +57,27 @@ describe('public read models of a league (spec 05)', () => {
     for (const id of [categoryId, ...matchIds]) expect(text).not.toContain(id);
     expect(text).not.toContain('fx-');
     expect(files.some((f) => f.operationId === 'getPublicMatch' || f.operationId === 'getPublicParticipantSchedule' || f.operationId === 'getPublicBracket')).toBe(false);
+  });
+
+  it('a league writes its table (season and latest closed session) with names and numbers only (5c)', async () => {
+    const empty = buildReadModels((await loadTournamentSource(h.runtime.deps.table, leagueId))!, { now: new Date() }).find((f) => f.operationId === 'getPublicLeagueStandings');
+    expect(empty?.body).toMatchObject({ season: [], sessionsPlayed: 0, latestSession: null });
+    const scores: [number, number][][] = [[[21, 18], [21, 18]], [[21, 19], [19, 21], [21, 18]], [[21, 19], [19, 21], [19, 21]]];
+    for (const [i, id] of matchIds.entries()) {
+      const m = await getMatch(h, owner, leagueId, id);
+      expectStatus(await h.call('POST', `/v1/tournaments/${leagueId}/matches/${id}/complete`, { token: owner.token, body: { scores: scores[i].map(([score1, score2], g) => ({ gameNumber: g + 1, score1, score2 })) }, headers: cmd(m.version) }), 200);
+    }
+    const s = expectStatus(await h.call<{ counter: number }>('GET', `/v1/tournaments/${leagueId}/league-sessions/${sessionId}`, { token: owner.token }), 200).body as unknown as { session: { counter: number } };
+    expectStatus(await h.call('POST', `/v1/tournaments/${leagueId}/league-sessions/${sessionId}/close`, { token: owner.token, body: { expectedCounter: s.session.counter }, headers: cmd() }), 200);
+
+    const files = buildReadModels((await loadTournamentSource(h.runtime.deps.table, leagueId))!, { now: new Date() });
+    expect(validateReadModels(files)).toEqual([]);
+    const table = files.find((f) => f.operationId === 'getPublicLeagueStandings');
+    expect(table?.key).toMatch(/^public\/t\/.+\/league-standings\.json$/);
+    const body = table?.body as { season: { name: string; won: number; pointsDifference: number }[]; sessionsPlayed: number; latestSession: { name: string } };
+    expect(body.season.map((r) => `${r.name.split(' ')[0]} ${r.won} ${r.pointsDifference}`)).toEqual(['Ana 2 7', 'Ben 2 5', 'Cal 2 -1', 'Dee 0 -11']);
+    expect(body).toMatchObject({ sessionsPlayed: 1, latestSession: { name: 'Week 1' } });
+    for (const p of persons) expect(JSON.stringify(body)).not.toContain(p);
+    expect(files.find((f) => f.operationId === 'getPublicTournament')?.body).toMatchObject({ kind: 'league' });
   });
 });

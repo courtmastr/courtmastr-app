@@ -77,6 +77,20 @@ export const useLeagueStore = defineStore('league', () => {
     await fetchSession(tournamentId, session.id);
   }
 
+  /** Opens a locked lineup again (5c re-lock). FIXTURES_IN_PLAY and 412 are thrown for the page to word. */
+  async function unlockLineup(tournamentId: string, session: LeagueSession): Promise<void> {
+    try {
+      await call(
+        api.DELETE('/tournaments/{tournamentId}/league-sessions/{sessionId}/lineup', {
+          params: { path: { tournamentId, sessionId: session.id }, header: { ...key(), 'If-Match': ifMatch(session.version) } },
+        }),
+        { toast: false },
+      );
+    } finally {
+      await fetchSession(tournamentId, session.id);
+    }
+  }
+
   /** Closes with the counter the page read; STALE_COUNTER is thrown and the page reloads the table. */
   async function closeSession(tournamentId: string, sessionId: string, expectedCounter: number): Promise<void> {
     try {
@@ -125,6 +139,7 @@ export const useLeagueStore = defineStore('league', () => {
     createSession,
     recordAttendance,
     lockLineup,
+    unlockLineup,
     closeSession,
     reopenSession,
   };

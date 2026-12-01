@@ -168,6 +168,7 @@ export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTourna
     name: t.name,
     sport: t.sport ?? null,
     ...(TOURNAMENT_FORMATS.has(t.format) ? { format: t.format as Schema<'TournamentFormat'> } : {}),
+    ...(t.kind === 'league' ? { kind: 'league' as const } : {}),
     status: t.status,
     startDate: isoDateTime(t.startDate),
     endDate: isoDateTime(t.endDate),
