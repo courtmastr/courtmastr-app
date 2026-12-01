@@ -1,0 +1,33 @@
+{
+  "$comment": "Issue 205 (AUD-106 on AWS): headers every CloudFront response under the security policy must carry. tests/unit/security-headers.test.ts keeps this file equal to infra/terraform/aws/modules/cdn/main.tf (policy 'security') and the CSP in modules/courtmastr/apis.tf. Change the Terraform first, then this file.",
+  "surfaces": {
+    "shell": "/",
+    "publicPage": "/t/{slug}",
+    "api": "/v1/public/health"
+  },
+  "headers": {
+    "strict-transport-security": "max-age=63072000; includeSubDomains",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()"
+  },
+  "csp": {
+    "directives": [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "worker-src 'self'",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'"
+    ],
+    "directivesWithEnvironmentValues": {
+      "connect-src": "'self'",
+      "form-action": "'self'"
+    }
+  }
+}
