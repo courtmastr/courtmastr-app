@@ -195,21 +195,21 @@ export const lockLineup = async (
   const tx = transaction(ctx.deps.table);
   tx.update(
     keys.leagueSession(tournament.id, current.id),
-    'SET #state = :locked, lineup = :lineup, rules = :rules, lockedAt = :now, updatedAt = :now, #ver = :next',
-    { condition: '#ver = :ver AND #state = :open', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'] }, values: { ':locked': 'locked', ':open': 'open', ':lineup': next.lineup, ':rules': rules, ':now': now, ':ver': current.ver, ':next': next.ver } },
+    'SET #state = :locked, #lineup = :lineup, #rules = :rules, #lockedAt = :now, #updatedAt = :now, #ver = :next',
+    { condition: '#ver = :ver AND #state = :open', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'], '#rules': 'rules', '#lineup': 'lineup', '#lockedAt': 'lockedAt', '#updatedAt': 'updatedAt' }, values: { ':locked': 'locked', ':open': 'open', ':lineup': next.lineup, ':rules': rules, ':now': now, ':ver': current.ver, ':next': next.ver } },
     () => errors.preconditionFailed('The session changed. Read it again.'),
   );
   for (const p of unique) {
     tx.conditionCheck(
       keys.attendance(tournament.id, current.day, p),
-      { condition: 'disposition = :present', values: { ':present': 'present' } },
+      { condition: '#disposition = :present', names: { '#disposition': 'disposition' }, values: { ':present': 'present' } },
       () => sessionError({ ok: false, code: 'NOT_PRESENT', personIds: [p] }),
     );
   }
   tx.update(
     keys.category(tournament.id, current.categoryId),
-    'SET scoringOverrideEnabled = :on, scoringConfig = :rules, updatedAt = :now, #ver = #ver + :one',
-    { condition: 'attribute_exists(PK)', names: { '#ver': 'ver' }, values: { ':on': true, ':rules': rules, ':now': now, ':one': 1 } },
+    'SET #override = :on, #scoring = :rules, #updatedAt = :now, #ver = #ver + :one',
+    { condition: 'attribute_exists(PK)', names: { '#ver': 'ver', '#override': 'scoringOverrideEnabled', '#scoring': 'scoringConfig', '#updatedAt': 'updatedAt' }, values: { ':on': true, ':rules': rules, ':now': now, ':one': 1 } },
   );
   tx.put(tournamentAudit(ctx, tournament.id, { action: 'league.lineup_locked', entityType: 'league_session', entityId: current.id, description: `Lineup locked with ${unique.length} people.`, metadata: { lineup: next.lineup } }));
   respond(next)(tx);
@@ -247,11 +247,11 @@ export const closeSession = async (
   const tx = transaction(ctx.deps.table);
   tx.update(
     keys.leagueSession(current.tournamentId, current.id),
-    'SET #state = :closed, snapshots = :snapshots, closedAt = :now, updatedAt = :now, #ver = :next',
+    'SET #state = :closed, #snapshots = :snapshots, #closedAt = :now, #updatedAt = :now, #ver = :next',
     {
       // The version too: a close read before another close and reopen would otherwise replace the snapshots it never saw.
       condition: '#counter = :read AND #state = :locked AND #ver = :ver',
-      names: { ...NAMES },
+      names: { ...NAMES, '#snapshots': 'snapshots', '#closedAt': 'closedAt', '#updatedAt': 'updatedAt' },
       values: { ':closed': 'closed', ':locked': 'locked', ':snapshots': next.snapshots, ':now': now, ':read': expectedCounter, ':ver': current.ver, ':next': next.ver },
     },
     () => new ApiError(409, 'STALE_COUNTER', { detail: 'A result just changed. Check the table and close again.' }),
@@ -281,8 +281,8 @@ export const reopenSession = async (
   const tx = transaction(ctx.deps.table);
   tx.update(
     keys.leagueSession(current.tournamentId, current.id),
-    'SET #state = :locked, reopenReasons = :reasons, closedAt = :null, updatedAt = :now, #ver = :next',
-    { condition: '#ver = :ver AND #state = :closed', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'] }, values: { ':locked': 'locked', ':closed': 'closed', ':reasons': next.reopenReasons, ':null': null, ':now': now, ':ver': current.ver, ':next': next.ver } },
+    'SET #state = :locked, #reasons = :reasons, #closedAt = :null, #updatedAt = :now, #ver = :next',
+    { condition: '#ver = :ver AND #state = :closed', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'], '#reasons': 'reopenReasons', '#closedAt': 'closedAt', '#updatedAt': 'updatedAt' }, values: { ':locked': 'locked', ':closed': 'closed', ':reasons': next.reopenReasons, ':null': null, ':now': now, ':ver': current.ver, ':next': next.ver } },
     () => errors.conflict('NOT_CLOSED', 'The session changed; read it again.'),
   );
   tx.put(tournamentAudit(ctx, current.tournamentId, { action: 'league.session_reopened', entityType: 'league_session', entityId: current.id, description: `Session reopened: ${reason}` }));
