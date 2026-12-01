@@ -228,6 +228,7 @@ describe('on deck (spec 02 section 4.6)', () => {
   it('a called match not yet started reads "On deck, {court}"', () => {
     expect(matchHeadline(mm({ calledCourtId: 'c1', courtName: 'Court 1' }), '10:00')).toBe('On deck, Court 1');
     expect(matchHeadline(mm({ calledCourtId: 'c1' }), '10:00')).toBe('On deck, get ready');
+    expect(matchHeadline(mm({ calledCourtId: 'c1', calledCourtName: 'Court 2' }), '10:00')).toBe('On deck, Court 2');
   });
 
   it('a withdrawn call returns to the waiting text; a started match reads live', () => {

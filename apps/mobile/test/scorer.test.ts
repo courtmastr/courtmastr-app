@@ -158,6 +158,22 @@ describe('scorer store', () => {
     expect(scorer.view?.left.gamesWon).toBe(1);
   });
 
+  it('spec 04: a finalise refused with 412 is not resubmitted; the match reloads and the scorer is told to check', async () => {
+    const { scorer } = await loadStores();
+    const base = handler;
+    handler = (req) => {
+      if (req.path.endsWith('/walkover')) {
+        state = { ...state, version: 9, scores: [{ gameNumber: 1, score1: 4, score2: 2, isComplete: false }] };
+        return json(412, { status: 412, title: 'Precondition failed', code: 'VERSION_MISMATCH' }, 'application/problem+json');
+      }
+      return base(req);
+    };
+    await scorer.open('t1', 'm1');
+    await expect(scorer.walkover('participant1', 'no_show')).rejects.toThrow('This match changed. Check the score.');
+    expect(requests.filter((r) => r.path.endsWith('/walkover'))).toHaveLength(1);
+    expect(scorer.view?.left.points).toBe(4);
+  });
+
   it('pauses on 401 and asks for the PIN again, keeping the taps', async () => {
     const { scorer } = await loadStores();
     await scorer.open('t1', 'm1');

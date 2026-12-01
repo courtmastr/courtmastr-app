@@ -14,6 +14,7 @@ import {
   courtToApi,
   fromMatchStateItem,
   heldElsewhere,
+  holderOf,
   LiveAccessCache,
   publicLiveAllowed,
   VenueRepository,
@@ -223,17 +224,25 @@ export class Broadcaster {
     } else if (type === 'Court') {
       const { PK: _pk, SK: _sk, type: _t, ...rest } = image;
       const court = rest as unknown as CourtRecord;
-      const currentOf = async (): Promise<Schema<'PublicMatch'> | null> => {
-        // Another event's match on a shared venue court is never sent: the court shows in_use with heldBy instead.
-        if (!court.currentMatch || heldElsewhere(court, tournamentId) === court.currentMatch) return null;
+      // Another event's match on a shared venue court is never sent: the court shows in_use with heldBy instead.
+      const publicMatchOf = async (ref: typeof court.currentMatch): Promise<Schema<'PublicMatch'> | null> => {
+        if (!ref || (holderOf(ref, court) ?? tournamentId) !== tournamentId) return null;
         const index = await publicIndex(tournamentId, true);
-        const ms = index?.source.matches.find((m) => m.apiMatchId === court.currentMatch?.matchId);
+        const ms = index?.source.matches.find((m) => m.apiMatchId === ref.matchId);
         return index && ms ? toPublicMatch(index, ms) : null;
       };
-      const current = await currentOf();
+      const [current, onDeck] = await Promise.all([publicMatchOf(court.currentMatch), publicMatchOf(court.onDeck)]);
       // Another event's name is resolved now and only when it is published in the same org (else "In use").
       const holderNames = heldElsewhere(court, tournamentId) ? visibleHolderNames((await publicIndex(tournamentId, true))?.source.orgTournaments ?? []) : undefined;
-      const body = { tournamentId, courtId: court.id, court: courtToApi(court, tournamentId, holderNames), currentMatch: current };
+      // Spec 02: the called match rides on the event, so a next-up board changes without a refetch.
+      const body = {
+        tournamentId,
+        courtId: court.id,
+        court: courtToApi(court, tournamentId, holderNames),
+        currentMatch: current,
+        onDeckMatch: onDeck,
+        calledAt: onDeck ? (court.onDeck?.calledAt ?? null) : null,
+      };
       // Partner IDs (INT-03) are staff data: public-ticket connections get the court without them.
       const { externalRefs: _refs, ...publicCourt } = body.court;
       outgoing.push({ tournamentId, channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => ({ ...body, court: publicCourt }) });

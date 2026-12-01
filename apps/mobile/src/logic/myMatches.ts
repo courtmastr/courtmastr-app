@@ -61,7 +61,10 @@ export const matchHeadline = (m: MyMatch, plannedTime: string | null): string =>
   if (m.status === 'in_progress') return `Live on ${m.courtName ?? 'court'}`;
   if (m.courtName && m.status === 'ready') return `Go to ${m.courtName}`;
   if (m.status === 'completed' || m.status === 'walkover') return m.won === true ? 'Won' : m.won === false ? 'Lost' : 'Final';
-  if (m.calledCourtId && (m.status === 'scheduled' || m.status === 'ready')) return m.courtName ? `On deck, ${m.courtName}` : 'On deck, get ready';
+  if (m.calledCourtId && (m.status === 'scheduled' || m.status === 'ready')) {
+    const court = m.calledCourtName ?? m.courtName;
+    return court ? `On deck, ${court}` : 'On deck, get ready';
+  }
   return plannedTime ? `Planned ${plannedTime}` : 'Time to be set';
 };
 

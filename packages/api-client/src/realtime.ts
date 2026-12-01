@@ -31,6 +31,10 @@ export interface CourtUpdated {
   readonly tournamentId: string;
   readonly courtId: string;
   readonly court: RealtimeCourt;
+  /** The public match on the court and the one called to it (spec 02); undefined from an older server. */
+  readonly currentMatch?: unknown;
+  readonly onDeckMatch?: unknown;
+  readonly calledAt?: string | null;
 }
 
 export interface StandingsUpdated {
@@ -129,7 +133,16 @@ const toEvent = (type: string, channel: string, data: unknown, sentAt?: string):
     return { type, channel, tournamentId: data.tournamentId, matchId: data.matchId, version: data.version, match: data.match as unknown as RealtimeMatch, reason: typeof data.reason === 'string' ? data.reason : undefined, sentAt };
   }
   if (type === 'courtUpdated' && typeof data.courtId === 'string' && isRecord(data.court)) {
-    return { type, channel, tournamentId: data.tournamentId, courtId: data.courtId, court: data.court as unknown as RealtimeCourt };
+    return {
+      type,
+      channel,
+      tournamentId: data.tournamentId,
+      courtId: data.courtId,
+      court: data.court as unknown as RealtimeCourt,
+      ...('currentMatch' in data ? { currentMatch: data.currentMatch } : {}),
+      ...('onDeckMatch' in data ? { onDeckMatch: data.onDeckMatch } : {}),
+      ...('calledAt' in data ? { calledAt: typeof data.calledAt === 'string' ? data.calledAt : null } : {}),
+    };
   }
   if (type === 'standingsUpdated' && typeof data.categoryId === 'string') {
     return { type, channel, tournamentId: data.tournamentId, categoryId: data.categoryId, levelId: typeof data.levelId === 'string' ? data.levelId : null, standings: data.standings };

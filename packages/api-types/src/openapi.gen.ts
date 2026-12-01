@@ -5074,6 +5074,8 @@ export interface components {
             calledAt?: string | null;
             /** @description The court this match is called to as next up (on deck); the match is still `scheduled`. */
             calledCourtId?: components["schemas"]["Id"] | null;
+            /** @description Name of the court in `calledCourtId`, where the reader resolves court names (the player's own matches). Players report to this court. */
+            readonly calledCourtName?: string | null;
             /** Format: date-time */
             startedAt?: string | null;
             /** Format: date-time */
@@ -6544,6 +6546,13 @@ export interface components {
             courtId: components["schemas"]["Id"];
             court: components["schemas"]["Court"];
             currentMatch?: components["schemas"]["PublicMatch"] | null;
+            /** @description The match called to this court (players report to this court), so a next-up board updates without a refetch. */
+            onDeckMatch?: components["schemas"]["PublicMatch"] | null;
+            /**
+             * Format: date-time
+             * @description When the on-deck match was called to this court.
+             */
+            calledAt?: string | null;
         };
         StandingsUpdatedEvent: {
             tournamentId: components["schemas"]["Id"];

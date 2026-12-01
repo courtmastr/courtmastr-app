@@ -40,7 +40,7 @@ import {
 } from '@/services/publicReadModels';
 import { ApiError } from '@/services/api';
 import { mapPublicTournament } from '@/services/apiMappers';
-import { isPublicMatch, mergeLive, patchAll, type LiveModels } from '@/stores/publicLivePatch';
+import { isPublicMatch, mergeLive, patchAll, patchCourtEvent, type LiveModels } from '@/stores/publicLivePatch';
 import type { Tournament } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -457,7 +457,10 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
         models = patchAll(models, event.match);
         if (event.sentAt) lastEventAt = event.sentAt;
       } else if (event.type === 'courtUpdated') {
-        courtsChanged = true;
+        // The called match rides on the event (spec 02): patch in place, refetch only when it cannot be applied.
+        const courts = patchCourtEvent(models.courts, event);
+        if (courts) models = { ...models, courts };
+        else courtsChanged = true;
       } else {
         standingsScopes.add(scopeKey(event.categoryId, event.levelId));
       }
