@@ -157,6 +157,30 @@ describe('court board on deck (slice 2a)', () => {
   });
 });
 
+describe('court board on a shared venue (spec 03)', () => {
+  it("shows another event's match only as in use with its holder's name", async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
+    const match = (await generate(h, owner, await workspace(h, owner, t, 2))).matches[0];
+    const court = await createCourt(h, owner, t, 1);
+    // The other event's ref even reuses one of our match ids: the holder, not the id, decides what is shown.
+    await h.runtime.deps.table.update({
+      Key: keys.court(t, court),
+      UpdateExpression: 'SET currentMatch = :m, onDeck = :d, #status = :s',
+      ExpressionAttributeNames: { '#status': 'status' },
+      ExpressionAttributeValues: {
+        ':m': { scope: 'S#c#_', matchId: match.id, bracketMatchId: '1', tournamentId: 'OTHER03', holderName: 'Fall Classic' },
+        ':d': { scope: 'S#c#_', matchId: match.id, bracketMatchId: '1', tournamentId: 'OTHER03', holderName: 'Fall Classic', calledAt: '2026-12-01T10:00:00.000Z' },
+        ':s': 'in_use',
+      },
+    });
+    const files = await build(t);
+    expect(validateReadModels(files)).toEqual([]);
+    const board = files.find((f) => f.operationId === 'getPublicCourtBoard')?.body as { courts: Record<string, unknown>[] };
+    expect(board.courts.find((c) => c.id === court)).toMatchObject({ status: 'in_use', currentMatch: null, onDeckMatch: null, calledAt: null, heldBy: { holderName: 'Fall Classic' } });
+  });
+});
+
 describe('champions of a double grand final (B-02)', () => {
   type View = Awaited<ReturnType<typeof generate>>;
   type Match = View['matches'][number];

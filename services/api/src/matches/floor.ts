@@ -32,7 +32,7 @@ import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { bracketKeys } from '../data/bracket/scope';
 import { keys, type TableKey } from '../data/keys';
-import type { CourtRecord, TournamentRecord } from '../data/repositories';
+import type { CourtCurrentMatch, CourtRecord, TournamentRecord } from '../data/repositories';
 import type { Item } from '../data/table';
 import { TransactionConflictError, type Transaction } from '../data/transaction';
 import { ApiError, errors } from '../http/problem';
@@ -42,7 +42,7 @@ import type { BracketSession } from './bracket-session';
 import { withScopeRetry } from './bracket-session';
 import { andNotBulkLeased, fromMatchStateItem, isFinal, refreshQueue, toMatchStateItem, type MatchStateRecord } from './match-state';
 import { isOrganizerLevel, loadTournament } from './support';
-import { venueOf } from '../workspace/venues';
+import { holderOf, venueOf } from '../workspace/venues';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
@@ -207,7 +207,9 @@ export class Floor {
     for (const ms of input.matches) for (const c of [ms.courtId, ms.calledCourtId]) if (c) courtIds.add(c);
     const courtItems = courtIds.size > 0 ? await ctx.deps.table.batchGet([...courtIds].map((c) => keys.court(venueId, c)), { consistent: true }) : [];
     const courts = new Map(courtItems.map((item) => withoutKeys(item) as unknown as CourtRecord).map((c) => [c.id, c]));
-    const refs = [...courts.values()].flatMap((c) => [c.currentMatch, c.onDeck]).filter((r): r is NonNullable<CourtRecord['currentMatch']> => Boolean(r) && !records.has((r as { matchId: string }).matchId));
+    // A ref of another tournament at a shared venue only marks its court busy: its match lives in that tournament.
+    const ownRefs = (c: CourtRecord): CourtCurrentMatch[] => [c.currentMatch, c.onDeck].filter((r): r is CourtCurrentMatch => r !== undefined && (holderOf(r, c) ?? t) === t);
+    const refs = [...courts.values()].flatMap(ownRefs).filter((r) => !records.has(r.matchId));
     if (refs.length > 0) {
       const held = await ctx.deps.table.batchGet(refs.map((r) => bracketKeys.matchState(t, r.scope, r.bracketMatchId)), { consistent: true });
       for (const item of held) {
@@ -224,7 +226,7 @@ export class Floor {
     const others: MatchStateRecord[] = [];
     if (placing.length > 0) {
       const live = (await ctx.deps.repos.courts.list(venueId)).flatMap((c) =>
-        [c.currentMatch, c.onDeck].filter((r): r is NonNullable<CourtRecord['currentMatch']> => Boolean(r) && !records.has((r as { matchId: string }).matchId)).map((r) => ({ r, name: c.name })),
+        ownRefs(c).filter((r) => !records.has(r.matchId)).map((r) => ({ r, name: c.name })),
       );
       if (live.length > 0) {
         const items = await ctx.deps.table.batchGet(live.map(({ r }) => bracketKeys.matchState(t, r.scope, r.bracketMatchId)), { consistent: true });
@@ -454,6 +456,10 @@ export class Floor {
     const court = this.state.courts[courtId];
     const value = court?.[field];
     if (!court || !value) return;
+    const record = this.courts.get(courtId);
+    const ref = field === 'current' ? record?.currentMatch : record?.onDeck;
+    // Never free another tournament's hold at a shared venue: its match is not stale, only not ours.
+    if (record && ref && (holderOf(ref, record) ?? this.tournament.id) !== this.tournament.id) return;
     this.conditions.push(field === 'current' ? { item: 'court', courtId, current: value } : { item: 'court', courtId, onDeck: value });
     const next = { ...court };
     delete next[field];
@@ -741,10 +747,11 @@ export class Floor {
     }
   }
 
-  private ref(matchId: string): { scope: string; matchId: string; bracketMatchId: string } {
+  private ref(matchId: string): CourtCurrentMatch {
     const ms = this.records.get(matchId);
     if (!ms) throw new Error(`floor: match ${matchId} was not loaded`);
-    return { scope: ms.scope, matchId, bracketMatchId: ms.bracketMatchId };
+    // The holder lets the other tournaments at a shared venue show the court as held (spec 03), not read the match.
+    return { scope: ms.scope, matchId, bracketMatchId: ms.bracketMatchId, tournamentId: this.tournament.id, holderName: this.tournament.name };
   }
 }
 

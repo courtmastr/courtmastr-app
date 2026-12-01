@@ -32,6 +32,15 @@ export class VenueRepository {
     return rest as unknown as VenueRecord;
   }
 
+  /** The org's venues, by name. */
+  async listByOrg(orgId: string): Promise<VenueRecord[]> {
+    const listings = await prefixed(this.table, keys.orgPartition(orgId), keys.venueListingPrefix);
+    const items = await this.table.batchGet(listings.map((l) => keys.venue(String(l.venueId))), { consistent: true });
+    return items
+      .map(({ PK: _pk, SK: _sk, type: _type, ...rest }) => rest as unknown as VenueRecord)
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+
   /** Ids of the tournaments using the venue. */
   async tournamentIds(venueId: string): Promise<string[]> {
     return (await prefixed(this.table, keys.venuePartition(venueId), keys.venueUsePrefix)).map((item) => String(item.tournamentId));

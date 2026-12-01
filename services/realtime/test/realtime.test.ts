@@ -290,6 +290,24 @@ describe('broadcaster', () => {
     await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
   });
 
+  it("sends another event's court hold as in_use with heldBy and no match (slice 3)", async () => {
+    const other = (await h.tournament(owner, (await h.runtime.deps.repos.tournaments.get(tournamentId))?.orgId ?? '')).id;
+    await h.runtime.deps.table.put({ Item: { ...keys.venueUse(tournamentId, other), type: 'VenueUse', venueId: tournamentId, tournamentId: other, holderName: 'Fall Classic', status: 'active' } });
+    const { gw, poster, store } = gateway();
+    await gw.connect('h-a', owner.token);
+    await gw.message('h-a', JSON.stringify({ action: 'subscribe', channel: `tournament/${tournamentId}` }));
+    poster.sent.length = 0;
+    const ref = { scope: 'S#c#_', matchId: 'their-match', bracketMatchId: '1', tournamentId: other, holderName: 'Fall Classic' };
+    const image = { ...keys.court(tournamentId, 'c-held'), type: 'Court', id: 'c-held', venueId: tournamentId, name: 'Court 9', number: 9, status: 'in_use', currentMatch: ref, ver: 2, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' };
+    await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...keys.court(tournamentId, 'c-held') }, newImage: image }]);
+    const sent = poster.sent.find((s) => s.connectionId === 'h-a')?.message as { type: string; data: { court: Record<string, unknown>; currentMatch: unknown } };
+    expect(sent.type).toBe('courtUpdated');
+    expect(sent.data.court).toMatchObject({ status: 'in_use', heldBy: { holderName: 'Fall Classic' } });
+    expect(sent.data.court.currentMatch).toBeUndefined();
+    expect(sent.data.currentMatch).toBeNull();
+    await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
+  });
+
   it('closes an expired-credential subscriber with 4401 instead of delivering to it (CP-126)', async () => {
     const { gw, poster, store } = gateway();
     await gw.connect('x-staff', owner.token);

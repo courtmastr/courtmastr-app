@@ -7,13 +7,13 @@ import { errors } from '../../http/problem';
 import { courtToApi } from '../../matches/courts';
 import { etag } from '../../middleware/conditional';
 import { mutateItem, tournamentAudit } from '../../workspace/common';
-import { venueOf } from '../../workspace/venues';
+import { soleVenueOf } from '../../workspace/venues';
 
 export default defineHandler('clearCourtMaintenance', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
-  const venueId = await venueOf(ctx, tournamentId);
+  const venueId = await soleVenueOf(ctx, tournamentId);
   const current = await ctx.deps.repos.courts.get(venueId, courtId);
-  if (current && current.status !== 'maintenance') return json(200, courtToApi(current), { etag: etag(current.ver) });
+  if (current && current.status !== 'maintenance') return json(200, courtToApi(current, tournamentId), { etag: etag(current.ver) });
   const { response } = await mutateItem<CourtRecord>(ctx, {
     key: keys.court(venueId, courtId),
     load: () => ctx.deps.repos.courts.get(venueId, courtId),
@@ -23,7 +23,7 @@ export default defineHandler('clearCourtMaintenance', async (ctx) => {
       return {
         changes: { status: 'available', maintenanceReason: null },
         decorate: (tx) => tx.put(tournamentAudit(ctx, tournamentId, { action: 'court_maintenance_clear', entityType: 'court', entityId: courtId, description: `${court.name} back in rotation` })),
-        respond: (next) => json(200, courtToApi(next), { etag: etag(next.ver) }),
+        respond: (next) => json(200, courtToApi(next, tournamentId), { etag: etag(next.ver) }),
       };
     },
   });

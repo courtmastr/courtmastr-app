@@ -1,9 +1,10 @@
 // Venues (slice 3): a venue belongs to an org and owns courts; a tournament names one venue. Transition 3a gives each
 // existing tournament its own venue (id = the tournament id, so racing transitions converge) and moves its courts there
 // in one transaction, the first time anything reads the tournament's courts.
+import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { keys } from '../data/keys';
-import type { TournamentRecord, VenueRecord } from '../data/repositories';
+import type { CourtCurrentMatch, CourtRecord, TournamentRecord, VenueRecord } from '../data/repositories';
 import type { Item } from '../data/table';
 import { transaction, TransactionConflictError } from '../data/transaction';
 import { errors } from '../http/problem';
@@ -59,7 +60,7 @@ const moveCourts = async (ctx: RequestContext, tournament: TournamentRecord): Pr
       for (const item of rest) tx.put(item);
     }
     for (const item of batch) {
-      const { PK: _pk, SK: _sk, ...court } = item;
+      const { PK: _pk, SK: _sk, tournamentId: _t, ...court } = item;
       const courtId = String(court.id);
       tx.put({ ...court, ...keys.court(venueId, courtId), venueId }, { condition: 'attribute_not_exists(PK)' });
       // Conditional on the version read: a floor write racing the move makes the whole move retry.
@@ -91,4 +92,44 @@ export const venueOf = async (ctx: RequestContext, tournamentOrId: TournamentRec
   }
   if (tournament.venueId) return tournament.venueId;
   throw errors.conflict('STALE_WRITE', 'The courts changed while moving to their venue. Try again.');
+};
+
+/** The tournament holding a court ref. Refs written before slice 3 name none; their court is the venue of that tournament (venue id = tournament id). */
+export const holderOf = (ref: CourtCurrentMatch, court: CourtRecord): string | null => ref.tournamentId ?? (court.venueId as string | undefined) ?? null;
+
+/** The ref of another tournament on this court (current match first), or null when the court is free or ours. */
+export const heldElsewhere = (court: CourtRecord, tournamentId: string): CourtCurrentMatch | null =>
+  [court.currentMatch, court.onDeck].find((r): r is CourtCurrentMatch => r !== undefined && (holderOf(r, court) ?? tournamentId) !== tournamentId) ?? null;
+
+export const venueToApi = (venue: VenueRecord): Schema<'Venue'> => ({
+  id: venue.id,
+  ...(venue.orgId ? { orgId: venue.orgId } : {}),
+  name: venue.name,
+  timezone: venue.timezone ?? null,
+  address: venue.address ?? null,
+  version: venue.ver,
+  createdAt: venue.createdAt,
+  updatedAt: venue.updatedAt,
+});
+
+/** A venue of the org in the path; another org's venue is reported as missing so ids do not leak across orgs. */
+export const loadOrgVenue = async (ctx: RequestContext, orgId: string, venueId: string): Promise<VenueRecord> => {
+  const venue = await ctx.deps.repos.venues.get(venueId);
+  if (!venue || venue.orgId !== orgId) throw errors.notFound('VENUE_NOT_FOUND', 'Venue not found.');
+  return venue;
+};
+
+/**
+ * The venue of a tournament for the tournament court routes, which may only change courts the tournament has to
+ * itself: its transition venue (id = tournament id) with no other tournament using it. Courts of an org venue, or of
+ * a venue shared with another event, are managed through /orgs/{orgId}/venues.
+ */
+export const soleVenueOf = async (ctx: RequestContext, tournamentOrId: TournamentRecord | string): Promise<string> => {
+  const tournament = typeof tournamentOrId === 'string' ? await loadTournament(ctx, tournamentOrId) : tournamentOrId;
+  const venueId = await venueOf(ctx, tournament);
+  const users = venueId === tournament.id ? await ctx.deps.repos.venues.tournamentIds(venueId) : [];
+  if (venueId !== tournament.id || users.some((t) => t !== tournament.id)) {
+    throw errors.conflict('VENUE_SHARED', `This tournament plays at an org venue; change its courts with /orgs/{orgId}/venues/${venueId}/courts.`);
+  }
+  return venueId;
 };

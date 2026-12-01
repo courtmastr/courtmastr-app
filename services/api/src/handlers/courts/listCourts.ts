@@ -10,6 +10,6 @@ export default defineHandler('listCourts', async (ctx) => {
   const venueId = await venueOf(ctx, tournamentId);
   const courts = (await ctx.deps.repos.courts.list(venueId)).sort((a, b) => a.number - b.number || a.id.localeCompare(b.id));
   const page = offsetPage(courts, queryString(ctx, 'cursor'), pageLimit(ctx));
-  const result: Schema<'CourtPage'> = { items: page.items.map(courtToApi), nextCursor: page.nextCursor };
+  const result: Schema<'CourtPage'> = { items: page.items.map((c) => courtToApi(c, tournamentId)), nextCursor: page.nextCursor };
   return json(200, result);
 });

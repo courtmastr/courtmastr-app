@@ -96,6 +96,16 @@ const matrixCourt = async (f: Fixture, h: Harness): Promise<string> => {
   return createCourt(h, f.users.tournamentOwner, f.tournamentId, courtCounter);
 };
 
+/** A fresh venue of O with one court (venue cases must not touch each other's courts). */
+const matrixVenue = async (f: Fixture, h: Harness): Promise<{ venueId: string; courtId: string }> => {
+  courtCounter += 1;
+  const venue = await h.call<{ id: string }>('POST', `/v1/orgs/${f.orgId}/venues`, { token: f.users.orgAdmin.token, body: { name: `Matrix venue ${courtCounter}` } });
+  if (venue.status !== 201) throw new Error(`fixture venue: ${venue.status}`);
+  const court = await h.call<{ id: string }>('POST', `/v1/orgs/${f.orgId}/venues/${venue.body.id}/courts`, { token: f.users.orgAdmin.token, body: { name: 'Matrix court', number: 1 } });
+  if (court.status !== 201) throw new Error(`fixture venue court: ${court.status}`);
+  return { venueId: venue.body.id, courtId: court.body.id };
+};
+
 let playerCounter = 0;
 /** A fresh global player linked to no user. */
 const globalPlayer = async (f: Fixture, h: Harness): Promise<string> => {
@@ -427,6 +437,26 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   suspendOrganization: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/suspension`, body: { reason: 'matrix' } }),
   unsuspendOrganization: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/suspension` }),
   listOrgTournaments: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/tournaments` }),
+  listVenues: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/venues` }),
+  createVenue: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/venues`, body: { name: 'Matrix hall' } }),
+  getVenue: async (f, h) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/venues/${(await matrixVenue(f, h)).venueId}` }),
+  updateVenue: async (f, h) => ({ method: 'PATCH', path: `/v1/orgs/${f.orgId}/venues/${(await matrixVenue(f, h)).venueId}`, body: { name: 'Matrix renamed' } }),
+  createVenueCourt: async (f, h) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/venues/${(await matrixVenue(f, h)).venueId}/courts`, body: { name: 'Matrix court 2', number: 2 } }),
+  updateVenueCourt: async (f, h) => {
+    const { venueId, courtId } = await matrixVenue(f, h);
+    return { method: 'PATCH', path: `/v1/orgs/${f.orgId}/venues/${venueId}/courts/${courtId}`, body: { name: 'Matrix renamed' } };
+  },
+  deleteVenueCourt: async (f, h) => {
+    const { venueId, courtId } = await matrixVenue(f, h);
+    return { method: 'DELETE', path: `/v1/orgs/${f.orgId}/venues/${venueId}/courts/${courtId}` };
+  },
+  setTournamentVenue: async (f, h) => {
+    // A tournament of its own with T's organizer (who must be refused), so moving it leaves T's venue and courts alone.
+    const t = await h.tournament(f.users.orgAdmin, f.orgId);
+    const owner = await h.addMember(f.users.orgAdmin, t.id, f.users.tournamentOwner, 'organizer');
+    if (owner.status !== 201) throw new Error(`fixture venue tournament owner: ${owner.status}`);
+    return { method: 'PUT', path: `/v1/tournaments/${t.id}/venue`, body: { venueId: (await matrixVenue(f, h)).venueId } };
+  },
   listOrgPlayers: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/players` }),
   getOrgDashboard: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/dashboard` }),
   // ---- E5: merge requests (self-scoped list and create; the create body names one player twice, so every allowed
