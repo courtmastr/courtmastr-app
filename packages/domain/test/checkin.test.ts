@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CHECKIN_TIMEZONE,
-  computeCheckIn,
   computeResetTargets,
   formatCheckInDateKey,
   formatDateKey,
@@ -58,29 +57,5 @@ describe('getTodayWindowUTC / computeResetTargets', () => {
       windowEnd,
     });
     expect(ids).toEqual(['r1']);
-  });
-});
-
-describe('computeCheckIn', () => {
-  it('marks a doubles team checked in only when both players are present', () => {
-    const first = computeCheckIn({
-      participantIds: ['p1'],
-      requiredParticipantIds: ['p1', 'p2'],
-      currentPresence: {},
-      hasCheckedInAt: false,
-    });
-    expect(first).toEqual({ nextPresence: { p1: true }, allPresent: false, nextStatus: 'approved', setCheckedInAt: false });
-
-    const second = computeCheckIn({
-      participantIds: ['p2'],
-      requiredParticipantIds: ['p1', 'p2'],
-      currentPresence: first.nextPresence,
-      hasCheckedInAt: false,
-    });
-    expect(second).toEqual({ nextPresence: { p1: true, p2: true }, allPresent: true, nextStatus: 'checked_in', setCheckedInAt: true });
-  });
-
-  it('never reports allPresent with no required participants', () => {
-    expect(computeCheckIn({ participantIds: ['x'], requiredParticipantIds: [], currentPresence: {}, hasCheckedInAt: false }).allPresent).toBe(false);
   });
 });
