@@ -139,6 +139,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/league-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the caller's league sessions (today's, or open or locked)
+         * @description Spec 05 5c player view. Sessions that are today's (in the league's timezone) or open or locked, in leagues where one of the caller's linked roster entries is enrolled. Says whether the caller is in the lineup, on standby, and late, so the phone can say "Standby, no fixtures". Lineup players get their fixtures from listMyMatches. Only the caller's own data.
+         */
+        get: operations["listMyLeagueSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/player-links": {
         parameters: {
             query?: never;
@@ -469,7 +489,10 @@ export interface paths {
         /** List org members */
         get: operations["listOrgMembers"];
         put?: never;
-        /** Add an org member */
+        /**
+         * Add an org member
+         * @description Adds a signed-up user by userId or verified email (201). When an email names nobody who has signed up, the server stores a pending invite instead (202) that turns into a membership the first time someone signs in with that verified email (GET /me or POST /me). Invites expire after 14 days; inviting the same email again replaces the role and resets the expiry. At most 50 live invites per org (409 TOO_MANY_PENDING_INVITES). An ambiguous email stays 409 EMAIL_AMBIGUOUS.
+         */
         post: operations["addOrgMember"];
         delete?: never;
         options?: never;
@@ -493,6 +516,26 @@ export interface paths {
         head?: never;
         /** Change an org member's role */
         patch: operations["updateOrgMember"];
+        trace?: never;
+    };
+    "/orgs/{orgId}/member-invites/{inviteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a pending org invite
+         * @description Removes a pending invite by its id. The email never appears in a path or query string.
+         */
+        delete: operations["removeOrgMemberInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/orgs/{orgId}/partner-credentials": {
@@ -3368,6 +3411,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/tournaments/{slug}/league-standings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * League table (season and latest closed session)
+         * @description Spec 05 5c. Written for a league only (a tournament has no such file and answers 404). Names and numbers only, from closed sessions.
+         */
+        get: operations["getPublicLeagueStandings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/tournaments/{slug}/announcements": {
         parameters: {
             query?: never;
@@ -3679,10 +3742,14 @@ export interface paths {
         put?: never;
         /**
          * Lock the lineup of a league session
-         * @description Locks the lineup in the order given. Everyone must have present attendance for the session day. Copies the league scoring settings onto the session. 409 NOT_PRESENT or DUPLICATE_PERSON with `personIds`, 409 LINEUP_LOCKED. If-Match is the session version.
+         * @description Locks the lineup in the order given. Everyone must have present attendance for the session day. Copies the league scoring settings onto the session. 409 NOT_PRESENT or DUPLICATE_PERSON with `personIds`, 409 LINEUP_LOCKED. After an unlock, 409 FIXTURE_STARTED with `fixtureKeys` when the new lineup changes the pairs of a fixture that has started or has an official result. If-Match is the session version.
          */
         post: operations["lockLeagueLineup"];
-        delete?: never;
+        /**
+         * Open a locked lineup again for changes
+         * @description Re-lock, step one (spec 05 5c): unlocks the lineup. The session goes back to open and keeps its lineup until the next lock, which refuses with 409 FIXTURE_STARTED (`fixtureKeys`) a lineup that changes the pairs of a fixture that has started or has an official result. 409 LINEUP_NOT_LOCKED, 409 SESSION_CLOSED, 409 FIXTURES_IN_PLAY (`matchIds`) while a fixture is called, on court or in progress. If-Match is the session version.
+         */
+        delete: operations["unlockLeagueLineup"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3812,6 +3879,8 @@ export interface components {
             /** Format: date-time */
             plannedStartAt?: string;
             status: components["schemas"]["MatchStatus"];
+            /** @description Not final and not in progress, with one of its four people withdrawn or absent that day: it counts for nobody and cannot be assigned, called or started (derived on read). */
+            incomplete?: boolean;
         };
         LeagueSessionDetail: {
             session: components["schemas"]["LeagueSession"];
@@ -4197,6 +4266,18 @@ export interface components {
             userId?: components["schemas"]["Id"];
             role: components["schemas"]["OrgMemberRole"];
         } & (unknown | unknown);
+        /** @description A pending org membership for an email that has not signed up yet (item ORGINVITE#email / ORG#id). It becomes a membership when someone signs in with that verified email, and only while the admin who sent it is still an org admin (or it came from a platform admin). Listed to org admins and platform admins only. */
+        OrgMemberInvite: {
+            id: components["schemas"]["Id"];
+            readonly email: string;
+            role: components["schemas"]["OrgMemberRole"];
+            /** @enum {string} */
+            status: "pending";
+            /** Format: date-time */
+            readonly invitedAt: string;
+            /** Format: date-time */
+            readonly expiresAt: string;
+        };
         /**
          * @description `read`: read operations on the organization's data. `sync` (the partner default): additionally the writes a facility sync needs (members, rosters, tournaments, categories, courts, registrations). `manage`: additionally every organizer-equivalent write inside the organization (deletes, brackets, scheduling, score corrections); grant it only when the partner needs it.
          * @enum {string}
@@ -5396,6 +5477,23 @@ export interface components {
             /** @description The player view may subscribe to live events for this tournament. */
             liveScores?: boolean;
         };
+        MyLeagueSession: {
+            tournament: components["schemas"]["MyMatchTournament"];
+            session: {
+                id: components["schemas"]["Id"];
+                name: string;
+                day: components["schemas"]["DateKey"];
+                state: components["schemas"]["LeagueSessionState"];
+            };
+            inLineup: boolean;
+            /** @description Present that day and not in the lineup (no fixtures this session). */
+            standby: boolean;
+            /** @description On standby because attendance was recorded after the lineup was locked. */
+            late: boolean;
+        };
+        MyLeagueSessionList: {
+            items: components["schemas"]["MyLeagueSession"][];
+        };
         /** @description One of the caller's matches, for the mobile Today card and My matches list. */
         MyMatch: {
             /** @description The match, with participant names, category name and court name filled in. */
@@ -5840,7 +5938,7 @@ export interface components {
             outcome?: "walkover" | "retired";
             note?: string;
         };
-        /** @description Corrects the official result by appending a revision. When the change reaches started or used matches the server answers 409 with the choices to send back. */
+        /** @description Corrects the official result by appending a revision. The winner follows the scores, so scores equal to the current result are refused with 422 NO_CHANGE. When the change reaches started or used matches the server answers 409 with the choices to send back. */
         ResultCorrectionRequest: {
             scores: components["schemas"]["GameScoreInput"][];
             reason: string;
@@ -6316,6 +6414,7 @@ export interface components {
             description?: string;
             sport?: string | null;
             format?: components["schemas"]["TournamentFormat"];
+            kind?: components["schemas"]["TournamentKind"];
             status: components["schemas"]["TournamentStatus"];
             /** Format: date-time */
             startDate: string;
@@ -6450,6 +6549,27 @@ export interface components {
         PublicParticipantSchedule: {
             participant: components["schemas"]["PublicParticipant"];
             matches: components["schemas"]["PublicMatch"][];
+        };
+        PublicLeagueRow: {
+            rank: number;
+            name: string;
+            played: number;
+            won: number;
+            pointsFor: number;
+            pointsAgainst: number;
+            pointsDifference: number;
+        };
+        PublicLeagueStandings: {
+            tournamentId: components["schemas"]["Id"];
+            /** @description Sum of the closed sessions, ranked. */
+            season: components["schemas"]["PublicLeagueRow"][];
+            sessionsPlayed: number;
+            /** @description The most recent closed session's table. */
+            latestSession: {
+                name: string;
+                day: components["schemas"]["DateKey"];
+                rows: components["schemas"]["PublicLeagueRow"][];
+            } | null;
         };
         PublicChampions: {
             tournamentId: components["schemas"]["Id"];
@@ -6943,6 +7063,8 @@ export interface components {
             items: components["schemas"]["OrganizationMember"][];
             /** @description Opaque cursor for the next page; null when there are no more items. */
             nextCursor: string | null;
+            /** @description Live pending invites, on the first page only and to org admins and platform admins only. */
+            pendingInvites?: components["schemas"]["OrgMemberInvite"][];
         };
         /** @description Cursor page of Tournament. */
         TournamentPage: {
@@ -7288,6 +7410,7 @@ export interface components {
         /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
         LedgerIfMatch: string;
         VenueId: components["schemas"]["Id"];
+        InviteId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
         ReviewId: components["schemas"]["Id"];
@@ -7579,6 +7702,30 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listMyLeagueSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyLeagueSessionList"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
@@ -8404,6 +8551,15 @@ export interface operations {
                     "application/json": components["schemas"]["OrganizationMember"];
                 };
             };
+            /** @description Pending invite stored (no signed-up user has this email yet) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgMemberInvite"];
+                };
+            };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -8466,6 +8622,27 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeOrgMemberInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                inviteId: components["parameters"]["InviteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
@@ -15407,6 +15584,34 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getPublicLeagueStandings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tournament slug. Every tournament has one. Clients holding only a tournamentId (legacy public, overlay and OBS URLs) first read the CloudFront object public/tid/{tournamentId}.json = {slug}. */
+                slug: components["parameters"]["Slug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicLeagueStandings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     listPublicAnnouncements: {
         parameters: {
             query?: never;
@@ -15984,6 +16189,43 @@ export interface operations {
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    unlockLeagueLineup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the match ("<version>") as last read. Missing returns 428; stale returns 412 with the current match in the problem body extension `current`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                sessionId: components["parameters"]["LeagueSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueSession"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];

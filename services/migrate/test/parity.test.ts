@@ -7,13 +7,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeDocumentClient } from '@courtmastr/ddb-local-fake';
+import { formatCheckInDateKey } from '@courtmastr/domain';
 import { connectDynamo, ensureTable, Table, TEST_SCRYPT_COST, type DocumentSender, type Item } from '@courtmastr/services-api';
 import { createLocalRuntime, createRequestListener, listen, type RunningServer } from '../../api/dev/server';
 import { LOCAL_DEV_SECRETS } from '../../api/src/secrets';
 import { transform } from '../src/transform';
 import { validate } from '../src/validate';
 import { loadItems } from '../src/load';
-import { checkParity, expectedMatches, httpApiReader, listAll, rosterAliasesFromReport, type ApiReader } from '../src/parity';
+import { checkParity, expectedMatches, httpApiReader, listAll, listedPersonsFromReport, rosterAliasesFromReport, type ApiReader } from '../src/parity';
 import { buildReport } from '../src/report';
 import { indexSnapshot } from '../src/transform/source-index';
 import { fixtureSnapshot, mergeFixtureDocs, OPTIONS } from './fixtures';
@@ -101,6 +102,35 @@ describe('parity through the API', () => {
     );
     const result = await checkParity(docs, api, { excludePaths: rejected, rosterAliases });
     expect(result.mismatches.map((m) => m.check).sort()).toEqual(['court_name', 'player_name', 'registration_fields']);
+  });
+
+  it('compares people, attendance on the check-in day and revision 1 (spec 07 7a)', async () => {
+    const clean = await checkParity(snapshot.docs, api, { excludePaths: rejected, rosterAliases });
+    for (const c of ['player_person', 'person_one_name', 'attendance_people', 'revision_count', 'revision_one']) expect(clean.checksByName[c]).toBeGreaterThan(0);
+    // A legacy check-in on today's date that the table does not hold.
+    const today = formatCheckInDateKey(new Date(), 'America/New_York');
+    const checkedIn = snapshot.docs.map((d) => (d.path === 'tournaments/t1/registrations/r1' ? { ...d, data: { ...d.data, dailyCheckIns: { [today]: { source: 'kiosk' } } } } : d));
+    expect((await checkParity(checkedIn, api, { excludePaths: rejected, rosterAliases, tournaments: ['t1'] })).mismatches.map((m) => m.check)).toEqual(['attendance_people']);
+    // Two roster rows on one person with different names, and a final match whose revision is missing.
+    let shared = '';
+    const tampered: ApiReader = {
+      get: async (p) => {
+        const res = await api.get(p);
+        const body = res.body as { items?: Record<string, unknown>[] };
+        if (p.startsWith('/tournaments/t1/players') && body.items && body.items.length > 1) {
+          shared = String(body.items[0].globalPlayerId);
+          body.items[1] = { ...body.items[1], globalPlayerId: shared };
+        }
+        if (p.endsWith('/revisions')) return { status: 200, body: { items: [] } };
+        return res;
+      },
+    };
+    const checks = (await checkParity(snapshot.docs, tampered, { excludePaths: rejected, rosterAliases, tournaments: ['t1'] })).mismatches.map((m) => m.check);
+    expect(checks).toContain('person_one_name');
+    expect(checks).toContain('revision_count');
+    const listed = (await checkParity(snapshot.docs, tampered, { excludePaths: rejected, rosterAliases, tournaments: ['t1'], listedPersons: new Set([shared]) })).mismatches.map((m) => m.check);
+    expect(listed).not.toContain('person_one_name');
+    expect([...listedPersonsFromReport({ sections: { mergedPlayers: [{ survivorId: 'gpS' }], people: { possible_duplicate: [{ personId: 'gp_a', otherPersonId: 'gp_b' }] } } })]).toEqual(['gpS', 'gp_a', 'gp_b']);
   });
 
   it('pages list endpoints and stops on errors', async () => {

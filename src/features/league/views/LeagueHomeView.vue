@@ -6,6 +6,7 @@ import { useLeagueStore } from '@/stores/league';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
 import BaseDialog from '@/components/common/BaseDialog.vue';
+import LeagueRoster from '@/features/league/components/LeagueRoster.vue';
 import LeagueTable from '@/features/league/components/LeagueTable.vue';
 import { leagueErrorMessage } from '@/features/league/leagueLogic';
 
@@ -26,10 +27,10 @@ const STATE_LABELS: Record<string, { label: string; color: string }> = {
 const createOpen = ref(false);
 const saving = ref(false);
 const form = ref({ name: '', day: '', start: '18:00', end: '21:00' });
-const formValid = computed(() => form.value.name.trim() !== '' && form.value.day !== '' && form.value.start < form.value.end);
+const formValid = computed(() => form.value.day !== '' && form.value.start < form.value.end);
 
 const openCreate = (): void => {
-  form.value = { name: `Session ${leagueStore.sessions.length + 1}`, day: new Date().toISOString().slice(0, 10), start: '18:00', end: '21:00' };
+  form.value = { name: '', day: new Date().toISOString().slice(0, 10), start: '18:00', end: '21:00' };
   createOpen.value = true;
 };
 
@@ -39,7 +40,7 @@ const createSession = async (): Promise<void> => {
   try {
     const { name, day, start, end } = form.value;
     await leagueStore.createSession(tournamentId.value, {
-      name: name.trim(),
+      name: name.trim() || `Session ${leagueStore.sessions.length + 1}`,
       day,
       startAt: new Date(`${day}T${start}`).toISOString(),
       endAt: new Date(`${day}T${end}`).toISOString(),
@@ -62,6 +63,7 @@ onMounted(async () => {
     await Promise.all([
       tournamentStore.currentTournament?.id === tournamentId.value ? Promise.resolve() : tournamentStore.fetchTournament(tournamentId.value),
       leagueStore.fetchSessions(tournamentId.value),
+      leagueStore.fetchRoster(tournamentId.value),
     ]);
   } catch (err) {
     console.error('Error loading the league:', err);
@@ -140,6 +142,11 @@ onMounted(async () => {
             <LeagueTable :rows="leagueStore.seasonTable?.rows ?? []" />
           </v-card-text>
         </v-card>
+        <LeagueRoster
+          class="mt-4"
+          :tournament-id="tournamentId"
+          :org-id="tournament?.orgId"
+        />
       </v-col>
     </v-row>
 
@@ -153,6 +160,8 @@ onMounted(async () => {
       <v-text-field
         v-model="form.name"
         label="Name"
+        :hint="`Leave empty for Session ${leagueStore.sessions.length + 1}`"
+        persistent-hint
         maxlength="120"
       />
       <v-text-field

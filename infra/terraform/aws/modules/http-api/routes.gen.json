@@ -38,7 +38,7 @@
     },
     "leagues": {
       "tag": "Leagues",
-      "operations": 7,
+      "operations": 8,
       "volunteerSession": false
     },
     "levels": {
@@ -58,7 +58,7 @@
     },
     "me": {
       "tag": "Me",
-      "operations": 15,
+      "operations": 16,
       "volunteerSession": false
     },
     "merge-requests": {
@@ -73,7 +73,7 @@
     },
     "organizations": {
       "tag": "Organizations",
-      "operations": 30,
+      "operations": 31,
       "volunteerSession": false
     },
     "platform-admin": {
@@ -162,6 +162,12 @@
     "DELETE /me/notifications/{notificationId}": {
       "operationId": "deleteNotification",
       "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "DELETE /orgs/{orgId}/member-invites/{inviteId}": {
+      "operationId": "removeOrgMemberInvite",
+      "function": "organizations",
       "authorizer": "jwt",
       "publicWrite": false
     },
@@ -258,6 +264,12 @@
     "DELETE /tournaments/{tournamentId}/displays/{displayId}": {
       "operationId": "revokeDisplay",
       "function": "tournaments",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "DELETE /tournaments/{tournamentId}/league-sessions/{sessionId}/lineup": {
+      "operationId": "unlockLeagueLineup",
+      "function": "leagues",
       "authorizer": "jwt",
       "publicWrite": false
     },
@@ -377,6 +389,12 @@
     },
     "GET /me/check-in": {
       "operationId": "getMyCheckIn",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /me/league-sessions": {
+      "operationId": "listMyLeagueSessions",
       "function": "me",
       "authorizer": "jwt",
       "publicWrite": false

@@ -56,10 +56,11 @@ const mark = async (personId: string, disposition: Schema<'AttendanceDisposition
 
 // ── Lineup ────────────────────────────────────────────────────────────────────
 const draft = ref<string[]>([]);
-const benched = computed(() => (detail.value?.standby ?? []).filter((p) => !draft.value.includes(p.personId)));
-// New arrivals join the end of the draft; people who left drop out. Staff reorder from there.
+const benched = computed(() => [...(detail.value?.lineup ?? []), ...(detail.value?.standby ?? [])].filter((p) => !draft.value.includes(p.personId)));
+// New arrivals join the end of the draft; people who left drop out. Staff reorder from there. After an unlock the
+// previous lineup comes first, in its order, so a re-lock keeps the groups that have started.
 watch(
-  () => detail.value?.standby.map((p) => p.personId) ?? [],
+  () => (isOpen.value ? [...(detail.value?.lineup ?? []), ...(detail.value?.standby ?? [])].map((p) => p.personId) : []),
   (present, before) => {
     const added = present.filter((p) => !(before ?? []).includes(p) && !draft.value.includes(p));
     draft.value = [...draft.value.filter((p) => present.includes(p)), ...added];
@@ -67,6 +68,12 @@ watch(
   { immediate: true },
 );
 const draftGroups = computed(() => lineupGroups(draft.value));
+// Before the lock the draft groups are the lineup: only people outside a full group are "not in the lineup".
+const hereNotInLineup = computed(() => {
+  if (!isOpen.value) return detail.value?.standby ?? [];
+  const grouped = new Set(draftGroups.value.groups.flat());
+  return [...(detail.value?.lineup ?? []), ...(detail.value?.standby ?? [])].filter((p) => !grouped.has(p.personId));
+});
 const lockedGroups = computed(() => lineupGroups(session.value?.lineup ?? []));
 const move = (index: number, by: -1 | 1): void => {
   draft.value = movePerson(draft.value, index, by);
@@ -104,6 +111,22 @@ const lock = async (): Promise<void> => {
     await load();
   } finally {
     locking.value = false;
+  }
+};
+
+const unlocking = ref(false);
+const unlock = async (): Promise<void> => {
+  if (!session.value) return;
+  unlocking.value = true;
+  lockError.value = '';
+  try {
+    await leagueStore.unlockLineup(tournamentId.value, session.value);
+    notificationStore.showToast('success', 'Lineup open for changes. Results wait until it is locked again.');
+  } catch (err) {
+    console.error('Error unlocking the lineup:', err);
+    notificationStore.showToast('error', leagueErrorMessage(err, nameOf));
+  } finally {
+    unlocking.value = false;
   }
 };
 
@@ -234,7 +257,7 @@ onMounted(async () => {
           </div>
           <div class="d-flex flex-wrap ga-2">
             <v-chip
-              v-for="p in detail.standby"
+              v-for="p in hereNotInLineup"
               :key="p.personId"
               color="success"
               variant="tonal"
@@ -254,9 +277,9 @@ onMounted(async () => {
               </v-chip>
             </v-chip>
             <span
-              v-if="detail.standby.length === 0"
+              v-if="hereNotInLineup.length === 0"
               class="text-medium-emphasis text-body-2"
-            >Nobody yet.</span>
+            >Nobody.</span>
           </div>
         </v-card-text>
       </v-card>
@@ -395,6 +418,16 @@ onMounted(async () => {
             <div>{{ detail.incomplete.map((p) => p.name).join(', ') }}</div>
           </template>
         </v-card-text>
+        <v-card-actions v-if="session.state === 'locked'">
+          <v-spacer />
+          <v-btn
+            variant="text"
+            :loading="unlocking"
+            @click="unlock"
+          >
+            Change lineup
+          </v-btn>
+        </v-card-actions>
         <v-card-actions v-if="isOpen">
           <v-spacer />
           <v-btn
@@ -449,6 +482,15 @@ onMounted(async () => {
                         {{ courtName(cell.courtId) }}<span v-if="cell.plannedStartAt">, {{ timeLabel(cell.plannedStartAt) }}</span>
                         · {{ STATUS_LABELS[cell.status] ?? cell.status }}
                       </div>
+                      <v-chip
+                        v-if="cell.incomplete"
+                        size="x-small"
+                        color="warning"
+                        variant="tonal"
+                        class="mt-1"
+                      >
+                        Incomplete: counts for nobody
+                      </v-chip>
                     </template>
                   </td>
                 </tr>

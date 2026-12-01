@@ -246,3 +246,82 @@ describe('league sessions (spec 05, 5a-1)', () => {
     expect(expectStatus(generate, 409).body.code).toBe('LEAGUE_CATEGORY');
   });
 });
+
+describe('league re-lock, withdrawal and player view (spec 05, 5c)', () => {
+  const DAY2 = '2026-12-06';
+  let s2: Session;
+  const ids = new Map<string, string>();
+  const attend2 = async (who: keyof typeof people, disposition = 'present') =>
+    expectStatus(await h.call<{ disposition: string }>('PUT', `${base()}/players/${people[who].playerId}/attendance`, { token: owner.token, body: { disposition, dateKey: DAY2 }, headers: cmd() }), 200).body;
+  const unlock = (s: Session) => h.call<Session & Problem & { matchIds?: string[] }>('DELETE', `${base()}/league-sessions/${s.id}/lineup`, { token: owner.token, headers: cmd(s.version) });
+  const detail = async () =>
+    expectStatus(await h.call<{ session: Session; fixtures: { fixtureKey: string; incomplete?: boolean }[]; incomplete: { personId: string }[] }>('GET', `${base()}/league-sessions/${s2.id}`, { token: owner.token }), 200).body;
+  const p = (...who: (keyof typeof people)[]): string[] => who.map((w) => people[w].personId);
+
+  it('unlock is refused while a fixture is on court; a re-lock keeps started pairs and refuses changing them', async () => {
+    s2 = expectStatus(await h.call<Session>('POST', `${base()}/league-sessions`, { token: owner.token, body: { name: 'Week 2', day: DAY2, startAt: `${DAY2}T18:00:00Z`, endAt: `${DAY2}T21:00:00Z` }, headers: cmd() }), 201).body;
+    for (const who of ['ana', 'ben', 'cal', 'dee', 'eve'] as const) await attend2(who);
+    s2 = expectStatus(await lock(s2, p('ana', 'ben', 'cal', 'dee')), 200).body;
+    const created = await createSessionFixtures(ctxFor(), await loadSession(ctxFor(), leagueId, s2.id), await loadRoster(ctxFor(), leagueId));
+    for (const [k, v] of created.matchIds) ids.set(k.split('-').slice(-1)[0], v);
+
+    const court = expectStatus(await h.call<{ id: string }>('POST', `${base()}/courts`, { token: owner.token, body: { name: 'Court 2', number: 2 } }), 201).body.id;
+    const r2 = await getMatch(h, owner, leagueId, ids.get('R2') as string);
+    expectStatus(await h.call('POST', `${base()}/matches/${r2.id}/start`, { token: owner.token, body: { courtId: court }, headers: cmd(r2.version) }), 200);
+    const busy = expectStatus(await unlock(s2), 409).body;
+    expect(busy).toMatchObject({ code: 'FIXTURES_IN_PLAY', matchIds: [r2.id] });
+    expectStatus(await complete(r2.id, [[15, 10], [15, 10]]), 200); // Week 2 pinned 15 points (step 2 changed the league rules)
+
+    s2 = expectStatus(await unlock(s2), 200).body;
+    expect(s2).toMatchObject({ state: 'open', lineup: p('ana', 'ben', 'cal', 'dee') });
+    expect(expectStatus(await unlock(s2), 409).body.code).toBe('LINEUP_NOT_LOCKED');
+    // A result is refused while the lineup is open.
+    expect(expectStatus(await complete(ids.get('R1') as string, [[15, 10], [15, 10]]), 409).body.code).toBe('LINEUP_NOT_LOCKED');
+
+    // Swapping Cal and Dee changes round 2 (AC v BD becomes AD v BC), which is final.
+    const changed = expectStatus(await lock(s2, p('ana', 'ben', 'dee', 'cal')), 409).body as Problem & { fixtureKeys?: string[] };
+    expect(changed).toMatchObject({ code: 'FIXTURE_STARTED', fixtureKeys: [`${s2.id}-G1-R2`] });
+    // Swapping Ana and Ben keeps every pairing; Eve joins and is left over.
+    s2 = expectStatus(await lock(s2, p('ben', 'ana', 'dee', 'cal', 'eve')), 200).body;
+    expect(s2).toMatchObject({ state: 'locked', counter: 1 });
+    expect((await detail()).incomplete.map((x) => x.personId)).toEqual(p('eve'));
+  });
+
+  it('a withdrawal marks the unplayed fixtures incomplete; they cannot be started; present again makes them playable', async () => {
+    await attend2('dee', 'withdrawn');
+    const d = await detail();
+    expect(d.fixtures.map((f) => Boolean(f.incomplete))).toEqual([true, false, true]); // R2 is final
+    const r3 = await getMatch(h, owner, leagueId, ids.get('R3') as string);
+    const court = expectStatus(await h.call<{ id: string }>('POST', `${base()}/courts`, { token: owner.token, body: { name: 'Court 3', number: 3 } }), 201).body.id;
+    const start = expectStatus(await h.call<Problem>('POST', `${base()}/matches/${r3.id}/start`, { token: owner.token, body: { courtId: court }, headers: cmd(r3.version) }), 409).body;
+    expect(start).toMatchObject({ code: 'FIXTURE_INCOMPLETE', personIds: p('dee') });
+    // They count for nobody: only round 2 is in the table.
+    expect((await standings(s2.id)).rows.filter((r) => r.won > 0).map((r) => r.name.split(' ')[0]).sort()).toEqual(['Ana', 'Cal']);
+    await attend2('dee', 'present');
+    expect((await detail()).fixtures.some((f) => f.incomplete)).toBe(false);
+  });
+
+  it('the player view says lineup, standby and late for the caller only', async () => {
+    const eve = await h.user('league-eve');
+    const ana = await h.user('league-ana');
+    for (const [user, who] of [[eve, 'eve'], [ana, 'ana']] as const) {
+      await h.runtime.deps.table.put({ Item: { ...keys.userTournamentPlayer(user.id, leagueId, people[who].playerId), type: 'UserTournamentPlayer', userId: user.id, tournamentId: leagueId, playerId: people[who].playerId, linkedAt: h.clock.now().toISOString() } });
+    }
+    // A link row whose player record does not name the user (a stale index) shows nothing.
+    const stray = await h.user('league-stray');
+    await h.runtime.deps.table.put({ Item: { ...keys.userTournamentPlayer(stray.id, leagueId, people.ana.playerId), type: 'UserTournamentPlayer', userId: stray.id, tournamentId: leagueId, playerId: people.ana.playerId, linkedAt: h.clock.now().toISOString() } });
+    for (const [user, who] of [[eve, 'eve'], [ana, 'ana']] as const) {
+      await h.runtime.deps.table.update({ Key: keys.player(leagueId, people[who].playerId), UpdateExpression: 'SET userId = :u', ExpressionAttributeValues: { ':u': user.id } });
+    }
+    type Mine = { items: { session: { id: string; state: string }; inLineup: boolean; standby: boolean; late: boolean }[] };
+    const mine = async (user: TestUser) => expectStatus(await h.call<Mine>('GET', '/v1/me/league-sessions', { token: user.token }), 200).body.items;
+    const eveWeek2 = (await mine(eve)).find((i) => i.session.id === s2.id);
+    const anaWeek2 = (await mine(ana)).find((i) => i.session.id === s2.id);
+    expect(anaWeek2).toMatchObject({ inLineup: true, standby: false, late: false });
+    expect(await mine(stray)).toEqual([]);
+    // Eve is in the lineup but left over (no fixtures); Week 1 is closed and not today, so it is not listed.
+    expect(eveWeek2).toMatchObject({ inLineup: true, standby: false });
+    expect((await mine(eve)).map((i) => i.session.state)).not.toContain('closed');
+    expect(expectStatus(await h.call<Mine>('GET', '/v1/me/league-sessions', { token: owner.token }), 200).body.items).toEqual([]);
+  });
+});

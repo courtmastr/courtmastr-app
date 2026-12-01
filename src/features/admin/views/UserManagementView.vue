@@ -230,28 +230,28 @@ async function confirmStatusChange(): Promise<void> {
         <template #item.actions="{ item }">
           <div class="d-flex ga-1 justify-end">
             <v-btn
+              v-tooltip:top="item.role === 'admin' ? 'Remove platform admin' : 'Make platform admin'"
               :icon="item.role === 'admin' ? 'mdi-shield-remove-outline' : 'mdi-shield-crown-outline'"
               size="small"
               variant="text"
-              :title="item.role === 'admin' ? 'Remove platform admin' : 'Make platform admin'"
               :aria-label="item.role === 'admin' ? `Remove platform admin from ${item.displayName}` : `Make ${item.displayName} a platform admin`"
               @click="requestPlatformRoleChange(item)"
             />
             <v-btn
+              v-tooltip:top="'Edit'"
               icon="mdi-pencil"
               size="small"
               variant="text"
               color="primary"
-              title="Edit"
               :aria-label="`Edit user ${item.displayName}`"
               @click="openEditDialog(item)"
             />
             <v-btn
+              v-tooltip:top="item.isActive === false ? 'Reactivate' : 'Deactivate'"
               :icon="item.isActive === false ? 'mdi-account-check' : 'mdi-account-off'"
               size="small"
               :color="item.isActive === false ? 'success' : 'error'"
               variant="text"
-              :title="item.isActive === false ? 'Reactivate' : 'Deactivate'"
               :aria-label="item.isActive === false ? `Reactivate user ${item.displayName}` : `Deactivate user ${item.displayName}`"
               @click="requestStatusChange(item)"
             />

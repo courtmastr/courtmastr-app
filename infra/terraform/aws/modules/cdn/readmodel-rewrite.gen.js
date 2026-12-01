@@ -15,6 +15,7 @@ var ROUTES = [
   { id: 'listPublicAnnouncements', re: /^\/v1\/public\/tournaments\/([^\/]+)\/announcements$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/announcements.json' },
   { id: 'getPublicChampions', re: /^\/v1\/public\/tournaments\/([^\/]+)\/champions$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/champions.json' },
   { id: 'getPublicCourtBoard', re: /^\/v1\/public\/tournaments\/([^\/]+)\/courts$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/courts.json' },
+  { id: 'getPublicLeagueStandings', re: /^\/v1\/public\/tournaments\/([^\/]+)\/league-standings$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/league-standings.json' },
   { id: 'getPublicLiveMatches', re: /^\/v1\/public\/tournaments\/([^\/]+)\/live$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/live.json' },
   { id: 'listPublicParticipants', re: /^\/v1\/public\/tournaments\/([^\/]+)\/participants$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/participants.json' },
   { id: 'getPublicSchedule', re: /^\/v1\/public\/tournaments\/([^\/]+)\/schedule$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/schedule.json' },

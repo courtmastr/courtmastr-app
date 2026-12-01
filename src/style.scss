@@ -454,3 +454,8 @@ button,
     scroll-behavior: auto !important;
   }
 }
+
+/* Spec 06 6a: an outlined card without a colour draws a 1px line in the theme's border colour, not the near-black text colour. */
+.v-card--variant-outlined:not([class*='text-']) {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+}

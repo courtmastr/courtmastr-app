@@ -108,6 +108,19 @@ describe('the result revision is the If-Match of a correction', () => {
   });
 });
 
+describe('a correction must change the scores', () => {
+  it('the same scores are refused with 422 NO_CHANGE and no revision is written', async () => {
+    const { semi1 } = await playedSemis();
+    const same = { scores: [1, 2].map((gameNumber) => ({ gameNumber, score1: 5, score2: 0 })), reason: 'winner override only' };
+    const before = await getMatch(h, owner, tournamentId, semi1.id);
+    const res = await correct(semi1.id, 1, same);
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('NO_CHANGE');
+    expect((await revisions(semi1.id)).map((r) => r.number)).toEqual([1]);
+    expect((await getMatch(h, owner, tournamentId, semi1.id)).version).toBe(before.version);
+  });
+});
+
 describe('a called or on-court match counts as started', () => {
   it('a final that is only called asks for confirmation; after it the call is gone and the claims are released', async () => {
     const { semi1, final } = await playedSemis();

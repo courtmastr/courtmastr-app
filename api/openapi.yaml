@@ -432,6 +432,34 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /me/league-sessions:
+    get:
+      operationId: listMyLeagueSessions
+      summary: List the caller's league sessions (today's, or open or locked)
+      tags:
+      - Me
+      description: 'Spec 05 5c player view. Sessions that are today''s (in the league''s timezone) or open or locked, in leagues where one of the caller''s linked roster entries is enrolled. Says whether the caller is in the lineup, on standby, and late, so the phone can say "Standby, no fixtures". Lineup players get their fixtures from listMyMatches. Only the caller''s own data.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - self
+        notes: self = the caller's own linked players; no path ID.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyLeagueSessionList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /me/player-links:
     post:
       operationId: redeemPlayerCode
@@ -1442,6 +1470,10 @@ paths:
     post:
       operationId: addOrgMember
       summary: Add an org member
+      description: Adds a signed-up user by userId or verified email (201). When an email names nobody who has signed up, the server
+        stores a pending invite instead (202) that turns into a membership the first time someone signs in with that verified email
+        (GET /me or POST /me). Invites expire after 14 days; inviting the same email again replaces the role and resets the expiry. At
+        most 50 live invites per org (409 TOO_MANY_PENDING_INVITES). An ambiguous email stays 409 EMAIL_AMBIGUOUS.
       tags:
       - Organizations
       security:
@@ -1468,6 +1500,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OrganizationMember'
+        '202':
+          description: Pending invite stored (no signed-up user has this email yet)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrgMemberInvite'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1560,6 +1598,39 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /orgs/{orgId}/member-invites/{inviteId}:
+    delete:
+      operationId: removeOrgMemberInvite
+      summary: Remove a pending org invite
+      description: Removes a pending invite by its id. The email never appears in a path or query string.
+      tags:
+      - Organizations
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        resource: org:{orgId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/InviteId'
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -11121,6 +11192,46 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /public/tournaments/{slug}/league-standings:
+    get:
+      operationId: getPublicLeagueStandings
+      summary: League table (season and latest closed session)
+      tags:
+      - Public
+      description: Spec 05 5c. Written for a league only (a tournament has no such file and answers 404). Names and numbers only, from closed sessions.
+      security: []
+      x-courtmastr-authz:
+        anyOf:
+        - public
+      x-courtmastr-cache:
+        cdn: cloudfront
+        maxAgeSeconds: 300
+        staleWhileRevalidateSeconds: 60
+        origin: s3-readmodel
+        objectKey: public/t/{slug}/league-standings.json
+        varyBy:
+        - path
+        notes: Written only by the projector Lambda (SEC-11). No Lambda or DynamoDB call on read; public traffic never reaches the table (DYNAMODB_DESIGN 6, 8).
+      parameters:
+      - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicLeagueStandings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /public/tournaments/{slug}/announcements:
     get:
       operationId: listPublicAnnouncements
@@ -11900,7 +12011,7 @@ paths:
       summary: Lock the lineup of a league session
       tags:
       - Leagues
-      description: 'Locks the lineup in the order given. Everyone must have present attendance for the session day. Copies the league scoring settings onto the session. 409 NOT_PRESENT or DUPLICATE_PERSON with `personIds`, 409 LINEUP_LOCKED. If-Match is the session version.'
+      description: 'Locks the lineup in the order given. Everyone must have present attendance for the session day. Copies the league scoring settings onto the session. 409 NOT_PRESENT or DUPLICATE_PERSON with `personIds`, 409 LINEUP_LOCKED. After an unlock, 409 FIXTURE_STARTED with `fixtureKeys` when the new lineup changes the pairs of a fixture that has started or has an official result. If-Match is the session version.'
       security:
       - cognitoJwt: []
       x-courtmastr-authz:
@@ -11942,6 +12053,51 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: unlockLeagueLineup
+      summary: Open a locked lineup again for changes
+      tags:
+      - Leagues
+      description: 'Re-lock, step one (spec 05 5c): unlocks the lineup. The session goes back to open and keeps its lineup until the next lock, which refuses with 409 FIXTURE_STARTED (`fixtureKeys`) a lineup that changes the pairs of a fixture that has started or has an official result. 409 LINEUP_NOT_LOCKED, 409 SESSION_CLOSED, 409 FIXTURES_IN_PLAY (`matchIds`) while a fixture is called, on court or in progress. If-Match is the session version.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/LeagueSessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
         '429':
@@ -12210,6 +12366,12 @@ components:
         pattern: ^"\d+"$
     VenueId:
       name: venueId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    InviteId:
+      name: inviteId
       in: path
       required: true
       schema:
@@ -12672,6 +12834,9 @@ components:
           format: date-time
         status:
           $ref: '#/components/schemas/MatchStatus'
+        incomplete:
+          type: boolean
+          description: 'Not final and not in progress, with one of its four people withdrawn or absent that day: it counts for nobody and cannot be assigned, called or started (derived on read).'
       additionalProperties: false
     LeagueSessionDetail:
       type: object
@@ -13694,6 +13859,39 @@ components:
         - email
       - required:
         - userId
+    OrgMemberInvite:
+      type: object
+      description: A pending org membership for an email that has not signed up yet (item ORGINVITE#email / ORG#id). It becomes a
+        membership when someone signs in with that verified email, and only while the admin who sent it is still an org admin (or it
+        came from a platform admin). Listed to org admins and platform admins only.
+      required:
+      - id
+      - email
+      - role
+      - status
+      - invitedAt
+      - expiresAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        email:
+          type: string
+          readOnly: true
+        role:
+          $ref: '#/components/schemas/OrgMemberRole'
+        status:
+          type: string
+          enum:
+          - pending
+        invitedAt:
+          type: string
+          format: date-time
+          readOnly: true
+        expiresAt:
+          type: string
+          format: date-time
+          readOnly: true
+      additionalProperties: false
     PartnerCredentialScope:
       type: string
       enum:
@@ -16926,6 +17124,53 @@ components:
           type: boolean
           description: The player view may subscribe to live events for this tournament.
       additionalProperties: false
+    MyLeagueSession:
+      type: object
+      required:
+      - tournament
+      - session
+      - inLineup
+      - standby
+      - late
+      properties:
+        tournament:
+          $ref: '#/components/schemas/MyMatchTournament'
+        session:
+          type: object
+          required:
+          - id
+          - name
+          - day
+          - state
+          properties:
+            id:
+              $ref: '#/components/schemas/Id'
+            name:
+              type: string
+            day:
+              $ref: '#/components/schemas/DateKey'
+            state:
+              $ref: '#/components/schemas/LeagueSessionState'
+          additionalProperties: false
+        inLineup:
+          type: boolean
+        standby:
+          type: boolean
+          description: Present that day and not in the lineup (no fixtures this session).
+        late:
+          type: boolean
+          description: On standby because attendance was recorded after the lineup was locked.
+      additionalProperties: false
+    MyLeagueSessionList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyLeagueSession'
+      additionalProperties: false
     MyMatch:
       type: object
       description: One of the caller's matches, for the mobile Today card and My matches list.
@@ -18099,8 +18344,9 @@ components:
       additionalProperties: false
     ResultCorrectionRequest:
       type: object
-      description: Corrects the official result by appending a revision. When the change reaches started or used matches the server answers
-        409 with the choices to send back.
+      description: Corrects the official result by appending a revision. The winner follows the scores, so scores equal to the current
+        result are refused with 422 NO_CHANGE. When the change reaches started or used matches the server answers 409 with the
+        choices to send back.
       required:
       - scores
       - reason
@@ -19387,6 +19633,8 @@ components:
           - 'null'
         format:
           $ref: '#/components/schemas/TournamentFormat'
+        kind:
+          $ref: '#/components/schemas/TournamentKind'
         status:
           $ref: '#/components/schemas/TournamentStatus'
         startDate:
@@ -19734,6 +19982,70 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PublicMatch'
+      additionalProperties: false
+    PublicLeagueRow:
+      type: object
+      required:
+      - rank
+      - name
+      - played
+      - won
+      - pointsFor
+      - pointsAgainst
+      - pointsDifference
+      properties:
+        rank:
+          type: integer
+        name:
+          type: string
+        played:
+          type: integer
+        won:
+          type: integer
+        pointsFor:
+          type: integer
+        pointsAgainst:
+          type: integer
+        pointsDifference:
+          type: integer
+      additionalProperties: false
+    PublicLeagueStandings:
+      type: object
+      required:
+      - tournamentId
+      - season
+      - sessionsPlayed
+      - latestSession
+      properties:
+        tournamentId:
+          $ref: '#/components/schemas/Id'
+        season:
+          type: array
+          description: Sum of the closed sessions, ranked.
+          items:
+            $ref: '#/components/schemas/PublicLeagueRow'
+        sessionsPlayed:
+          type: integer
+          minimum: 0
+        latestSession:
+          type:
+          - object
+          - 'null'
+          description: The most recent closed session's table.
+          required:
+          - name
+          - day
+          - rows
+          properties:
+            name:
+              type: string
+            day:
+              $ref: '#/components/schemas/DateKey'
+            rows:
+              type: array
+              items:
+                $ref: '#/components/schemas/PublicLeagueRow'
+          additionalProperties: false
       additionalProperties: false
     PublicChampions:
       type: object
@@ -21087,6 +21399,11 @@ components:
           - string
           - 'null'
           description: Opaque cursor for the next page; null when there are no more items.
+        pendingInvites:
+          type: array
+          description: Live pending invites, on the first page only and to org admins and platform admins only.
+          items:
+            $ref: '#/components/schemas/OrgMemberInvite'
     TournamentPage:
       type: object
       description: Cursor page of Tournament.
