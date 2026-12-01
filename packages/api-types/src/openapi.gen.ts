@@ -693,6 +693,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{orgId}/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List an org's venues */
+        get: operations["listVenues"];
+        put?: never;
+        /** Create a venue */
+        post: operations["createVenue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a venue with its courts */
+        get: operations["getVenue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a venue */
+        patch: operations["updateVenue"];
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}/courts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a court to a venue */
+        post: operations["createVenueCourt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}/courts/{courtId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a venue court */
+        delete: operations["deleteVenueCourt"];
+        options?: never;
+        head?: never;
+        /** Rename or renumber a venue court */
+        patch: operations["updateVenueCourt"];
+        trace?: never;
+    };
     "/orgs/{orgId}/dashboard": {
         parameters: {
             query?: never;
@@ -1120,6 +1191,46 @@ export interface paths {
          * @description Rejected with 409 once the target level's bracket exists.
          */
         put: operations["overrideLevelAssignment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One venue day of the tournament's schedule
+         * @description The venue-day ledger as this tournament sees it (spec 03): its own slots with people, every other holder's slots as busy blocks (court, time, holder name only), court windows, its unscheduled matches and plan conflicts. The version is the ledger version that ledger commands take in If-Match.
+         */
+        get: operations["getTournamentVenueDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a tournament to another venue of its org
+         * @description Refused with 409 VENUE_IN_USE while a court of the current venue holds or has called one of the tournament's matches.
+         */
+        put: operations["setTournamentVenue"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2252,14 +2363,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List score corrections of a match
-         * @description Organizer-only audit trail (SEC-15).
-         */
-        get: operations["listMatchCorrections"];
+        get?: never;
         put?: never;
-        /** Correct the score of a completed match */
-        post: operations["correctMatchScore"];
+        /**
+         * Correct the official result of a completed match
+         * @description Appends a numbered result revision; earlier revisions are kept. `If-Match` carries the result revision (`Match.resultRevision`), not the match version. Problem extensions: 409 DOWNSTREAM_STARTED has `choices: [confirm_reset]` and `affected` (AffectedMatch[]); 409 RESULTS_USED has `choices: [reopen_and_redraw, record_and_keep_draw]` and `affectedDraws`; 409 LATER_STAGE_STARTED has `affected`; 412 STALE_REVISION has `currentRevision` and `current` (ResultRevision).
+         */
+        post: operations["correctMatchResult"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2275,8 +2385,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reset a match to scheduled */
+        /**
+         * Reset a match to scheduled
+         * @description For a final match `If-Match` carries the result revision and the reset writes a void revision; started downstream matches need `confirmedAffected` (409 DOWNSTREAM_STARTED) and a used stage needs `choice` (409 RESULTS_USED). For a match not yet final `If-Match` stays the match version.
+         */
         post: operations["resetMatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/matches/{matchId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the result revisions of a match
+         * @description Organizer-only result history, newest first. No paging (a chain is short).
+         */
+        get: operations["listMatchRevisions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3419,6 +3552,15 @@ export interface components {
                 code?: string;
                 detail?: string;
             }[];
+            /** @description Result corrections (409 DOWNSTREAM_STARTED, RESULTS_USED). The choices the organizer may send back. */
+            choices?: components["schemas"]["CorrectionChoice"][];
+            /** @description Result corrections (409 DOWNSTREAM_STARTED, LATER_STAGE_STARTED). Matches the correction would change. */
+            affected?: components["schemas"]["AffectedMatch"][];
+            /** @description Result corrections (409 RESULTS_USED). Draws built from these results. */
+            affectedDraws?: components["schemas"]["AffectedDraw"][];
+            /** @description Result corrections (412 STALE_REVISION). The current result revision number. */
+            currentRevision?: number;
+            current?: components["schemas"]["ResultRevision"];
         };
         /**
          * @description Platform role, derived from Cognito groups. Only `admin` grants platform-wide authority. The others are informational and grant NO tournament access; tournament access comes from server-owned membership items (SEC-01, SEC-06). Never accepted from clients except on the platform-admin role endpoint.
@@ -3763,6 +3905,8 @@ export interface components {
             endDate: string;
             /** Format: date-time */
             registrationDeadline?: string;
+            /** @description The venue whose courts the tournament uses. Set on first court read for older tournaments. */
+            readonly venueId?: components["schemas"]["Id"];
             location?: string;
             /** @description IANA timezone of the venue (e.g. America/Chicago). Sets the check-in day boundary (O17); null falls back to the org's timezone, then America/Chicago. */
             timezone?: string | null;
@@ -4142,6 +4286,122 @@ export interface components {
             levelId: components["schemas"]["Id"];
             levelSeed?: number | null;
         };
+        /** @description A place with courts, owned by an org (spec 03). Tournaments of the org name one venue. */
+        Venue: {
+            id: components["schemas"]["Id"];
+            orgId?: components["schemas"]["Id"];
+            name: string;
+            /** @description IANA timezone, e.g. America/Chicago */
+            timezone?: string | null;
+            address?: string | null;
+            readonly version: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /** Format: date-time */
+            readonly updatedAt: string;
+        };
+        /** @description A venue day as one tournament sees it (spec 03). */
+        VenueDay: {
+            venueId: components["schemas"]["Id"];
+            /** @description Venue-local date, YYYY-MM-DD. */
+            day: string;
+            /** @description Ledger version (0 before the first write). */
+            version: number;
+            windows: components["schemas"]["VenueDayWindow"][];
+            slots: components["schemas"]["VenueDaySlot"][];
+            busy: components["schemas"]["VenueDayBusy"][];
+            /** @description This tournament's open matches with no planned time. */
+            unscheduled: components["schemas"]["Id"][];
+            planConflicts: components["schemas"]["VenueDayPlanConflict"][];
+        };
+        VenueDayWindow: {
+            id: components["schemas"]["Id"];
+            courtId: components["schemas"]["Id"];
+            holderName: string;
+            /** @description True for this tournament's own window. */
+            own: boolean;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+        };
+        VenueDaySlot: {
+            matchId: components["schemas"]["Id"];
+            categoryId: components["schemas"]["Id"];
+            courtId: components["schemas"]["Id"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            locked: boolean;
+            published: boolean;
+            people: {
+                personId: components["schemas"]["Id"];
+                name: string;
+            }[];
+        };
+        /** @description Another holder's planned slot; no people and no match id. */
+        VenueDayBusy: {
+            courtId: components["schemas"]["Id"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            holderName: string;
+        };
+        /** @description A person in two overlapping slots, found after planning (a result filled them in). Never blocks a call. */
+        VenueDayPlanConflict: {
+            matchId: components["schemas"]["Id"];
+            personId: components["schemas"]["Id"];
+            personName: string;
+            /** @description Null when the other match belongs to another holder. */
+            conflictingMatchId: components["schemas"]["Id"] | null;
+            courtId: components["schemas"]["Id"];
+        };
+        VenueDetail: {
+            venue: components["schemas"]["Venue"];
+            courts: components["schemas"]["VenueCourt"][];
+        };
+        VenueCreate: {
+            name: string;
+            timezone?: string;
+            address?: string;
+        };
+        VenueUpdate: {
+            name?: string;
+            timezone?: string | null;
+            address?: string | null;
+        };
+        /** @description Cursor page of Venue. */
+        VenuePage: {
+            items: components["schemas"]["Venue"][];
+            /** @description Opaque cursor for the next page; null when there are no more items. */
+            nextCursor: string | null;
+        };
+        /** @description A court as its venue sees it. Matches on it belong to the tournaments that use the venue and are not shown here. */
+        VenueCourt: {
+            id: components["schemas"]["Id"];
+            venueId: components["schemas"]["Id"];
+            name: string;
+            number: number;
+            status: components["schemas"]["CourtStatus"];
+            readonly version?: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /** Format: date-time */
+            readonly updatedAt: string;
+        };
+        VenueCourtCreate: {
+            name: string;
+            number: number;
+        };
+        TournamentVenueSet: {
+            venueId: components["schemas"]["Id"];
+        };
+        /** @description The other competition whose match holds a shared court. Its match is not shown. */
+        CourtHolder: {
+            holderName: string;
+        };
         /** @enum {string} */
         CourtStatus: "available" | "in_use" | "maintenance";
         Court: {
@@ -4161,6 +4421,8 @@ export interface components {
             readonly createdAt: string;
             /** Format: date-time */
             readonly updatedAt: string;
+            venueId?: components["schemas"]["Id"];
+            heldBy?: components["schemas"]["CourtHolder"];
             externalRefs?: components["schemas"]["ExternalRefList"];
         };
         CourtCreate: {
@@ -4827,6 +5089,8 @@ export interface components {
             loserNextMatchSlot?: "participant1" | "participant2" | null;
             corrected?: boolean;
             correctionCount?: number;
+            /** @description Number of the current result revision (official or void); null when the match never had one. Send it as If-Match to correct or reset a final match. */
+            readonly resultRevision?: number | null;
             categoryName?: string;
             /** @description Display string, e.g. '21-15, 19-21, 21-18'; '21-18, 11-9 ret.' for a retirement and 'W/O' for a walkover. */
             score?: string;
@@ -4996,36 +5260,64 @@ export interface components {
             outcome?: "walkover" | "retired";
             note?: string;
         };
-        /** @description Correction reverses only this match's own advancement (scoped by levelId), writes the audit entry in the same transaction and refreshes downstream matches (COR-01, COR-08). */
-        ScoreCorrectionRequest: {
+        /** @description Corrects the official result by appending a revision. When the change reaches started or used matches the server answers 409 with the choices to send back. */
+        ResultCorrectionRequest: {
             scores: components["schemas"]["GameScoreInput"][];
             reason: string;
-            /**
-             * @description If the winner changes and downstream matches already started, cascade=false returns 409 DOWNSTREAM_STARTED.
-             * @default false
-             */
-            cascade: boolean;
+            choice?: components["schemas"]["CorrectionChoice"];
+            /** @description Echo of the `affected` match ids from 409 DOWNSTREAM_STARTED; refused when the list changed. */
+            confirmedAffected?: components["schemas"]["Id"][];
         };
-        ScoreCorrection: {
-            id: components["schemas"]["Id"];
-            matchId: components["schemas"]["Id"];
-            before: {
-                scores?: components["schemas"]["GameScore"][];
-                winnerId?: components["schemas"]["Id"] | null;
-            };
-            after: {
-                scores?: components["schemas"]["GameScore"][];
-                winnerId?: components["schemas"]["Id"] | null;
-            };
-            reason: string;
-            correctedBy: components["schemas"]["Id"];
+        /** @enum {string} */
+        CorrectionChoice: "confirm_reset" | "reopen_and_redraw" | "record_and_keep_draw";
+        ResultRevision: {
+            number: number;
+            /** @enum {string} */
+            kind: "official" | "void";
+            replaces: number | null;
+            winnerId?: components["schemas"]["Id"] | null;
+            games?: components["schemas"]["GameScore"][];
+            /** @enum {string} */
+            outcome?: "played" | "walkover" | "retired";
+            reason?: string;
+            choice?: components["schemas"]["CorrectionChoice"];
+            affectedMatchIds: components["schemas"]["Id"][];
+            /** @enum {string} */
+            source: "finalise" | "correction" | "reset" | "backfill";
+            recordedBy: components["schemas"]["Id"];
             /** Format: date-time */
-            correctedAt: string;
-            affectedMatchIds?: components["schemas"]["Id"][];
+            recordedAt: string;
         };
-        ScoreCorrectionResult: {
+        ResultRevisionList: {
+            /** @description Newest first. */
+            items: components["schemas"]["ResultRevision"][];
+        };
+        ResultCorrectionResult: {
             match: components["schemas"]["Match"];
-            correction: components["schemas"]["ScoreCorrection"];
+            revision: components["schemas"]["ResultRevision"];
+            resetMatchIds: components["schemas"]["Id"][];
+            voidMatchIds: components["schemas"]["Id"][];
+            activateMatchIds: components["schemas"]["Id"][];
+            /** @description Draws removed by reopen_and_redraw (AffectedDraw ids); the organizer generates them again. */
+            redrawIds: components["schemas"]["Id"][];
+        };
+        /** @description A match a correction would change, for the confirmation list (problem extension `affected`). */
+        AffectedMatch: {
+            matchId: components["schemas"]["Id"];
+            label: string;
+            /** @enum {string} */
+            status: "ready" | "called" | "on_court" | "in_progress" | "completed";
+            courtName?: string;
+            score?: string;
+            bye?: boolean;
+        };
+        /** @description A draw built from these results (problem extension `affectedDraws`). */
+        AffectedDraw: {
+            /** @description elim-<stageId> for an elimination stage, levels-<categoryId> for level brackets. */
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            kind: "elimination" | "levels";
+            name: string;
         };
         MatchResetRequest: {
             reason: string;
@@ -5036,6 +5328,9 @@ export interface components {
              * @default true
              */
             revertBracket: boolean;
+            choice?: components["schemas"]["CorrectionChoice"];
+            /** @description Echo of the `affected` match ids from 409 DOWNSTREAM_STARTED. */
+            confirmedAffected?: components["schemas"]["Id"][];
         };
         MatchDelayRequest: {
             minutes: number;
@@ -5554,6 +5849,8 @@ export interface components {
                 onDeckMatch?: components["schemas"]["PublicMatch"] | null;
                 /** Format: date-time */
                 calledAt?: string | null;
+                /** @description Another event at the venue has a match on this court; its match is not shown. */
+                heldBy?: components["schemas"]["CourtHolder"];
             }[];
             /** Format: date-time */
             updatedAt?: string;
@@ -6127,12 +6424,6 @@ export interface components {
             /** @description Opaque cursor for the next page; null when there are no more items. */
             nextCursor: string | null;
         };
-        /** @description Cursor page of ScoreCorrection. */
-        ScoreCorrectionPage: {
-            items: components["schemas"]["ScoreCorrection"][];
-            /** @description Opaque cursor for the next page; null when there are no more items. */
-            nextCursor: string | null;
-        };
         /** @description Cursor page of TournamentHistoryEntry. */
         TournamentHistoryEntryPage: {
             items: components["schemas"]["TournamentHistoryEntry"][];
@@ -6403,6 +6694,9 @@ export interface components {
         OrgId: components["schemas"]["Id"];
         DisplayId: components["schemas"]["Id"];
         PartnerCredentialId: components["schemas"]["Id"];
+        /** @description Venue-local date, YYYY-MM-DD. */
+        VenueDay: string;
+        VenueId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
         ReviewId: components["schemas"]["Id"];
@@ -7933,6 +8227,233 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listVenues: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenuePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createVenue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venue"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getVenue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateVenue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venue"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createVenueCourt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueCourtCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueCourt"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteVenueCourt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                courtId: components["parameters"]["CourtId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateVenueCourt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                courtId: components["parameters"]["CourtId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourtUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueCourt"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     getOrgDashboard: {
         parameters: {
             query?: never;
@@ -9037,6 +9558,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LevelAssignment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getTournamentVenueDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    setTournamentVenue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TournamentVenueSet"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venue"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -11968,40 +12557,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    listMatchCorrections: {
-        parameters: {
-            query?: {
-                cursor?: components["parameters"]["Cursor"];
-                limit?: components["parameters"]["Limit"];
-            };
-            header?: never;
-            path: {
-                tournamentId: components["parameters"]["TournamentId"];
-                /** @description API match ID (globally unique). */
-                matchId: components["parameters"]["MatchId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ScoreCorrectionPage"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    correctMatchScore: {
+    correctMatchResult: {
         parameters: {
             query?: never;
             header: {
@@ -12019,7 +12575,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ScoreCorrectionRequest"];
+                "application/json": components["schemas"]["ResultCorrectionRequest"];
             };
         };
         responses: {
@@ -12030,7 +12586,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScoreCorrectionResult"];
+                    "application/json": components["schemas"]["ResultCorrectionResult"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -12085,6 +12641,36 @@ export interface operations {
             412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["UnprocessableContent"];
             428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listMatchRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description API match ID (globally unique). */
+                matchId: components["parameters"]["MatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultRevisionList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

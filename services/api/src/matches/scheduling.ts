@@ -16,6 +16,7 @@ import { listMatchStates } from './match-list';
 import { andNotBulkLeased, fromMatchStateItem, isFinal, type MatchStateRecord } from './match-state';
 import { commandAudit, loadCategory, loadTournament } from './support';
 import { playersOf } from '../workspace/registrations';
+import { venueOf } from '../workspace/venues';
 
 type ScheduleRequest = Schema<'ScheduleGenerationRequest'>;
 type ScheduleResult = Schema<'ScheduleResult'>;
@@ -80,7 +81,7 @@ export const generateSchedule = async (ctx: RequestContext, tournamentId: string
   const end = request.endTime ? new Date(request.endTime) : undefined;
   if (end && end.getTime() <= start.getTime()) throw errors.unprocessable('INVALID_TIME_WINDOW', 'endTime must be after startTime.');
 
-  const courts = await ctx.deps.repos.courts.list(tournamentId);
+  const courts = await ctx.deps.repos.courts.list(await venueOf(ctx, tournament));
   const byId = new Map(courts.map((c) => [c.id, c]));
   const unknown = request.courtIds.filter((id) => !byId.has(id));
   if (unknown.length > 0) throw errors.unprocessable('UNKNOWN_COURT', `Unknown courts: ${unknown.join(', ')}.`);

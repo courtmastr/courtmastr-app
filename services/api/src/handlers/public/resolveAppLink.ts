@@ -6,6 +6,7 @@ import { body, json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { isPubliclyVisible } from '../../realtime/visibility';
 import { InvalidAppLink, signingKeys, verifyAppLink, type AppLinkClaims } from '../../workspace/app-links';
+import { venueOf } from '../../workspace/venues';
 
 const invalid = () => errors.notFound('LINK_INVALID', 'This QR code is not valid any more. Ask the desk for a new one.');
 
@@ -20,7 +21,7 @@ export default defineHandler('resolveAppLink', async (ctx) => {
   }
   const tournament = await ctx.deps.repos.tournaments.get(claims.tournamentId);
   if (!tournament || !isPubliclyVisible(tournament)) throw invalid();
-  const court = claims.courtId ? await ctx.deps.repos.courts.get(tournament.id, claims.courtId) : null;
+  const court = claims.courtId ? await ctx.deps.repos.courts.get(await venueOf(ctx, tournament), claims.courtId) : null;
   if (claims.courtId && !court) throw invalid();
   const view: Schema<'PublicAppLink'> = {
     kind: claims.kind,

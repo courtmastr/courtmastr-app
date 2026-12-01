@@ -3,7 +3,7 @@
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
 import { formatResultLine } from '@courtmastr/domain';
-import { computeStandings, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
+import { computeStandings, heldElsewhere, holderOf, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
 type PublicMatch = Schema<'PublicMatch'>;
@@ -82,8 +82,12 @@ const BRACKET_ORDER: Record<MatchStateRecord['bracket'], number> = { winners: 0,
 const roundLabel = (ms: MatchStateRecord): string => (ms.bracket === 'losers' ? `Losers round ${ms.round}` : ms.bracket === 'finals' ? 'Grand final' : `Round ${ms.round}`);
 
 /** Only a published planned time is public; a draft schedule stays private until publishSchedule. */
-const publishedSlot = (ms: MatchStateRecord): { start?: string; end?: string; courtId?: string } =>
-  ms.scheduleStatus === 'published' ? { start: ms.plannedStartAt, end: ms.plannedEndAt, courtId: ms.plannedCourtId } : {};
+// A published plan is public as planned (ledger and legacy writers alike). A draft re-plan of a ledger slot keeps the
+// separate published copy (spec 03), so it never moves what the public already saw.
+const publishedSlot = (ms: MatchStateRecord): { start?: string; end?: string; courtId?: string } => {
+  if (ms.scheduleStatus === 'published') return { start: ms.plannedStartAt, end: ms.plannedEndAt, courtId: ms.plannedCourtId };
+  return ms.publishedStartAt ? { start: ms.publishedStartAt, end: ms.publishedEndAt, courtId: ms.publishedCourtId } : {};
+};
 
 export const toPublicMatch = (index: ProjectionIndex, ms: MatchStateRecord): PublicMatch => {
   const slot = publishedSlot(ms);
@@ -240,15 +244,19 @@ const onCourt = (ms: MatchStateRecord): boolean => Boolean(ms.courtId) && (ms.st
 export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<'PublicCourtBoard'> => {
   const matches = visibleMatches(index.source);
   const byApiId = new Map(matches.map((ms) => [ms.apiMatchId, ms]));
+  const tournamentId = index.source.tournament.id;
   return {
     courts: [...index.source.courts]
       .sort((a, b) => a.number - b.number || a.name.localeCompare(b.name))
       .map((court) => {
-        const current = court.currentMatch ? byApiId.get(court.currentMatch.matchId) : undefined;
-        const onDeck = court.onDeck ? byApiId.get(court.onDeck.matchId) : undefined;
+        // Another event's refs on a shared venue court: show the court busy with its holder's name, never its match.
+        const own = (ref: typeof court.currentMatch): ref is NonNullable<typeof court.currentMatch> => ref !== undefined && (holderOf(ref, court) ?? tournamentId) === tournamentId;
+        const foreign = heldElsewhere(court, tournamentId);
+        const current = own(court.currentMatch) ? byApiId.get(court.currentMatch.matchId) : undefined;
+        const onDeck = own(court.onDeck) ? byApiId.get(court.onDeck.matchId) : undefined;
         const next = matches
-          .filter((ms) => ms.status === 'scheduled' && ms.scheduleStatus === 'published' && ms.plannedCourtId === court.id && ms.plannedStartAt)
-          .sort((a, b) => (a.plannedStartAt ?? '').localeCompare(b.plannedStartAt ?? ''))[0];
+          .filter((ms) => ms.status === 'scheduled' && publishedSlot(ms).courtId === court.id && publishedSlot(ms).start)
+          .sort((a, b) => (publishedSlot(a).start ?? '').localeCompare(publishedSlot(b).start ?? ''))[0];
         return {
           id: court.id,
           name: court.name,
@@ -258,6 +266,7 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
           nextMatch: next ? toPublicMatch(index, next) : null,
           onDeckMatch: onDeck ? toPublicMatch(index, onDeck) : null,
           calledAt: onDeck ? (court.onDeck?.calledAt ?? null) : null,
+          ...(foreign ? { heldBy: { holderName: foreign.holderName ?? 'Another event' } } : {}),
         };
       }),
     updatedAt,

@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useDisplay } from 'vuetify';
 import type { Court, Match } from '@/types';
+import type { CourtBoardEntry } from '@/features/tournaments/composables/useCourtBoard';
 import CourtCard from './CourtCard.vue';
 
 interface Props {
@@ -12,10 +13,16 @@ interface Props {
   readOnly?: boolean; // Pass-through to CourtCard: hides action buttons
   /** Below 600px free courts become one compact row each inside a single card (default true). */
   compactFreeOnPhone?: boolean;
+  /** The server's court board (slice 2). When given it decides each court's current and on-deck match. */
+  board?: CourtBoardEntry[] | null;
+  /** True while a command for this match runs (the court's buttons wait). */
+  isBusy?: (matchId: string) => boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   compactFreeOnPhone: true,
+  board: null,
+  isBusy: () => false,
 });
 
 const { xs } = useDisplay();
@@ -24,26 +31,45 @@ const emit = defineEmits<{
   assign: [courtId: string];
   score: [match: Match];
   release: [courtId: string];
+  call: [courtId: string];
+  'undo-call': [courtId: string, match: Match];
+  'replace-call': [courtId: string, match: Match];
+  start: [courtId: string, match: Match];
 }>();
 
-// Get match assigned to a court
+const boardByCourt = computed(() => new Map((props.board ?? []).map((entry) => [entry.court.id, entry])));
+const usesBoard = computed(() => Boolean(props.board));
+
+// The match on a court: the board's when it has loaded, else derived from the match list.
 function getMatchForCourt(courtId: string): Match | undefined {
-  return props.matches.find(m => 
-    m.courtId === courtId && 
+  if (usesBoard.value) return boardByCourt.value.get(courtId)?.currentMatch ?? undefined;
+  return props.matches.find(m =>
+    m.courtId === courtId &&
     (m.status === 'in_progress' || m.status === 'ready' || m.status === 'scheduled')
   );
 }
 
-// Sort courts by number ascending
+function getOnDeck(courtId: string): CourtBoardEntry | undefined {
+  const entry = boardByCourt.value.get(courtId);
+  return entry?.onDeckMatch ? entry : undefined;
+}
+
+function courtBusy(courtId: string): boolean {
+  const entry = boardByCourt.value.get(courtId);
+  return [entry?.currentMatch?.id, entry?.onDeckMatch?.id].some((id) => Boolean(id && props.isBusy(id)));
+}
+
+// Sort courts by number ascending (the board's court copy when loaded: it carries the on-deck fields)
 const sortedCourts = computed(() => {
-  return [...props.courts].sort((a, b) => (a.number || 0) - (b.number || 0));
+  const source = usesBoard.value ? (props.board ?? []).map((entry) => entry.court) : props.courts;
+  return [...source].sort((a, b) => (a.number || 0) - (b.number || 0));
 });
 
 // Filter out maintenance courts for display (optional - can be toggled)
 const displayCourts = computed(() => sortedCourts.value);
 
 function isFreeCourt(court: Court): boolean {
-  return (court.status === 'available' || !court.status) && !getMatchForCourt(court.id);
+  return (court.status === 'available' || !court.status) && !getMatchForCourt(court.id) && !getOnDeck(court.id);
 }
 
 const compactPhoneLayout = computed(() => xs.value && props.compactFreeOnPhone && !props.readOnly);
@@ -55,33 +81,30 @@ const cardCourts = computed(() =>
 const freeCourtRows = computed(() =>
   compactPhoneLayout.value ? displayCourts.value.filter(isFreeCourt) : []
 );
-
-const gridColumns = computed(() => {
-  const count = displayCourts.value.length;
-  if (count <= 2) return 1;
-  if (count <= 4) return 2;
-  if (count <= 9) return 3;
-  return 4;
-});
 </script>
 
 <template>
   <div class="court-grid">
-    <div 
-      class="court-grid__container"
-      :style="{ gridTemplateColumns: `repeat(${gridColumns}, 1fr)` }"
-    >
+    <div class="court-grid__container">
       <court-card
         v-for="court in cardCourts"
         :key="court.id"
         :court="court"
         :match="getMatchForCourt(court.id)"
+        :on-deck-match="getOnDeck(court.id)?.onDeckMatch ?? null"
+        :called-at="getOnDeck(court.id)?.calledAt ?? null"
+        :call-enabled="usesBoard"
+        :busy="courtBusy(court.id)"
         :category-name="getCategoryName(getMatchForCourt(court.id)?.categoryId || '')"
         :match-duration="matchDurations?.get(getMatchForCourt(court.id)?.id || '')"
         :read-only="readOnly"
         @assign="emit('assign', $event)"
         @score="emit('score', $event)"
         @release="emit('release', $event)"
+        @call="emit('call', $event)"
+        @undo-call="(courtId, match) => emit('undo-call', courtId, match)"
+        @replace-call="(courtId, match) => emit('replace-call', courtId, match)"
+        @start="(courtId, match) => emit('start', courtId, match)"
       />
     </div>
 
@@ -148,6 +171,8 @@ const gridColumns = computed(() => {
 
 .court-grid__container {
   display: grid;
+  /* Spec 02 section 4.3: cards never shrink under 280 px (they shrank to 64 px at tablet width before). */
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 12px;
   padding: 12px;
 }
@@ -168,16 +193,9 @@ const gridColumns = computed(() => {
   opacity: 0.7;
 }
 
-/* Responsive adjustments */
-@media (max-width: 960px) {
-  .court-grid__container {
-    grid-template-columns: repeat(2, 1fr) !important;
-  }
-}
-
 @media (max-width: 600px) {
   .court-grid__container {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: 1fr;
   }
 }
 </style>

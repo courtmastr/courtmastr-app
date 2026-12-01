@@ -11,7 +11,7 @@ import { transaction } from '../data/transaction';
 import { json, withIdempotency } from '../handler-support';
 import type { ApiResponse } from '../http/types';
 import { TransactionConflictError } from '../data/transaction';
-import type { TournamentRecord } from '../data/repositories';
+import type { CourtCurrentMatch, CourtRecord, TournamentRecord } from '../data/repositories';
 import { ApiError } from '../http/problem';
 import { repairAttendance } from '../workspace/attendance';
 import { repairBibs } from '../workspace/bibs';
@@ -20,6 +20,7 @@ import { clearClaim, Floor, loadClaims } from './floor';
 import { personsOfRegistrations } from '../workspace/persons';
 import { fromMatchStateItem, isFinal, type MatchStateRecord } from './match-state';
 import { commandAudit, loadTournament } from './support';
+import { holderOf, venueOf } from '../workspace/venues';
 
 type Issue = Schema<'ConsistencyReport'>['issues'][number];
 
@@ -88,12 +89,16 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
     }
   }
 
+  issues.push(...(await resultIssues(ctx, tournamentId, states)));
+
   const tournament = await loadTournament(ctx, tournamentId);
   const byId = new Map(states.map((ms) => [ms.apiMatchId, ms]));
-  const courts = await ctx.deps.repos.courts.list(tournamentId);
+  const courts = await ctx.deps.repos.courts.list(await venueOf(ctx, tournament));
   const stale: { courtId: string; field: 'current' | 'onDeck'; issue: Issue }[] = [];
+  // At a shared venue another tournament's hold is not ours to judge or repair (spec 03).
+  const own = <R extends CourtCurrentMatch>(court: CourtRecord, ref: R | undefined): R | undefined => (ref && (holderOf(ref, court) ?? tournamentId) === tournamentId ? ref : undefined);
   for (const court of courts) {
-    const claim = court.currentMatch;
+    const claim = own(court, court.currentMatch);
     if (claim) {
       const ms = byId.get(claim.matchId);
       if (!ms || isFinal(ms.status) || ms.courtId !== court.id) {
@@ -103,7 +108,7 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
         stale.push({ courtId: court.id, field: 'current', issue });
       }
     }
-    const deck = court.onDeck;
+    const deck = own(court, court.onDeck);
     if (deck) {
       const ms = byId.get(deck.matchId);
       if (!ms || isFinal(ms.status) || ms.calledCourtId !== court.id) {
@@ -158,6 +163,47 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
   withIdempotency(ctx, response)(tx);
   await tx.commit();
   return response;
+};
+
+/**
+ * Spec 04 section 7: MatchState is the derived copy of the current official result revision. A final, non-bye match
+ * equals its current revision (winner, games, number); a match whose current revision is a void is not final. A final
+ * match with no revision at all predates revisions (read as revision 1, written by the slice 6 migration). Report only.
+ */
+const resultIssues = async (ctx: RequestContext, tournamentId: string, states: readonly MatchStateRecord[]): Promise<Issue[]> => {
+  const items = await ctx.deps.table.queryAll({
+    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+    ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': keys.resultRevisionsPrefix },
+    ConsistentRead: true,
+  });
+  const current = new Map<string, Record<string, unknown>>();
+  for (const item of items) {
+    const top = current.get(String(item.matchId));
+    if (!top || (item.number as number) > (top.number as number)) current.set(String(item.matchId), item);
+  }
+  const issues: Issue[] = [];
+  const issue = (ms: MatchStateRecord, detail: string): void => {
+    issues.push({ matchId: ms.apiMatchId, code: 'RESULT_REVISION_DRIFT', detail, fixed: false });
+  };
+  const sameGames = (a: unknown, b: unknown): boolean =>
+    JSON.stringify(((a ?? []) as { score1: number; score2: number }[]).map((g) => [g.score1, g.score2])) === JSON.stringify(((b ?? []) as { score1: number; score2: number }[]).map((g) => [g.score1, g.score2]));
+  for (const ms of states) {
+    if (ms.bye) continue;
+    const top = current.get(ms.apiMatchId);
+    const final = ms.status === 'completed' || ms.status === 'walkover';
+    if (!top) {
+      if (ms.resultRevision !== undefined) issue(ms, `The match names result revision ${ms.resultRevision}, but no revision is stored.`);
+      continue;
+    }
+    if (ms.resultRevision !== top.number) issue(ms, `The match names result revision ${ms.resultRevision ?? '-'}; the current one is ${String(top.number)}.`);
+    if (top.kind === 'void') {
+      if (final) issue(ms, `The current result revision ${String(top.number)} is a void, but the match is final.`);
+      continue;
+    }
+    if (!final) issue(ms, `The current result revision ${String(top.number)} is official, but the match is not final.`);
+    else if (top.winnerId !== ms.winnerId || !sameGames(top.games, ms.scores)) issue(ms, `The match result differs from its current result revision ${String(top.number)}.`);
+  }
+  return issues;
 };
 
 /** MISSING_PERSON_CLAIM (created on repair) and PERSON_CLAIM_CONFLICT (report only: the person is live elsewhere). */

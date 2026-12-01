@@ -31,6 +31,8 @@ import {
   type ReadModelFile,
 } from '../src';
 import { keys } from '../../api/src/data/keys';
+import { tournamentToken, venueDayStart, writePlanCopies } from '../../api/src/schedule/ledger-store';
+import { createLedger } from '@courtmastr/domain';
 
 let h: Harness;
 let owner: TestUser;
@@ -154,6 +156,30 @@ describe('court board on deck (slice 2a)', () => {
       courts: { id: string; currentMatch: { id: string } | null; onDeckMatch: { id: string } | null; calledAt: string | null }[];
     };
     expect(board.courts.find((c) => c.id === court)).toMatchObject({ currentMatch: null, onDeckMatch: { id: match.id }, calledAt: expect.any(String) });
+  });
+});
+
+describe('court board on a shared venue (spec 03)', () => {
+  it("shows another event's match only as in use with its holder's name", async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
+    const match = (await generate(h, owner, await workspace(h, owner, t, 2))).matches[0];
+    const court = await createCourt(h, owner, t, 1);
+    // The other event's ref even reuses one of our match ids: the holder, not the id, decides what is shown.
+    await h.runtime.deps.table.update({
+      Key: keys.court(t, court),
+      UpdateExpression: 'SET currentMatch = :m, onDeck = :d, #status = :s',
+      ExpressionAttributeNames: { '#status': 'status' },
+      ExpressionAttributeValues: {
+        ':m': { scope: 'S#c#_', matchId: match.id, bracketMatchId: '1', tournamentId: 'OTHER03', holderName: 'Fall Classic' },
+        ':d': { scope: 'S#c#_', matchId: match.id, bracketMatchId: '1', tournamentId: 'OTHER03', holderName: 'Fall Classic', calledAt: '2026-12-01T10:00:00.000Z' },
+        ':s': 'in_use',
+      },
+    });
+    const files = await build(t);
+    expect(validateReadModels(files)).toEqual([]);
+    const board = files.find((f) => f.operationId === 'getPublicCourtBoard')?.body as { courts: Record<string, unknown>[] };
+    expect(board.courts.find((c) => c.id === court)).toMatchObject({ status: 'in_use', currentMatch: null, onDeckMatch: null, calledAt: null, heldBy: { holderName: 'Fall Classic' } });
   });
 });
 
@@ -390,6 +416,15 @@ describe('Projector', () => {
       { keys: { PK: `TOURN#${tournamentId}`, SK: 'COURT#x' }, newImage: { type: 'Court' } },
     ]);
     expect(results.map((r) => r.tournamentId)).toEqual([tournamentId]);
+  });
+
+  it('a court change under a venue rebuilds every tournament using the venue (slice 3)', async () => {
+    const venueId = 'venue-shared';
+    const table = h.runtime.deps.table;
+    await table.put({ Item: { ...keys.venueUse(venueId, tournamentId), type: 'VenueUse', venueId, tournamentId } });
+    const results = await new Projector({ table, store: new MemoryPublicStore() }).handleBatch([{ keys: { ...keys.court(venueId, 'c9') }, newImage: { type: 'Court' } }]);
+    expect(results.map((r) => r.tournamentId)).toEqual([tournamentId]);
+    await table.delete({ Key: keys.venueUse(venueId, tournamentId) });
   });
 
   it('an org profile change rebuilds the org files through one of its tournaments', async () => {
@@ -661,6 +696,31 @@ describe('ordering and consistency', () => {
     const schedule = [...store.objects.keys()].filter((k) => k.includes(t) || /schedule/.test(k));
     expect(schedule.length).toBeGreaterThan(0);
     expect(JSON.stringify([...store.objects.values()].map((o) => o.body))).toContain('2026-12-05T09:00:00.000Z');
+  });
+
+  it('shows the published copy of a ledger plan, not a later draft move (spec 03)', async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
+    const ws = await workspace(h, owner, t, 2, { category: { format: 'round_robin' } });
+    const [match] = playable(await generate(h, owner, ws));
+    const slot = { courtId: 'C1', start: 540, end: 570, flags: 'P', categoryId: ws.categoryId, personIds: [], owner: tournamentToken(t) };
+    const published = { ...createLedger(t, '2026-12-05'), version: 1, slots: { [match!.id]: slot } };
+    const draft = { ...published, version: 2, slots: { [match!.id]: { ...slot, start: 720, end: 750, flags: '' } } };
+    const dayStart = venueDayStart('2026-12-05', 'UTC');
+    await writePlanCopies(h.runtime.deps.table, createLedger(t, '2026-12-05'), published, [match!.id], dayStart, new Date().toISOString());
+    await writePlanCopies(h.runtime.deps.table, published, draft, [match!.id], dayStart, new Date().toISOString());
+    const store = new MemoryPublicStore();
+    await new Projector({ table: h.runtime.deps.table, store }).handleBatch([{ keys: { PK: `TOURN#${t}`, SK: 'META' }, newImage: { type: 'Tournament' } }]);
+    const bodies = JSON.stringify([...store.objects.values()].map((o) => o.body));
+    expect(bodies).toContain('2026-12-05T09:00:00.000Z');
+    expect(bodies).not.toContain('2026-12-05T12:00:00.000Z');
+
+    // A legacy publish of the newer plan (before 3b moves those writers) is not hidden behind the older ledger copy.
+    const state = (await h.scanTable()).find((i) => i.type === 'MatchState' && i.apiMatchId === match!.id)!;
+    await h.runtime.deps.table.update({ Key: { PK: state.PK, SK: state.SK }, UpdateExpression: 'SET scheduleStatus = :p', ExpressionAttributeValues: { ':p': 'published' } });
+    const again = new MemoryPublicStore();
+    await new Projector({ table: h.runtime.deps.table, store: again }).handleBatch([{ keys: { PK: `TOURN#${t}`, SK: 'META' }, newImage: { type: 'Tournament' } }]);
+    expect(JSON.stringify([...again.objects.values()].map((o) => o.body))).toContain('2026-12-05T12:00:00.000Z');
   });
 });
 

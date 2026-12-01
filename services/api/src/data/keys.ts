@@ -37,6 +37,8 @@ const slug = (value: string): string => check('slug', SLUG_PATTERN, value);
 const sub = (value: string): string => check('sub', SUB_PATTERN, value);
 const segment = (value: string): string => check('segment', SEGMENT_PATTERN, value);
 const time = (value: string): string => check('timestamp', SORTABLE_TIME_PATTERN, value);
+/** A venue-local calendar date, YYYY-MM-DD (ledger day). */
+const day = (value: string): string => check('day', /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, value);
 /** Bracket scope token `S#<categoryId|_>#<levelId|_>` (DDB 4.1). */
 const SCOPE_PATTERN = /^S#(?:[A-Za-z0-9_-]{1,64})#(?:[A-Za-z0-9_-]{1,64})$/;
 export const scopeToken = (value: string): string => check('scope', SCOPE_PATTERN, value);
@@ -141,7 +143,8 @@ export const keys = {
   levelAssignment: (t: string, c: string, r: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `LVLASG#${id(c)}#${id(r)}` }),
   levelAssignmentPrefix: (c: string): string => `LVLASG#${id(c)}#`,
   levelConfig: (t: string, c: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `LVLCFG#${id(c)}` }),
-  court: (t: string, courtId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `COURT#${id(courtId)}` }),
+  /** Before transition 3a a court lived in its tournament's partition; only the transition reads this key. */
+  legacyCourt: (t: string, courtId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `COURT#${id(courtId)}` }),
   courtPrefix: 'COURT#',
   player: (t: string, p: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `PLAYER#${id(p)}` }),
   playerPrefix: 'PLAYER#',
@@ -189,6 +192,11 @@ export const keys = {
    */
   legacyMatchScore: (t: string, matchId: string): TableKey => ({ PK: `TOURN#${id(t)}#BRKT`, SK: `S#_#_#LEGACY_MS#${id(matchId)}` }),
   activity: (t: string, at: string, activityId: string): TableKey => ({ PK: `TOURN#${id(t)}#LOG`, SK: `ACT#${time(at)}#${id(activityId)}` }),
+  /** Official result revision n of a match (spec 04): put once, never updated. Number zero-padded to 4. */
+  resultRevision: (t: string, matchId: string, n: number): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `RESULT#${id(matchId)}#${String(n).padStart(4, '0')}` }),
+  resultRevisionPrefix: (matchId: string): string => `RESULT#${id(matchId)}#`,
+  /** Every result revision of a tournament (the consistency check reads them in one Query). */
+  resultRevisionsPrefix: 'RESULT#',
   /** Immutable score correction (SEC-15: organizer-only read). `scope` is a bracket scope token. */
   correction: (t: string, scope: string, matchId: string, at: string, correctionId: string): TableKey => ({
     PK: `TOURN#${id(t)}#LOG`,
@@ -238,6 +246,22 @@ export const keys = {
   orgMember: (o: string, u: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `MEMBER#${id(u)}` }),
   orgSlug: (s: string): TableKey => ({ PK: `OSLUG#${slug(s)}`, SK: 'CLAIM' }),
   orgPartition: (o: string): string => `ORG#${id(o)}`,
+
+  // ---- venues (slice 3): a venue owns courts; a tournament names one venue
+  venue: (v: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: 'META' }),
+  venuePartition: (v: string): string => `VENUE#${id(v)}`,
+  /** Courts live under their venue; court ids never change. */
+  court: (v: string, courtId: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: `COURT#${id(courtId)}` }),
+  /** Org venue listing; an org-less legacy tournament lists its venue under itself. */
+  orgVenue: (o: string, v: string): TableKey => ({ PK: `ORG#${id(o)}`, SK: `VENUE#${id(v)}` }),
+  tournamentVenue: (t: string, v: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `VENUE#${id(v)}` }),
+  venueListingPrefix: 'VENUE#',
+  /** A tournament using the venue: routes court and ledger stream events to its channels and read models. */
+  venueUse: (v: string, t: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: `USE#${id(t)}` }),
+  venueUsePrefix: 'USE#',
+  /** The venue-day ledger (spec 03): every planned slot and court window of one venue on one venue-local day. */
+  ledger: (v: string, d: string): TableKey => ({ PK: `VENUE#${id(v)}`, SK: `LEDGER#${day(d)}` }),
+  ledgerPrefix: 'LEDGER#',
   /**
    * The person claim (slice 2a): the match a person is called to or playing, in any competition of the organization,
    * and their last finish. Org-less legacy tournaments (O20) keep their claims in the tournament partition.

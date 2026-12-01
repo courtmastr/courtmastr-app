@@ -21,6 +21,7 @@ This draft captures the known work that exists after the latest recorded product
   - SmartBracketView redesign
   - live scoring view and release-gate hardening
 - A player in a match that is live on a court can no longer be put on a second court, by hand or by auto-assign, even when that match was placed before person claims existed (slice 2a). Match Control also waits for the floor repair before it auto-assigns.
+- Live scores on screens (spec 01 clients): the public page, TV board and OBS overlays take score pushes over a WebSocket when the tournament has live scores or the screen opens a venue display link, and catch up after a dropped connection. Organizers create and revoke venue display links on the Overlay Links page (2 free per tournament). Tournament settings show the live scores plan, and super admins switch live scores per org. The mobile app pushes scores for your own live matches, up to three tournaments, and closes the connection in the background.
 
 ## API changes (competition core slice 2a)
 
@@ -38,6 +39,14 @@ This draft captures the known work that exists after the latest recorded product
 - Venue displays: `GET`/`POST /tournaments/{t}/displays` and `DELETE /tournaments/{t}/displays/{d}`. A display key (`cmdk1_…`, shown once) earns a live ticket on its own tournament even without live scores; without live scores a tournament allows 2 active displays (`409 DISPLAY_LIMIT`). Each display allows 4 WebSocket connections.
 - `WsSubscribe.since` replays match changes from the last 15 minutes (up to 200) after `subscribed`; older or larger answers `resync`. `MatchSnapshot` carries `version`.
 - Public live and court-board reads cache for 2 seconds (was 5); the live-ticket route allows 120 requests per minute per IP. Staging turns `PUBLIC_WS_ENABLED` on; production is unchanged.
+
+## API changes (official results, spec 04 server)
+
+- Breaking: `correctMatchScore` is renamed `correctMatchResult`. Its body drops `cascade` and adds `choice` and `confirmedAffected`; `If-Match` now carries the match's result revision (`Match.resultRevision`), not its version. `POOL_LOCKED` is gone: a result a later draw used answers `409 RESULTS_USED` with the choices. No partner is live yet.
+- Breaking: `GET /matches/{m}/corrections` (`listMatchCorrections`) is replaced by `GET /matches/{m}/revisions` (`listMatchRevisions`).
+- Called and on-court downstream matches now count as started: a winner change that reaches them asks to confirm the list (`409 DOWNSTREAM_STARTED` with `affected`).
+- Resetting a final match takes the result revision as `If-Match`, writes a void revision, and resets started downstream matches after confirmation instead of refusing.
+- Scoring rules are pinned at first play; a correction is judged by the rules the match was played under.
 
 ## Verification
 

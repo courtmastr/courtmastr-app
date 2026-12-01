@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useSuperAdminStore } from '@/stores/superAdmin'
 import { useOrganizationsStore } from '@/stores/organizations'
 import type { Organization } from '@/types'
+import { logger } from '@/utils/logger'
 
 const superAdminStore = useSuperAdminStore()
 const orgStore = useOrganizationsStore()
@@ -13,6 +14,7 @@ const search = ref('')
 const statusFilter = ref<'all' | 'active' | 'suspended'>('all')
 const enteringOrgId = ref<string | null>(null)
 const viewingProfileOrgId = ref<string | null>(null)
+const savingLiveScoresOrgId = ref<string | null>(null)
 
 const filteredOrgs = computed(() => {
   return superAdminStore.allOrgs.filter((org) => {
@@ -49,6 +51,17 @@ async function handleViewProfile(org: Organization): Promise<void> {
     router.push('/org/profile')
   } finally {
     viewingProfileOrgId.value = null
+  }
+}
+
+async function handleLiveScores(org: Organization, on: boolean | null): Promise<void> {
+  savingLiveScoresOrgId.value = org.id
+  try {
+    await superAdminStore.setOrgLiveScores(org.id, on === true)
+  } catch (err) {
+    logger.error('Error changing live scores:', err)
+  } finally {
+    savingLiveScoresOrgId.value = null
   }
 }
 
@@ -144,6 +157,7 @@ onMounted(() => {
           <tr>
             <th>Organization</th>
             <th>Status</th>
+            <th>Live scores</th>
             <th>Created</th>
             <th />
           </tr>
@@ -169,6 +183,19 @@ onMounted(() => {
               >
                 {{ getStatusLabel(org) }}
               </v-chip>
+            </td>
+            <td>
+              <v-switch
+                :model-value="org.entitlements?.liveScores === true"
+                :loading="savingLiveScoresOrgId === org.id"
+                :disabled="savingLiveScoresOrgId === org.id"
+                color="purple"
+                density="compact"
+                hide-details
+                inset
+                :aria-label="`Live scores for ${org.name}`"
+                @update:model-value="handleLiveScores(org, $event)"
+              />
             </td>
             <td class="text-medium-emphasis text-caption">
               {{ org.createdAt instanceof Date ? org.createdAt.toLocaleDateString() : '—' }}
@@ -200,7 +227,7 @@ onMounted(() => {
           </tr>
           <tr v-if="filteredOrgs.length === 0">
             <td
-              colspan="4"
+              colspan="5"
               class="text-center text-medium-emphasis py-6"
             >
               No organizations found

@@ -18,6 +18,7 @@ interface Problem {
   readonly code: string;
   readonly lastSeq?: number;
   readonly matchIds?: string[];
+  readonly affected?: { matchId: string; status: string }[];
   readonly blockers?: { code: string; soft: boolean; personId?: string | null; personName?: string | null; courtId?: string | null; courtName?: string | null }[];
   readonly [extra: string]: unknown;
 }
@@ -447,26 +448,29 @@ describe('completion, walkover and scores (COR-01, SEC-03)', () => {
 });
 
 describe('corrections and resets (COR-08, COR-09)', () => {
-  it('corrects a score without changing the winner (no cascade needed) and lists the correction', async () => {
+  it('corrects a score without changing the winner (no confirmation needed) and lists the revisions', async () => {
     const { semi1 } = await semis();
     const done = expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200).body as unknown as ScoreResult;
-    const res = await h.call<{ match: MatchView; correction: { affectedMatchIds: string[]; before: unknown; after: unknown } }>('POST', matchPath(semi1.id, '/corrections'), {
+    expect(done.match.resultRevision).toBe(1);
+    const res = await h.call<{ match: MatchView; revision: { number: number; replaces: number | null } }>('POST', matchPath(semi1.id, '/corrections'), {
       token: owner.token,
       body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }, { gameNumber: 2, score1: 5, score2: 0 }], reason: 'typo on game 1' },
-      headers: cmd(done.match.version),
+      headers: cmd(1),
     });
     expectStatus(res, 200);
     expect(res.body.match.corrected).toBe(true);
     expect(res.body.match.correctionCount).toBe(1);
+    expect(res.body.match.resultRevision).toBe(2);
+    expect(res.body.revision).toMatchObject({ number: 2, replaces: 1 });
     expect(res.body.match.scores[0]).toMatchObject({ score1: 5, score2: 3 });
-    const list = expectStatus(await h.call<{ items: { reason: string }[] }>('GET', matchPath(semi1.id, '/corrections'), { token: owner.token }), 200).body;
-    expect(list.items.map((c) => c.reason)).toEqual(['typo on game 1']);
+    const list = expectStatus(await h.call<{ items: { number: number; reason?: string }[] }>('GET', matchPath(semi1.id, '/revisions'), { token: owner.token }), 200).body;
+    expect(list.items.map((c) => [c.number, c.reason ?? null])).toEqual([[2, 'typo on game 1'], [1, null]]);
     // Scorekeepers cannot correct (organizer-only).
-    const denied = await h.call('POST', matchPath(semi1.id, '/corrections'), { token: scorekeeper.token, body: { scores: [{ gameNumber: 1, score1: 5, score2: 0 }, { gameNumber: 2, score1: 5, score2: 0 }], reason: 'nope' }, headers: cmd(res.body.match.version) });
+    const denied = await h.call('POST', matchPath(semi1.id, '/corrections'), { token: scorekeeper.token, body: { scores: [{ gameNumber: 1, score1: 5, score2: 0 }, { gameNumber: 2, score1: 5, score2: 0 }], reason: 'nope' }, headers: cmd(2) });
     expect(denied.status).toBe(403);
   });
 
-  it('a winner change with a started downstream match needs cascade=true, which resets the downstream subtree', async () => {
+  it('a winner change with a started downstream match needs the list confirmed, which resets the downstream subtree', async () => {
     const { semi1, semi2, final } = await semis();
     expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200);
     expectStatus(await completeWith(h, owner, tournamentId, semi2, 'participant1', 5), 200);
@@ -478,19 +482,19 @@ describe('corrections and resets (COR-08, COR-09)', () => {
 
     const semiNow = await getMatch(h, owner, tournamentId, semi1.id);
     const flipped = { scores: [{ gameNumber: 1, score1: 1, score2: 5 }, { gameNumber: 2, score1: 2, score2: 5 }], reason: 'scores were swapped' };
-    const blocked = await h.call('POST', matchPath(semi1.id, '/corrections'), { token: owner.token, body: flipped, headers: cmd(semiNow.version) });
+    const blocked = await h.call('POST', matchPath(semi1.id, '/corrections'), { token: owner.token, body: flipped, headers: cmd(semiNow.resultRevision as number) });
     expect(blocked.status).toBe(409);
     expect((blocked.body as Problem).code).toBe('DOWNSTREAM_STARTED');
-    expect((blocked.body as Problem).matchIds).toEqual([final.id]);
+    expect((blocked.body as Problem).affected?.map((a) => [a.matchId, a.status])).toEqual([[final.id, 'in_progress']]);
 
-    const cascaded = await h.call<{ match: MatchView; correction: { affectedMatchIds: string[] } }>('POST', matchPath(semi1.id, '/corrections'), {
+    const cascaded = await h.call<{ match: MatchView; resetMatchIds: string[] }>('POST', matchPath(semi1.id, '/corrections'), {
       token: owner.token,
-      body: { ...flipped, cascade: true },
-      headers: cmd(semiNow.version),
+      body: { ...flipped, confirmedAffected: [final.id] },
+      headers: cmd(semiNow.resultRevision as number),
     });
     expectStatus(cascaded, 200);
     expect(cascaded.body.match.winnerId).toBe(semi1.participant2Id);
-    expect(cascaded.body.correction.affectedMatchIds).toContain(final.id);
+    expect(cascaded.body.resetMatchIds).toContain(final.id);
     const finalAfter = await getMatch(h, owner, tournamentId, final.id);
     expect(finalAfter.status).toBe('scheduled');
     expect(finalAfter.scores).toEqual([expect.objectContaining({ gameNumber: 1, score1: 0, score2: 0 })]);
@@ -504,14 +508,14 @@ describe('corrections and resets (COR-08, COR-09)', () => {
     const bracket = await generate(h, owner, ws);
     for (const m of bracket.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
     const first = await getMatch(h, owner, tournamentId, bracket.matches[0].id);
-    const reset = await h.call<MatchView>('POST', matchPath(first.id, '/reset'), { token: owner.token, body: { reason: 'replay this one' }, headers: cmd(first.version) });
+    const reset = await h.call<MatchView>('POST', matchPath(first.id, '/reset'), { token: owner.token, body: { reason: 'replay this one' }, headers: cmd(first.resultRevision as number) });
     expectStatus(reset, 200);
     expect(reset.body.status).toBe('scheduled');
     expectStatus(await completeWith(h, owner, tournamentId, first, 'participant2', 5), 200);
     expect((await getMatch(h, owner, tournamentId, first.id)).winnerId).toBe(first.participant2Id);
   });
 
-  it('POOL_LOCKED: a pool winner cannot change once the elimination stage exists', async () => {
+  it('RESULTS_USED: a pool winner change after the elimination draw needs the organizer to choose', async () => {
     const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'pool_to_elimination' }, seeded: true });
     const pools = await generate(h, owner, ws, { poolGroupCount: 1 });
     // The lower registration id wins: a total order, so no pool ends in an unbreakable tie (PD-3).
@@ -524,17 +528,18 @@ describe('corrections and resets (COR-08, COR-09)', () => {
     const res = await h.call('POST', matchPath(m.id, '/corrections'), {
       token: owner.token,
       body: { scores: [{ gameNumber: 1, score1: 0, score2: 5 }, { gameNumber: 2, score1: 0, score2: 5 }], reason: 'flip it' },
-      headers: cmd(m.version),
+      headers: cmd(m.resultRevision as number),
     });
     expect(res.status).toBe(409);
-    expect((res.body as Problem).code).toBe('POOL_LOCKED');
+    expect((res.body as Problem).code).toBe('RESULTS_USED');
+    expect((res.body as Problem).choices).toEqual(['reopen_and_redraw', 'record_and_keep_draw']);
   });
 
   /**
    * Semis completed (participant1 wins), the final played to completion on a court, then semi1's winner corrected:
-   * refused without cascade, and with cascade the final goes back to not played holding the corrected winner (#121).
+   * refused until the final is confirmed, and then the final goes back to not played holding the corrected winner (#121).
    */
-  const correctAfterCompletedFinal = async (semi1: MatchView, semi2: MatchView, final: MatchView, levelId: string | null = null): Promise<void> => {
+  const correctAfterCompletedFinal = async (semi1: MatchView, semi2: MatchView, final: MatchView, levelId: string | null = null, choice: string | null = null): Promise<void> => {
     expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200);
     expectStatus(await completeWith(h, owner, tournamentId, semi2, 'participant1', 5), 200);
     const c = await newCourt();
@@ -544,20 +549,23 @@ describe('corrections and resets (COR-08, COR-09)', () => {
 
     const flipped = { scores: [{ gameNumber: 1, score1: 1, score2: 5 }, { gameNumber: 2, score1: 2, score2: 5 }], reason: 'semi scores were swapped' };
     const semiNow = await getMatch(h, owner, tournamentId, semi1.id);
-    const blocked = await h.call('POST', matchPath(semi1.id, '/corrections'), { token: owner.token, body: flipped, headers: cmd(semiNow.version) });
+    const blocked = await h.call('POST', matchPath(semi1.id, '/corrections'), { token: owner.token, body: flipped, headers: cmd(semiNow.resultRevision as number) });
     expect(blocked.status).toBe(409);
     expect((blocked.body as Problem).code).toBe('DOWNSTREAM_STARTED');
-    expect((blocked.body as Problem).matchIds).toEqual([final.id]);
+    expect((blocked.body as Problem).affected?.map((a) => a.matchId)).toEqual([final.id]);
 
-    const corrected = await h.call<{ match: MatchView; correction: { affectedMatchIds: string[] } }>('POST', matchPath(semi1.id, '/corrections'), {
+    const corrected = await h.call<{ match: MatchView; resetMatchIds: string[] }>('POST', matchPath(semi1.id, '/corrections'), {
       token: owner.token,
-      body: { ...flipped, cascade: true },
-      headers: cmd(semiNow.version),
+      body: { ...flipped, choice: choice ?? undefined, confirmedAffected: [final.id] },
+      headers: cmd(semiNow.resultRevision as number),
     });
     expectStatus(corrected, 200);
     expect(corrected.body.match.winnerId).toBe(semi1.participant2Id);
     expect(corrected.body.match.levelId ?? null).toBe(levelId);
-    expect(corrected.body.correction.affectedMatchIds).toContain(final.id);
+    expect(corrected.body.resetMatchIds).toContain(final.id);
+    // The final's result was voided: revision 2 of the final is a void.
+    const finalRevisions = expectStatus(await h.call<{ items: { number: number; kind: string }[] }>('GET', matchPath(final.id, '/revisions'), { token: owner.token }), 200).body;
+    expect(finalRevisions.items.map((r) => [r.number, r.kind])).toEqual([[2, 'void'], [1, 'official']]);
     // The final is back to not played, holds the corrected winner, and has no court.
     const finalAfter = await getMatch(h, owner, tournamentId, final.id);
     expect(finalAfter.levelId ?? null).toBe(levelId);
@@ -634,17 +642,18 @@ describe('corrections and resets (COR-08, COR-09)', () => {
     const wb1 = played.matches.find((m) => side(m) === 'winners' && m.round === 1) as MatchView;
 
     const flipped = { scores: [{ gameNumber: 1, score1: 1, score2: 5 }, { gameNumber: 2, score1: 2, score2: 5 }], reason: 'winners round 1 scores were swapped' };
-    const blocked = await h.call('POST', matchPath(wb1.id, '/corrections'), { token: owner.token, body: flipped, headers: cmd(wb1.version) });
+    const blocked = await h.call('POST', matchPath(wb1.id, '/corrections'), { token: owner.token, body: flipped, headers: cmd(wb1.resultRevision as number) });
     expect(blocked.status).toBe(409);
     expect((blocked.body as Problem).code).toBe('DOWNSTREAM_STARTED');
-    const corrected = await h.call<{ match: MatchView; correction: { affectedMatchIds: string[] } }>('POST', matchPath(wb1.id, '/corrections'), {
+    const confirmedAffected = ((blocked.body as Problem).affected ?? []).map((a) => a.matchId);
+    const corrected = await h.call<{ match: MatchView; resetMatchIds: string[]; voidMatchIds: string[] }>('POST', matchPath(wb1.id, '/corrections'), {
       token: owner.token,
-      body: { ...flipped, cascade: true },
-      headers: cmd(wb1.version),
+      body: { ...flipped, confirmedAffected },
+      headers: cmd(wb1.resultRevision as number),
     });
     expectStatus(corrected, 200);
     expect(corrected.body.match.winnerId).toBe(wb1.participant2Id);
-    expect(corrected.body.correction.affectedMatchIds).toContain(gf1.id);
+    expect([...corrected.body.resetMatchIds, ...corrected.body.voidMatchIds]).toContain(gf1.id);
     const after = await view();
     const gf1After = after.matches.find((m) => m.id === gf1.id) as MatchView;
     expect(gf1After.status).not.toBe('completed');
@@ -667,16 +676,16 @@ describe('corrections and resets (COR-08, COR-09)', () => {
     expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200);
     expectStatus(await completeWith(h, owner, tournamentId, semi2, 'participant1', 5), 200);
     expectStatus(await completeWith(h, owner, tournamentId, await getMatch(h, owner, tournamentId, final.id), 'participant1', 5), 200);
-    // A semi whose final is completed is refused (reset the final first).
+    // A semi whose final is completed asks to confirm the final first.
     const semiDone = await getMatch(h, owner, tournamentId, semi1.id);
-    const refused = await h.call('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'wrong match played' }, headers: cmd(semiDone.version) });
+    const refused = await h.call('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'wrong match played' }, headers: cmd(semiDone.resultRevision as number) });
     expect(refused.status).toBe(409);
     expect((refused.body as Problem).code).toBe('DOWNSTREAM_STARTED');
     const finalDone = await getMatch(h, owner, tournamentId, final.id);
-    const finalReset = await h.call<MatchView>('POST', matchPath(final.id, '/reset'), { token: owner.token, body: { reason: 'final replay' }, headers: cmd(finalDone.version) });
+    const finalReset = await h.call<MatchView>('POST', matchPath(final.id, '/reset'), { token: owner.token, body: { reason: 'final replay' }, headers: cmd(finalDone.resultRevision as number) });
     expectStatus(finalReset, 200);
-    expect(finalReset.body).toMatchObject({ status: 'scheduled', winnerId: null });
-    const semiReset = await h.call<MatchView>('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'wrong match played' }, headers: cmd(semiDone.version) });
+    expect(finalReset.body).toMatchObject({ status: 'scheduled', winnerId: null, resultRevision: 2 });
+    const semiReset = await h.call<MatchView>('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'wrong match played' }, headers: cmd(semiDone.resultRevision as number) });
     expectStatus(semiReset, 200);
     expect(semiReset.body).toMatchObject({ status: 'scheduled', winnerId: null });
     const finalAfter = await getMatch(h, owner, tournamentId, final.id);
@@ -688,11 +697,11 @@ describe('corrections and resets (COR-08, COR-09)', () => {
     expect((await getMatch(h, owner, tournamentId, final.id)).status).toBe('completed');
   });
 
-  it('resets a completed match (bracket reverted, winner removed downstream) and refuses with a started downstream match', async () => {
+  it('resets a completed match (bracket reverted, winner removed downstream) and asks to confirm a started downstream match', async () => {
     const { semi1, semi2, final } = await semis();
     expectStatus(await completeWith(h, owner, tournamentId, semi1, 'participant1', 5), 200);
     const semiDone = await getMatch(h, owner, tournamentId, semi1.id);
-    const reset = await h.call<MatchView>('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'wrong match played' }, headers: cmd(semiDone.version) });
+    const reset = await h.call<MatchView>('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'wrong match played' }, headers: cmd(semiDone.resultRevision as number) });
     expectStatus(reset, 200);
     expect(reset.body.status).toBe('scheduled');
     expect(reset.body.winnerId).toBeNull();
@@ -705,9 +714,14 @@ describe('corrections and resets (COR-08, COR-09)', () => {
     expectStatus(await completeWith(h, owner, tournamentId, semi2, 'participant1', 5), 200);
     expectStatus(await completeWith(h, owner, tournamentId, final, 'participant1', 5), 200);
     const semiAgain = await getMatch(h, owner, tournamentId, semi1.id);
-    const refused = await h.call('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'again' }, headers: cmd(semiAgain.version) });
+    expect(semiAgain.resultRevision).toBe(3); // official, void, then the replay (no reason asked)
+    const refused = await h.call('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'again' }, headers: cmd(3) });
     expect(refused.status).toBe(409);
     expect((refused.body as Problem).code).toBe('DOWNSTREAM_STARTED');
+    const confirmed = await h.call<MatchView>('POST', matchPath(semi1.id, '/reset'), { token: owner.token, body: { reason: 'again', confirmedAffected: [final.id] }, headers: cmd(3) });
+    expectStatus(confirmed, 200);
+    expect(confirmed.body.resultRevision).toBe(4);
+    expect((await getMatch(h, owner, tournamentId, final.id)).status).toBe('scheduled');
   });
 });
 

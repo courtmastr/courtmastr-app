@@ -83,10 +83,16 @@ const snapshot = async (t: string) => {
       ExpressionAttributeValues: { ':pk': pk, ...(prefix ? { ':p': prefix } : {}) },
       ConsistentRead: true,
     });
-  const [workspaceItems, bracketItems, claimItems] = await Promise.all([partition(keys.tournamentPartition(t)), partition(keys.bracketPartition(t)), partition(keys.orgPartition(orgId), 'CLAIM#')]);
+  // Transition 3a gives a tournament the venue with its own id; its courts live there.
+  const [workspaceItems, bracketItems, claimItems, courtItems] = await Promise.all([
+    partition(keys.tournamentPartition(t)),
+    partition(keys.bracketPartition(t)),
+    partition(keys.orgPartition(orgId), 'CLAIM#'),
+    partition(keys.venuePartition(t), keys.courtPrefix),
+  ]);
   return {
     claims: claimItems.filter((i) => i.matchId),
-    courts: workspaceItems.filter((i) => i.type === 'Court'),
+    courts: courtItems,
     matches: bracketItems.filter((i) => i.type === 'MatchState'),
     attendance: workspaceItems.filter((i) => String(i.SK).startsWith('ATT#')),
     bibs: workspaceItems.filter((i) => String(i.SK).startsWith('BIB#')),

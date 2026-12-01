@@ -544,6 +544,8 @@ export interface Match {
   queuedAt?: Date;
   /** Optimistic-concurrency version (the ETag); sent back as If-Match on commands. */
   version?: number;
+  /** Current result revision (official results): sent as If-Match to correct or reset a final match. */
+  resultRevision?: number | null;
   /** Sequence number of the last applied scoring event; the next point uses lastSeq + 1. */
   lastSeq?: number;
   createdAt: Date;
@@ -810,6 +812,8 @@ export interface Organization {
   suspended?: boolean;
   suspendedAt?: Date;
   suspendedBy?: string;
+  /** Paid features (platform admins only): live push to phones and web, free venue displays per tournament. */
+  entitlements?: { liveScores: boolean; freeDisplayLimit: number };
   createdAt: Date;
   updatedAt: Date;
 }

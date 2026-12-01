@@ -24,6 +24,8 @@ export interface LedgerSlot {
   flags: string;
   categoryId: string;
   personIds: string[];
+  /** The competition token owning the slot (`t:<id>`, `l:<id>`, `x:<slug>`, spec 03 section 4.1). No rule reads it. */
+  owner?: string;
 }
 
 export interface VenueDayLedger {
@@ -152,19 +154,47 @@ export function moveSlot(
   return applyLedgerChanges(ledger, { [matchId]: { ...slot, ...to } }, ctx, override);
 }
 
-const withFlag = (ledger: VenueDayLedger, matchIds: readonly string[], flag: 'L' | 'P', ctx: LedgerContext): LedgerResult => {
+/**
+ * Place an unscheduled match as a draft slot, or move a slot that exists (its flags and people stay; `to.personIds`
+ * and `to.categoryId` only seed a new slot).
+ */
+export function placeSlot(
+  ledger: VenueDayLedger,
+  matchId: string,
+  to: Omit<LedgerSlot, 'flags'>,
+  ctx: LedgerContext,
+  override?: PlacementOverride,
+): LedgerResult {
+  if (ledger.slots[matchId]) return moveSlot(ledger, matchId, { courtId: to.courtId, start: to.start, end: to.end }, ctx, override);
+  return applyLedgerChanges(ledger, { [matchId]: { ...to, flags: '' } }, ctx, override);
+}
+
+const withFlag = (ledger: VenueDayLedger, matchIds: readonly string[], flag: 'L' | 'P', on: boolean, ctx: LedgerContext): LedgerResult => {
   const changes: Record<string, LedgerSlot> = {};
   for (const id of matchIds) {
     const slot = ledger.slots[id];
-    if (slot) changes[id] = { ...slot, flags: [...new Set(slot.flags + flag)].sort().join('') };
+    if (!slot) continue;
+    const flags = new Set(slot.flags);
+    if (on) flags.add(flag);
+    else flags.delete(flag);
+    const next = [...flags].sort().join('');
+    if (next !== slot.flags) changes[id] = { ...slot, flags: next };
   }
+  // Nothing to change: same version, so the caller skips the write and a concurrent If-Match edit is not refused.
+  if (Object.keys(changes).length === 0) return { ok: true, ledger, changed: [], overridden: [] };
   return applyLedgerChanges(ledger, changes, ctx);
 };
 
-export const lockSlots = (ledger: VenueDayLedger, matchIds: readonly string[], ctx: LedgerContext): LedgerResult => withFlag(ledger, matchIds, 'L', ctx);
+const ofCategory = (ledger: VenueDayLedger, categoryId: string): string[] => Object.keys(ledger.slots).filter((id) => ledger.slots[id].categoryId === categoryId);
 
-export const publishCategory = (ledger: VenueDayLedger, categoryId: string, ctx: LedgerContext): LedgerResult =>
-  withFlag(ledger, Object.keys(ledger.slots).filter((id) => ledger.slots[id].categoryId === categoryId), 'P', ctx);
+export const lockSlots = (ledger: VenueDayLedger, matchIds: readonly string[], ctx: LedgerContext): LedgerResult => withFlag(ledger, matchIds, 'L', true, ctx);
+
+export const unlockSlots = (ledger: VenueDayLedger, matchIds: readonly string[], ctx: LedgerContext): LedgerResult => withFlag(ledger, matchIds, 'L', false, ctx);
+
+export const publishCategory = (ledger: VenueDayLedger, categoryId: string, ctx: LedgerContext): LedgerResult => withFlag(ledger, ofCategory(ledger, categoryId), 'P', true, ctx);
+
+/** Clears the publish flag; the public page keeps its published copy until the next publish. */
+export const unpublishCategory = (ledger: VenueDayLedger, categoryId: string, ctx: LedgerContext): LedgerResult => withFlag(ledger, ofCategory(ledger, categoryId), 'P', false, ctx);
 
 /**
  * Court windows of different competitions never overlap on one court (adjacent is fine). A refusal names the
@@ -177,6 +207,48 @@ export function bookCourtWindow(
   const clash = ledger.windows.find((w) => w.courtId === window.courtId && w.holder !== window.holder && intervalsOverlap(window.start, window.end, w.start, w.end));
   if (clash) return { ok: false, code: 'COURT_WINDOW_CONFLICT', holder: clash.holder, courtId: clash.courtId, until: clash.end };
   return { ok: true, ledger: { ...ledger, version: ledger.version + 1, windows: [...ledger.windows, window], windowsVersion: ledger.windowsVersion + 1 } };
+}
+
+/**
+ * Release a window by id. Refused while any of the holder's slots (`ownMatchIds`) sits on that court inside it.
+ * The caller checks that the window's holder is the caller's competition: this function does not know who is asking.
+ */
+export function releaseCourtWindow(
+  ledger: VenueDayLedger,
+  windowId: string,
+  ownMatchIds: readonly string[],
+): { ok: true; ledger: VenueDayLedger } | { ok: false; code: 'WINDOW_NOT_FOUND' } | { ok: false; code: 'OUTSIDE_WINDOW'; matchIds: string[] } {
+  const window = ledger.windows.find((w) => w.id === windowId);
+  if (!window) return { ok: false, code: 'WINDOW_NOT_FOUND' };
+  const inside = ownMatchIds.filter((id) => {
+    const s = ledger.slots[id];
+    return s && s.courtId === window.courtId && intervalsOverlap(s.start, s.end, window.start, window.end);
+  });
+  if (inside.length > 0) return { ok: false, code: 'OUTSIDE_WINDOW', matchIds: inside };
+  return { ok: true, ledger: { ...ledger, version: ledger.version + 1, windows: ledger.windows.filter((w) => w !== window), windowsVersion: ledger.windowsVersion + 1 } };
+}
+
+export interface PlanConflict {
+  matchId: string;
+  personId: string;
+  conflictingMatchId: string;
+  courtId: string;
+}
+
+/**
+ * People filled in after planning (a result decided them) can land in two overlapping slots. The ledger is not
+ * rewritten; reads report it per match. `currentPersonIdsByMatch` overrides a slot's stored people.
+ */
+export function planConflictsOf(ledger: VenueDayLedger, currentPersonIdsByMatch: Record<string, readonly string[]>): PlanConflict[] {
+  const entries = Object.entries(ledger.slots).map(([id, s]) => ({ id, s, people: currentPersonIdsByMatch[id] ?? s.personIds }));
+  const found: PlanConflict[] = [];
+  for (const a of entries) {
+    for (const b of entries) {
+      if (a.id === b.id || !intervalsOverlap(a.s.start, a.s.end, b.s.start, b.s.end)) continue;
+      for (const personId of a.people) if (b.people.includes(personId)) found.push({ matchId: a.id, personId, conflictingMatchId: b.id, courtId: b.s.courtId });
+    }
+  }
+  return found;
 }
 
 // ---- Bridges to the planner, which works in Dates ----
@@ -199,21 +271,27 @@ export function slotsFromPlan(
   assignments: readonly { matchId: string; categoryId: string; courtId: string; plannedStartAt: string; plannedEndAt: string }[],
   personIdsByMatch: Record<string, string[]>,
   dayStart: Date,
+  owner?: string,
 ): Record<string, Omit<LedgerSlot, 'flags'>> {
   const minutes = (iso: string): number => Math.round((new Date(iso).getTime() - dayStart.getTime()) / 60_000);
   return Object.fromEntries(
-    assignments.map((a) => [a.matchId, { courtId: a.courtId, start: minutes(a.plannedStartAt), end: minutes(a.plannedEndAt), categoryId: a.categoryId, personIds: personIdsByMatch[a.matchId] ?? [] }]),
+    assignments.map((a) => [a.matchId, { courtId: a.courtId, start: minutes(a.plannedStartAt), end: minutes(a.plannedEndAt), categoryId: a.categoryId, personIds: personIdsByMatch[a.matchId] ?? [], ...(owner ? { owner } : {}) }]),
   );
 }
 
 // ---- Stored shape and size ----
 
-/** The stored slot value, as in the persistence spike: court|start|end|flags|category|person,person. */
-export const encodeLedgerSlot = (s: LedgerSlot): string => `${s.courtId}|${s.start}|${s.end}|${s.flags}|${s.categoryId}|${s.personIds.join(',')}`;
+/** The stored slot value: court|start|end|flags|category|person,person|owner (owner omitted when absent). */
+export const encodeLedgerSlot = (s: LedgerSlot): string => {
+  // A separator inside a field would shift every field after it on decode.
+  const bad = [s.courtId, s.flags, s.categoryId, s.owner ?? '', ...s.personIds].find((f) => /[|,]/.test(f));
+  if (bad !== undefined) throw new Error(`ledger slot field holds a separator: ${bad}`);
+  return `${s.courtId}|${s.start}|${s.end}|${s.flags}|${s.categoryId}|${s.personIds.join(',')}${s.owner ? `|${s.owner}` : ''}`;
+};
 
 export function decodeLedgerSlot(value: string): LedgerSlot {
-  const [courtId, start, end, flags, categoryId, people] = value.split('|');
-  return { courtId, start: Number(start), end: Number(end), flags, categoryId, personIds: people ? people.split(',') : [] };
+  const [courtId, start, end, flags, categoryId, people, owner] = value.split('|');
+  return { courtId, start: Number(start), end: Number(end), flags, categoryId, personIds: people ? people.split(',') : [], ...(owner ? { owner } : {}) };
 }
 
 /**

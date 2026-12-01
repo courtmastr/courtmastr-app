@@ -4,14 +4,14 @@ import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { body, json } from '../../handler-support';
 import { errors } from '../../http/problem';
-import { loadTournament } from '../../matches/support';
 import { APP_LINK_HOURS, appLinkUrl, signAppLink, signingKeys } from '../../workspace/app-links';
+import { venueOf } from '../../workspace/venues';
 
 export default defineHandler('createCourtScorerLink', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
+  const venueId = await venueOf(ctx, tournamentId);
   const input = body<Schema<'AppLinkCreate'> | undefined>(ctx) ?? {};
-  await loadTournament(ctx, tournamentId);
-  if (!(await ctx.deps.repos.courts.get(tournamentId, courtId))) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
+  if (!(await ctx.deps.repos.courts.get(venueId, courtId))) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
   const expiresAtMs = ctx.now.getTime() + (input.validHours ?? APP_LINK_HOURS.court_scorer.default) * 3600_000;
   const [key] = signingKeys(await ctx.deps.secrets.get('volunteerSessionKey'));
   const code = signAppLink({ kind: 'court_scorer', tournamentId, courtId, expiresAtMs }, key);

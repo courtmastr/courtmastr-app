@@ -54,13 +54,13 @@ describe('COR-01: a correction only touches the corrected match and its bracket 
     for (const m of bracket.matches) expectStatus(await completeWith(h, owner, tournamentId, m, 'participant1', 5), 200);
     const before = await Promise.all(bracket.matches.map((m) => getMatch(h, owner, tournamentId, m.id)));
     const [target, ...others] = before;
-    const res = await h.call<{ correction: { affectedMatchIds: string[] } }>('POST', matchPath(target.id, '/corrections'), {
+    const res = await h.call<{ resetMatchIds: string[] }>('POST', matchPath(target.id, '/corrections'), {
       token: owner.token,
       body: { scores: [{ gameNumber: 1, score1: 0, score2: 5 }, { gameNumber: 2, score1: 0, score2: 5 }], reason: 'winner swapped' },
-      headers: cmd(target.version),
+      headers: cmd(target.resultRevision as number),
     });
     expectStatus(res, 200);
-    expect(res.body.correction.affectedMatchIds).toEqual([]);
+    expect(res.body.resetMatchIds).toEqual([]);
     for (const other of others) {
       const after = await getMatch(h, owner, tournamentId, other.id);
       expect(after.version).toBe(other.version);
@@ -76,13 +76,13 @@ describe('COR-01: a correction only touches the corrected match and its bracket 
     const ready = await getMatch(h, owner, tournamentId, final.id);
     expect(ready.participant1Id).not.toBeNull();
     const s1 = await getMatch(h, owner, tournamentId, semi1.id);
-    const first = await h.call<{ match: MatchView; correction: { affectedMatchIds: string[] } }>('POST', matchPath(semi1.id, '/corrections'), {
+    const first = await h.call<{ match: MatchView; resetMatchIds: string[] }>('POST', matchPath(semi1.id, '/corrections'), {
       token: owner.token,
       body: { scores: [{ gameNumber: 1, score1: 5, score2: 3 }, { gameNumber: 2, score1: 5, score2: 2 }], reason: 'same winner' },
-      headers: cmd(s1.version),
+      headers: cmd(s1.resultRevision as number),
     });
     expectStatus(first, 200);
-    expect(first.body.correction.affectedMatchIds).toEqual([]);
+    expect(first.body.resetMatchIds).toEqual([]);
     const afterFirst = await getMatch(h, owner, tournamentId, final.id);
     expect(afterFirst.participant1Id).toBe(ready.participant1Id);
     expect(afterFirst.participant2Id).toBe(ready.participant2Id);
@@ -93,7 +93,7 @@ describe('COR-01: a correction only touches the corrected match and its bracket 
     const second = await h.call('POST', matchPath(semi1.id, '/corrections'), {
       token: owner.token,
       body: { scores: [{ gameNumber: 1, score1: 6, score2: 4 }, { gameNumber: 2, score1: 5, score2: 1 }], reason: 'same winner again' },
-      headers: cmd(first.body.match.version),
+      headers: cmd(first.body.match.resultRevision as number),
     });
     expectStatus(second, 200);
     const afterSecond = await getMatch(h, owner, tournamentId, final.id);
@@ -113,7 +113,7 @@ describe('COR-01: a correction only touches the corrected match and its bracket 
     const res = await h.call('POST', matchPath(semi1.id, '/corrections'), {
       token: owner.token,
       body: { scores: [{ gameNumber: 1, score1: 0, score2: 5 }, { gameNumber: 2, score1: 0, score2: 5 }], reason: 'winner swapped' },
-      headers: cmd(s1.version),
+      headers: cmd(s1.resultRevision as number),
     });
     expect(res.status).toBe(409);
     expect(code(res.body)).toBe('DOWNSTREAM_STARTED');

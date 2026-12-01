@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import type { Court, Match } from '@/types';
@@ -7,39 +7,60 @@ import type { Court, Match } from '@/types';
 interface Props {
   court: Court;
   match?: Match;
+  /** The match called to this court as next up (slice 2 Call to Court). */
+  onDeckMatch?: Match | null;
+  /** When the on-deck match was called. */
+  calledAt?: Date | null;
   categoryName?: string;
   matchDuration?: number; // in minutes
   readOnly?: boolean; // Hide action buttons (for public/display views)
+  /** Show the Call to Court actions (Call next, Undo, Replace, Start). Off until the court board has loaded. */
+  callEnabled?: boolean;
+  /** A command for this court is running: its buttons wait. */
+  busy?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  onDeckMatch: null,
+  calledAt: null,
   readOnly: false,
+  callEnabled: false,
+  busy: false,
 });
 
 const emit = defineEmits<{
   assign: [courtId: string];
   score: [match: Match];
   release: [courtId: string];
+  call: [courtId: string];
+  'undo-call': [courtId: string, match: Match];
+  'replace-call': [courtId: string, match: Match];
+  start: [courtId: string, match: Match];
 }>();
 
 const { formatMatchDuration } = useMatchDisplay();
 const { getParticipantName } = useParticipantResolver();
 
-// Derived visual state from court status + match status for clearer ops communication
-const visualState = computed(() => {
-  if (props.court.status === 'maintenance') {
-    return { label: 'BLOCKED', color: 'warning', borderClass: 'court-card--blocked' };
-  }
-  // Use match presence as the source of truth — court.status can lag behind
-  // (orphaned match: court cleared but match.courtId still set)
-  if (props.match) {
-    if (props.match.status === 'in_progress') {
-      return { label: 'LIVE', color: 'success', borderClass: 'court-card--live' };
-    }
-    return { label: 'READY', color: 'info', borderClass: 'court-card--ready' };
-  }
-  return { label: 'FREE', color: 'default', borderClass: 'court-card--free' };
+type CourtBandState = 'closed' | 'live' | 'ready' | 'called' | 'free';
+
+// One state per card (spec 02 section 4.2): a band down the left edge plus a text label; colour is never the only signal.
+const BAND: Record<CourtBandState, { label: string; color: string }> = {
+  closed: { label: 'CLOSED', color: 'warning' },
+  live: { label: 'LIVE', color: 'success' },
+  ready: { label: 'READY', color: 'info' },
+  called: { label: 'CALLED', color: '#b45309' },
+  free: { label: 'FREE', color: 'default' },
+};
+
+const bandState = computed<CourtBandState>(() => {
+  if (props.court.status === 'maintenance') return 'closed';
+  // Match presence is the source of truth: court.status can lag behind.
+  if (props.match) return props.match.status === 'in_progress' ? 'live' : 'ready';
+  if (props.onDeckMatch) return 'called';
+  return 'free';
 });
+
+const visualState = computed(() => ({ ...BAND[bandState.value], borderClass: `court-card--${bandState.value}` }));
 
 // Keep these as aliases for template use
 const statusColor = computed(() => visualState.value.color);
@@ -76,11 +97,45 @@ const gamesWon = computed(() => {
 });
 
 const showLiveScore = computed(() => Boolean(currentScore.value) && props.match?.status === 'in_progress');
+
+const onDeck1Name = computed(() => (props.onDeckMatch ? getParticipantName(props.onDeckMatch.participant1Id) : ''));
+const onDeck2Name = computed(() => (props.onDeckMatch ? getParticipantName(props.onDeckMatch.participant2Id) : ''));
+
+/** "Called mm:ss ago", ticking every second while a match is on deck. */
+const now = ref(Date.now());
+let ticker: ReturnType<typeof setInterval> | null = null;
+const stopTicker = (): void => {
+  if (ticker) clearInterval(ticker);
+  ticker = null;
+};
+watch(
+  () => props.calledAt,
+  (calledAt) => {
+    stopTicker();
+    now.value = Date.now();
+    if (calledAt) ticker = setInterval(() => (now.value = Date.now()), 1000);
+  },
+  { immediate: true },
+);
+onUnmounted(stopTicker);
+
+const calledAgo = computed(() => {
+  if (!props.calledAt) return '';
+  const seconds = Math.max(0, Math.floor((now.value - props.calledAt.getTime()) / 1000));
+  const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const ss = String(seconds % 60).padStart(2, '0');
+  return `Called ${mm}:${ss} ago`;
+});
+
+const courtOpen = computed(() => props.court.status !== 'maintenance');
+/** Any open court with nothing on deck offers the picker (the server allows a call while the court plays). */
+const showCallNext = computed(() => props.callEnabled && courtOpen.value && !props.onDeckMatch);
 </script>
 
 <template>
   <v-card
     :class="['court-card', visualState.borderClass]"
+    :data-state="bandState"
     variant="outlined"
     density="compact"
   >
@@ -165,6 +220,76 @@ const showLiveScore = computed(() => Boolean(currentScore.value) && props.match?
         >
           {{ categoryName }}
         </div>
+
+        <!-- On deck: the next match called to this court -->
+        <div
+          v-if="onDeckMatch"
+          class="on-deck mt-2 pt-2"
+          data-testid="court-on-deck"
+        >
+          <div class="text-caption font-weight-bold">
+            On deck
+          </div>
+          <div class="text-body-2 on-deck__names">
+            {{ onDeck1Name }} vs {{ onDeck2Name }}
+          </div>
+          <div
+            v-if="calledAt"
+            class="text-caption text-medium-emphasis called-ago"
+          >
+            {{ calledAgo }}
+          </div>
+          <div
+            v-if="!readOnly && callEnabled"
+            class="d-flex gap-2 mt-1"
+          >
+            <v-btn
+              size="small"
+              variant="text"
+              :disabled="busy"
+              data-testid="court-undo-call"
+              @click="emit('undo-call', court.id, onDeckMatch)"
+            >
+              Undo
+            </v-btn>
+            <v-btn
+              size="small"
+              variant="text"
+              color="primary"
+              :disabled="busy"
+              data-testid="court-replace-call"
+              @click="emit('replace-call', court.id, onDeckMatch)"
+            >
+              Replace
+            </v-btn>
+          </div>
+        </div>
+      </div>
+
+      <!-- Called: nothing on the court yet, the next match is called to it -->
+      <div
+        v-else-if="onDeckMatch"
+        class="match-info"
+        data-testid="court-called"
+      >
+        <div class="text-caption font-weight-bold text-medium-emphasis mb-1">
+          Called to court
+        </div>
+        <div class="player-name">
+          {{ onDeck1Name }}
+        </div>
+        <div class="vs text-caption text-medium-emphasis">
+          vs
+        </div>
+        <div class="player-name">
+          {{ onDeck2Name }}
+        </div>
+        <div
+          v-if="calledAt"
+          class="text-caption text-medium-emphasis mt-1 called-ago"
+        >
+          {{ calledAgo }}
+        </div>
       </div>
 
       <!-- Empty State -->
@@ -191,7 +316,7 @@ const showLiveScore = computed(() => Boolean(currentScore.value) && props.match?
       class="pa-2 pt-0"
     >
       <template v-if="hasMatch">
-        <div class="d-flex w-100 gap-2">
+        <div class="d-flex w-100 gap-2 flex-wrap">
           <v-btn
             v-if="match?.status === 'in_progress' || match?.status === 'ready' || match?.status === 'scheduled'"
             variant="flat"
@@ -213,9 +338,60 @@ const showLiveScore = computed(() => Boolean(currentScore.value) && props.match?
           >
             Release
           </v-btn>
+          <v-btn
+            v-if="showCallNext"
+            variant="tonal"
+            color="primary"
+            size="small"
+            prepend-icon="mdi-bullhorn-outline"
+            :disabled="busy"
+            data-testid="court-call-next"
+            @click="emit('call', court.id)"
+          >
+            Call next
+          </v-btn>
         </div>
       </template>
-      <template v-else-if="court.status === 'available' || !court.status">
+      <!-- Called on a free court: the called match is the only action (no picker) -->
+      <template v-else-if="onDeckMatch && callEnabled">
+        <div class="d-flex w-100 gap-2 flex-wrap">
+          <v-btn
+            variant="flat"
+            color="primary"
+            size="small"
+            class="flex-grow-1"
+            prepend-icon="mdi-play"
+            :disabled="busy || !courtOpen"
+            data-testid="court-start-called"
+            @click="emit('start', court.id, onDeckMatch)"
+          >
+            Start
+          </v-btn>
+          <v-btn
+            size="small"
+            variant="text"
+            :disabled="busy"
+            data-testid="court-undo-call"
+            @click="emit('undo-call', court.id, onDeckMatch)"
+          >
+            Undo
+          </v-btn>
+          <v-btn
+            size="small"
+            variant="text"
+            color="primary"
+            :disabled="busy"
+            data-testid="court-replace-call"
+            @click="emit('replace-call', court.id, onDeckMatch)"
+          >
+            Replace
+          </v-btn>
+        </div>
+      </template>
+      <div
+        v-else-if="court.status === 'available' || !court.status"
+        class="d-flex flex-column w-100"
+      >
         <v-btn
           variant="outlined"
           color="success"
@@ -226,7 +402,21 @@ const showLiveScore = computed(() => Boolean(currentScore.value) && props.match?
         >
           Assign
         </v-btn>
-      </template>
+        <v-btn
+          v-if="showCallNext"
+          variant="tonal"
+          color="primary"
+          size="small"
+          block
+          class="ml-0 mt-1"
+          prepend-icon="mdi-bullhorn-outline"
+          :disabled="busy"
+          data-testid="court-call-next"
+          @click="emit('call', court.id)"
+        >
+          Call next
+        </v-btn>
+      </div>
       <template v-else-if="court.status === 'in_use' && !hasMatch">
         <v-btn
           variant="text"
@@ -251,26 +441,47 @@ const showLiveScore = computed(() => Boolean(currentScore.value) && props.match?
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-/* D-01: a 1px full border in the status colour plus the status chip, no side stripe. */
-.court-card--live {
-  border: 1px solid #15803d !important;
+/* Spec 02 section 4.2: a 6 px status band down the left edge, always with the text label in the header. */
+.court-card {
+  min-width: 280px;
+  min-height: 160px;
+  border-left-width: 6px !important;
+  border-left-style: solid !important;
   background: rgb(var(--v-theme-surface)) !important;
+}
+
+.court-card--live {
+  border-left-color: rgb(var(--v-theme-success)) !important;
 }
 
 .court-card--ready {
-  border: 1px solid #1d4ed8 !important;
-  background: rgb(var(--v-theme-surface)) !important;
+  border-left-color: rgb(var(--v-theme-info)) !important;
+}
+
+.court-card--called {
+  border-left-color: #b45309 !important; /* amber 700: 5.0:1 on white */
 }
 
 .court-card--free {
-  border: 1px solid #e2e8f0 !important;
+  border-left-color: #94a3b8 !important;
   background: #fafafa !important;
 }
 
-.court-card--blocked {
-  border: 1px solid #c2410c !important;
+.court-card--closed {
+  border-left-color: rgb(var(--v-theme-warning)) !important;
   background: #fff7ed !important;
-  opacity: 0.85;
+}
+
+.on-deck {
+  border-top: 1px dashed #cbd5e1;
+}
+
+.on-deck__names {
+  overflow-wrap: anywhere;
+}
+
+.called-ago {
+  font-variant-numeric: tabular-nums;
 }
 
 .match-info {

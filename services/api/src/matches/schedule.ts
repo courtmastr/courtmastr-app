@@ -15,6 +15,7 @@ import { isFinal, matchToApi, type MatchStateRecord } from './match-state';
 import { actorOf, commandAudit, isOrganizerLevel, loadCategory, loadMatchState, loadTournament } from './support';
 import { offsetPage } from '../views/workspace';
 import { playersOf } from '../workspace/registrations';
+import { venueOf } from '../workspace/venues';
 
 /** Leave room in each transaction for the audit and idempotency items. */
 const CHUNK = 95;
@@ -27,7 +28,7 @@ const isPlanned = (ms: MatchStateRecord): boolean => typeof ms.plannedStartAt ==
 
 /** Removes the planned-slot fields (unschedule, clear). */
 const withoutPlan = (ms: MatchStateRecord, now: string): MatchStateRecord => {
-  const { plannedStartAt: _s, plannedEndAt: _e, plannedCourtId: _c, scheduleVersion: _v, scheduleStatus: _st, publishedAt: _p, publishedBy: _pb, lockedTime: _l, ...rest } = ms;
+  const { plannedStartAt: _s, plannedEndAt: _e, plannedCourtId: _c, scheduleVersion: _v, scheduleStatus: _st, publishedAt: _p, publishedBy: _pb, lockedTime: _l, publishedStartAt: _ps, publishedEndAt: _pe, publishedCourtId: _pc, ...rest } = ms;
   return { ...rest, updatedAt: now };
 };
 
@@ -82,7 +83,7 @@ export const listCourtBlocks = async (ctx: RequestContext, tournamentId: string,
   const planned = (await listMatchStates(ctx, tournamentId, {}))
     .filter((ms) => isPlanned(ms) && ms.scheduleStatus === 'published')
     .sort(byPlannedStart);
-  const courts = new Map((await ctx.deps.repos.courts.list(tournamentId)).map((c) => [c.id, c]));
+  const courts = new Map((await ctx.deps.repos.courts.list(await venueOf(ctx, tournamentId))).map((c) => [c.id, c]));
   const minute = 60_000;
   const blocks: Schema<'CourtBlock'>[] = [];
   const open = new Map<string, { courtId: string; first: string; start: number; end: number; count: number }>();
@@ -224,7 +225,7 @@ const moveConflicts = async (ctx: RequestContext, tournamentId: string, next: Ma
   const [states, registrations, courts] = await Promise.all([
     listMatchStates(ctx, tournamentId, {}),
     ctx.deps.repos.registrations.list(tournamentId),
-    ctx.deps.repos.courts.list(tournamentId),
+    venueOf(ctx, tournamentId).then((v) => ctx.deps.repos.courts.list(v)),
   ]);
   const people = new Map(registrations.map((r) => [r.id, playersOf(r)]));
   const peopleOf = (ms: MatchStateRecord): string[] => [ms.participant1Id, ms.participant2Id].flatMap((r) => (r ? (people.get(r) ?? [r]) : []));
@@ -269,7 +270,7 @@ export const updateMatchSchedule = async (ctx: RequestContext, tournamentId: str
   if (isFinal(ms.status)) throw errors.conflict('MATCH_FINAL', 'A final match cannot be rescheduled.');
   if (ms.status === 'in_progress') throw errors.conflict('MATCH_IN_PROGRESS', 'An in-progress match cannot be rescheduled.');
   if (request.plannedCourtId) {
-    const court = await ctx.deps.repos.courts.get(tournamentId, request.plannedCourtId);
+    const court = await ctx.deps.repos.courts.get(await venueOf(ctx, tournamentId), request.plannedCourtId);
     if (!court) throw errors.unprocessable('UNKNOWN_COURT', 'The planned court does not exist.');
   }
   const tournament = await loadTournament(ctx, tournamentId);
@@ -313,7 +314,7 @@ export const updateMatchSchedule = async (ctx: RequestContext, tournamentId: str
     const { publishedAt: _p, publishedBy: _pb, ...rest } = next;
     next = isPlanned(next) ? { ...rest, scheduleStatus: 'draft', scheduleVersion: ms.scheduleVersion ?? 1 } : rest;
     if (!isPlanned(next)) {
-      const { scheduleStatus: _st, scheduleVersion: _v, ...unplanned } = next;
+      const { scheduleStatus: _st, scheduleVersion: _v, publishedStartAt: _ps, publishedEndAt: _pe, publishedCourtId: _pc, ...unplanned } = next;
       next = unplanned;
     }
   }

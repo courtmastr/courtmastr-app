@@ -108,10 +108,12 @@ export const buildReverseDelta = (items: readonly Item[], cutoverAt: string): De
         break;
       }
       case 'Court': {
+        // Slice 3: a court lives under its venue and stores no tournament. Transition 3a venues share the tournament's id.
+        const tc = String(item.tournamentId ?? item.venueId ?? '');
         const current = item.currentMatch as { matchId?: string; bracketMatchId?: string } | undefined;
-        const currentMatchId = current ? (current.bracketMatchId ?? refs.get(`${t}|${String(current.matchId)}`) ?? null) : null;
+        const currentMatchId = current ? (current.bracketMatchId ?? refs.get(`${tc}|${String(current.matchId)}`) ?? null) : null;
         writes.push({
-          path: `tournaments/${t}/courts/${String(item.id)}`,
+          path: `tournaments/${tc}/courts/${String(item.id)}`,
           data: { name: item.name ?? null, number: item.number ?? null, status: item.status ?? 'available', currentMatchId, maintenanceReason: item.maintenanceReason ?? null, updatedAt: item.updatedAt ?? null },
           mask: ['name', 'number', 'status', 'currentMatchId', 'maintenanceReason', 'updatedAt'],
           source,

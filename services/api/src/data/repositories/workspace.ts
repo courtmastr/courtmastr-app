@@ -171,6 +171,10 @@ export interface CourtCurrentMatch {
   readonly scope: string;
   readonly matchId: string;
   readonly bracketMatchId: string;
+  /** The tournament whose match this is (slice 3: a venue's courts are shared). Absent on refs written before; see holderOf. */
+  readonly tournamentId?: string;
+  /** That tournament's name, shown as `heldBy` to the other tournaments at the venue. */
+  readonly holderName?: string;
 }
 
 /** The match called to the court as next up (Call to Court); it walks on when the current match completes. */
@@ -180,7 +184,8 @@ export interface CourtOnDeck extends CourtCurrentMatch {
 
 export interface CourtRecord {
   readonly id: string;
-  readonly tournamentId: string;
+  /** The venue that owns the court (slice 3). The tournament of a court view comes from the route, not the item. */
+  readonly venueId: string;
   readonly name: string;
   readonly number: number;
   readonly status: 'available' | 'in_use' | 'maintenance';
@@ -194,23 +199,24 @@ export interface CourtRecord {
   readonly updatedAt: string;
 }
 
+/** Courts of a venue (slice 3). Resolve the venue of a tournament with `venueOf` (workspace/venues.ts). */
 export class CourtRepository {
   constructor(private readonly table: Table) {}
 
-  async get(tournamentId: string, courtId: string): Promise<CourtRecord | null> {
-    const item = await this.table.get(keys.court(tournamentId, courtId), { consistent: true });
+  async get(venueId: string, courtId: string): Promise<CourtRecord | null> {
+    const item = await this.table.get(keys.court(venueId, courtId), { consistent: true });
     return item ? (withoutKeys(item) as unknown as CourtRecord) : null;
   }
 
-  async list(tournamentId: string): Promise<CourtRecord[]> {
-    const items = await listPrefix(this.table, keys.tournamentPartition(tournamentId), keys.courtPrefix);
+  async list(venueId: string): Promise<CourtRecord[]> {
+    const items = await listPrefix(this.table, keys.venuePartition(venueId), keys.courtPrefix);
     return items.map((item) => withoutKeys(item) as unknown as CourtRecord).sort((a, b) => a.number - b.number || a.id.localeCompare(b.id));
   }
 
   async create(record: CourtRecord, decorate?: Decorate): Promise<void> {
     const tx = transaction(this.table)
-      .conditionCheck(keys.tournament(record.tournamentId), { condition: 'attribute_exists(PK)' })
-      .put({ ...keys.court(record.tournamentId, record.id), type: 'Court', ...strip(record) }, { condition: 'attribute_not_exists(PK)' });
+      .conditionCheck(keys.venue(record.venueId), { condition: 'attribute_exists(PK)' })
+      .put({ ...keys.court(record.venueId, record.id), type: 'Court', ...strip(record) }, { condition: 'attribute_not_exists(PK)' });
     decorate?.(tx);
     await tx.commit();
   }

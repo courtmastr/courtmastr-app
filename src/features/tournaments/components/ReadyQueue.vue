@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import type { Match, Category } from '@/types';
+import { computed, ref } from 'vue';
+import type { Match, Category, Court } from '@/types';
 import { useMatchIdentification } from '@/composables/useMatchIdentification';
+import type { WaitingEntry } from '@/features/tournaments/composables/useCourtBoard';
+import { blockerText } from '@/features/tournaments/utils/blockerText';
 
 interface Props {
   matches: Match[];
@@ -16,11 +18,36 @@ interface Props {
   heldMatchIds?: Set<string>;
   /** Every waiting match only needs a published time: the header offers "Publish schedule". */
   allBlockedByPublish?: boolean;
+  /**
+   * The court board's waiting list (slice 2). When given, the rows are these matches in server order and each
+   * row shows the server's blockers by name; Call to court and Override become available.
+   */
+  waiting?: WaitingEntry[] | null;
+  /** Courts that can take a call now (open, nothing on deck). */
+  callableCourts?: Court[];
+  /** Organizers may override soft blockers (rest, check-in) with a reason; floor staff never see the button. */
+  canOverride?: boolean;
+  /** Tournament timezone for blocker times. */
+  timeZone?: string;
+  /** A command for this match is running. */
+  isBusy?: (matchId: string) => boolean;
 }
 
 const { formatMatchNumber } = useMatchIdentification();
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  selectedMatchKey: null,
+  enableAssign: true,
+  canAssignMatch: undefined,
+  getAssignBlockedReason: undefined,
+  heldMatchIds: undefined,
+  allBlockedByPublish: false,
+  waiting: null,
+  callableCourts: () => [],
+  canOverride: false,
+  timeZone: undefined,
+  isBusy: () => false,
+});
 
 interface QueueMatchRef {
   matchId: string;
@@ -33,11 +60,47 @@ const emit = defineEmits<{
   assign: [ref: QueueMatchRef];
   resume: [ref: QueueMatchRef];
   publishSchedule: [];
+  call: [request: { matchId: string; courtId: string; overrideReason?: string }];
 }>();
+
+const usesBoard = computed(() => Array.isArray(props.waiting));
+const waitingById = computed(() => new Map((props.waiting ?? []).map((w) => [w.match.id, w])));
+const entryOf = (match: Match): WaitingEntry | undefined => waitingById.value.get(match.id);
+const blockerLines = (match: Match): string[] => (entryOf(match)?.blockers ?? []).map((b) => blockerText(b, props.timeZone));
+const isHardBlocked = (match: Match): boolean => Boolean(entryOf(match)?.hardBlocked);
+const isClear = (match: Match): boolean => (entryOf(match)?.blockers.length ?? 0) === 0;
+const showOverride = (match: Match): boolean => props.canOverride && Boolean(entryOf(match)?.overridable) && props.callableCourts.length > 0;
+// The page's own gates (a published time, registration check-in) still apply on top of the server's blockers.
+const passesPageGate = (match: Match): boolean => (props.canAssignMatch ? props.canAssignMatch(match) : true);
+const showCallMenu = (match: Match): boolean => usesBoard.value && !isHeld(match) && isClear(match) && passesPageGate(match);
+
+// Override: an organizer picks a court and gives the reason the server records in the audit.
+const OVERRIDE_REASON_MAX = 500;
+const overrideMatch = ref<Match | null>(null);
+const overrideCourtId = ref<string | null>(null);
+const overrideReason = ref('');
+const overrideValid = computed(() => {
+  const reason = overrideReason.value.trim();
+  return Boolean(overrideCourtId.value) && reason.length >= 1 && reason.length <= OVERRIDE_REASON_MAX;
+});
+const openOverride = (match: Match): void => {
+  overrideMatch.value = match;
+  overrideCourtId.value = props.callableCourts[0]?.id ?? null;
+  overrideReason.value = '';
+};
+const closeOverride = (): void => {
+  overrideMatch.value = null;
+};
+const confirmOverride = (): void => {
+  if (!overrideMatch.value || !overrideCourtId.value || !overrideValid.value) return;
+  emit('call', { matchId: overrideMatch.value.id, courtId: overrideCourtId.value, overrideReason: overrideReason.value.trim() });
+  closeOverride();
+};
 
 // Sort queue by planned time first so released matches return to planned slot.
 // Fallback to legacy scheduledTime, then round and match number.
 const sortedMatches = computed(() => {
+  if (props.waiting) return props.waiting.map((w) => w.match);
   return [...props.matches]
     .filter(m => m.status === 'ready' || m.status === 'scheduled')
     .sort((a, b) => {
@@ -87,6 +150,7 @@ function isHeld(match: Match): boolean {
 function showAssignButton(match: Match): boolean {
   if (!isQueuedForCourt(match) || props.enableAssign === false) return false;
   if (isHeld(match)) return false;
+  if (usesBoard.value) return isClear(match) && passesPageGate(match);
   if (!props.canAssignMatch) return true;
   return props.canAssignMatch(match);
 }
@@ -185,6 +249,24 @@ function getBlockedReason(match: Match): string {
           <v-list-item-subtitle class="text-caption ready-queue__name">
             vs {{ getParticipantName(match.participant2Id) }}
           </v-list-item-subtitle>
+
+          <div
+            v-if="usesBoard && blockerLines(match).length > 0"
+            class="d-flex flex-wrap ga-1 mt-1"
+            data-testid="queue-blockers"
+          >
+            <v-chip
+              v-for="line in blockerLines(match)"
+              :key="line"
+              size="x-small"
+              variant="tonal"
+              :color="isHardBlocked(match) ? 'error' : 'warning'"
+              label
+              class="ready-queue__blocker"
+            >
+              {{ line }}
+            </v-chip>
+          </div>
           
           <template #append>
             <div class="d-flex flex-column align-end">
@@ -202,7 +284,48 @@ function getBlockedReason(match: Match): string {
               >
                 Assign
               </v-btn>
-              <template v-else-if="isHeld(match)">
+              <v-menu
+                v-if="showCallMenu(match)"
+                location="bottom end"
+              >
+                <template #activator="{ props: menuProps }">
+                  <v-btn
+                    v-bind="menuProps"
+                    size="x-small"
+                    variant="tonal"
+                    color="primary"
+                    class="mt-1"
+                    prepend-icon="mdi-bullhorn-outline"
+                    :disabled="callableCourts.length === 0 || isBusy(match.id)"
+                    data-testid="queue-call"
+                    @click.stop
+                  >
+                    Call to court
+                  </v-btn>
+                </template>
+                <v-list density="compact">
+                  <v-list-item
+                    v-for="court in callableCourts"
+                    :key="court.id"
+                    :title="court.name"
+                    :data-testid="`queue-call-court-${court.id}`"
+                    @click="emit('call', { matchId: match.id, courtId: court.id })"
+                  />
+                </v-list>
+              </v-menu>
+              <v-btn
+                v-if="usesBoard && showOverride(match)"
+                size="x-small"
+                variant="text"
+                color="warning"
+                class="mt-1"
+                :disabled="isBusy(match.id)"
+                data-testid="queue-override"
+                @click.stop="openOverride(match)"
+              >
+                Override
+              </v-btn>
+              <template v-if="isHeld(match)">
                 <v-chip
                   size="x-small"
                   variant="tonal"
@@ -222,7 +345,7 @@ function getBlockedReason(match: Match): string {
                 </v-btn>
               </template>
               <span
-                v-else-if="isQueuedForCourt(match) && getBlockedReason(match)"
+                v-if="!isHeld(match) && !showAssignButton(match) && isQueuedForCourt(match) && getBlockedReason(match)"
                 class="text-caption text-warning mt-1 ready-queue__blocked-reason"
               >
                 {{ getBlockedReason(match) }}
@@ -234,6 +357,63 @@ function getBlockedReason(match: Match): string {
         <v-divider v-if="index < sortedMatches.length - 1" />
       </template>
     </v-list>
+
+    <v-dialog
+      :model-value="Boolean(overrideMatch)"
+      max-width="440"
+      @update:model-value="(open) => { if (!open) closeOverride(); }"
+    >
+      <v-card
+        v-if="overrideMatch"
+        data-testid="override-dialog"
+      >
+        <v-card-title class="text-subtitle-1 font-weight-bold">
+          Override and call to court
+        </v-card-title>
+        <v-card-text>
+          <div class="text-body-2 mb-3">
+            {{ blockerLines(overrideMatch).join('. ') }}
+          </div>
+          <v-select
+            v-model="overrideCourtId"
+            :items="callableCourts"
+            item-title="name"
+            item-value="id"
+            label="Court"
+            density="compact"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="overrideReason"
+            label="Reason (recorded in the audit)"
+            :counter="OVERRIDE_REASON_MAX"
+            :maxlength="OVERRIDE_REASON_MAX"
+            rows="2"
+            auto-grow
+            variant="outlined"
+            data-testid="override-reason"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn
+            variant="text"
+            @click="closeOverride"
+          >
+            Cancel
+          </v-btn>
+          <v-btn
+            color="warning"
+            variant="flat"
+            :disabled="!overrideValid"
+            data-testid="override-confirm"
+            @click="confirmOverride"
+          >
+            Override and call
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <!-- Empty State -->
     <div
@@ -313,6 +493,12 @@ function getBlockedReason(match: Match): string {
 
 .ready-queue__code {
   flex-shrink: 0;
+}
+
+.ready-queue__blocker {
+  white-space: normal;
+  height: auto !important;
+  min-height: 20px;
 }
 
 .ready-queue__empty {

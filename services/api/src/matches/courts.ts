@@ -3,7 +3,7 @@
 // (matches/floor.ts), so two assignments cannot share a court and a person cannot be on two courts.
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
-import type { CourtRecord, TournamentRecord } from '../data/repositories';
+import type { CourtCurrentMatch, CourtRecord, TournamentRecord } from '../data/repositories';
 import { bracketKeys } from '../data/bracket/scope';
 import { gsiKeys, keys } from '../data/keys';
 import { TransactionConflictError, transaction, type Transaction } from '../data/transaction';
@@ -14,27 +14,51 @@ import { assertVersion, etag } from '../middleware/conditional';
 import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, stampScoreEvent, toMatchStateItem, type MatchStateRecord } from './match-state';
 import { Floor, withFloorRetry } from './floor';
 import { commandAudit, loadMatchState, loadTournament } from './support';
+import { heldElsewhere, holderOf, venueOf } from '../workspace/venues';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
 const defined = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 
-export const courtToApi = (court: CourtRecord): Schema<'Court'> =>
-  defined({
+/**
+ * The court as `tournamentId` sees it (spec 03 ruling): `tournamentId` comes from the route. Another tournament's
+ * match at the shared venue shows as `in_use` plus `heldBy`, never as a match id.
+ */
+export const courtToApi = (court: CourtRecord, tournamentId: string): Schema<'Court'> => {
+  const own = (r: CourtCurrentMatch | undefined): CourtCurrentMatch | undefined => (r && (holderOf(r, court) ?? tournamentId) === tournamentId ? r : undefined);
+  const foreign = heldElsewhere(court, tournamentId);
+  const current = own(court.currentMatch);
+  const onDeck = own(court.onDeck) as CourtRecord['onDeck'];
+  return defined({
     id: court.id,
-    tournamentId: court.tournamentId,
+    tournamentId,
+    venueId: court.venueId,
     name: court.name,
     number: court.number,
-    status: court.status,
-    currentMatchId: court.currentMatch?.matchId ?? null,
-    onDeckMatchId: court.onDeck?.matchId ?? null,
-    onDeckCalledAt: court.onDeck?.calledAt ?? null,
+    status: foreign && court.status !== 'maintenance' ? 'in_use' : court.status,
+    currentMatchId: current?.matchId ?? null,
+    onDeckMatchId: onDeck?.matchId ?? null,
+    onDeckCalledAt: onDeck?.calledAt ?? null,
+    heldBy: foreign ? { holderName: foreign.holderName ?? 'Another event' } : undefined,
     maintenanceReason: court.maintenanceReason ?? null,
     externalRefs: court.externalRefs?.length ? [...court.externalRefs] : undefined,
     version: court.ver,
     createdAt: court.createdAt,
     updatedAt: court.updatedAt,
   });
+};
+
+/** The court as its venue's org sees it: no tournament and no matches. */
+export const venueCourtToApi = (court: CourtRecord): Schema<'VenueCourt'> => ({
+  id: court.id,
+  venueId: court.venueId,
+  name: court.name,
+  number: court.number,
+  status: court.status,
+  version: court.ver,
+  createdAt: court.createdAt,
+  updatedAt: court.updatedAt,
+});
 
 /**
  * Puts the next MatchState conditioned on the version that was read and on no live bulk-lease fence (all non-point
@@ -113,7 +137,7 @@ export const assignMatchCourt = async (ctx: RequestContext, tournamentId: string
   const override = overrideOf(request.force, request.overrideReason);
   return withFloorRetry(async () => {
     const { written, court, overridden, tx, previous: ms } = await planCourtAssignment(ctx, tournamentId, matchId, request.courtId, override);
-    const body: Schema<'CourtAssignmentResult'> = { match: matchToApi(written), court: courtToApi(court), ...(overridden.length > 0 ? { overriddenBlockers: overridden } : {}) };
+    const body: Schema<'CourtAssignmentResult'> = { match: matchToApi(written), court: courtToApi(court, tournamentId), ...(overridden.length > 0 ? { overriddenBlockers: overridden } : {}) };
     const response = json(200, body, { etag: etag(written.ver) });
     tx.put(
       commandAudit(ctx, tournamentId, {
@@ -159,8 +183,12 @@ export const unassignMatchCourt = async (ctx: RequestContext, tournamentId: stri
 export const releaseCourt = async (ctx: RequestContext, tournamentId: string, courtId: string): Promise<ApiResponse> => {
   const response = await withFloorRetry(async () => {
     const now = ctx.now.toISOString();
-    const court = await ctx.deps.repos.courts.get(tournamentId, courtId);
+    const venueId = await venueOf(ctx, tournamentId);
+    const court = await ctx.deps.repos.courts.get(venueId, courtId);
     if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
+    if (court.currentMatch && heldElsewhere(court, tournamentId) === court.currentMatch) {
+      throw errors.conflict('COURT_HELD_ELSEWHERE', `${court.name} is in use by ${court.currentMatch.holderName ?? 'another event'} at this venue.`);
+    }
     const tx = transaction(ctx.deps.table);
     const current = court.currentMatch;
     const written: MatchStateRecord[] = [];
@@ -184,14 +212,14 @@ export const releaseCourt = async (ctx: RequestContext, tournamentId: string, co
       }
       released = floor.courtAfter(courtId, now) ?? court;
     } else if (court.status === 'in_use') {
-      tx.update(keys.court(tournamentId, courtId), 'SET #status = :available, updatedAt = :now ADD ver :one', {
+      tx.update(keys.court(venueId, courtId), 'SET #status = :available, updatedAt = :now ADD ver :one', {
         condition: '#ver = :v',
         names: { '#status': 'status', '#ver': 'ver' },
         values: { ':available': 'available', ':now': now, ':one': 1, ':v': court.ver },
       });
       released = { ...court, status: 'available', ver: court.ver + 1, updatedAt: now };
     }
-    const result = json(200, courtToApi(released), { etag: etag(released.ver) });
+    const result = json(200, courtToApi(released, tournamentId), { etag: etag(released.ver) });
     if (tx.size > 0) {
       tx.put(commandAudit(ctx, tournamentId, { action: 'court.released', entityType: 'court', entityId: courtId, description: `${court.name} released.`, metadata: { matchId: current?.matchId ?? null } }));
       withIdempotency(ctx, result)(tx);

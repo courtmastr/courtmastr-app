@@ -98,6 +98,16 @@ export const useSuperAdminStore = defineStore('superAdmin', () => {
     replaceOrg(mapOrganization(org))
   }
 
+  /** Turns live push to phone and web viewers on or off for every tournament of the org that does not override it. */
+  async function setOrgLiveScores(orgId: string, liveScores: boolean): Promise<void> {
+    const entitlements = await call(
+      api.PUT('/orgs/{orgId}/entitlements', { params: { path: { orgId } }, body: { liveScores } }),
+      { toast: 'Failed to change live scores' },
+    )
+    const org = allOrgs.value.find((o) => o.id === orgId)
+    if (org) replaceOrg({ ...org, entitlements })
+  }
+
   return {
     allOrgs,
     viewingOrgId,
@@ -111,5 +121,6 @@ export const useSuperAdminStore = defineStore('superAdmin', () => {
     exitOrg,
     suspendOrg,
     unsuspendOrg,
+    setOrgLiveScores,
   }
 })

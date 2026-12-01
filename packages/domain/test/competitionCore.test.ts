@@ -108,6 +108,11 @@ describe('venue-day ledger', () => {
     const s: LedgerSlot = { courtId: 'C1', start: 540, end: 570, flags: 'LP', categoryId: 'singles', personIds: ['p1', 'p2'] };
     expect(decodeLedgerSlot(encodeLedgerSlot(s))).toEqual(s);
     expect(decodeLedgerSlot('C1|0|30||cat|')).toEqual({ courtId: 'C1', start: 0, end: 30, flags: '', categoryId: 'cat', personIds: [] });
+    const owned: LedgerSlot = { ...s, owner: 't:01JDQT' };
+    expect(encodeLedgerSlot(owned)).toBe('C1|540|570|LP|singles|p1,p2|t:01JDQT');
+    expect(() => encodeLedgerSlot({ ...owned, categoryId: 'a|b' })).toThrow(/separator/);
+    expect(() => encodeLedgerSlot({ ...owned, personIds: ['p1,p9'] })).toThrow(/separator/);
+    expect(decodeLedgerSlot(encodeLedgerSlot(owned))).toEqual(owned);
     const ulid = (n: number): string => `01JDQ${String(n).padStart(21, '0')}`;
     const slots = Object.fromEntries(
       Array.from({ length: 400 }, (_, i) => [ulid(i), { courtId: ulid(1000 + (i % 12)), start: 540 + 30 * Math.floor(i / 12), end: 570 + 30 * Math.floor(i / 12), flags: 'P', categoryId: ulid(2000 + (i % 6)), personIds: [ulid(3000 + 4 * i), ulid(3001 + 4 * i), ulid(3002 + 4 * i), ulid(3003 + 4 * i)] }]),
@@ -247,6 +252,16 @@ describe('result revisions and the results-used rule', () => {
     expect(appendRevision('SF1', r2.revisions, { kind: 'official', winner: 'A', games, expectedCurrent: 1, reason: 'x' })).toEqual({ ok: false, code: 'STALE_REVISION', current: 2 });
     const v = must(appendRevision('SF1', r2.revisions, { kind: 'void', expectedCurrent: 2, reason: 'reset' }));
     expect(currentOfficial(v.revisions)).toBeUndefined();
+  });
+
+  it('asks a reason to replace an official result or to void, not to replay after a void (decision 8)', () => {
+    const r1 = must(appendRevision('M', [], { kind: 'official', winner: 'A', games, expectedCurrent: null }));
+    expect(appendRevision('M', r1.revisions, { kind: 'void', expectedCurrent: 1 })).toEqual({ ok: false, code: 'REASON_REQUIRED' });
+    expect(appendRevision('M', r1.revisions, { kind: 'void', expectedCurrent: 1, reason: '  ' })).toEqual({ ok: false, code: 'REASON_REQUIRED' });
+    const v = must(appendRevision('M', r1.revisions, { kind: 'void', expectedCurrent: 1, reason: 'reset' }));
+    const replay = must(appendRevision('M', v.revisions, { kind: 'official', winner: 'B', games, expectedCurrent: 2 }));
+    expect(replay.revision).toMatchObject({ number: 3, replaces: 2, kind: 'official', winner: 'B' });
+    expect(replay.revision.reason).toBeUndefined();
   });
 
   it('refuses an official result without a winner and reports a missing chain as current null', () => {

@@ -28,7 +28,7 @@
     },
     "courts": {
       "tag": "Courts",
-      "operations": 10,
+      "operations": 18,
       "volunteerSession": true
     },
     "feeds": {
@@ -113,7 +113,7 @@
     },
     "scheduling": {
       "tag": "Scheduling",
-      "operations": 13,
+      "operations": 14,
       "volunteerSession": false
     },
     "standings": {
@@ -181,6 +181,12 @@
     "DELETE /orgs/{orgId}/suspension": {
       "operationId": "unsuspendOrganization",
       "function": "organizations",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "DELETE /orgs/{orgId}/venues/{venueId}/courts/{courtId}": {
+      "operationId": "deleteVenueCourt",
+      "function": "courts",
       "authorizer": "jwt",
       "publicWrite": false
     },
@@ -466,6 +472,18 @@
       "authorizer": "lambda",
       "publicWrite": false
     },
+    "GET /orgs/{orgId}/venues": {
+      "operationId": "listVenues",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /orgs/{orgId}/venues/{venueId}": {
+      "operationId": "getVenue",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "GET /players": {
       "operationId": "searchPlayers",
       "function": "players",
@@ -682,16 +700,16 @@
       "authorizer": "lambda",
       "publicWrite": false
     },
-    "GET /tournaments/{tournamentId}/matches/{matchId}/corrections": {
-      "operationId": "listMatchCorrections",
-      "function": "matches",
-      "authorizer": "jwt",
-      "publicWrite": false
-    },
     "GET /tournaments/{tournamentId}/matches/{matchId}/events": {
       "operationId": "listMatchEvents",
       "function": "matches",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/matches/{matchId}/revisions": {
+      "operationId": "listMatchRevisions",
+      "function": "matches",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "GET /tournaments/{tournamentId}/members": {
@@ -740,6 +758,12 @@
       "operationId": "listTbdSchedule",
       "function": "scheduling",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/venue-days/{day}": {
+      "operationId": "getTournamentVenueDay",
+      "function": "scheduling",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "GET /tournaments/{tournamentId}/volunteer-access": {
@@ -799,6 +823,18 @@
     "PATCH /orgs/{orgId}/sponsors/{sponsorId}": {
       "operationId": "updateOrgSponsor",
       "function": "organizations",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "PATCH /orgs/{orgId}/venues/{venueId}": {
+      "operationId": "updateVenue",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "PATCH /orgs/{orgId}/venues/{venueId}/courts/{courtId}": {
+      "operationId": "updateVenueCourt",
+      "function": "courts",
       "authorizer": "jwt",
       "publicWrite": false
     },
@@ -982,6 +1018,18 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /orgs/{orgId}/venues": {
+      "operationId": "createVenue",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /orgs/{orgId}/venues/{venueId}/courts": {
+      "operationId": "createVenueCourt",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "POST /players": {
       "operationId": "findOrCreatePlayer",
       "function": "players",
@@ -1139,7 +1187,7 @@
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/matches/{matchId}/corrections": {
-      "operationId": "correctMatchScore",
+      "operationId": "correctMatchResult",
       "function": "match-commands",
       "authorizer": "lambda",
       "publicWrite": false
@@ -1459,6 +1507,12 @@
     "PUT /tournaments/{tournamentId}/sponsors/order": {
       "operationId": "reorderTournamentSponsors",
       "function": "tournaments",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "PUT /tournaments/{tournamentId}/venue": {
+      "operationId": "setTournamentVenue",
+      "function": "courts",
       "authorizer": "jwt",
       "publicWrite": false
     },

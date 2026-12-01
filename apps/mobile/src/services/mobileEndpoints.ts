@@ -14,6 +14,8 @@ export interface MyMatch {
   readonly tournamentId: string;
   readonly tournamentName?: string;
   readonly tournamentSlug?: string | null;
+  /** The tournament has live scores, so the player view may subscribe to its live events. */
+  readonly liveScores?: boolean;
   readonly categoryId: string;
   readonly categoryName?: string;
   readonly registrationId: string;
@@ -22,6 +24,8 @@ export interface MyMatch {
   readonly opponentName?: string | null;
   readonly courtId?: string | null;
   readonly courtName?: string | null;
+  /** The court the match is called to (on deck, slice 2): the player should get ready to report there. */
+  readonly calledCourtId?: string | null;
   readonly plannedStartAt?: string | null;
   readonly estimatedStartAt?: string | null;
   readonly queuePosition?: number | null;
@@ -44,6 +48,7 @@ export const toMyMatch = (item: ApiMyMatch, checkedIn?: boolean): MyMatch => {
     tournamentId: item.tournament.id,
     tournamentName: item.tournament.name,
     tournamentSlug: item.tournament.slug,
+    liveScores: item.tournament.liveScores === true,
     categoryId: m.categoryId,
     categoryName: m.categoryName,
     registrationId: item.registrationId,
@@ -52,6 +57,7 @@ export const toMyMatch = (item: ApiMyMatch, checkedIn?: boolean): MyMatch => {
     opponentName: item.opponentName ?? (item.side === 1 ? m.participant2Name : m.participant1Name) ?? null,
     courtId: m.courtId ?? null,
     courtName: m.courtName ?? null,
+    calledCourtId: m.calledCourtId ?? null,
     // A draft time is not the player's to see (R-05): only a published schedule gives a planned time.
     plannedStartAt: m.scheduleStatus === 'published' ? (m.plannedStartAt ?? m.scheduledTime ?? null) : null,
     estimatedStartAt: item.estimatedStartAt,

@@ -19,6 +19,8 @@ export interface MatchView {
   readonly scores: { gameNumber: number; score1: number; score2: number; isComplete: boolean; winnerId?: string }[];
   readonly version: number;
   readonly lastSeq?: number;
+  /** Current result revision (spec 04): If-Match of a correction or a reset of a final match. */
+  readonly resultRevision?: number | null;
   readonly [extra: string]: unknown;
 }
 
