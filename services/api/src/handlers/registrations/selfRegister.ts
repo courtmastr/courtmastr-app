@@ -15,6 +15,7 @@ import { etag } from '../../middleware/conditional';
 import { normalizeEmailAddress, tournamentAudit } from '../../workspace/common';
 import { findOrCreateGlobalPlayer, profileItem, unclaimedGlobalPlayer } from '../../workspace/global-players';
 import { registrationView } from '../../workspace/registrations';
+import { assertNotLeagueCategory } from '../../workspace/registrations';
 
 const OPEN_STATES = new Set(['REG_OPEN']);
 /** Registration states that no longer hold the player's self-registration claim in the category (B-06). */
@@ -32,6 +33,7 @@ export default defineHandler('selfRegister', async (ctx) => {
   }
   if (tournament.registrationDeadline && ctx.now.toISOString() > tournament.registrationDeadline) throw errors.conflict('REGISTRATION_CLOSED', 'The registration deadline has passed.');
   const category = await loadCategory(ctx, tournamentId, input.categoryId);
+  assertNotLeagueCategory(category);
   const doubles = category.type !== 'singles';
   if (doubles && !input.partner) throw errors.unprocessable('PARTNER_REQUIRED', 'This category needs a partner.');
   if (!doubles && input.partner) throw errors.unprocessable('PARTNER_NOT_ALLOWED', 'Singles categories take no partner.');

@@ -1,0 +1,313 @@
+// League sessions (spec 05): the session item `TOURN#l / SESSION#s`, its hidden `league_session` category, lineup
+// lock, close, reopen and the result hook every official result in a session passes through. The rules are the domain
+// league functions; this module only turns their decisions into conditional writes.
+import {
+  closeSession as decideClose,
+  lockLineup as decideLock,
+  openSession,
+  reopenSession as decideReopen,
+  type AttendanceBook,
+  type LeagueSession,
+  type SessionResult,
+  type StandingsRow,
+} from '@courtmastr/domain';
+import type { Schema } from '@courtmastr/api-types';
+import type { RequestContext } from '../context';
+import { keys } from '../data/keys';
+import type { CategoryRecord } from '../data/repositories';
+import type { TournamentRecord } from '../data/repositories/tournaments';
+import { transaction, type Transaction } from '../data/transaction';
+import { ApiError, errors } from '../http/problem';
+import { bracketKeys, parseScope } from '../data/bracket/scope';
+import { resolveMatchRef, scoringConfigFor } from '../matches/support';
+import { isFinal, type MatchStateRecord } from '../matches/match-state';
+import { tournamentAudit, withoutKeys } from '../workspace/common';
+
+export interface LeagueSessionRecord extends LeagueSession {
+  readonly tournamentId: string;
+  readonly name: string;
+  readonly day: string;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly categoryId: string;
+  /** The league scoring rules copied at lock (decision 4): a later change to the league leaves the session alone. */
+  readonly rules?: Record<string, unknown> | null;
+  readonly lockedAt?: string | null;
+  readonly closedAt?: string | null;
+  readonly ver: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+const NAMES = { '#ver': 'ver', '#state': 'state', '#counter': 'counter' } as const;
+
+export const isLeague = (tournament: Pick<TournamentRecord, 'kind'>): boolean => tournament.kind === 'league';
+
+export const assertLeague = (tournament: TournamentRecord): void => {
+  if (!isLeague(tournament)) throw errors.conflict('NOT_A_LEAGUE', 'This competition is a tournament, not a league.');
+};
+
+export const sessionToApi = (s: LeagueSessionRecord): Schema<'LeagueSession'> => ({
+  id: s.id,
+  name: s.name,
+  day: s.day,
+  startAt: s.startAt,
+  endAt: s.endAt,
+  categoryId: s.categoryId,
+  state: s.state,
+  counter: s.counter,
+  lineup: [...(s.lineup ?? [])],
+  snapshotCount: s.snapshots.length,
+  reopenReasons: [...s.reopenReasons],
+  lockedAt: s.lockedAt ?? null,
+  closedAt: s.closedAt ?? null,
+  version: s.ver,
+});
+
+export const getSession = async (ctx: RequestContext, tournamentId: string, sessionId: string): Promise<LeagueSessionRecord | null> => {
+  const item = await ctx.deps.table.get(keys.leagueSession(tournamentId, sessionId), { consistent: true });
+  return item ? (withoutKeys(item) as unknown as LeagueSessionRecord) : null;
+};
+
+export const loadSession = async (ctx: RequestContext, tournamentId: string, sessionId: string): Promise<LeagueSessionRecord> => {
+  const session = await getSession(ctx, tournamentId, sessionId);
+  if (!session) throw errors.notFound('SESSION_NOT_FOUND', 'League session not found.');
+  return session;
+};
+
+export const listSessions = async (ctx: RequestContext, tournamentId: string): Promise<LeagueSessionRecord[]> => {
+  const items = await ctx.deps.table.queryAll({
+    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+    ExpressionAttributeValues: { ':pk': keys.tournamentPartition(tournamentId), ':prefix': keys.leagueSessionPrefix },
+    ConsistentRead: true,
+  });
+  return items.map((i) => withoutKeys(i) as unknown as LeagueSessionRecord).sort((a, b) => a.startAt.localeCompare(b.startAt) || a.id.localeCompare(b.id));
+};
+
+/** A refused domain decision as the API problem (codes and extensions as the contract names them). */
+export const sessionError = (result: Extract<SessionResult, { ok: false }>): ApiError => {
+  switch (result.code) {
+    case 'NOT_PRESENT':
+      return new ApiError(409, 'NOT_PRESENT', { detail: 'Only people present today can be in the lineup.', extensions: { personIds: result.personIds } });
+    case 'DUPLICATE_PERSON':
+      return new ApiError(409, 'DUPLICATE_PERSON', { detail: 'A person is in the lineup twice.', extensions: { personIds: result.personIds } });
+    case 'STALE_COUNTER':
+      return new ApiError(409, 'STALE_COUNTER', { detail: 'A result just changed. Check the table and close again.', extensions: { counter: result.counter } });
+    case 'REASON_REQUIRED':
+      return errors.unprocessable('REASON_REQUIRED', 'Say why the session is reopened.');
+    case 'SESSION_CLOSED':
+      return errors.conflict('SESSION_CLOSED', 'The session is closed. Reopen it to change a result.');
+    case 'ALREADY_CLOSED':
+      return errors.conflict('ALREADY_CLOSED', 'The session is already closed.');
+    case 'NOT_CLOSED':
+      return errors.conflict('NOT_CLOSED', 'Only a closed session can be reopened.');
+    case 'LINEUP_NOT_LOCKED':
+      return errors.conflict('LINEUP_NOT_LOCKED', 'Lock the lineup first.');
+    case 'LINEUP_LOCKED':
+      return errors.conflict('LINEUP_LOCKED', 'The lineup is already locked.');
+  }
+};
+
+const domainOf = (s: LeagueSessionRecord): LeagueSession => ({ id: s.id, state: s.state, lineup: s.lineup ? [...s.lineup] : null, counter: s.counter, snapshots: s.snapshots, reopenReasons: [...s.reopenReasons] });
+
+/**
+ * Decision 12: late is derived on read, never stored. A person is late for a session when they are present, not in
+ * its lineup, and their attendance was recorded after the lineup was locked.
+ */
+export const isLateFor = (session: Pick<LeagueSessionRecord, 'lineup' | 'lockedAt'>, personId: string, attendance: { disposition: string; updatedAt?: string } | undefined): boolean =>
+  attendance?.disposition === 'present' && Boolean(session.lockedAt) && !(session.lineup ?? []).includes(personId) && (attendance.updatedAt ?? '') > (session.lockedAt as string);
+
+/**
+ * After close, the floor commands (assign, call, start) on the session's fixtures answer SESSION_CLOSED (decision 12a).
+ * A guard read before the command: a fixture of an open or locked session, or any other match, passes.
+ */
+export const assertFixtureOpen = async (ctx: RequestContext, tournamentId: string, matchId: string): Promise<void> => {
+  const ref = await resolveMatchRef(ctx.deps.table, tournamentId, matchId);
+  const { categoryId, levelId } = parseScope(ref.scope);
+  if (levelId !== null) return;
+  const category = await ctx.deps.repos.categories.get(tournamentId, categoryId);
+  if (category?.format !== 'league_session' || !category.leagueSessionId) return;
+  const session = await getSession(ctx, tournamentId, category.leagueSessionId);
+  if (session?.state === 'closed') throw sessionError({ ok: false, code: 'SESSION_CLOSED' });
+};
+
+// ------------------------------------------------------------------ create
+
+/** The session and its hidden category, in one transaction. */
+export const createSession = async (
+  ctx: RequestContext,
+  tournament: TournamentRecord,
+  input: Schema<'LeagueSessionCreate'>,
+  respond: (session: LeagueSessionRecord) => (tx: Transaction) => void,
+): Promise<LeagueSessionRecord> => {
+  assertLeague(tournament);
+  if (input.endAt <= input.startAt) throw errors.unprocessable('INVALID_TIME_RANGE', 'endAt must be after startAt.');
+  const now = ctx.now.toISOString();
+  const id = ctx.deps.ids.next();
+  const categoryId = ctx.deps.ids.next();
+  const category: CategoryRecord = {
+    id: categoryId,
+    tournamentId: tournament.id,
+    name: input.name,
+    type: 'doubles',
+    gender: 'open',
+    ageGroup: 'open',
+    format: 'league_session',
+    leagueSessionId: id,
+    seedingEnabled: false,
+    status: 'setup',
+    poolQualifiedRegistrationIds: [],
+    ver: 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const session: LeagueSessionRecord = { ...openSession(id), tournamentId: tournament.id, name: input.name, day: input.day, startAt: input.startAt, endAt: input.endAt, categoryId, ver: 1, createdAt: now, updatedAt: now };
+  await ctx.deps.repos.categories.create(category, (tx) => {
+    tx.put({ ...keys.leagueSession(tournament.id, id), type: 'LeagueSession', ...session }, { condition: 'attribute_not_exists(PK)' });
+    tx.put(tournamentAudit(ctx, tournament.id, { action: 'league.session_created', entityType: 'league_session', entityId: id, description: `Session ${input.name} on ${input.day}.` }));
+    respond(session)(tx);
+  });
+  return session;
+};
+
+// ------------------------------------------------------------------ lineup
+
+/**
+ * Locks the lineup: the domain decides from the attendance read; the write holds `state = open` and the version read,
+ * one ConditionCheck per person that their attendance is still present, and copies the league rules onto the session
+ * and its category.
+ */
+export const lockLineup = async (
+  ctx: RequestContext,
+  tournament: TournamentRecord,
+  current: LeagueSessionRecord,
+  personIds: readonly string[],
+  respond: (session: LeagueSessionRecord) => (tx: Transaction) => void,
+): Promise<LeagueSessionRecord> => {
+  const now = ctx.now.toISOString();
+  const unique = [...new Set(personIds)];
+  const items = unique.length > 0 ? await ctx.deps.table.batchGet(unique.map((p) => keys.attendance(tournament.id, current.day, p)), { consistent: true }) : [];
+  const book: AttendanceBook = Object.fromEntries(items.map((i) => [String(i.personId), { disposition: i.disposition as AttendanceBook[string]['disposition'], version: Number(i.ver) }]));
+  const decision = decideLock(domainOf(current), book, personIds);
+  if (!decision.ok) throw sessionError(decision);
+  const rules = { ...scoringConfigFor(tournament, null, null) } as Record<string, unknown>;
+  const next: LeagueSessionRecord = { ...current, ...decision.session, rules, lockedAt: now, ver: current.ver + 1, updatedAt: now };
+  const tx = transaction(ctx.deps.table);
+  tx.update(
+    keys.leagueSession(tournament.id, current.id),
+    'SET #state = :locked, #lineup = :lineup, #rules = :rules, #lockedAt = :now, #updatedAt = :now, #ver = :next',
+    { condition: '#ver = :ver AND #state = :open', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'], '#rules': 'rules', '#lineup': 'lineup', '#lockedAt': 'lockedAt', '#updatedAt': 'updatedAt' }, values: { ':locked': 'locked', ':open': 'open', ':lineup': next.lineup, ':rules': rules, ':now': now, ':ver': current.ver, ':next': next.ver } },
+    () => errors.preconditionFailed('The session changed. Read it again.'),
+  );
+  for (const p of unique) {
+    tx.conditionCheck(
+      keys.attendance(tournament.id, current.day, p),
+      { condition: '#disposition = :present', names: { '#disposition': 'disposition' }, values: { ':present': 'present' } },
+      () => sessionError({ ok: false, code: 'NOT_PRESENT', personIds: [p] }),
+    );
+  }
+  tx.update(
+    keys.category(tournament.id, current.categoryId),
+    'SET #override = :on, #scoring = :rules, #updatedAt = :now, #ver = #ver + :one',
+    { condition: 'attribute_exists(PK)', names: { '#ver': 'ver', '#override': 'scoringOverrideEnabled', '#scoring': 'scoringConfig', '#updatedAt': 'updatedAt' }, values: { ':on': true, ':rules': rules, ':now': now, ':one': 1 } },
+  );
+  tx.put(tournamentAudit(ctx, tournament.id, { action: 'league.lineup_locked', entityType: 'league_session', entityId: current.id, description: `Lineup locked with ${unique.length} people.`, metadata: { lineup: next.lineup } }));
+  respond(next)(tx);
+  await tx.commit();
+  return next;
+};
+
+// ------------------------------------------------------------------ close and reopen
+
+/** Called, on a court or being played: such a fixture blocks a close. An unstarted one does not. */
+export const isInPlay = (m: Pick<MatchStateRecord, 'status' | 'courtId' | 'calledAt'>): boolean => !isFinal(m.status) && (m.status === 'in_progress' || Boolean(m.courtId) || Boolean(m.calledAt));
+
+const fixturesInPlay = (matchIds: string[]): ApiError =>
+  new ApiError(409, 'FIXTURES_IN_PLAY', { detail: 'A fixture is called, on court or in progress. Finish or undo it before closing.', extensions: { matchIds } });
+
+/**
+ * Closes with the standings computed for the counter read. The write holds `counter = :read AND state = locked`, so a
+ * result that lands in between refuses the close (STALE_COUNTER) instead of storing a snapshot that disagrees.
+ */
+export const closeSession = async (
+  ctx: RequestContext,
+  current: LeagueSessionRecord,
+  expectedCounter: number,
+  standings: StandingsRow[],
+  respond: (session: LeagueSessionRecord) => (tx: Transaction) => void,
+  /** The session's fixtures as read with the standings (decision 12a). */
+  fixtures: readonly MatchStateRecord[] = [],
+): Promise<LeagueSessionRecord> => {
+  const now = ctx.now.toISOString();
+  const decision = decideClose(domainOf(current), expectedCounter, standings);
+  if (!decision.ok) throw sessionError(decision);
+  const inPlay = fixtures.filter(isInPlay).map((m) => m.apiMatchId);
+  if (inPlay.length > 0) throw fixturesInPlay(inPlay);
+  const next: LeagueSessionRecord = { ...current, ...decision.session, closedAt: now, ver: current.ver + 1, updatedAt: now };
+  const tx = transaction(ctx.deps.table);
+  tx.update(
+    keys.leagueSession(current.tournamentId, current.id),
+    'SET #state = :closed, #snapshots = :snapshots, #closedAt = :now, #updatedAt = :now, #ver = :next',
+    {
+      // The version too: a close read before another close and reopen would otherwise replace the snapshots it never saw.
+      condition: '#counter = :read AND #state = :locked AND #ver = :ver',
+      names: { ...NAMES, '#snapshots': 'snapshots', '#closedAt': 'closedAt', '#updatedAt': 'updatedAt' },
+      values: { ':closed': 'closed', ':locked': 'locked', ':snapshots': next.snapshots, ':now': now, ':read': expectedCounter, ':ver': current.ver, ':next': next.ver },
+    },
+    () => new ApiError(409, 'STALE_COUNTER', { detail: 'A result just changed. Check the table and close again.' }),
+  );
+  // A fixture that is called or started after the read fails its version check, so the close never lands on one in play.
+  for (const m of fixtures.filter((f) => !isFinal(f.status))) {
+    tx.conditionCheck(bracketKeys.matchState(current.tournamentId, m.scope, m.bracketMatchId), { condition: '#ver = :ver', names: { '#ver': 'ver' }, values: { ':ver': m.ver } }, () =>
+      fixturesInPlay([m.apiMatchId]),
+    );
+  }
+  tx.put(tournamentAudit(ctx, current.tournamentId, { action: 'league.session_closed', entityType: 'league_session', entityId: current.id, description: `Session closed (snapshot ${next.snapshots.length}).`, metadata: { counter: expectedCounter } }));
+  respond(next)(tx);
+  await tx.commit();
+  return next;
+};
+
+export const reopenSession = async (
+  ctx: RequestContext,
+  current: LeagueSessionRecord,
+  reason: string,
+  respond: (session: LeagueSessionRecord) => (tx: Transaction) => void,
+): Promise<LeagueSessionRecord> => {
+  const now = ctx.now.toISOString();
+  const decision = decideReopen(domainOf(current), reason);
+  if (!decision.ok) throw sessionError(decision);
+  const next: LeagueSessionRecord = { ...current, ...decision.session, closedAt: null, ver: current.ver + 1, updatedAt: now };
+  const tx = transaction(ctx.deps.table);
+  tx.update(
+    keys.leagueSession(current.tournamentId, current.id),
+    'SET #state = :locked, #reasons = :reasons, #closedAt = :null, #updatedAt = :now, #ver = :next',
+    { condition: '#ver = :ver AND #state = :closed', names: { '#ver': NAMES['#ver'], '#state': NAMES['#state'], '#reasons': 'reopenReasons', '#closedAt': 'closedAt', '#updatedAt': 'updatedAt' }, values: { ':locked': 'locked', ':closed': 'closed', ':reasons': next.reopenReasons, ':null': null, ':now': now, ':ver': current.ver, ':next': next.ver } },
+    () => errors.conflict('NOT_CLOSED', 'The session changed; read it again.'),
+  );
+  tx.put(tournamentAudit(ctx, current.tournamentId, { action: 'league.session_reopened', entityType: 'league_session', entityId: current.id, description: `Session reopened: ${reason}` }));
+  respond(next)(tx);
+  await tx.commit();
+  return next;
+};
+
+// ------------------------------------------------------------------ result hook (decision 8)
+
+/**
+ * The hook finalise, correct and reset add to their transaction when the match is a league fixture: the session's
+ * counter goes up, conditioned on `state = locked`. Read first so the refusal names why (closed or not locked); a
+ * close that lands between the read and the write fails the condition and answers SESSION_CLOSED.
+ */
+export const sessionResultHook = async (ctx: RequestContext, tournamentId: string, category: Pick<CategoryRecord, 'format' | 'leagueSessionId'> | null): Promise<(tx: Transaction) => void> => {
+  if (category?.format !== 'league_session' || !category.leagueSessionId) return () => undefined;
+  const session = await loadSession(ctx, tournamentId, category.leagueSessionId);
+  if (session.state === 'closed') throw sessionError({ ok: false, code: 'SESSION_CLOSED' });
+  if (session.state !== 'locked') throw sessionError({ ok: false, code: 'LINEUP_NOT_LOCKED' });
+  return (tx) =>
+    tx.update(
+      keys.leagueSession(tournamentId, session.id),
+      'SET #counter = #counter + :one',
+      { condition: '#state = :locked', names: { '#counter': 'counter', '#state': 'state' }, values: { ':one': 1, ':locked': 'locked' } },
+      () => sessionError({ ok: false, code: 'SESSION_CLOSED' }),
+    );
+};

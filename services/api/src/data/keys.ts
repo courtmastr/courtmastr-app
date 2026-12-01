@@ -158,6 +158,9 @@ export const keys = {
   attendance: (t: string, day: string, personId: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `ATT#${dateKey(day)}#${id(personId)}` }),
   attendanceDayPrefix: (day: string): string => `ATT#${dateKey(day)}#`,
   attendancePrefix: 'ATT#',
+  /** A league session (spec 05): lineup, result counter, standings snapshots. */
+  leagueSession: (t: string, s: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `SESSION#${id(s)}` }),
+  leagueSessionPrefix: 'SESSION#',
   /** Marks a one-time data transition as done for the tournament (e.g. `2a`: legacy check-ins and bibs moved). */
   transition: (t: string, name: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `TRANSITION#${id(name)}` }),
   /** When the players of a match were last notified of a call (dedupe of match_ready per match). */

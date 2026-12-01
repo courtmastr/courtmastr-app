@@ -6,7 +6,7 @@
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
 import { gsiKeys, keys } from '../data/keys';
-import type { RegistrationRecord } from '../data/repositories';
+import type { CategoryRecord, RegistrationRecord } from '../data/repositories';
 import type { TournamentRecord } from '../data/repositories/tournaments';
 import { transaction, type Transaction } from '../data/transaction';
 import { withIdempotency } from '../handler-support';
@@ -51,6 +51,22 @@ export const getCheckIn = async (ctx: RequestContext, tournamentId: string, day:
 };
 
 /** All check-ins of one day, by registration id (every registration with a recorded person). */
+/** Spec 05 decision 7: league fixture sides are not entries; every list, count and report leaves them out. */
+export const isListedRegistration = (r: Pick<RegistrationRecord, 'source'>): boolean => r.source !== 'league_fixture';
+
+/**
+ * Spec 05: a league session's category and its fixture sides change through the league routes only; the category and
+ * registration routes answer 409 LEAGUE_CATEGORY.
+ */
+export const assertNotLeagueCategory = (category: Pick<CategoryRecord, 'format'> | null | undefined, registration?: Pick<RegistrationRecord, 'source'> | null): void => {
+  if (category?.format === 'league_session' || registration?.source === 'league_fixture') {
+    throw errors.conflict('LEAGUE_CATEGORY', 'This belongs to a league session; use the league routes.');
+  }
+};
+
+/** A league session's hidden category is not a division in lists and reports (spec 05). */
+export const isListedCategory = (c: Pick<CategoryRecord, 'format'>): boolean => c.format !== 'league_session';
+
 export const checkInsOfDay = async (ctx: RequestContext, tournamentId: string, day: string): Promise<Map<string, CheckInRecord>> =>
   checkInsOfRegistrations(ctx, tournamentId, day, await ctx.deps.repos.registrations.list(tournamentId));
 
@@ -103,6 +119,7 @@ export const transitionRegistration = async (
 ): Promise<ApiResponse> =>
   withVersionRetry(ctx, async () => {
     const current = await loadRegistration(ctx, tournament.id, registrationId);
+    assertNotLeagueCategory(null, current);
     assertVersion(ctx.ifMatch, current.ver);
     if (current.status === spec.to && !spec.from.includes(current.status)) {
       return json200(await viewWithToday(ctx, tournament, current), current.ver);
@@ -161,6 +178,8 @@ export const writePresence = async (
 };
 
 export const assertCheckInable = (reg: RegistrationRecord): void => {
+  // League attendance is per person (recordPlayerAttendance), never per fixture side.
+  assertNotLeagueCategory(null, reg);
   if (reg.status !== 'approved') throw errors.conflict('REGISTRATION_NOT_APPROVED', `A ${reg.status} registration cannot be checked in.`);
 };
 

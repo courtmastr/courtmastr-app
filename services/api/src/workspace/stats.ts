@@ -136,7 +136,8 @@ const contributions = async (ctx: RequestContext, tournament: TournamentRecord):
     ctx.deps.repos.players.list(tournament.id),
     ctx.deps.repos.categories.list(tournament.id),
   ]);
-  const regs = new Map(registrations.map((r) => [r.id, r]));
+  // League session fixture sides stay off player history and stats (spec 05: league data is staff-only for now).
+  const regs = new Map(registrations.filter((r) => r.source !== 'league_fixture').map((r) => [r.id, r]));
   const roster = new Map(players.map((p) => [p.id, p]));
   const cats = new Map(categories.map((c) => [c.id, c]));
   const out = new Map<string, Contribution>();

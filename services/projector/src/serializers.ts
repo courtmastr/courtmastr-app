@@ -157,6 +157,9 @@ const sponsorsOf = (sponsors: readonly { name: string; logoUrl: string; website?
 const TOURNAMENT_FORMATS = new Set(['single_elimination', 'double_elimination', 'round_robin', 'pool_to_elimination']);
 const CATEGORY_TYPES = new Set(['singles', 'doubles', 'mixed_doubles']);
 
+/** A league session's hidden category is not a public division (spec 05). */
+const isPublicCategory = <C extends { format: string }>(c: C): c is C & { format: Exclude<C['format'], 'league_session'> } => c.format !== 'league_session';
+
 export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTournament'> => {
   const { tournament: t, org } = index.source;
   return {
@@ -172,7 +175,7 @@ export const toPublicTournament = (index: ProjectionIndex): Schema<'PublicTourna
     logoUrl: isUri(t.tournamentLogo?.url) ? (t.tournamentLogo?.url ?? null) : null,
     sponsors: sponsorsOf(t.sponsors),
     org: org ? { name: org.name, slug: org.slug, logoUrl: isUri(org.logo?.url) ? (org.logo?.url ?? null) : null } : null,
-    categories: [...index.source.categories]
+    categories: index.source.categories.filter(isPublicCategory)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name))
       .map((c) => ({
         id: c.id,
@@ -476,7 +479,7 @@ export const toSnapshot = (index: ProjectionIndex, builtAt: string): Schema<'Tou
       ...optional('logoUrl', logoUrl),
       pushedAt: builtAt,
     },
-    categories: [...index.source.categories]
+    categories: index.source.categories.filter(isPublicCategory)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name))
       .map((category) => {
         const scope: Scope = { category, levelId: null };

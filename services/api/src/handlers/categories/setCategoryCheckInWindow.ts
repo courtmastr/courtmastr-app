@@ -8,6 +8,7 @@ import { etag } from '../../middleware/conditional';
 import { categoryToApi } from '../../views/workspace';
 import { categoryNotFound } from '../../workspace/categories';
 import { mutateItem } from '../../workspace/common';
+import { assertNotLeagueCategory } from '../../workspace/registrations';
 
 export default defineHandler('setCategoryCheckInWindow', async (ctx) => {
   const { tournamentId, categoryId } = ctx.request.pathParams;
@@ -16,10 +17,13 @@ export default defineHandler('setCategoryCheckInWindow', async (ctx) => {
     key: keys.category(tournamentId, categoryId),
     load: () => ctx.deps.repos.categories.get(tournamentId, categoryId),
     notFound: categoryNotFound,
-    build: () => ({
+    build: (current) => {
+      assertNotLeagueCategory(current);
+      return {
       changes: open ? { checkInOpen: true, checkInClosedAt: null } : { checkInOpen: false, checkInClosedAt: ctx.now.toISOString() },
-      respond: (next) => json(200, categoryToApi(next), { etag: etag(next.ver) }),
-    }),
+        respond: (next) => json(200, categoryToApi(next), { etag: etag(next.ver) }),
+      };
+    },
   });
   return response;
 });
