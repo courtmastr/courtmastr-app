@@ -257,9 +257,11 @@ Planned; confirm the exact list at the start of each slice.
   `services/api/src/matches/courts.ts` (`restBlockers`, the check-in gate) and
   `packages/domain/src/matches/assignmentGate.ts` (`participant1Id`, `participant2Id`, `participantsCheckedIn`) give
   way to `assignToCourt`.
-- **Slice 3:** the per-tournament plan in `services/api/src/matches/scheduling.ts` and `schedule.ts`, the
-  scheduling handlers it backs (`generateSchedule`, `updateMatchSchedule`, `publishSchedule`, `unscheduleMatch`,
-  `clearSchedule`), and the rest and court rules of `packages/domain/src/scheduling/timeScheduler.ts`.
+- **Slice 3:** the per-tournament plan in `services/api/src/matches/scheduling.ts` and the write half of `schedule.ts`
+  (done in spec 03 PR 3b-3: the deprecated handlers `generateSchedule`, `updateMatchSchedule`, `publishSchedule`,
+  `unscheduleMatch` and `clearSchedule` are adapters in `services/api/src/schedule/legacy.ts` over the venue-day
+  ledger; left: the rest and court rules of `packages/domain/src/scheduling/timeScheduler.ts`, still imported by
+  domain and web tests).
 - **Slice 4:** the registration-keyed correction path in `services/api/src/matches/corrections.ts` and the
   `correctMatchResult` (was `correctMatchScore`) and `replaceMatchScores` handlers.
 - **Slice 6:** what is left after migration, including the `functions/` copies listed in `packages/domain/README.md`.

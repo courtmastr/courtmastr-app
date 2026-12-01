@@ -158,10 +158,13 @@ export const minutesToIso = (dayStart: Date, minutes: number): string => new Dat
 
 // ------------------------------------------------------------------ plan copies
 
+/** Written by the pre-ledger publish; the web app reads publishedAt as published, so a draft or removed slot clears it. */
+const OLD_PUBLISH = { publishedAt: null, publishedBy: null } as const;
+
 /** The plan fields a slot puts on its match (null clears them). */
 export const planFields = (slot: LedgerSlot | undefined, dayStart: Date): Record<string, unknown> => {
   // A removed slot takes its published copy with it: the match is no longer planned anywhere the public can see.
-  if (!slot) return { plannedStartAt: null, plannedEndAt: null, plannedCourtId: null, lockedTime: null, scheduleStatus: null, publishedStartAt: null, publishedEndAt: null, publishedCourtId: null };
+  if (!slot) return { plannedStartAt: null, plannedEndAt: null, plannedCourtId: null, lockedTime: null, scheduleStatus: null, publishedStartAt: null, publishedEndAt: null, publishedCourtId: null, ...OLD_PUBLISH };
   const published = slot.flags.includes('P');
   const startAt = minutesToIso(dayStart, slot.start);
   const endAt = minutesToIso(dayStart, slot.end);
@@ -173,7 +176,7 @@ export const planFields = (slot: LedgerSlot | undefined, dayStart: Date): Record
     scheduleStatus: published ? 'published' : 'draft',
     // The public page reads the published copy; it changes only while the slot carries P, so unpublishing or
     // re-planning a draft never blanks the times people already saw.
-    ...(published ? { publishedStartAt: startAt, publishedEndAt: endAt, publishedCourtId: slot.courtId } : {}),
+    ...(published ? { publishedStartAt: startAt, publishedEndAt: endAt, publishedCourtId: slot.courtId } : OLD_PUBLISH),
   };
 };
 

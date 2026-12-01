@@ -7534,7 +7534,7 @@ await assertCourtAllowed(ctx, tournamentId, ms, court, false);   // same gate as
 const peak = Math.max(...instants.map((t) => 1 + spans.filter((o) => o.start <= t && t < o.end).length));
 if (peak > usable) conflict('COURT_CAPACITY');
 ```
-`force` on a schedule move overrides REST_TIME and COURT_CAPACITY only, never PLAYER_OVERLAP, for organizer-level callers, and the audit records `overriddenConflicts`.
+`force` on a schedule move lifts REST_TIME only (PLAYER_REST on the venue-day ledger since spec 03), never PLAYER_OVERLAP or a court clash, for organizer-level callers, and the audit records the overridden codes.
 
 **Rule:** One shared gate per invariant, called from every route that can break it. Capacity is the most matches live at one instant (an end equal to a start does not overlap), and a moved match keeps its own planned length.
 

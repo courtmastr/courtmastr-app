@@ -271,9 +271,13 @@ export const releaseWindow = (ctx: RequestContext): Promise<ApiResponse> =>
 // ------------------------------------------------------------------ slots
 
 export const placeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
-  runLedgerCommand(ctx, async (input) => {
-    const { matchId } = ctx.request.pathParams;
-    const request = body<Schema<'ScheduleSlotPlacement'>>(ctx);
+  runLedgerCommand(ctx, placeDecision(ctx, ctx.request.pathParams.matchId, body<Schema<'ScheduleSlotPlacement'>>(ctx)));
+
+export type Decide = (input: CommandInput) => Promise<CommandChange | null>;
+
+/** Places an unscheduled match or moves its slot (placeScheduleSlot, and the legacy updateMatchSchedule). */
+export const placeDecision = (ctx: RequestContext, matchId: string, request: Schema<'ScheduleSlotPlacement'>): Decide =>
+  async (input) => {
     const ms = input.states.find((m) => m.apiMatchId === matchId);
     if (!ms) throw errors.notFound('MATCH_NOT_FOUND', 'Match not found.');
     const existing = input.read.ledger.slots[matchId];
@@ -303,11 +307,12 @@ export const placeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
       // One venue day per match: a plan on another day is removed there first, or the two copies would fight.
       extra: (tx) => claimMatch(tx, ms, input, ctx.now.toISOString(), stale),
     };
-  });
+  };
 
-export const removeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
-  runLedgerCommand(ctx, async (input) => {
-    const { matchId } = ctx.request.pathParams;
+export const removeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> => runLedgerCommand(ctx, removeDecision(ctx, ctx.request.pathParams.matchId));
+
+export const removeDecision = (ctx: RequestContext, matchId: string): Decide =>
+  async (input) => {
     ownSlot(input, matchId);
     // The match's claim stays: with no slot here it is stale, and another day may replace it.
     const result = await applied(ctx, input, applyLedgerChanges(input.read.ledger, { [matchId]: null }, input.rules));
@@ -316,11 +321,12 @@ export const removeMatchSlot = (ctx: RequestContext): Promise<ApiResponse> =>
       changed: result.changed,
       audit: { action: 'schedule.slot_removed', entityId: matchId, description: `Match ${matchId} unplanned.` },
     };
-  });
+  };
 
-export const setLocks = (ctx: RequestContext): Promise<ApiResponse> =>
-  runLedgerCommand(ctx, async (input) => {
-    const request = body<Schema<'ScheduleLocksRequest'>>(ctx);
+export const setLocks = (ctx: RequestContext): Promise<ApiResponse> => runLedgerCommand(ctx, locksDecision(ctx, body<Schema<'ScheduleLocksRequest'>>(ctx)));
+
+export const locksDecision = (ctx: RequestContext, request: Schema<'ScheduleLocksRequest'>): Decide =>
+  async (input) => {
     for (const id of request.matchIds) ownSlot(input, id);
     const result = await applied(ctx, input, (request.locked ? lockSlots : unlockSlots)(input.read.ledger, request.matchIds, input.rules));
     if (result.changed.length === 0) return null;
@@ -334,12 +340,14 @@ export const setLocks = (ctx: RequestContext): Promise<ApiResponse> =>
         metadata: { matchIds: result.changed },
       },
     };
-  });
+  };
 
 /** Publish or unpublish one category of this tournament. Only its own slots are touched, whatever another event's ids are. */
 export const setCategoryPublished = (ctx: RequestContext, published: boolean): Promise<ApiResponse> =>
-  runLedgerCommand(ctx, async (input) => {
-    const { categoryId } = body<Schema<'CategoryScheduleRequest'>>(ctx);
+  runLedgerCommand(ctx, publishDecision(ctx, body<Schema<'CategoryScheduleRequest'>>(ctx).categoryId, published));
+
+export const publishDecision = (ctx: RequestContext, categoryId: string, published: boolean): Decide =>
+  async (input) => {
     await loadCategory(ctx, input.day.tournament.id, categoryId);
     const ledger = input.read.ledger;
     const scoped = { ...ledger, slots: Object.fromEntries(Object.entries(ledger.slots).filter(([, s]) => s.owner === input.own)) };
@@ -355,4 +363,4 @@ export const setCategoryPublished = (ctx: RequestContext, published: boolean): P
         metadata: { categoryId, matchIds: result.changed },
       },
     };
-  });
+  };

@@ -2693,13 +2693,18 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Clear a match's planned time */
+        /**
+         * Clear a match's planned time (deprecated; use removeScheduleSlot)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03). Removes the match's slot from the venue day that plans it, locked or published; a match planned nowhere comes back unchanged.
+         */
         delete: operations["unscheduleMatch"];
         options?: never;
         head?: never;
         /**
-         * Set a match's planned time and court
-         * @description 409 SCHEDULE_CONFLICT when the new planned time would put a player (registrations resolve to players, across categories) in two planned matches at once (PLAYER_OVERLAP), inside the tournament's minimum rest around another planned match (REST_TIME), or plan more matches at once than the tournament has usable courts at any instant (COURT_CAPACITY). The problem's `conflicts` lists each `{matchId, reason, detail, playerId}` (playerId for the two player reasons). `force` set to true (organizer level) overrides REST_TIME and COURT_CAPACITY, never PLAYER_OVERLAP; the overridden conflicts are recorded in the audit.
+         * Set a match's planned time and court (deprecated; use placeScheduleSlot)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03); placeScheduleSlot and removeScheduleSlot replace it. The slot lands on the venue day of `plannedStartAt` (seconds round up to the minute); a match planned on another day moves there. A time needs a court, which is never picked for the caller (422 COURT_REQUIRED); an unplanned match needs a time (422 TIME_REQUIRED). `plannedStartAt` null, or `plannedCourtId` null with no time, unschedules. A moved published match goes back to draft. 409 SCHEDULE_CONFLICT when the slot would put a player (registrations resolve to players, across categories) in two matches at once (PLAYER_OVERLAP), inside the minimum rest around another match (REST_TIME), or on a court another match holds (COURT_CAPACITY). The problem's `conflicts` lists each `{matchId, reason, detail, playerId}`. `force` set to true (organizer level) lifts REST_TIME only; the override is recorded in the audit.
          */
         patch: operations["updateMatchSchedule"];
         trace?: never;
@@ -2805,9 +2810,17 @@ export interface paths {
         /** Get the draft and published schedule */
         get: operations["getSchedule"];
         put?: never;
-        /** Generate a draft schedule */
+        /**
+         * Generate a draft schedule (deprecated; use generateVenueDaySchedule)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03). Plans one venue day per request, the day of `startTime` (422 MULTI_DAY_NOT_SUPPORTED when `endTime` falls on a later day), on every court of the venue the tournament may use. `courtIds`, `respectLockedTimes` and `includePublished` are ignored; locked and published slots stay where they are. `scheduleVersion` in the result is the venue day's ledger version.
+         */
         post: operations["generateSchedule"];
-        /** Clear draft (or all) planned times */
+        /**
+         * Clear draft (or all) planned times (deprecated)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03). Removes the tournament's slots of matches not on court or finished, on every venue day (drafts only unless includePublished), one transaction per day.
+         */
         delete: operations["clearSchedule"];
         options?: never;
         head?: never;
@@ -2823,7 +2836,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish the draft schedule to players and public pages */
+        /**
+         * Publish the draft schedule to players and public pages (deprecated; use publishCategorySchedule)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03). Publishes the drafts of each category (the requested ones, else every one with drafts) on every venue day holding them, days in date order, one transaction per day. Stops at the first failing day and returns its error; a repeat call skips what is already published. 409 NO_DRAFT_SCHEDULE when there is nothing to publish.
+         */
         post: operations["publishSchedule"];
         delete?: never;
         options?: never;
@@ -6254,7 +6271,7 @@ export interface components {
         };
         SchedulePublishRequest: {
             categoryIds?: components["schemas"]["Id"][];
-            /** @description Must match the current draft version (409 otherwise). */
+            /** @description Accepted and ignored since spec 03 (no version check); sent back in the result. */
             scheduleVersion: number;
         };
         SchedulePublishResult: {

@@ -65,7 +65,7 @@ const semis = async (t = tournamentId) => {
 };
 
 describe('schedule', () => {
-  it('reads, publishes (version-checked), edits one slot, unschedules and clears', async () => {
+  it('reads, publishes, edits one slot, unschedules and clears', async () => {
     const ws = await workspace(h, owner, tournamentId, 4, { category: { format: 'round_robin' } });
     const bracket = await generate(h, owner, ws);
     const [c1, c2] = [await newCourt(), await newCourt()];
@@ -84,25 +84,23 @@ describe('schedule', () => {
     const starts = page.items.map((m) => m.plannedStartAt as string);
     expect(starts).toEqual([...starts].sort());
 
-    const stale = await h.call<Problem>('POST', `${base()}/schedule/publish`, { token: owner.token, body: { categoryIds: [ws.categoryId], scheduleVersion: generated.scheduleVersion - 1 }, headers: cmd() });
-    expect(stale.status).toBe(409);
-    expect(stale.body.code).toBe('SCHEDULE_VERSION_MISMATCH');
+    // scheduleVersion is accepted and ignored (spec 03): an older one publishes too, and comes back as sent.
     const published = expectStatus(
-      await h.call<{ publishedCount: number; scheduleVersion: number }>('POST', `${base()}/schedule/publish`, { token: owner.token, body: { categoryIds: [ws.categoryId], scheduleVersion: generated.scheduleVersion }, headers: cmd() }),
+      await h.call<{ publishedCount: number; scheduleVersion: number }>('POST', `${base()}/schedule/publish`, { token: owner.token, body: { categoryIds: [ws.categoryId], scheduleVersion: generated.scheduleVersion - 1 }, headers: cmd() }),
       200,
     ).body;
-    expect(published.publishedCount).toBe(6);
+    expect(published).toMatchObject({ publishedCount: 6, scheduleVersion: generated.scheduleVersion - 1 });
     const publishedPage = expectStatus(await h.call<{ items: MatchView[] }>('GET', `${base()}/schedule?categoryId=${ws.categoryId}&scheduleStatus=published&limit=100`, { token: owner.token }), 200).body;
     expect(publishedPage.items).toHaveLength(6);
-    expect(publishedPage.items.every((m) => typeof m.publishedAt === 'string')).toBe(true);
+    expect(publishedPage.items.every((m) => m.scheduleStatus === 'published')).toBe(true);
     // ARCH-10: the published schedule as coarse court blocks, one per court for back-to-back matches.
     const blocks = expectStatus(
       await h.call<{ items: { courtId: string; startAt: string; endAt: string; matchCount: number }[] }>('GET', `${base()}/court-blocks?padMinutes=10`, { token: owner.token }),
       200,
     ).body.items;
-    // The generator plans times, not courts, so every court of the tournament is held for the planned window.
+    // The generator plans courts too: each block holds only its own court's matches.
     expect([c1, c2].every((c) => blocks.some((b) => b.courtId === c))).toBe(true);
-    expect(blocks.filter((b) => b.courtId === c1).reduce((n, b) => n + b.matchCount, 0)).toBe(6);
+    expect(blocks.reduce((n, b) => n + b.matchCount, 0)).toBe(6);
     expect(blocks.every((b) => b.startAt === new Date(Date.parse('2026-12-05T09:00:00Z') - 10 * 60_000).toISOString())).toBe(true);
     const split = expectStatus(await h.call<{ items: unknown[] }>('GET', `${base()}/court-blocks?padMinutes=0&mergeGapMinutes=0`, { token: owner.token }), 200).body.items;
     expect(split.length).toBeGreaterThanOrEqual(blocks.length);
@@ -153,7 +151,9 @@ describe('schedule', () => {
     const planned = async (id: string) => (await getMatch(h, owner, t, id)).plannedStartAt as string;
     expect(await planned(semi1.id)).toBe('2026-12-05T15:45:00.000Z');
     expect(await planned(semi2.id)).toBe('2026-12-05T15:45:00.000Z');
-    expect(await planned(final.id)).toBe('2026-12-05T16:30:00.000Z');
+    // Both semis end 16:15, plus 15 minutes of rest: 16:30 at the earliest. The planner books court slots of match plus
+    // buffer (35 minutes from 15:45), so the final takes the next one at 16:55.
+    expect(await planned(final.id)).toBe('2026-12-05T16:55:00.000Z');
 
     // Semi-final 2 is finished and semi-final 1 is on court now: the final waits for semi-final 1's estimated end
     // (now + 30 min) plus the rest time, even though the run starts now and a court is free.
@@ -261,7 +261,7 @@ describe('schedule', () => {
     expect(await peakConcurrency(t)).toBeLessThanOrEqual(courts.length);
   });
 
-  it('includePublished re-plans published matches as drafts; locked ones stay where they are', async () => {
+  it('includePublished is ignored: published and locked matches stay where they are (spec 03)', async () => {
     const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
     const ws = await workspace(h, owner, t, 4, { category: { format: 'round_robin' } });
     await generate(h, owner, ws);
@@ -275,13 +275,11 @@ describe('schedule', () => {
     ).body;
 
     expect((await generateFor(t, scheduleBody(courts, [ws.categoryId], { startTime: '2026-12-07T13:00:00Z' }))).scheduledCount).toBe(0);
-    const replanned = await generateFor(t, scheduleBody(courts, [ws.categoryId], { startTime: '2026-12-07T13:00:00Z', includePublished: true }));
-    expect(replanned.scheduledCount).toBe(5);
-    for (const m of await page()) {
-      if (m.id === locked.id) expect(m).toMatchObject({ plannedStartAt: locked.plannedStartAt, scheduleStatus: 'published' });
-      else expect(m).toMatchObject({ scheduleStatus: 'draft' });
-      if (m.id !== locked.id) expect(Date.parse(m.plannedStartAt as string)).toBeGreaterThanOrEqual(Date.parse('2026-12-07T13:00:00Z'));
-    }
+    const before = await page();
+    expect((await generateFor(t, scheduleBody(courts, [ws.categoryId], { startTime: '2026-12-07T13:00:00Z', includePublished: true }))).scheduledCount).toBe(0);
+    const after = new Map((await page()).map((m) => [m.id, m]));
+    for (const m of before) expect(after.get(m.id)).toMatchObject({ plannedStartAt: m.plannedStartAt, scheduleStatus: 'published' });
+    expect(after.get(locked.id)).toMatchObject({ lockedTime: true });
   });
 
   it('#141: generates, publishes and clears a schedule of more than one 95-match transaction chunk', async () => {
@@ -290,27 +288,28 @@ describe('schedule', () => {
     const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
     const ws = await workspace(h, owner, t, 15, { category: { format: 'round_robin' } });
     await generate(h, owner, ws);
-    const court = await newCourt(t);
+    // One venue day (spec 03): 105 matches of 20 minutes need several courts to fit before midnight.
+    const courts = [await newCourt(t), await newCourt(t), await newCourt(t), await newCourt(t)];
     const states = async (): Promise<Record<string, unknown>[]> => (await h.scanTable()).filter((i) => i.type === 'MatchState' && i.categoryId === ws.categoryId && i.bye !== true);
     expect(await states()).toHaveLength(105);
 
     const generated = expectStatus(
       await h.call<{ scheduleVersion: number }>('POST', `${base(t)}/schedule`, {
         token: owner.token,
-        body: { categoryIds: [ws.categoryId], courtIds: [court], startTime: '2026-12-06T09:00:00Z', matchDurationMinutes: 20, bufferMinutes: 0, minRestTimeMinutes: 0 },
+        body: { categoryIds: [ws.categoryId], courtIds: courts, startTime: '2026-12-06T09:00:00Z', matchDurationMinutes: 20, bufferMinutes: 0, minRestTimeMinutes: 0 },
         headers: cmd(),
       }),
       200,
     ).body;
     const drafted = await states();
-    expect(drafted.every((s) => typeof s.plannedStartAt === 'string' && s.scheduleStatus === 'draft' && s.scheduleVersion === generated.scheduleVersion)).toBe(true);
+    expect(drafted.every((s) => typeof s.plannedStartAt === 'string' && s.scheduleStatus === 'draft' && s.planVer === generated.scheduleVersion)).toBe(true);
 
     const published = expectStatus(
       await h.call<{ publishedCount: number }>('POST', `${base(t)}/schedule/publish`, { token: owner.token, body: { categoryIds: [ws.categoryId], scheduleVersion: generated.scheduleVersion }, headers: cmd() }),
       200,
     ).body;
     expect(published.publishedCount).toBe(105);
-    expect((await states()).every((s) => s.scheduleStatus === 'published' && typeof s.publishedAt === 'string')).toBe(true);
+    expect((await states()).every((s) => s.scheduleStatus === 'published' && typeof s.publishedStartAt === 'string')).toBe(true);
 
     expectStatus(await h.call('DELETE', `${base(t)}/schedule?categoryId=${ws.categoryId}&includePublished=true`, { token: owner.token, headers: cmd() }), 204);
     const cleared = await states();
@@ -325,7 +324,10 @@ describe('queue: ready, call, delay, reorder, reset', () => {
     const court = await newCourt();
     const noPlan = await h.call<Problem>('POST', `${base()}/matches/${semi1.id}/ready`, { token: owner.token, headers: cmd(semi1.version) });
     expect(noPlan.body.code).toBe('NO_PLANNED_COURT');
-    const planned = expectStatus(await h.call<MatchView>('PATCH', `${base()}/matches/${semi1.id}/schedule`, { token: owner.token, body: { plannedCourtId: court }, headers: cmd(semi1.version) }), 200).body;
+    const planned = expectStatus(
+      await h.call<MatchView>('PATCH', `${base()}/matches/${semi1.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-06T09:00:00Z', plannedCourtId: court }, headers: cmd(semi1.version) }),
+      200,
+    ).body;
     const ready = expectStatus(await h.call<MatchView>('POST', `${base()}/matches/${semi1.id}/ready`, { token: scorekeeper.token, headers: cmd(planned.version) }), 200).body;
     expect(ready.status).toBe('ready');
     expect(ready.courtId).toBe(court);
@@ -351,7 +353,12 @@ describe('queue: ready, call, delay, reorder, reset', () => {
   it('delays a match: back of the queue, court released, planned time shifted', async () => {
     const { semi1, semi2 } = await semis();
     const court = await newCourt();
-    const planned = expectStatus(await h.call<MatchView>('PATCH', `${base()}/matches/${semi1.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-06T10:00:00Z' }, headers: cmd(semi1.version) }), 200).body;
+    // A planned time needs a court (spec 03): the PATCH never picks one.
+    expect((await h.call<Problem>('PATCH', `${base()}/matches/${semi1.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-06T10:00:00Z' }, headers: cmd(semi1.version) })).body.code).toBe('COURT_REQUIRED');
+    const planned = expectStatus(
+      await h.call<MatchView>('PATCH', `${base()}/matches/${semi1.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-06T10:00:00Z', plannedCourtId: court }, headers: cmd(semi1.version) }),
+      200,
+    ).body;
     expectStatus(await assign(semi1.id, court), 200);
     const current = await getMatch(h, owner, tournamentId, semi1.id);
     expect(planned.plannedStartAt).toBe('2026-12-06T10:00:00.000Z');
