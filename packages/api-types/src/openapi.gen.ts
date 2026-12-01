@@ -5707,6 +5707,8 @@ export interface components {
                 onDeckMatch?: components["schemas"]["PublicMatch"] | null;
                 /** Format: date-time */
                 calledAt?: string | null;
+                /** @description Another event at the venue has a match on this court; its match is not shown. */
+                heldBy?: components["schemas"]["CourtHolder"];
             }[];
             /** Format: date-time */
             updatedAt?: string;

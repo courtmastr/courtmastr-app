@@ -3,7 +3,7 @@ import { buildPadView, checkTap, courtLabel, partnersOf, reachedDecidingInterval
 import { syncChip } from '../src/logic/syncState';
 import { formatWait, matchWait } from '../src/logic/wait';
 import { parseScannedCode } from '../src/logic/appLink';
-import { groupByDay, liveTournaments, nextMatch } from '../src/logic/myMatches';
+import { groupByDay, liveTournaments, matchHeadline, nextMatch } from '../src/logic/myMatches';
 import { routeForPush } from '../src/logic/alerts';
 import { formatPlayerCode, formatTournamentCode, greetingName, isCompletePlayerCode, pinFormProblem } from '../src/logic/codes';
 
@@ -221,5 +221,24 @@ describe('liveTournaments', () => {
   it('keeps tournaments with live scores and a match to play, at most three', () => {
     const picked = liveTournaments([m('a', 'ready'), m('b', 'completed'), m('c', 'in_progress', false), m('d', 'scheduled'), m('e', 'ready'), m('f', 'ready'), m('a', 'scheduled')]);
     expect([...picked]).toEqual([['a', 's-a'], ['d', 's-d'], ['e', 's-e']]);
+  });
+});
+
+describe('on deck (spec 02 section 4.6)', () => {
+  it('a called match not yet started reads "On deck, {court}"', () => {
+    expect(matchHeadline(mm({ calledCourtId: 'c1', courtName: 'Court 1' }), '10:00')).toBe('On deck, Court 1');
+    expect(matchHeadline(mm({ calledCourtId: 'c1' }), '10:00')).toBe('On deck, get ready');
+  });
+
+  it('a withdrawn call returns to the waiting text; a started match reads live', () => {
+    expect(matchHeadline(mm({ calledCourtId: null }), '10:00')).toBe('Planned 10:00');
+    expect(matchHeadline(mm({ calledCourtId: null }), null)).toBe('Time to be set');
+    expect(matchHeadline(mm({ status: 'in_progress', courtName: 'Court 1', calledCourtId: null }), null)).toBe('Live on Court 1');
+  });
+
+  it('the called match comes before a merely planned one', () => {
+    const planned = mm({ matchId: 'p', plannedStartAt: '2026-12-01T09:00:00Z' });
+    const called = mm({ matchId: 'd', calledCourtId: 'c1', plannedStartAt: '2026-12-01T11:00:00Z' });
+    expect(nextMatch([planned, called])?.matchId).toBe('d');
   });
 });

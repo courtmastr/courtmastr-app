@@ -39,6 +39,27 @@ const mockDeps = vi.hoisted(() => ({
 
 // E8: commands moved out of the old store into per-resource stores; they share the mock above.
 vi.mock('@/stores/scoring', async () => ({ useScoringStore: (await import('@/stores/matches')).useMatchStore }));
+// The slice 2 court board has its own tests (useCourtBoard.test.ts); here the view runs on the match list.
+vi.mock('@/features/tournaments/composables/useCourtBoard', async () => {
+  const { computed } = await import('vue');
+  return {
+    useCourtBoard: () => ({
+      courts: computed(() => []),
+      waiting: computed(() => []),
+      callableCourts: computed(() => []),
+      readyCount: computed(() => 0),
+      loaded: computed(() => false),
+      error: computed(() => null),
+      reloadSoon: () => undefined,
+      reload: async () => undefined,
+      callMatch: async () => true,
+      replaceCall: async () => true,
+      undoCall: async () => true,
+      startCalled: async () => true,
+      isBusy: () => false,
+    }),
+  };
+});
 vi.mock('@/stores/courtQueue', async () => ({ useCourtQueueStore: (await import('@/stores/matches')).useMatchStore }));
 vi.mock('@/stores/schedule', async () => ({ useMatchScheduleStore: (await import('@/stores/matches')).useMatchStore }));
 

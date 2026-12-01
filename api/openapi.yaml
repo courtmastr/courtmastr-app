@@ -17780,6 +17780,9 @@ components:
                 - string
                 - 'null'
                 format: date-time
+              heldBy:
+                description: Another event at the venue has a match on this court; its match is not shown.
+                $ref: '#/components/schemas/CourtHolder'
             additionalProperties: false
         updatedAt:
           type: string

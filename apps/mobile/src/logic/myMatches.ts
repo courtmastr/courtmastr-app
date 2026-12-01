@@ -8,11 +8,11 @@ const startOf = (m: MyMatch): number => {
   return Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
 };
 
-/** Live first, then the court-assigned match, then the earliest planned one. */
+/** Live first, then the court-assigned match, then the called (on deck) one, then the earliest planned one. */
 export const nextMatch = (matches: readonly MyMatch[]): MyMatch | null => {
   const active = matches.filter((m) => ACTIVE.has(m.status));
   if (active.length === 0) return null;
-  const rank = (m: MyMatch): number => (m.status === 'in_progress' ? 0 : m.courtId ? 1 : 2);
+  const rank = (m: MyMatch): number => (m.status === 'in_progress' ? 0 : m.courtId ? 1 : m.calledCourtId ? 2 : 3);
   return [...active].sort((a, b) => rank(a) - rank(b) || startOf(a) - startOf(b) || (a.queuePosition ?? 999) - (b.queuePosition ?? 999))[0];
 };
 
@@ -52,6 +52,18 @@ export const groupByDay = (matches: readonly MyMatch[], now: Date = new Date()):
 
 /** The player may try self check-in: an upcoming match and not checked in yet. The server enforces the window. */
 export const canCheckIn = (m: MyMatch): boolean => (m.status === 'scheduled' || m.status === 'ready') && m.checkedIn !== true;
+
+/**
+ * The card's first line. A match called to a court and not started reads "On deck, Court 1" (spec 02 section 4.6);
+ * when the call is withdrawn the match returns to its waiting text. `plannedTime` is the formatted published time.
+ */
+export const matchHeadline = (m: MyMatch, plannedTime: string | null): string => {
+  if (m.status === 'in_progress') return `Live on ${m.courtName ?? 'court'}`;
+  if (m.courtName && m.status === 'ready') return `Go to ${m.courtName}`;
+  if (m.status === 'completed' || m.status === 'walkover') return m.won === true ? 'Won' : m.won === false ? 'Lost' : 'Final';
+  if (m.calledCourtId && (m.status === 'scheduled' || m.status === 'ready')) return m.courtName ? `On deck, ${m.courtName}` : 'On deck, get ready';
+  return plannedTime ? `Planned ${plannedTime}` : 'Time to be set';
+};
 
 export const STATUS_LABEL: Record<MyMatch['status'], string> = {
   scheduled: 'Scheduled',

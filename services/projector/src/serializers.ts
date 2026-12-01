@@ -3,7 +3,7 @@
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
 import { formatResultLine } from '@courtmastr/domain';
-import { computeStandings, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
+import { computeStandings, heldElsewhere, holderOf, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
 type PublicMatch = Schema<'PublicMatch'>;
@@ -240,12 +240,16 @@ const onCourt = (ms: MatchStateRecord): boolean => Boolean(ms.courtId) && (ms.st
 export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<'PublicCourtBoard'> => {
   const matches = visibleMatches(index.source);
   const byApiId = new Map(matches.map((ms) => [ms.apiMatchId, ms]));
+  const tournamentId = index.source.tournament.id;
   return {
     courts: [...index.source.courts]
       .sort((a, b) => a.number - b.number || a.name.localeCompare(b.name))
       .map((court) => {
-        const current = court.currentMatch ? byApiId.get(court.currentMatch.matchId) : undefined;
-        const onDeck = court.onDeck ? byApiId.get(court.onDeck.matchId) : undefined;
+        // Another event's refs on a shared venue court: show the court busy with its holder's name, never its match.
+        const own = (ref: typeof court.currentMatch): ref is NonNullable<typeof court.currentMatch> => ref !== undefined && (holderOf(ref, court) ?? tournamentId) === tournamentId;
+        const foreign = heldElsewhere(court, tournamentId);
+        const current = own(court.currentMatch) ? byApiId.get(court.currentMatch.matchId) : undefined;
+        const onDeck = own(court.onDeck) ? byApiId.get(court.onDeck.matchId) : undefined;
         const next = matches
           .filter((ms) => ms.status === 'scheduled' && ms.scheduleStatus === 'published' && ms.plannedCourtId === court.id && ms.plannedStartAt)
           .sort((a, b) => (a.plannedStartAt ?? '').localeCompare(b.plannedStartAt ?? ''))[0];
@@ -258,6 +262,7 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
           nextMatch: next ? toPublicMatch(index, next) : null,
           onDeckMatch: onDeck ? toPublicMatch(index, onDeck) : null,
           calledAt: onDeck ? (court.onDeck?.calledAt ?? null) : null,
+          ...(foreign ? { heldBy: { holderName: foreign.holderName ?? 'Another event' } } : {}),
         };
       }),
     updatedAt,

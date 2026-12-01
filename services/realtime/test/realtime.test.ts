@@ -10,7 +10,7 @@ import { componentValidators } from '@courtmastr/api-schema/readmodel-validators
 import { signLiveTicket, verifyLiveTicket, InvalidLiveTicket, keys, type MatchStateRecord } from '@courtmastr/services-api';
 import { ChangeFeed } from '@courtmastr/ddb-local-fake';
 import { batchItemFailures } from '@courtmastr/services-projector';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseYaml } from '@redocly/openapi-core';
 import { cmd, entitle, expectStatus, generate, workspace } from '../../api/test/support/workspace';
 import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
@@ -123,6 +123,27 @@ describe('$connect authentication', () => {
     await expect(gw.connect('c-c', t)).rejects.toMatchObject({ closeCode: 4429 });
     await gw.disconnect('c-a');
     await gw.connect('c-c', t);
+  });
+
+  it('frees a slot once when $disconnect and a GoneException cleanup race on the same connection', async () => {
+    const { gw, store } = gateway();
+    const t = ticket();
+    await gw.connect('r-a', t);
+    await gw.connect('r-b', t);
+    // Both removers read the record before either deletes it; only the one that deletes it releases the counters.
+    await Promise.all([store.remove('r-a'), store.remove('r-a')]);
+    await gw.connect('r-c', t);
+    await expect(gw.connect('r-d', t)).rejects.toMatchObject({ closeCode: 4429 });
+  });
+
+  it('gives back the ticket and viewer slots when storing the connection fails', async () => {
+    const { gw, store } = gateway();
+    const t = ticket();
+    const put = vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('throttled'));
+    await expect(gw.connect('p-a', t)).rejects.toThrow('throttled');
+    put.mockRestore();
+    await gw.connect('p-b', t);
+    await gw.connect('p-c', t);
   });
 });
 
@@ -266,6 +287,24 @@ describe('broadcaster', () => {
     await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle(courtRemoved());
     expect(poster.sent.find((s) => s.connectionId === 'v-a')?.message).toMatchObject({ type: 'resync', channel: `tournament/${tournamentId}` });
     expect(poster.sent.find((s) => s.connectionId === 'v-b')?.message).toMatchObject({ type: 'resync', channel: `tournament/${other}` });
+    await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
+  });
+
+  it("sends another event's court hold as in_use with heldBy and no match (slice 3)", async () => {
+    const other = (await h.tournament(owner, (await h.runtime.deps.repos.tournaments.get(tournamentId))?.orgId ?? '')).id;
+    await h.runtime.deps.table.put({ Item: { ...keys.venueUse(tournamentId, other), type: 'VenueUse', venueId: tournamentId, tournamentId: other, holderName: 'Fall Classic', status: 'active' } });
+    const { gw, poster, store } = gateway();
+    await gw.connect('h-a', owner.token);
+    await gw.message('h-a', JSON.stringify({ action: 'subscribe', channel: `tournament/${tournamentId}` }));
+    poster.sent.length = 0;
+    const ref = { scope: 'S#c#_', matchId: 'their-match', bracketMatchId: '1', tournamentId: other, holderName: 'Fall Classic' };
+    const image = { ...keys.court(tournamentId, 'c-held'), type: 'Court', id: 'c-held', venueId: tournamentId, name: 'Court 9', number: 9, status: 'in_use', currentMatch: ref, ver: 2, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' };
+    await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...keys.court(tournamentId, 'c-held') }, newImage: image }]);
+    const sent = poster.sent.find((s) => s.connectionId === 'h-a')?.message as { type: string; data: { court: Record<string, unknown>; currentMatch: unknown } };
+    expect(sent.type).toBe('courtUpdated');
+    expect(sent.data.court).toMatchObject({ status: 'in_use', heldBy: { holderName: 'Fall Classic' } });
+    expect(sent.data.court.currentMatch).toBeUndefined();
+    expect(sent.data.currentMatch).toBeNull();
     await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
   });
 
