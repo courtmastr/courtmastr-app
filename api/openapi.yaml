@@ -8079,8 +8079,12 @@ paths:
           $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/matches/{matchId}/corrections:
     post:
-      operationId: correctMatchScore
-      summary: Correct the score of a completed match
+      operationId: correctMatchResult
+      summary: Correct the official result of a completed match
+      description: 'Appends a numbered result revision; earlier revisions are kept. `If-Match` carries the result revision (`Match.resultRevision`),
+        not the match version. Problem extensions: 409 DOWNSTREAM_STARTED has `choices: [confirm_reset]` and `affected` (AffectedMatch[]); 409
+        RESULTS_USED has `choices: [reopen_and_redraw, record_and_keep_draw]` and `affectedDraws`; 409 LATER_STAGE_STARTED has `affected`; 412
+        STALE_REVISION has `currentRevision` and `current` (ResultRevision).'
       tags:
       - Match commands
       security:
@@ -8104,7 +8108,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ScoreCorrectionRequest'
+              $ref: '#/components/schemas/ResultCorrectionRequest'
       responses:
         '200':
           description: OK
@@ -8114,7 +8118,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScoreCorrectionResult'
+                $ref: '#/components/schemas/ResultCorrectionResult'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -8135,48 +8139,13 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
-    get:
-      operationId: listMatchCorrections
-      summary: List score corrections of a match
-      tags:
-      - Matches
-      description: Organizer-only audit trail (SEC-15).
-      security:
-      - cognitoJwt: []
-      x-courtmastr-authz:
-        anyOf:
-        - platform:admin
-        - org:admin
-        - tournament:organizer
-        resource: tournament:{tournamentId}
-      parameters:
-      - $ref: '#/components/parameters/TournamentId'
-      - $ref: '#/components/parameters/MatchId'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ScoreCorrectionPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/matches/{matchId}/reset:
     post:
       operationId: resetMatch
       summary: Reset a match to scheduled
+      description: 'For a final match `If-Match` carries the result revision and the reset writes a void revision; started downstream matches
+        need `confirmedAffected` (409 DOWNSTREAM_STARTED) and a used stage needs `choice` (409 RESULTS_USED). For a match not yet final `If-Match`
+        stays the match version.'
       tags:
       - Match commands
       security:
@@ -8227,6 +8196,43 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/matches/{matchId}/revisions:
+    get:
+      operationId: listMatchRevisions
+      summary: List the result revisions of a match
+      tags:
+      - Matches
+      description: Organizer-only result history, newest first. No paging (a chain is short).
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/MatchId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultRevisionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -11879,6 +11885,26 @@ components:
                 type: string
               detail:
                 type: string
+        choices:
+          type: array
+          description: Result corrections (409 DOWNSTREAM_STARTED, RESULTS_USED). The choices the organizer may send back.
+          items:
+            $ref: '#/components/schemas/CorrectionChoice'
+        affected:
+          type: array
+          description: Result corrections (409 DOWNSTREAM_STARTED, LATER_STAGE_STARTED). Matches the correction would change.
+          items:
+            $ref: '#/components/schemas/AffectedMatch'
+        affectedDraws:
+          type: array
+          description: Result corrections (409 RESULTS_USED). Draws built from these results.
+          items:
+            $ref: '#/components/schemas/AffectedDraw'
+        currentRevision:
+          type: integer
+          description: Result corrections (412 STALE_REVISION). The current result revision number.
+        current:
+          $ref: '#/components/schemas/ResultRevision'
     UserRole:
       type: string
       enum:
@@ -16055,6 +16081,14 @@ components:
           type: boolean
         correctionCount:
           type: integer
+        resultRevision:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          readOnly: true
+          description: Number of the current result revision (official or void); null when the match never had one. Send it as If-Match to
+            correct or reset a final match.
         categoryName:
           type: string
         score:
@@ -16482,10 +16516,10 @@ components:
           type: string
           maxLength: 500
       additionalProperties: false
-    ScoreCorrectionRequest:
+    ResultCorrectionRequest:
       type: object
-      description: Correction reverses only this match's own advancement (scoped by levelId), writes the audit entry in the same transaction and
-        refreshes downstream matches (COR-01, COR-08).
+      description: Corrects the official result by appending a revision. When the change reaches started or used matches the server answers
+        409 with the choices to send back.
       required:
       - scores
       - reason
@@ -16500,72 +16534,167 @@ components:
           type: string
           minLength: 3
           maxLength: 500
-        cascade:
-          type: boolean
-          default: false
-          description: If the winner changes and downstream matches already started, cascade=false returns 409 DOWNSTREAM_STARTED.
+        choice:
+          $ref: '#/components/schemas/CorrectionChoice'
+        confirmedAffected:
+          type: array
+          description: Echo of the `affected` match ids from 409 DOWNSTREAM_STARTED; refused when the list changed.
+          items:
+            $ref: '#/components/schemas/Id'
+          maxItems: 200
       additionalProperties: false
-    ScoreCorrection:
+    CorrectionChoice:
+      type: string
+      enum:
+      - confirm_reset
+      - reopen_and_redraw
+      - record_and_keep_draw
+    ResultRevision:
       type: object
       required:
-      - id
-      - matchId
-      - before
-      - after
-      - reason
-      - correctedBy
-      - correctedAt
+      - number
+      - kind
+      - replaces
+      - affectedMatchIds
+      - source
+      - recordedBy
+      - recordedAt
       properties:
-        id:
-          $ref: '#/components/schemas/Id'
-        matchId:
-          $ref: '#/components/schemas/Id'
-        before:
-          type: object
-          properties:
-            scores:
-              type: array
-              items:
-                $ref: '#/components/schemas/GameScore'
-            winnerId:
-              anyOf:
-              - $ref: '#/components/schemas/Id'
-              - type: 'null'
-          additionalProperties: false
-        after:
-          type: object
-          properties:
-            scores:
-              type: array
-              items:
-                $ref: '#/components/schemas/GameScore'
-            winnerId:
-              anyOf:
-              - $ref: '#/components/schemas/Id'
-              - type: 'null'
-          additionalProperties: false
+        number:
+          type: integer
+          minimum: 1
+        kind:
+          type: string
+          enum:
+          - official
+          - void
+        replaces:
+          type:
+          - integer
+          - 'null'
+        winnerId:
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        games:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameScore'
+        outcome:
+          type: string
+          enum:
+          - played
+          - walkover
+          - retired
         reason:
           type: string
-        correctedBy:
-          $ref: '#/components/schemas/Id'
-        correctedAt:
-          type: string
-          format: date-time
+        choice:
+          $ref: '#/components/schemas/CorrectionChoice'
         affectedMatchIds:
           type: array
           items:
             $ref: '#/components/schemas/Id'
+        source:
+          type: string
+          enum:
+          - finalise
+          - correction
+          - reset
+          - backfill
+        recordedBy:
+          $ref: '#/components/schemas/Id'
+        recordedAt:
+          type: string
+          format: date-time
       additionalProperties: false
-    ScoreCorrectionResult:
+    ResultRevisionList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ResultRevision'
+      additionalProperties: false
+    ResultCorrectionResult:
       type: object
       required:
       - match
-      - correction
+      - revision
+      - resetMatchIds
+      - voidMatchIds
+      - activateMatchIds
+      - redrawIds
       properties:
         match:
           $ref: '#/components/schemas/Match'
-        correction:
-          $ref: '#/components/schemas/ScoreCorrection'
+        revision:
+          $ref: '#/components/schemas/ResultRevision'
+        resetMatchIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+        voidMatchIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+        activateMatchIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+        redrawIds:
+          type: array
+          description: Draws removed by reopen_and_redraw (AffectedDraw ids); the organizer generates them again.
+          items:
+            $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    AffectedMatch:
+      type: object
+      description: A match a correction would change, for the confirmation list (problem extension `affected`).
+      required:
+      - matchId
+      - label
+      - status
+      properties:
+        matchId:
+          $ref: '#/components/schemas/Id'
+        label:
+          type: string
+        status:
+          type: string
+          enum:
+          - ready
+          - called
+          - on_court
+          - in_progress
+          - completed
+        courtName:
+          type: string
+        score:
+          type: string
+        bye:
+          type: boolean
+      additionalProperties: false
+    AffectedDraw:
+      type: object
+      description: A draw built from these results (problem extension `affectedDraws`).
+      required:
+      - id
+      - kind
+      - name
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          description: elim-<stageId> for an elimination stage, levels-<categoryId> for level brackets.
+        kind:
+          type: string
+          enum:
+          - elimination
+          - levels
+        name:
+          type: string
       additionalProperties: false
     MatchResetRequest:
       type: object
@@ -16583,6 +16712,14 @@ components:
           type: boolean
           default: true
           description: Also undo bracket advancement (COR-09).
+        choice:
+          $ref: '#/components/schemas/CorrectionChoice'
+        confirmedAffected:
+          type: array
+          description: Echo of the `affected` match ids from 409 DOWNSTREAM_STARTED.
+          items:
+            $ref: '#/components/schemas/Id'
+          maxItems: 200
       additionalProperties: false
     MatchDelayRequest:
       type: object
@@ -19516,22 +19653,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Match'
-        nextCursor:
-          type:
-          - string
-          - 'null'
-          description: Opaque cursor for the next page; null when there are no more items.
-    ScoreCorrectionPage:
-      type: object
-      description: Cursor page of ScoreCorrection.
-      required:
-      - items
-      - nextCursor
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/ScoreCorrection'
         nextCursor:
           type:
           - string

@@ -42,17 +42,19 @@ export const currentOfficial = (revisions: readonly ResultRevision[]): ResultRev
 
 /**
  * Append the next revision, conditional on the caller's view of the current one. A second finalise is ALREADY_FINAL;
- * a correction naming an old revision is STALE_REVISION with the current number. Corrections and voids need a reason,
- * and an official revision needs a winner.
+ * a correction naming an old revision is STALE_REVISION with the current number. Replacing an official revision and
+ * any void need a reason (a replay after a void does not), and an official revision needs a winner.
  */
 export function appendRevision(contestId: string, revisions: readonly ResultRevision[], input: RevisionInput): AppendRevisionResult {
-  const current = currentRevision(revisions)?.number ?? null;
+  const top = currentRevision(revisions);
+  const current = top?.number ?? null;
   if (current !== input.expectedCurrent) {
     return { ok: false, code: input.expectedCurrent === null ? 'ALREADY_FINAL' : 'STALE_REVISION', current };
   }
   // An official result always names its winner; a walkover or retirement is a winner with no or partial games.
   if (input.kind === 'official' && !input.winner) return { ok: false, code: 'WINNER_REQUIRED' };
-  if (current !== null && !input.reason?.trim()) return { ok: false, code: 'REASON_REQUIRED' };
+  // A reason is needed to replace an official result or to void one; finalising again after a void (a replay) needs none.
+  if ((top?.kind === 'official' || input.kind === 'void') && !input.reason?.trim()) return { ok: false, code: 'REASON_REQUIRED' };
   const revision: ResultRevision = {
     contestId,
     number: (current ?? 0) + 1,

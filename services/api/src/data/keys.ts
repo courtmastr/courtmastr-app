@@ -192,6 +192,11 @@ export const keys = {
    */
   legacyMatchScore: (t: string, matchId: string): TableKey => ({ PK: `TOURN#${id(t)}#BRKT`, SK: `S#_#_#LEGACY_MS#${id(matchId)}` }),
   activity: (t: string, at: string, activityId: string): TableKey => ({ PK: `TOURN#${id(t)}#LOG`, SK: `ACT#${time(at)}#${id(activityId)}` }),
+  /** Official result revision n of a match (spec 04): put once, never updated. Number zero-padded to 4. */
+  resultRevision: (t: string, matchId: string, n: number): TableKey => ({ PK: `TOURN#${id(t)}`, SK: `RESULT#${id(matchId)}#${String(n).padStart(4, '0')}` }),
+  resultRevisionPrefix: (matchId: string): string => `RESULT#${id(matchId)}#`,
+  /** Every result revision of a tournament (the consistency check reads them in one Query). */
+  resultRevisionsPrefix: 'RESULT#',
   /** Immutable score correction (SEC-15: organizer-only read). `scope` is a bracket scope token. */
   correction: (t: string, scope: string, matchId: string, at: string, correctionId: string): TableKey => ({
     PK: `TOURN#${id(t)}#LOG`,

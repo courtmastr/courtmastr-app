@@ -193,14 +193,14 @@ describe('B-01: a migrated bracket with Firestore string ids stays playable', ()
 
     // Correction with a winner change: the other semi-finalist moves into the final.
     const s1 = await fresh('se', semi1.id);
-    const corrected = await call('POST', `/matches/${semi1.id}/corrections`, { scores: games(2), reason: 'scores swapped' }, s1.version);
+    const corrected = await call('POST', `/matches/${semi1.id}/corrections`, { scores: games(2), reason: 'scores swapped' }, s1.resultRevision as number);
     expect(corrected.status, JSON.stringify(corrected.body)).toBe(200);
     f = await fresh('se', final.id);
     expect(f.participant1Id).toBe(semi1.participant2Id);
 
     // Reset of semi 2: its winner leaves the final again.
     const s2 = await fresh('se', semi2.id);
-    const reset = await call('POST', `/matches/${semi2.id}/reset`, { reason: 'wrong result' }, s2.version);
+    const reset = await call('POST', `/matches/${semi2.id}/reset`, { reason: 'wrong result' }, s2.resultRevision as number);
     expect(reset.status, JSON.stringify(reset.body)).toBe(200);
     expect((await fresh('se', semi2.id)).status).toBe('scheduled');
     expect((await fresh('se', final.id)).participant2Id).toBeNull();

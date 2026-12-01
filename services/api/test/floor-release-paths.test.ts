@@ -28,7 +28,7 @@ const RELEASE_PATHS: readonly { command: string; file: string; via: RegExp }[] =
   { command: 'releaseCourt (match held, or stale court field)', file: 'matches/courts.ts', via: /floor\.releaseStale\(/ },
   { command: 'releaseCourt (a match in progress keeps playing and keeps its claims)', file: 'matches/courts.ts', via: /floor\.vacate\(ms\.apiMatchId\)/ },
   { command: 'delayMatch', file: 'matches/queue.ts', via: /floor\?\.release\(matchId, \{ promote: false \}\)/ },
-  { command: 'correctMatchScore / resetMatch', file: 'matches/corrections.ts', via: /releaseHeld\(/ },
+  { command: 'correctMatchResult / resetMatch', file: 'matches/corrections.ts', via: /releaseHeld\(/ },
   { command: 'bracket delete / regenerate / pool regeneration / elimination regeneration', file: 'matches/bracket-service.ts', via: /releaseHeld\(/ },
   { command: 'consistency repair (stale court fields)', file: 'matches/consistency.ts', via: /floor\.releaseStale\(/ },
 ];

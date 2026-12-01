@@ -40,6 +40,14 @@ This draft captures the known work that exists after the latest recorded product
 - `WsSubscribe.since` replays match changes from the last 15 minutes (up to 200) after `subscribed`; older or larger answers `resync`. `MatchSnapshot` carries `version`.
 - Public live and court-board reads cache for 2 seconds (was 5); the live-ticket route allows 120 requests per minute per IP. Staging turns `PUBLIC_WS_ENABLED` on; production is unchanged.
 
+## API changes (official results, spec 04 server)
+
+- Breaking: `correctMatchScore` is renamed `correctMatchResult`. Its body drops `cascade` and adds `choice` and `confirmedAffected`; `If-Match` now carries the match's result revision (`Match.resultRevision`), not its version. `POOL_LOCKED` is gone: a result a later draw used answers `409 RESULTS_USED` with the choices. No partner is live yet.
+- Breaking: `GET /matches/{m}/corrections` (`listMatchCorrections`) is replaced by `GET /matches/{m}/revisions` (`listMatchRevisions`).
+- Called and on-court downstream matches now count as started: a winner change that reaches them asks to confirm the list (`409 DOWNSTREAM_STARTED` with `affected`).
+- Resetting a final match takes the result revision as `If-Match`, writes a void revision, and resets started downstream matches after confirmation instead of refusing.
+- Scoring rules are pinned at first play; a correction is judged by the rules the match was played under.
+
 ## Verification
 
 - Repo state inspected on 2026-03-28:

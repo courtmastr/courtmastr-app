@@ -36,13 +36,14 @@ import type { CategoryBracketFields, CategoryRecord, RegistrationRecord } from '
 import { levelsLeaseFree } from '../data/repositories/workspace';
 import { keys } from '../data/keys';
 import type { Transaction } from '../data/transaction';
-import { bracketTournamentId, scopeOf } from '../data/bracket/scope';
+import { bracketKeys, bracketTournamentId, scopeOf } from '../data/bracket/scope';
 import type { BracketId, BracketRecord } from '../data/bracket/uow-storage';
 import { errors } from '../http/problem';
 import { BracketSession, withScopeRetry } from './bracket-session';
 import { holdsFloor, releaseHeld } from './floor';
 import { syncMatchStates } from './bracket-sync';
 import { isFinal, matchToApi, type MatchStateRecord } from './match-state';
+import { elimDrawId, levelsDrawId, withDraw, withoutDraw } from './results';
 import { actorOf, commandAudit } from './support';
 import { matchParticipantNames } from '../workspace/stats';
 
@@ -197,6 +198,29 @@ const commitSession = async (ctx: RequestContext, session: BracketSession, extra
 };
 
 const started = (ms: MatchStateRecord): boolean => ms.status === 'in_progress' || (isFinal(ms.status) && ms.bye !== true);
+
+type UsedStages = Readonly<Record<string, readonly string[]>>;
+
+/**
+ * The used mark of a level-bracket write on the category scope header (spec 04 decision 11): set with the header
+ * version moved, IF the header is still the one read, so a pool correction that ranked the pool before it fails and
+ * retries. Null when the mark does not change.
+ */
+const categoryUsedMark = async (ctx: RequestContext, tournamentId: string, categoryId: string, change: (used: UsedStages) => UsedStages): Promise<((tx: Transaction) => void) | null> => {
+  const key = bracketKeys.meta(tournamentId, scopeOf(categoryId));
+  const header = await ctx.deps.table.get(key, { consistent: true });
+  if (!header) return null;
+  const used = (header.usedStages ?? {}) as UsedStages;
+  const next = change(used);
+  if (JSON.stringify(next) === JSON.stringify(used)) return null;
+  return (tx) =>
+    tx.update(
+      key,
+      'SET #used = :used, #ver = #ver + :one, #updatedAt = :now',
+      { condition: '#ver = :read AND #state = :ready', names: { '#used': 'usedStages', '#ver': 'ver', '#updatedAt': 'updatedAt', '#state': 'state' }, values: { ':used': next, ':one': 1, ':now': ctx.now.toISOString(), ':read': header.ver, ':ready': 'ready' } },
+      () => errors.conflict('CATEGORY_CHANGED', 'The pool results changed while the bracket was generated; retry.'),
+    );
+};
 
 // ------------------------------------------------------------------ category brackets
 
@@ -532,6 +556,8 @@ export const generateEliminationFromPool = async (
       grandFinal: format === 'double_elimination' ? 'double' : undefined,
     });
     syncMatchStates(session, { now, ids: ctx.deps.ids });
+    // The pool results are now used by this draw (spec 04 decision 11).
+    session.setUsedStages(withDraw(session.usedStages, poolStageId, elimDrawId(String(stageId))));
     const bracket = projectedBracket(session, ctx);
     await commitSession(
       ctx,
@@ -578,6 +604,7 @@ export const deleteEliminationStage = async (ctx: RequestContext, input: { tourn
     const stage = session.store.records('stage').find((s) => String(s.id) === stageId);
     if (stage) await session.manager().delete.stage(stage.id);
     syncMatchStates(session, { now, ids: ctx.deps.ids });
+    session.setUsedStages(withoutDraw(session.usedStages, elimDrawId(stageId)));
     await commitSession(
       ctx,
       session,
@@ -631,6 +658,7 @@ export const generateLevelBracket = async (
       grandFinal: level.eliminationFormat === 'double_elimination' ? 'double' : undefined,
     });
     syncMatchStates(session, { now, ids: ctx.deps.ids });
+    const mark = category.poolStageId ? await categoryUsedMark(ctx, input.tournamentId, input.categoryId, (used) => withDraw(used, category.poolStageId as string, levelsDrawId(input.categoryId))) : null;
     const bracket = projectedBracket(session, ctx);
     await commitSession(
       ctx,
@@ -640,6 +668,7 @@ export const generateLevelBracket = async (
         extra: (tx) => {
           levelsNotBusy(tx, input.tournamentId, input.categoryId, now);
           tx.update(levels.levelKey(level), 'SET stageId = :stage, updatedAt = :now', { condition: 'attribute_exists(PK)', values: { ':stage': stageId, ':now': now } });
+          mark?.(tx);
         },
         response: input.respond(bracket),
       },
@@ -663,6 +692,9 @@ export const deleteLevelBracket = async (ctx: RequestContext, input: { tournamen
     for (const table of ['match_game', 'match', 'round', 'group', 'stage', 'participant'] as const) session.store.delete(table);
     syncMatchStates(session, { now, ids: ctx.deps.ids });
     const release = await releaseHeld(ctx, input.tournamentId, session, released);
+    // The last level bracket of the category clears the used mark (spec 04 decision 11).
+    const others = (await levels.list(input.tournamentId, input.categoryId)).filter((l) => l.id !== level.id && l.stageId);
+    const mark = others.length === 0 ? await categoryUsedMark(ctx, input.tournamentId, input.categoryId, (used) => withoutDraw(used, levelsDrawId(input.categoryId))) : null;
     await commitSession(
       ctx,
       session,
@@ -672,6 +704,7 @@ export const deleteLevelBracket = async (ctx: RequestContext, input: { tournamen
           release(tx);
           levelsNotBusy(tx, input.tournamentId, input.categoryId, now);
           tx.update(levels.levelKey(level), 'SET updatedAt = :now REMOVE stageId', { condition: 'attribute_exists(PK)', values: { ':now': now } });
+          mark?.(tx);
         },
         response: input.respond,
       },

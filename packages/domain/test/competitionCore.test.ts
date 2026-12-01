@@ -252,6 +252,16 @@ describe('result revisions and the results-used rule', () => {
     expect(currentOfficial(v.revisions)).toBeUndefined();
   });
 
+  it('asks a reason to replace an official result or to void, not to replay after a void (decision 8)', () => {
+    const r1 = must(appendRevision('M', [], { kind: 'official', winner: 'A', games, expectedCurrent: null }));
+    expect(appendRevision('M', r1.revisions, { kind: 'void', expectedCurrent: 1 })).toEqual({ ok: false, code: 'REASON_REQUIRED' });
+    expect(appendRevision('M', r1.revisions, { kind: 'void', expectedCurrent: 1, reason: '  ' })).toEqual({ ok: false, code: 'REASON_REQUIRED' });
+    const v = must(appendRevision('M', r1.revisions, { kind: 'void', expectedCurrent: 1, reason: 'reset' }));
+    const replay = must(appendRevision('M', v.revisions, { kind: 'official', winner: 'B', games, expectedCurrent: 2 }));
+    expect(replay.revision).toMatchObject({ number: 3, replaces: 2, kind: 'official', winner: 'B' });
+    expect(replay.revision.reason).toBeUndefined();
+  });
+
   it('refuses an official result without a winner and reports a missing chain as current null', () => {
     expect(appendRevision('X', [], { kind: 'official', games, expectedCurrent: null })).toEqual({ ok: false, code: 'WINNER_REQUIRED' });
     expect(appendRevision('X', [], { kind: 'official', winner: 'A', expectedCurrent: 1, reason: 'x' })).toEqual({ ok: false, code: 'STALE_REVISION', current: null });
