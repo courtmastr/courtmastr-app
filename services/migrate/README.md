@@ -97,6 +97,16 @@ registration that pairs two merged duplicates, and items over 380 KB. The valida
 - a RegLink without its player;
 - a registration without its category.
 
+Report-only checks (spec 07 7a) list, without blocking: one person on two courts at once, a person holding two bibs,
+attendance for a person not on the roster, a played final without revision 1, and a revision whose winner differs
+from its MatchState. The slot check waits for the calendar transform (spec 03 3b-3).
+
+People (spec 07 decision 2): every roster row gets a person (an unclaimed global player). Rows share a person when
+the scope (org, or the tournament without one), the email and the normalized name match. The report's People section
+counts created and shared persons and lists `possible_duplicate` pairs by id. A played final gets revision 1 from the
+API's backfill builder (decision 3), category headers carry `usedStages` (decision 6), and transition 2a is marked done
+when no match is live (decision 7).
+
 ## Parity
 
 The expectations come from the raw source documents, not from the transformed items. That way one check covers
@@ -108,7 +118,12 @@ the transform, the load and the API's read mapping. Per tournament, it compares:
 - bracket stage, group, round, participant and match counts per scope;
 - standings wins and losses per `registrationId`;
 - each registration's category, players and status (`checked_in` reads as `approved`), each player's name and each
-  court's name, so a corrupted item fails parity, not only a missing one.
+  court's name, so a corrupted item fails parity, not only a missing one;
+- people: every roster player has a person, and a person carries one name unless the report lists it (merged
+  duplicates, `possible_duplicate` pairs);
+- attendance on the API's current check-in day: the people present equal the legacy check-ins of that day. Earlier
+  days have no API read path and are not compared;
+- each played final has exactly one revision (`listMatchRevisions`), number 1, with the `match_scores` winner and games.
 
 Pass `--report report.json` so that documents the dry run rejected are not expected. `--check-public` also requests
 `/public/tournaments/{slug}`. That page is a projector read model, so it exists only after the projector has run.

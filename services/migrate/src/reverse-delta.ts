@@ -5,8 +5,12 @@
 // registration or player created on AWS after the cutover (a walk-in) is written in full. Each write has an updateMask,
 // so legacy fields the API never owned stay untouched.
 //
+// Check-ins come from the per-person Attendance items (slice 2a, spec 07 decision 11): a changed attendance day is
+// written back as dailyCheckIns.<day> on every registration of that person, with the presence of all its players.
+//
 // Limits (documented in the runbook): deletions cannot be seen in an item set and are not replayed; items created
-// on AWS that have no legacy counterpart (notifications, uploads, volunteer sessions) are not carried back.
+// on AWS that have no legacy counterpart (revisions past 1, the ledger, sessions, claims, displays, notifications,
+// uploads) are not carried back and are counted under `skipped`.
 import { parseScope, type Item } from '@courtmastr/services-api';
 import { encodeFields } from './firestore/values';
 import type { RestWrite } from './firestore/rest';
@@ -58,15 +62,31 @@ export const buildReverseDelta = (items: readonly Item[], cutoverAt: string): De
   const changedScopes = new Set<string>();
   const refs = new Map<string, string>();
   // MatchRef: TOURN#<t>#BRKT / MREF#<apiMatchId> -> bracketMatchId (the court's legacy currentMatchId).
-  // Registrations with a CheckIn item: the legacy status fast path is 'checked_in' (the transform stored 'approved').
+  // Registrations whose players are all present on some day: the legacy status fast path is 'checked_in'.
   const checkedIn = new Set<string>();
+  // Attendance is per person and day; a registration's check-in is the presence of its players (RegLink).
+  const playersOf = new Map<string, string[]>();
+  const regsOf = new Map<string, string[]>();
+  const attendance = new Map<string, Item>();
   // TournamentPlayerContact items carry no timestamps; they go back with their player.
   const contacts = new Map<string, Item>();
   for (const item of items) {
     if (item.type === 'MatchRef') refs.set(`${String(item.PK).replace(/^TOURN#/, '').replace(/#BRKT$/, '')}|${String(item.SK).replace(/^MREF#/, '')}`, String(item.bracketMatchId));
-    else if (item.type === 'CheckIn') checkedIn.add(`${String(item.tournamentId)}|${String(item.registrationId)}`);
+    else if (item.type === 'RegLink') {
+      const reg = `${String(item.tournamentId)}|${String(item.registrationId)}`;
+      const player = `${String(item.tournamentId)}|${String(item.playerId)}`;
+      playersOf.set(reg, [...(playersOf.get(reg) ?? []), String(item.playerId)]);
+      regsOf.set(player, [...(regsOf.get(player) ?? []), String(item.registrationId)]);
+    } else if (item.type === 'Attendance') attendance.set(`${String(item.tournamentId)}|${String(item.dateKey)}|${String(item.playerId)}`, item);
     else if (item.type === 'TournamentPlayerContact') contacts.set(`${String(item.PK)}|${String(item.SK).replace(/^PII#PLAYER#/, '')}`, item);
   }
+  const presenceOn = (t: string, day: string, registrationId: string): Record<string, boolean> =>
+    Object.fromEntries((playersOf.get(`${t}|${registrationId}`) ?? []).map((p) => [p, attendance.get(`${t}|${day}|${p}`)?.disposition === 'present']));
+  for (const a of attendance.values()) {
+    const t = String(a.tournamentId);
+    for (const r of regsOf.get(`${t}|${String(a.playerId)}`) ?? []) if (Object.values(presenceOn(t, String(a.dateKey), r)).every(Boolean)) checkedIn.add(`${t}|${r}`);
+  }
+  const attendanceDays = new Set<string>();
   const isNew = (item: Item): boolean => typeof item.createdAt === 'string' && Date.parse(item.createdAt) > cut;
 
   for (const item of items) {
@@ -95,16 +115,23 @@ export const buildReverseDelta = (items: readonly Item[], cutoverAt: string): De
         writes.push({ path: `tournaments/${t}/players/${String(item.id)}`, data, mask: fields, source });
         break;
       }
-      case 'CheckIn': {
+      case 'Attendance': {
+        // One write per registration and day, whichever of its players changed.
         const day = String(item.dateKey);
-        const entry = { checkedInAt: item.checkedInAt ?? null, presence: item.presence ?? {}, source: item.source ?? 'admin' };
-        writes.push({
-          path: `tournaments/${t}/registrations/${String(item.registrationId)}`,
-          // The legacy SPA reads dailyCheckIns.<day> and the status fast path.
-          data: { dailyCheckIns: { [day]: entry }, status: 'checked_in', isCheckedIn: true, checkedInAt: item.checkedInAt ?? null },
-          mask: [`dailyCheckIns.${fieldSegment(day)}`, 'status', 'isCheckedIn', 'checkedInAt'],
-          source,
-        });
+        for (const r of regsOf.get(`${t}|${String(item.playerId)}`) ?? []) {
+          if (attendanceDays.has(`${t}|${day}|${r}`)) continue;
+          attendanceDays.add(`${t}|${day}|${r}`);
+          const presence = presenceOn(t, day, r);
+          const all = Object.values(presence).every(Boolean);
+          const entry = { checkedInAt: item.updatedAt ?? null, presence, source: item.source ?? 'admin' };
+          writes.push({
+            path: `tournaments/${t}/registrations/${r}`,
+            // The legacy SPA reads dailyCheckIns.<day> and the status fast path.
+            data: { dailyCheckIns: { [day]: entry }, isCheckedIn: all, ...(all ? { status: 'checked_in', checkedInAt: item.updatedAt ?? null } : {}) },
+            mask: [`dailyCheckIns.${fieldSegment(day)}`, 'isCheckedIn', ...(all ? ['status', 'checkedInAt'] : [])],
+            source,
+          });
+        }
         break;
       }
       case 'Court': {
