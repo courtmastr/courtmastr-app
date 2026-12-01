@@ -1,0 +1,92 @@
+// GET /tournaments/{t}/venue-days/{day}: the venue-day ledger as one tournament sees it (spec 03 section 4.1). Its own
+// slots carry people; every other owner's slot is a busy block with a holder name only, never people or a match id.
+import type { Schema } from '@courtmastr/api-types';
+import { planConflictsOf } from '@courtmastr/domain';
+import { defineHandler } from '../../context';
+import { json } from '../../handler-support';
+import { listMatchStates } from '../../matches/match-list';
+import { isFinal } from '../../matches/match-state';
+import { loadTournament } from '../../matches/support';
+import { etag } from '../../middleware/conditional';
+import { holderToken, loadLedger, minutesToIso, tournamentOfToken, tournamentToken, venueDayStart } from '../../schedule/ledger-store';
+import { isValidTimeZone, tournamentTimeZone } from '../../workspace/common';
+import { personsOfRegistrations } from '../../workspace/persons';
+import { venueOf } from '../../workspace/venues';
+
+const OTHER = 'Another event';
+
+export default defineHandler('getTournamentVenueDay', async (ctx) => {
+  const { tournamentId, day } = ctx.request.pathParams;
+  const tournament = await loadTournament(ctx, tournamentId);
+  const venueId = await venueOf(ctx, tournament);
+  const venue = await ctx.deps.repos.venues.get(venueId);
+  const timeZone = venue?.timezone && isValidTimeZone(venue.timezone) ? venue.timezone : await tournamentTimeZone(ctx, tournament);
+  const dayStart = venueDayStart(day, timeZone);
+  const { ledger, holders } = await loadLedger(ctx.deps.table, venueId, day);
+  const own = tournamentToken(tournamentId);
+  const at = (minutes: number): string => minutesToIso(dayStart, minutes);
+
+  const states = await listMatchStates(ctx, tournamentId, {});
+  const byId = new Map(states.map((ms) => [ms.apiMatchId, ms]));
+  const ownSlots = Object.entries(ledger.slots).filter(([, s]) => s.owner === own);
+  const byReg = await personsOfRegistrations(
+    ctx,
+    tournamentId,
+    ownSlots.flatMap(([id]) => [byId.get(id)?.participant1Id, byId.get(id)?.participant2Id]).filter((r): r is string => Boolean(r)),
+  );
+  const peopleOf = (matchId: string): { personId: string; name: string }[] => {
+    const ms = byId.get(matchId);
+    const people = [...(byReg.get(ms?.participant1Id ?? '') ?? []), ...(byReg.get(ms?.participant2Id ?? '') ?? [])];
+    return [...new Map(people.map((p) => [p.personId, { personId: p.personId, name: p.name }])).values()];
+  };
+
+  // Other tournaments' names are resolved now, not stored with the slot, so a rename shows at once.
+  const otherIds = [...new Set(Object.values(ledger.slots).map((s) => tournamentOfToken(s.owner)).filter((t): t is string => t !== null && t !== tournamentId))];
+  const names = new Map((otherIds.length > 0 ? await ctx.deps.repos.tournaments.getMany(otherIds) : []).map((t) => [t.id, t.name]));
+  const holderNames = new Map(Object.values(holders).map((h) => [holderToken(h), h.name]));
+  const nameOfOwner = (owner: string | undefined): string => {
+    const t = tournamentOfToken(owner);
+    return (t ? names.get(t) : owner ? holderNames.get(owner) : undefined) ?? OTHER;
+  };
+
+  const currentPeople = Object.fromEntries(ownSlots.map(([id]) => [id, peopleOf(id).map((p) => p.personId)]));
+  const personNames = new Map(ownSlots.flatMap(([id]) => peopleOf(id).map((p) => [p.personId, p.name] as const)));
+  const body: Schema<'VenueDay'> = {
+    venueId,
+    day,
+    version: ledger.version,
+    windows: ledger.windows.map((w) => ({
+      id: w.id ?? '',
+      courtId: w.courtId,
+      holderName: (w.id ? holders[w.id]?.name : undefined) ?? OTHER,
+      own: w.holder === own,
+      startAt: at(w.start),
+      endAt: at(w.end),
+    })),
+    slots: ownSlots.map(([matchId, s]) => ({
+      matchId,
+      categoryId: s.categoryId,
+      courtId: s.courtId,
+      startAt: at(s.start),
+      endAt: at(s.end),
+      locked: s.flags.includes('L'),
+      published: s.flags.includes('P'),
+      people: peopleOf(matchId),
+    })),
+    busy: Object.values(ledger.slots)
+      .filter((s) => s.owner !== own)
+      .map((s) => ({ courtId: s.courtId, startAt: at(s.start), endAt: at(s.end), holderName: nameOfOwner(s.owner) })),
+    unscheduled: states.filter((ms) => !isFinal(ms.status) && !ms.plannedStartAt && !ledger.slots[ms.apiMatchId]).map((ms) => ms.apiMatchId),
+    // Only this tournament's matches report conflicts; the other side's match id stays hidden when it is not ours.
+    planConflicts: planConflictsOf(ledger, currentPeople)
+      .filter((c) => ledger.slots[c.matchId]?.owner === own)
+      .map((c) => ({
+        matchId: c.matchId,
+        personId: c.personId,
+        personName: personNames.get(c.personId) ?? '',
+        conflictingMatchId: ledger.slots[c.conflictingMatchId]?.owner === own ? c.conflictingMatchId : null,
+        courtId: c.courtId,
+      })),
+  };
+  return json(200, body, { etag: etag(ledger.version) });
+});

@@ -309,6 +309,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   replaceCourtCall: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/call`, body: { matchId: 'no-match' } }),
   undoCourtCall: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/courts/${f.courtId}/call?matchId=no-match` }),
   getCourtBoard: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/court-board` }),
+  getTournamentVenueDay: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/venue-days/2026-12-05` }),
   recordPlayerAttendance: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/players/no-player/attendance`, body: { disposition: 'present' } }),
   claimPlayerBib: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/players/no-player/bib`, body: {} }),
   changePlayerBib: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/players/no-player/bib`, body: { bib: 7 } }),

@@ -113,7 +113,7 @@
     },
     "scheduling": {
       "tag": "Scheduling",
-      "operations": 13,
+      "operations": 14,
       "volunteerSession": false
     },
     "standings": {
@@ -758,6 +758,12 @@
       "operationId": "listTbdSchedule",
       "function": "scheduling",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /tournaments/{tournamentId}/venue-days/{day}": {
+      "operationId": "getTournamentVenueDay",
+      "function": "scheduling",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "GET /tournaments/{tournamentId}/volunteer-access": {
