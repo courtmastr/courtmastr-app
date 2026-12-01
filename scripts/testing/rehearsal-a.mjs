@@ -13,17 +13,24 @@
 //
 // The real clock runs: rest is measured from actual finishes, so the rest rule fires on D1 here (Pat finished SF1
 // moments earlier) where the proposal's 10:00 timeline has Pat rested 30 minutes. Rows say which step they stand for.
-// Not built yet, reported as gaps: one-command schedule generation (spec 03 3b-3) and player-phone reads.
+// Not built yet, reported as gaps: one-command schedule generation (spec 03 3b-3).
+// Player phones (Pat, Lee, Rae, Quinn): checked through the player routes with each player's own sign-in, linked by
+// verified email. Fresh runs give those roster entries an email; locally a dev token is minted per player. On another
+// stack pass "player:<Name>" and "player:<Name>:email" in the tokens JSON, or the phone steps report as skipped.
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { apiClient, createRecorder, loadTokens, optionsFrom, parseArgs, race, writeResults, zonedInstant } from './rehearsal-runner.mjs';
+import { apiClient, createRecorder, loadTokens, optionsFrom, parseArgs, playerEmail, playerToken, race, staffRoles, writeResults, zonedInstant } from './rehearsal-runner.mjs';
 
 const TZ = 'America/Chicago';
 const ROLES = ['admin', 'organizer', 'organizer2', 'floor', 'scorer'];
 const SINGLES = ['Pat', 'Quinn', 'Rae', 'Sam'];
 const PAIRS = [['Pat', 'Lee'], ['Tao', 'Uma'], ['Vic', 'Wen']];
 const GENERATE_GAP = 'One-command schedule generation on the venue day is not built yet (spec 03 3b-3).';
-const PHONE_GAP = 'Player phone views are checked in the browser walkthrough (spec 07 7d step 5), not by this script.';
+// Phone checks read what the player app reads (GET /me/check-in, /me/matches?status=all, /me/notifications) with the
+// player's own sign-in, linked to the roster by verified email. Data, not wording; the on-screen look stays in the 7d walkthrough.
+const PHONES = ['Pat', 'Lee', 'Rae', 'Quinn'];
+/** The roster email of a phone person in the legacy seed (services/migrate/cli/rehearsal-a-legacy.ts, same rule). */
+export const legacyPhoneEmail = (name) => `${name.toLowerCase()}.rehearsal-a@example.test`;
 const SETTINGS = { minRestTimeMinutes: 15, matchDurationMinutes: 30, requireCheckIn: true, gamesPerMatch: 3, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 };
 
 const defaultDay = () => new Date(Date.now() + 21 * 86400_000).toISOString().slice(0, 10);
@@ -49,7 +56,7 @@ export const runRehearsalA = async (options) => {
   const blockers = (res) => res.body?.blockers ?? res.body?.conflicts ?? [];
 
   const userIds = new Map();
-  for (const [role, token] of tokens) {
+  for (const [role, token] of staffRoles(tokens)) {
     let me = await v1('GET', '/me', { token });
     if (me.status === 404) me = await v1('POST', '/me', { token, body: { displayName: `Rehearsal ${role}` } });
     userIds.set(role, must(`profile ${role}`, me).user?.id);
@@ -68,6 +75,7 @@ export const runRehearsalA = async (options) => {
   const scorerToken = tokens.has('scorer') ? tokens.get('scorer') : undefined;
 
   const playerName = (p) => `${p.firstName ?? ''}`.trim();
+  const phoneEmails = new Map(PHONES.map((n) => [n, playerEmail(tokens, n, options.seed === 'migrated' ? legacyPhoneEmail(n) : `${n.toLowerCase()}.${tag}@rehearsal.test`)]));
 
   /** Venue, windows, players, both categories and their draws. One call per copy; races use fresh copies. */
   const seedCopy = async (label) => {
@@ -94,7 +102,7 @@ export const runRehearsalA = async (options) => {
     } else {
       tournament = must('create tournament', await v1('POST', '/tournaments', { token: organizer, body: { name: `Rehearsal A ${tag} ${label}`, orgId, sport: 'badminton', format: 'single_elimination', timezone: TZ, startDate: at('08:00'), endDate: at('23:00'), settings: SETTINGS } }));
       must('tournament at the venue', await v1('PUT', `/tournaments/${tournament.id}/venue`, { token: organizer, body: { venueId: venue.id } }));
-      for (const name of [...SINGLES, 'Lee', 'Tao', 'Uma', 'Vic', 'Wen']) players.set(name, must(`player ${name}`, await v1('POST', `/tournaments/${tournament.id}/players`, { token: organizer, body: { firstName: name, lastName: 'Rehearsal' } })).id);
+      for (const name of [...SINGLES, 'Lee', 'Tao', 'Uma', 'Vic', 'Wen']) players.set(name, must(`player ${name}`, await v1('POST', `/tournaments/${tournament.id}/players`, { token: organizer, body: { firstName: name, lastName: 'Rehearsal', ...(label === 'main' && phoneEmails.has(name) ? { email: phoneEmails.get(name) } : {}) } })).id);
       singles = must('singles', await v1('POST', `/tournaments/${tournament.id}/categories`, { token: organizer, body: { name: 'Singles', type: 'singles', gender: 'open', ageGroup: 'open', format: 'single_elimination', seedingEnabled: true } })).id;
       doubles = must('doubles', await v1('POST', `/tournaments/${tournament.id}/categories`, { token: organizer, body: { name: 'Doubles', type: 'doubles', gender: 'open', ageGroup: 'open', format: 'round_robin' } })).id;
       // Seeds 1 to 4 put Pat (1) against Quinn (4) and Rae (2) against Sam (3).
@@ -183,6 +191,40 @@ export const runRehearsalA = async (options) => {
 
   const main = await seedCopy('main');
 
+  // Player phones: a sign-in per phone person, or null (those checks report as skipped).
+  const phones = new Map();
+  for (const name of PHONES) {
+    const token = await playerToken(options, client, tokens, name, phoneEmails.get(name));
+    if (token) {
+      let me = await v1('GET', '/me', { token });
+      if (me.status === 404) me = await v1('POST', '/me', { token, body: { displayName: `${name} Rehearsal` } });
+      must(`phone profile ${name}`, me);
+    }
+    phones.set(name, token);
+  }
+  const missingPhones = (names) => names.filter((n) => !phones.get(n));
+  /** Runs a phone step, or records it as skipped when a needed player sign-in is missing. */
+  const phoneStep = async (step, expectation, names, fn) => {
+    const missing = missingPhones(names);
+    if (missing.length) return rec.gap(step, expectation, `Skipped: no player sign-in for ${missing.join(', ')} (tokens JSON "player:<Name>" and "player:<Name>:email", or --dev-tokens locally).`);
+    return rec.step(step, expectation, fn);
+  };
+  const myCheckIn = async (name) => must(`${name}'s check-in`, await v1('GET', `/me/check-in?tournamentId=${main.t}`, { token: phones.get(name) }));
+  const myMatches = async (name) => must(`${name}'s matches`, await v1('GET', `/me/matches?tournamentId=${main.t}&status=all`, { token: phones.get(name) })).items ?? [];
+  const myCallNotices = async (name, matchId) => (must(`${name}'s notifications`, await v1('GET', '/me/notifications', { token: phones.get(name) })).items ?? []).filter((n) => n.type === 'match_ready' && n.data?.matchId === matchId).length;
+  /** What a player's phone shows for one match: on court, on deck, waiting, or not listed. */
+  const phaseOn = async (name, matchId) => {
+    const m = (await myMatches(name)).find((x) => x.match?.id === matchId)?.match;
+    if (!m) return 'not listed';
+    if (m.courtId) return 'on court';
+    return m.calledCourtId ? 'on deck' : 'waiting';
+  };
+  const raeSeen = [];
+  const raeSees = async () => {
+    if (phones.get('Rae')) raeSeen.push(await phaseOn('Rae', main.sf2.id));
+  };
+  let raeNotices0 = null;
+
   // ── Step 1: check-in and bibs ─────────────────────────────────────────────────
   const bibs = new Map();
   await rec.step('1.1', 'Desk 1 checks in Pat: present for the day, bib 1', async () => {
@@ -209,6 +251,15 @@ export const runRehearsalA = async (options) => {
     const res = await assign(main, main.d1, main.c2, floorToken ?? organizer);
     const named = blockers(res).filter((b) => b.code === 'NOT_PRESENT' || b.code === 'NOT_CHECKED_IN').map((b) => b.personName ?? nameOf(main, b.personId));
     rec.check('1.3', '409 NOT_PRESENT naming Lee only', { status: res.status, code: codeOf(res), named }, res.status === 409 && ['NOT_PRESENT', 'NOT_CHECKED_IN'].includes(codeOf(res)) && named.length === 1 && String(named[0]).startsWith('Lee'), res.ms);
+  });
+  await phoneStep('1.player', 'Before Lee arrives. Lee\'s phone: the doubles entry with Pat, not checked in. Pat\'s phone: both entries checked in, one bib', ['Lee', 'Pat'], async () => {
+    const lee = await myCheckIn('Lee');
+    const pat = await myCheckIn('Pat');
+    const leeD = lee.entries.find((e) => e.categoryId === main.doubles);
+    const patBibs = new Set(pat.entries.map((e) => e.bibNumber));
+    rec.check('1.player', 'Lee: one entry (doubles, partner Pat), not checked in. Pat: two entries, both checked in, bib 1 on both', { lee: lee.entries.map((e) => ({ category: e.categoryName, partner: e.partnerName, checkedIn: e.checkedIn })), pat: pat.entries.map((e) => ({ category: e.categoryName, checkedIn: e.checkedIn, bib: e.bibNumber })) }, lee.entries.length === 1 && Boolean(leeD) && String(leeD.partnerName ?? '').startsWith('Pat') && leeD.checkedIn === false && pat.entries.length === 2 && pat.entries.every((e) => e.checkedIn === true) && patBibs.size === 1 && patBibs.has(bibs.get('Pat')));
+    // "Your partner Pat is here" needs the partner's presence on Lee's entry; MyCheckInEntry carries partnerName only.
+    rec.gap('1.player-partner', 'Lee\'s phone: "your partner Pat is here"', 'GET /me/check-in has no partner presence field (MyCheckInEntry.partnerName only); planner to rule on adding one (for example partnerCheckedIn).');
   });
   await rec.step('1.4', 'Lee checks in at 09:50: bib 9 (Sam\'s double check-in used no extra number)', async () => {
     const n = await checkIn(main, 'Lee');
@@ -248,7 +299,6 @@ export const runRehearsalA = async (options) => {
     const res = await consistency(main);
     rec.check('1.verify', 'no issues', { issues: (res.issues ?? []).map((i) => i.code) }, (res.issues ?? []).length === 0);
   });
-  rec.gap('1.player', 'Lee\'s phone: "not checked in, your partner Pat is here"; Pat\'s phone shows both entries and one bib', PHONE_GAP);
 
   // ── Step 2: schedule, lock, manual moves ─────────────────────────────────────
   await rec.step('2.1', 'Place D1 on C2 at 10:00 and lock it', async () => {
@@ -334,7 +384,9 @@ export const runRehearsalA = async (options) => {
   await rec.step('3.1', 'Floor A assigns SF1 to C1, a scorer starts it, SF2 is called on deck', async () => {
     must('assign SF1', await assign(main, main.sf1, main.c1, floor));
     must('start SF1', await start(main, main.sf1, scorerToken ?? organizer));
+    if (phones.get('Rae')) raeNotices0 = await myCallNotices('Rae', main.sf2.id);
     must('call SF2', await call(main, main.c1, main.sf2, 'POST', floor));
+    await raeSees();
     const now = await onCourt(main, main.c1);
     rec.check('3.1', 'C1 plays SF1, SF2 on deck', now, now.current === main.sf1.id && now.onDeck === main.sf2.id);
   });
@@ -342,12 +394,16 @@ export const runRehearsalA = async (options) => {
     const seen = [];
     must('undo', await undoCall(main, main.c1, main.sf2));
     seen.push((await onCourt(main, main.c1)).onDeck);
+    await raeSees();
     must('call again', await call(main, main.c1, main.sf2, 'POST', floor));
     seen.push((await onCourt(main, main.c1)).onDeck);
+    await raeSees();
     must('replace by D3', await call(main, main.c1, main.d3, 'PUT', floor));
     seen.push((await onCourt(main, main.c1)).onDeck);
+    await raeSees();
     must('replace back by SF2', await call(main, main.c1, main.sf2, 'PUT', floor));
     seen.push((await onCourt(main, main.c1)).onDeck);
+    await raeSees();
     const d3 = await matchOf(main, main.d3.id);
     rec.check('3.2', 'on deck: none, SF2, D3, SF2; D3 free after', { seen: seen.map((id) => (id === main.sf2.id ? 'SF2' : id === main.d3.id ? 'D3' : id)), d3Called: d3.calledCourtId ?? null }, JSON.stringify(seen) === JSON.stringify([null, main.sf2.id, main.d3.id, main.sf2.id]) && !d3.calledCourtId);
   });
@@ -357,6 +413,7 @@ export const runRehearsalA = async (options) => {
     must('Pat wins SF1', await complete(main, main.sf1, sideOf(main, main.sf1, 'Pat')));
     const now = await onCourt(main, main.c1);
     const sf2 = await matchOf(main, main.sf2.id);
+    await raeSees();
     rec.check('3.3', 'C1 current SF2, nothing on deck', { ...now, sf2: { status: sf2.status, courtId: sf2.courtId } }, now.current === main.sf2.id && now.onDeck === null && sf2.courtId === main.c1.id);
     must('start SF2', await start(main, main.sf2));
     must('Tao and Uma win D3', await complete(main, main.d3, sideOf(main, main.d3, 'Tao')));
@@ -431,7 +488,13 @@ export const runRehearsalA = async (options) => {
     const res = await consistency(main);
     rec.check('3.verify', 'one current and one on deck at most; no issues', { courts: b.courts.length, issues: (res.issues ?? []).map((i) => i.code) }, b.courts.every((x) => [x.currentMatch, x.onDeckMatch].filter(Boolean).length <= 2) && (res.issues ?? []).length === 0);
   });
-  rec.gap('3.player', 'Rae\'s phone: on deck, withdrawn, on deck, on court; one notification per call', PHONE_GAP);
+  await phoneStep('3.player', 'Rae\'s phone through 3.1-3.3: on deck, withdrawn, on deck, withdrawn (D3), on deck, on court; the calls page Rae at most once', ['Rae'], async () => {
+    // Spec 02: a call writes one match_ready, deduped per match for two minutes; a withdrawal writes none. So the
+    // repeated calls of step 3 add at most one, and Rae has been paged for SF2 (1.fail may have paged first).
+    const notices = await myCallNotices('Rae', main.sf2.id);
+    const expected = ['on deck', 'waiting', 'on deck', 'waiting', 'on deck', 'on court'];
+    rec.check('3.player', 'phases as expected; match_ready for SF2 grew by 0 or 1 in step 3, and at least 1 in all', { seen: raeSeen, notices: [raeNotices0, notices] }, JSON.stringify(raeSeen) === JSON.stringify(expected) && raeNotices0 !== null && notices - raeNotices0 <= 1 && notices >= 1);
+  });
 
   // ── Step 4: correction after a downstream match has started ─────────────────
   let confirmed;
@@ -528,7 +591,13 @@ export const runRehearsalA = async (options) => {
     const res = await consistency(main);
     rec.check('4.verify', 'Quinn in the final; no issues', { final: main.label2(f), issues: (res.issues ?? []).map((i) => i.code) }, /Quinn/.test(main.label2(f)) && (res.issues ?? []).length === 0);
   });
-  rec.gap('4.player', 'Quinn\'s phone: "you are in the final"; Pat\'s phone: the final withdrawn', PHONE_GAP);
+  await phoneStep('4.player', 'After the SF1 correction. Quinn\'s phone: the final in Quinn\'s matches (a later round than SF1). Pat\'s phone: the final gone', ['Quinn', 'Pat'], async () => {
+    const quinn = await myMatches('Quinn');
+    const pat = await myMatches('Pat');
+    const qFinal = quinn.find((x) => x.match?.id === main.final.id);
+    const sf1Round = (await matchOf(main, main.sf1.id)).round;
+    rec.check('4.player', 'Quinn lists the final (round above SF1); Pat does not', { quinn: quinn.map((x) => [x.match?.id === main.final.id ? 'final' : x.match?.id === main.sf1.id ? 'SF1' : 'other', x.match?.round]), pat: pat.map((x) => (x.match?.id === main.final.id ? 'final' : x.match?.id === main.sf1.id ? 'SF1' : 'other')) }, Boolean(qFinal) && qFinal.match.round > sf1Round && !pat.some((x) => x.match?.id === main.final.id));
+  });
 
   // ── Step 5: format regressions ───────────────────────────────────────────────
   rec.gap('5', 'Bye advancement, pool to knockout, level brackets, double-elimination reset, RESULTS_USED cases', 'Covered by the API suites in CI (services/api/test/results.test.ts, match-regressions.test.ts, e6-*.test.ts), not re-run here.');

@@ -39,11 +39,14 @@ describe('rehearsals on the local API (spec 07 7b)', () => {
     const result = await runRehearsalA(await options('rehearsal-a'));
     const failed = result.rows.filter((r) => r.outcome === 'fail');
     expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
+    // The phone checks ran with dev player sign-ins (not skipped).
+    expect(result.rows.filter((r) => r.step.endsWith('.player')).map((r) => r.outcome)).toEqual(['pass', 'pass', 'pass']);
   }, 300_000);
 
   it('Rehearsal B: no failed step', async () => {
     const result = await runRehearsalB(await options('rehearsal-b'));
     const failed = result.rows.filter((r) => r.outcome === 'fail');
     expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
+    expect(result.rows.find((r) => r.step === '2.player')?.outcome).toBe('pass');
   }, 300_000);
 });

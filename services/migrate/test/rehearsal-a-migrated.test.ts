@@ -13,15 +13,15 @@ import { transform } from '../src/transform';
 import { validate } from '../src/validate';
 import { loadItems } from '../src/load';
 import type { Snapshot, SourceData } from '../src/snapshot';
-import { REHEARSAL_A_ORG, REHEARSAL_A_SLUG, rehearsalADocs } from '../cli/rehearsal-a-legacy';
+import { REHEARSAL_A_ORG, REHEARSAL_A_PHONES, REHEARSAL_A_SLUG, rehearsalADocs, rehearsalAPhoneEmail } from '../cli/rehearsal-a-legacy';
 import { runRehearsalA } from '../../../scripts/testing/rehearsal-a.mjs';
 import { doc, OPTIONS } from './fixtures';
 
 const ORGANIZER = 'uRehearsalOrganizer';
 let server: RunningServer;
 
-const mint = async (sub: string, groups: string[] = []): Promise<string> => {
-  const res = await fetch(`${server.url}/__dev/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub, uid: sub, groups }) });
+const mint = async (sub: string, groups: string[] = [], email?: string): Promise<string> => {
+  const res = await fetch(`${server.url}/__dev/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub, uid: sub, groups, email }) });
   return ((await res.json()) as { accessToken: string }).accessToken;
 };
 
@@ -47,11 +47,15 @@ afterAll(async () => {
 
 describe('Rehearsal A on migrated data (spec 07 7b)', () => {
   it('runs every step against the legacy setup with no failure', async () => {
-    const tokensJson = JSON.stringify({ admin: await mint('uRehearsalAdmin', ['admin']), organizer: await mint(ORGANIZER) });
+    const phones: Record<string, string> = {};
+    for (const name of REHEARSAL_A_PHONES) phones[`player:${name}`] = await mint(`uPhone${name}`, [], rehearsalAPhoneEmail(name));
+    const tokensJson = JSON.stringify({ admin: await mint('uRehearsalAdmin', ['admin']), organizer: await mint(ORGANIZER), ...phones });
     const out = await mkdtemp(path.join(tmpdir(), 'rehearsal-a-'));
     const result = await runRehearsalA({ api: server.url, seed: 'migrated', races: 1, out, devTokens: false, tokensJson, tokensEnv: 'TEST', orgId: REHEARSAL_A_ORG, tournamentSlug: REHEARSAL_A_SLUG, day: undefined });
     const failed = result.rows.filter((r) => r.outcome === 'fail');
     expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
     expect(result.totals.pass).toBeGreaterThan(30);
+    // The phone checks ran (player sign-ins linked by email to the migrated roster), not skipped.
+    expect(result.rows.filter((r) => r.step.endsWith('.player')).map((r) => r.outcome)).toEqual(['pass', 'pass', 'pass']);
   }, 300_000);
 });
