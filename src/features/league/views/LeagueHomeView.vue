@@ -160,8 +160,8 @@ onMounted(async () => {
       <v-text-field
         v-model="form.name"
         label="Name"
-        :placeholder="`Session ${leagueStore.sessions.length + 1}`"
-        persistent-placeholder
+        :hint="`Leave empty for Session ${leagueStore.sessions.length + 1}`"
+        persistent-hint
         maxlength="120"
       />
       <v-text-field

@@ -22,11 +22,17 @@ const form = ref({ firstName: '', lastName: '', email: '' });
 const removing = ref<{ id: string; name: string } | null>(null);
 
 const enrolled = computed(() => new Set(leagueStore.roster.map((p) => p.globalPlayerId).filter(Boolean)));
-const clubOptions = computed(() =>
-  playersStore.players
-    .filter((p) => p.identityStatus !== 'merged' && !enrolled.value.has(p.id))
-    .map((p) => ({ title: `${p.firstName} ${p.lastName}`, subtitle: p.email ?? '', value: p.id })),
-);
+// Two club players can share a name; the email, or else the end of the player id, tells them apart.
+const clubOptions = computed(() => {
+  const players = playersStore.players.filter((p) => p.identityStatus !== 'merged' && !enrolled.value.has(p.id));
+  const count = new Map<string, number>();
+  for (const p of players) count.set(`${p.firstName} ${p.lastName}`, (count.get(`${p.firstName} ${p.lastName}`) ?? 0) + 1);
+  return players.map((p) => {
+    const title = `${p.firstName} ${p.lastName}`;
+    const subtitle = p.email ?? ((count.get(title) ?? 0) > 1 ? `Player ${p.id.slice(-6)}` : '');
+    return { title, subtitle, value: p.id };
+  });
+});
 const valid = computed(() => (mode.value === 'club' ? chosen.value !== null : form.value.firstName.trim() !== '' && form.value.lastName.trim() !== ''));
 
 const openAdd = async (): Promise<void> => {
@@ -149,6 +155,7 @@ const remove = async (): Promise<void> => {
         v-if="mode === 'club'"
         v-model="chosen"
         :items="clubOptions"
+        :item-props="true"
         label="Club player"
         no-data-text="Everyone in the club is already in this league"
         data-testid="league-roster-club-player"
