@@ -25,7 +25,7 @@ export default defineHandler('setCourtMaintenance', async (ctx) => {
         extraCondition: 'attribute_not_exists(currentMatch) AND attribute_not_exists(onDeck)',
         decorate: (tx) =>
           tx.put(tournamentAudit(ctx, tournamentId, { action: 'court_maintenance_set', entityType: 'court', entityId: courtId, description: `${court.name} in maintenance${reason ? `: ${reason}` : ''}` })),
-        respond: (next) => json(200, courtToApi(next), { etag: etag(next.ver) }),
+        respond: (next) => json(200, courtToApi(next, tournamentId), { etag: etag(next.ver) }),
       };
     },
   });

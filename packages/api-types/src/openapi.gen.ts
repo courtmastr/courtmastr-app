@@ -693,6 +693,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{orgId}/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List an org's venues */
+        get: operations["listVenues"];
+        put?: never;
+        /** Create a venue */
+        post: operations["createVenue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a venue with its courts */
+        get: operations["getVenue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a venue */
+        patch: operations["updateVenue"];
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}/courts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a court to a venue */
+        post: operations["createVenueCourt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{orgId}/venues/{venueId}/courts/{courtId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a venue court */
+        delete: operations["deleteVenueCourt"];
+        options?: never;
+        head?: never;
+        /** Rename or renumber a venue court */
+        patch: operations["updateVenueCourt"];
+        trace?: never;
+    };
     "/orgs/{orgId}/dashboard": {
         parameters: {
             query?: never;
@@ -1120,6 +1191,26 @@ export interface paths {
          * @description Rejected with 409 once the target level's bracket exists.
          */
         put: operations["overrideLevelAssignment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a tournament to another venue of its org
+         * @description Refused with 409 VENUE_IN_USE while a court of the current venue holds or has called one of the tournament's matches.
+         */
+        put: operations["setTournamentVenue"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3763,6 +3854,8 @@ export interface components {
             endDate: string;
             /** Format: date-time */
             registrationDeadline?: string;
+            /** @description The venue whose courts the tournament uses. Set on first court read for older tournaments. */
+            readonly venueId?: components["schemas"]["Id"];
             location?: string;
             /** @description IANA timezone of the venue (e.g. America/Chicago). Sets the check-in day boundary (O17); null falls back to the org's timezone, then America/Chicago. */
             timezone?: string | null;
@@ -4142,6 +4235,64 @@ export interface components {
             levelId: components["schemas"]["Id"];
             levelSeed?: number | null;
         };
+        /** @description A place with courts, owned by an org (spec 03). Tournaments of the org name one venue. */
+        Venue: {
+            id: components["schemas"]["Id"];
+            orgId?: components["schemas"]["Id"];
+            name: string;
+            /** @description IANA timezone, e.g. America/Chicago */
+            timezone?: string | null;
+            address?: string | null;
+            readonly version: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /** Format: date-time */
+            readonly updatedAt: string;
+        };
+        VenueDetail: {
+            venue: components["schemas"]["Venue"];
+            courts: components["schemas"]["VenueCourt"][];
+        };
+        VenueCreate: {
+            name: string;
+            timezone?: string;
+            address?: string;
+        };
+        VenueUpdate: {
+            name?: string;
+            timezone?: string | null;
+            address?: string | null;
+        };
+        /** @description Cursor page of Venue. */
+        VenuePage: {
+            items: components["schemas"]["Venue"][];
+            /** @description Opaque cursor for the next page; null when there are no more items. */
+            nextCursor: string | null;
+        };
+        /** @description A court as its venue sees it. Matches on it belong to the tournaments that use the venue and are not shown here. */
+        VenueCourt: {
+            id: components["schemas"]["Id"];
+            venueId: components["schemas"]["Id"];
+            name: string;
+            number: number;
+            status: components["schemas"]["CourtStatus"];
+            readonly version?: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /** Format: date-time */
+            readonly updatedAt: string;
+        };
+        VenueCourtCreate: {
+            name: string;
+            number: number;
+        };
+        TournamentVenueSet: {
+            venueId: components["schemas"]["Id"];
+        };
+        /** @description The other competition whose match holds a shared court. Its match is not shown. */
+        CourtHolder: {
+            holderName: string;
+        };
         /** @enum {string} */
         CourtStatus: "available" | "in_use" | "maintenance";
         Court: {
@@ -4161,6 +4312,8 @@ export interface components {
             readonly createdAt: string;
             /** Format: date-time */
             readonly updatedAt: string;
+            venueId?: components["schemas"]["Id"];
+            heldBy?: components["schemas"]["CourtHolder"];
             externalRefs?: components["schemas"]["ExternalRefList"];
         };
         CourtCreate: {
@@ -6403,6 +6556,7 @@ export interface components {
         OrgId: components["schemas"]["Id"];
         DisplayId: components["schemas"]["Id"];
         PartnerCredentialId: components["schemas"]["Id"];
+        VenueId: components["schemas"]["Id"];
         SponsorId: components["schemas"]["Id"];
         MergeRequestId: components["schemas"]["Id"];
         ReviewId: components["schemas"]["Id"];
@@ -7933,6 +8087,233 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listVenues: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenuePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createVenue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venue"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getVenue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateVenue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venue"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createVenueCourt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueCourtCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueCourt"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteVenueCourt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                courtId: components["parameters"]["CourtId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: components["responses"]["NoContent"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateVenueCourt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                venueId: components["parameters"]["VenueId"];
+                courtId: components["parameters"]["CourtId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourtUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueCourt"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
     getOrgDashboard: {
         parameters: {
             query?: never;
@@ -9037,6 +9418,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LevelAssignment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    setTournamentVenue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TournamentVenueSet"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venue"];
                 };
             };
             400: components["responses"]["BadRequest"];

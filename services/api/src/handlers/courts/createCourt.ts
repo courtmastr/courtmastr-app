@@ -19,9 +19,8 @@ export default defineHandler('createCourt', async (ctx) => {
   const claims = input.externalRefs?.length
     ? await prepareClaims(ctx, orgRequiredForRefs(tournament.orgId), { entityType: 'court', entityId: courtId, tournamentId }, input.externalRefs)
     : () => undefined;
-  const record: CourtRecord & { venueId: string } = {
+  const record: CourtRecord = {
     id: courtId,
-    tournamentId,
     venueId,
     name: input.name,
     number: input.number,
@@ -31,7 +30,7 @@ export default defineHandler('createCourt', async (ctx) => {
     createdAt: now,
     updatedAt: now,
   };
-  const response = json(201, courtToApi(record), { etag: etag(record.ver), location: `/v1/tournaments/${tournamentId}/courts/${record.id}` });
+  const response = json(201, courtToApi(record, tournamentId), { etag: etag(record.ver), location: `/v1/tournaments/${tournamentId}/courts/${record.id}` });
   await ctx.deps.repos.courts.create(record, (tx) => {
     claims(tx);
     withIdempotency(ctx, response)(tx);

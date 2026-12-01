@@ -171,6 +171,10 @@ export interface CourtCurrentMatch {
   readonly scope: string;
   readonly matchId: string;
   readonly bracketMatchId: string;
+  /** The tournament whose match this is (slice 3: a venue's courts are shared). Absent on refs written before; see holderOf. */
+  readonly tournamentId?: string;
+  /** That tournament's name, shown as `heldBy` to the other tournaments at the venue. */
+  readonly holderName?: string;
 }
 
 /** The match called to the court as next up (Call to Court); it walks on when the current match completes. */
@@ -180,10 +184,8 @@ export interface CourtOnDeck extends CourtCurrentMatch {
 
 export interface CourtRecord {
   readonly id: string;
-  /** The tournament that created the court; the court itself belongs to `venueId` (slice 3). */
-  readonly tournamentId: string;
-  /** Absent only on a court read before transition 3a moved it. */
-  readonly venueId?: string;
+  /** The venue that owns the court (slice 3). The tournament of a court view comes from the route, not the item. */
+  readonly venueId: string;
   readonly name: string;
   readonly number: number;
   readonly status: 'available' | 'in_use' | 'maintenance';
@@ -211,7 +213,7 @@ export class CourtRepository {
     return items.map((item) => withoutKeys(item) as unknown as CourtRecord).sort((a, b) => a.number - b.number || a.id.localeCompare(b.id));
   }
 
-  async create(record: CourtRecord & { venueId: string }, decorate?: Decorate): Promise<void> {
+  async create(record: CourtRecord, decorate?: Decorate): Promise<void> {
     const tx = transaction(this.table)
       .conditionCheck(keys.venue(record.venueId), { condition: 'attribute_exists(PK)' })
       .put({ ...keys.court(record.venueId, record.id), type: 'Court', ...strip(record) }, { condition: 'attribute_not_exists(PK)' });

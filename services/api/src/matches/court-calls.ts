@@ -70,7 +70,7 @@ export const callCourtMatch = async (ctx: RequestContext, tournamentId: string, 
     const written = putMatchState(tx, ms, floor.recordOf({ ...ms, updatedAt: now }, now), ctx);
     const overridden = floor.overriddenBlockers();
     const after = floor.courtAfter(courtId, now) as CourtRecord;
-    const body: Schema<'CourtCallResult'> = { match: matchToApi(written), court: courtToApi(after), ...(overridden.length > 0 ? { overriddenBlockers: overridden } : {}) };
+    const body: Schema<'CourtCallResult'> = { match: matchToApi(written), court: courtToApi(after, tournamentId), ...(overridden.length > 0 ? { overriddenBlockers: overridden } : {}) };
     const response = json(200, body, { etag: etag(written.ver) });
     await notifyCall(ctx, tx, tournament, ms, { id: courtId, name: court.name });
     const description = `Match ${ms.round}.${ms.matchNumber} called to ${court.name}${replaced ? ` (replacing ${replaced})` : ''}.`;
@@ -107,7 +107,7 @@ export const undoCourtCall = async (ctx: RequestContext, tournamentId: string, c
     floor.write(tx, new Set([matchId]));
     const written = putMatchState(tx, ms, floor.recordOf({ ...ms, updatedAt: now }, now), ctx);
     const after = floor.courtAfter(courtId, now) as CourtRecord;
-    const response = json(200, { match: matchToApi(written), court: courtToApi(after) } satisfies Schema<'CourtCallResult'>, { etag: etag(written.ver) });
+    const response = json(200, { match: matchToApi(written), court: courtToApi(after, tournamentId) } satisfies Schema<'CourtCallResult'>, { etag: etag(written.ver) });
     tx.put(commandAudit(ctx, tournamentId, { action: 'match.call_undone', entityType: 'match', entityId: matchId, description: `Call of match ${ms.round}.${ms.matchNumber} to ${after.name} undone.`, metadata: { courtId } }));
     withIdempotency(ctx, response)(tx);
     await commitMatchWrites(ctx, tx, [ms]);
@@ -137,7 +137,7 @@ export const getCourtBoard = async (ctx: RequestContext, tournamentId: string): 
     courts: courts.map((court) => {
       const current = court.currentMatch ? byId.get(court.currentMatch.matchId) : undefined;
       const onDeck = court.onDeck ? byId.get(court.onDeck.matchId) : undefined;
-      return { court: courtToApi(court), currentMatch: current ? matchToApi(current) : null, onDeckMatch: onDeck ? matchToApi(onDeck) : null, calledAt: court.onDeck?.calledAt ?? null };
+      return { court: courtToApi(court, tournamentId), currentMatch: current ? matchToApi(current) : null, onDeckMatch: onDeck ? matchToApi(onDeck) : null, calledAt: court.onDeck?.calledAt ?? null };
     }),
     waiting: waiting.map((ms) => ({ match: matchToApi(ms), blockers: floor.preview(ms.apiMatchId) })),
   };

@@ -22,7 +22,7 @@ export default defineHandler('updateCourt', async (ctx) => {
     key: keys.court(venueId, courtId),
     load: () => ctx.deps.repos.courts.get(venueId, courtId),
     notFound: () => errors.notFound('COURT_NOT_FOUND', 'Court not found.'),
-    build: () => ({ changes, respond: (next) => json(200, courtToApi(next), { etag: etag(next.ver) }) }),
+    build: () => ({ changes, respond: (next) => json(200, courtToApi(next, tournamentId), { etag: etag(next.ver) }) }),
   });
   return response;
 });
