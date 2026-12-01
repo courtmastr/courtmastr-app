@@ -24,6 +24,8 @@ interface OrgDay extends DayClock {
 const orgDay = async (ctx: RequestContext): Promise<OrgDay> => {
   const { orgId, venueId, day } = ctx.request.pathParams;
   const venue = await loadOrgVenue(ctx, orgId, venueId);
+  // A transition venue (id = its tournament's id) is that tournament's own; the org does not book windows there.
+  if (await ctx.deps.repos.tournaments.get(venueId)) throw errors.notFound('VENUE_NOT_FOUND', 'Venue not found.');
   return { orgId, venue, ...dayClock(day, await venueTimeZone(ctx, venue)) };
 };
 

@@ -94,7 +94,14 @@ describe('placeScheduleSlot', () => {
   });
 
   it('refuses times off the venue day and courts of another venue', async () => {
-    const { t, courts, matches } = await setup();
+    const { t, venueId, courts, matches } = await setup();
+    // A day not on the calendar would roll over onto 3 March and overlap that day's ledger.
+    const feb31 = '2026-02-31T09:00:00.000Z';
+    for (const path of [`/v1/tournaments/${t}/venue-days/2026-02-31/windows`, `/v1/orgs/${orgId}/venues/${venueId}/days/2026-02-31/windows`]) {
+      const res = await h.call<Problem>('POST', path, { token: owner.token, body: { courtId: courts[0], startAt: feb31, endAt: feb31, holder: { kind: 'external', name: 'Club' } }, headers: cmd(0) });
+      expect(res.status).toBe(400);
+    }
+    expect(expectStatus(await h.call<Problem>('GET', `/v1/tournaments/${t}/venue-days/2026-02-31`, { token: owner.token }), 400).body.code).toBe('INVALID_VENUE_DAY');
     const off = await call('PUT', `${base(t)}/schedule/slots/${matches[0]}`, 0, { courtId: courts[0], startAt: '2026-12-06T09:00:00.000Z', endAt: '2026-12-06T09:30:00.000Z' });
     expect(expectStatus(off, 422).body.code).toBe('OUTSIDE_VENUE_DAY');
     expect(expectStatus(await place(t, matches[0]!, 0, courts[0]!, '09:30', '09:00'), 422).body.code).toBe('INVALID_TIME_RANGE');
@@ -345,6 +352,13 @@ describe('org venue day', () => {
     expectStatus(await orgCall('DELETE', `${day}/windows/no-window`, 5), 404);
     const released = expectStatus(await orgCall('DELETE', `${day}/windows/${clubWindow.id}`, 5), 200);
     expect(released.body.windows.map((w) => w.id)).not.toContain(clubWindow.id);
+  });
+
+  it("leaves a tournament's own transition venue out of the org routes", async () => {
+    const t = (await h.tournament(owner, orgId, { name: 'Own hall cup' })).id;
+    expectStatus(await workspace(h, owner, t, 2).then(() => h.call('GET', `/v1/tournaments/${t}/courts`, { token: owner.token })), 200);
+    expect((await h.runtime.deps.repos.venues.get(t))?.orgId).toBe(orgId);
+    expect(expectStatus(await orgCall('GET', `/v1/orgs/${orgId}/venues/${t}/days/${DAY}`, undefined), 404).body.code).toBe('VENUE_NOT_FOUND');
   });
 
   it('books a window for a league of the org under the league name', async () => {

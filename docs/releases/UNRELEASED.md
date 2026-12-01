@@ -79,6 +79,8 @@ This draft captures the known work that exists after the latest recorded product
 - A court window can no longer cover another event's planned match (409 `COURT_WINDOW_CONFLICT`, naming the holder and when the match ends).
 - A venue day holds at most 500 windows and 1000 planned matches (409 `VENUE_DAY_FULL`). Removing is always allowed.
 - `getMatch` no longer answers 304: plan copies change a match without bumping its version.
+- Venue days must be calendar dates (400 `INVALID_VENUE_DAY` for `2026-02-31`). The org venue-day routes do not serve a tournament's own transition venue (404).
+- Known gap until 5a-2: league windows are held as `l:<id>` while league fixtures plan as their tournament (`t:<id>`), so releasing a league window does not yet check the league's planned matches (`OUTSIDE_WINDOW`).
 
 ## Verification
 

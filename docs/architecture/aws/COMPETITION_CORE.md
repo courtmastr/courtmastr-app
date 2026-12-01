@@ -204,7 +204,9 @@ holder already booked that day), and `DELETE
 windows/{w}` (`releaseVenueWindow`) releases league and external windows only (409 `WINDOW_HELD_BY_TOURNAMENT`). Same
 If-Match, ledger save, org audit (`schedule.window_booked` / `released`) and idempotency as the tournament commands, with
 no plan copies. Both views turn ledger minutes into instants with the venue's timezone, else its org's, never the
-reader's. Routing the legacy schedule routes through the ledger, generate and preview follow in later 3b slices.
+reader's. A venue day must be a calendar date (400 `INVALID_VENUE_DAY`), and the org routes do not serve a tournament's
+own transition venue (404). League windows are `l:<id>` while league fixtures plan as `t:<id>`, so a league window's
+release does not yet see the league's slots (5a-2). Routing the legacy schedule routes through the ledger, generate and preview follow in later 3b slices.
 
 Plan copies compare `planVer` only within the same `planDay` (versions count per venue day): a set from another day
 replaces the copy, a removal clears it only while it still names that day, and a removal also clears the published copy.

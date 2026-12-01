@@ -43,6 +43,11 @@ export const venueTimeZone = async (ctx: RequestContext, venue: VenueRecord | nu
 };
 
 export const dayClock = (day: string, timeZone: string): DayClock => {
+  // A day that is not on the calendar (2026-02-31) would roll over onto a real one and its ledger overlap that day's.
+  const [y, m, d] = day.split('-').map(Number);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) !== day) {
+    throw errors.badRequest('INVALID_VENUE_DAY', `${day} is not a calendar date (YYYY-MM-DD).`);
+  }
   const dayStart = venueDayStart(day, timeZone);
   return { day, dayStart, dayMinutes: Math.round((venueDayStart(nextDay(day), timeZone).getTime() - dayStart.getTime()) / 60_000) };
 };
