@@ -632,7 +632,7 @@ function onCellDrop(event: DragEvent, slotIndex: number, courtIndex: number): vo
           <v-list density="compact">
             <v-list-item
               v-for="match in unscheduledMatches"
-              :key="match.id"
+              :key="`${match.categoryId}-${match.levelId || 'base'}-${match.id}`"
               :title="`${getDisplayCode(match)} • ${getMatchLabel(match)}`"
               :subtitle="getCategoryName(match.categoryId)"
               :draggable="!ledger"

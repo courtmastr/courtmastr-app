@@ -4156,7 +4156,11 @@ rg -n "obsOverlay" src/router/index.ts src/App.vue
 if rg -n 'v-for="match in scorableMatches"' src/features/public/views/PublicScoringView.vue >/dev/null && rg -n ':key="match.id"' src/features/public/views/PublicScoringView.vue >/dev/null; then
   echo "Violation: PublicScoringView uses non-unique match keys"
 fi
+# Issue 159 (AUD-058): the schedule grid's unscheduled list spans categories.
+rg -n -A1 'v-for="match in unscheduledMatches"' src/features/tournaments/components/ScheduleGridView.vue | rg ':key="match.id"' && echo "Violation: ScheduleGridView unscheduled list keyed by bare match.id"
 ```
+
+**Also fixed:** `ScheduleGridView.vue` unscheduled list (issue 159, AUD-058) now keys by `${categoryId}-${levelId || 'base'}-${id}`, the key `matches.ts` dedupes with. Regression test: `tests/unit/ScheduleGridView.ledger.test.ts`.
 
 ---
 

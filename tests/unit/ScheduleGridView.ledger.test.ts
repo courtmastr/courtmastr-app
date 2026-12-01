@@ -110,6 +110,15 @@ describe('ScheduleGridView with a venue day', () => {
     expect(wrapper.emitted('move')).toEqual([['m2'], ['m4']]);
   });
 
+  it('lists unplanned matches from two categories that share a match id (CP-074)', async () => {
+    const unplanned = (categoryId: string) => ({ ...match('m7', '09:00', '09:30', { categoryId }), plannedStartAt: undefined, plannedEndAt: undefined }) as Match;
+    const wrapper = mountGrid([...placed, unplanned('ms'), unplanned('ws')]);
+    const items = wrapper.findAllComponents(Btn).filter((c) => c.attributes('data-testid') === 'grid-place-m7');
+    expect(items).toHaveLength(2);
+    const keys = items.map((c) => c.vm.$.vnode.key);
+    expect(new Set(keys).size).toBe(2);
+  });
+
   it('draws preview ghosts without a lock', () => {
     const wrapper = mountGrid([match('m3', '09:00', '09:30', { courtId: 'c2' })], new Set(['m3']));
     const ghost = wrapper.get('[data-testid="grid-card-m3"]');
