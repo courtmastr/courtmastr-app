@@ -8,6 +8,8 @@ import { getRealtimeClient, tournamentChannel } from '@/services/realtime';
 import { isRoundRobinStage } from '@/features/brackets/utils/stageLayout';
 import { prepareViewerData, type ViewerData } from '@/features/brackets/utils/prepareViewerData';
 import { pickStage, toViewerData, type ApiBracket } from '@/features/brackets/utils/bracketData';
+import { decorateBracket } from '@/features/brackets/utils/decorateBracket';
+import { resolveMatchScoringConfig } from '@courtmastr/domain';
 import type { Stage } from 'brackets-model';
 
 import 'brackets-viewer/dist/brackets-viewer.min.css';
@@ -143,6 +145,8 @@ function renderBracket(): void {
       showLowerBracketSlotsOrigin: true,
       highlightParticipantOnHover: true,
     });
+    const category = tournamentStore.categories.find((c) => c.id === props.categoryId);
+    decorateBracket(bracketContainer.value, resolveMatchScoringConfig(tournamentStore.currentTournament?.settings, category, String(stages.value[0]?.id ?? '')).gamesPerMatch);
   } catch (err) {
     logger.error('Error rendering bracket:', err);
     error.value = err instanceof Error && err.message ? err.message : 'Failed to render bracket';

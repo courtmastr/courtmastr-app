@@ -6,6 +6,7 @@ import { body, json, nowIso, userPrincipal } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { cacheKeys } from '../../middleware/membership-cache';
 import { loadMe } from '../../views/me';
+import { claimOrgInvitesQuietly } from '../../workspace/org-invites';
 import { autoLinkQuietly } from '../../workspace/player-links';
 
 export default defineHandler('createMyProfile', async (ctx) => {
@@ -18,6 +19,7 @@ export default defineHandler('createMyProfile', async (ctx) => {
     await users.ensureLink(principal.sub, principal.userId, nowIso(ctx));
     ctx.deps.membershipCache.invalidate(cacheKeys.userIdForSub(principal.sub));
     await autoLinkQuietly(ctx, principal.userId, principal.email);
+    await claimOrgInvitesQuietly(ctx, principal.userId, principal.email);
     return json(200, await loadMe(ctx, principal, principal.userId));
   }
   if (!principal.email) throw errors.unprocessable('EMAIL_CLAIM_MISSING', 'The access token carries no verified email.');
@@ -35,5 +37,7 @@ export default defineHandler('createMyProfile', async (ctx) => {
   ctx.deps.membershipCache.invalidate(cacheKeys.userIdForSub(principal.sub));
   // PD-2: roster entries the organizer made with this verified email link at first sign-in.
   await autoLinkQuietly(ctx, userId, principal.email);
+  // Spec 06 4.1: pending org invites for this verified email become memberships.
+  await claimOrgInvitesQuietly(ctx, userId, principal.email);
   return json(201, await loadMe(ctx, { ...principal, userId }, userId));
 });

@@ -193,6 +193,7 @@ export const requestValidators = {
   releasePlayerBib: () => import('./validators/releasePlayerBib.gen.js'),
   releaseVenueWindow: () => import('./validators/releaseVenueWindow.gen.js'),
   removeOrgMember: () => import('./validators/removeOrgMember.gen.js'),
+  removeOrgMemberInvite: () => import('./validators/removeOrgMemberInvite.gen.js'),
   removeOrgSponsor: () => import('./validators/removeOrgSponsor.gen.js'),
   removeScheduleSlot: () => import('./validators/removeScheduleSlot.gen.js'),
   removeTournamentMember: () => import('./validators/removeTournamentMember.gen.js'),
