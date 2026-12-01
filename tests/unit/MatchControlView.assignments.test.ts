@@ -107,8 +107,6 @@ vi.mock('@/stores/matches', () => ({
     unsubscribeCategoryMatches: vi.fn(),
     unsubscribeAll: mockDeps.unsubscribeMatches,
     checkAndFixConsistency: mockDeps.checkAndFixConsistency,
-    saveManualPlannedTime: vi.fn(),
-    publishMatchSchedule: vi.fn(),
     assignMatchToCourt: vi.fn(),
     unscheduleMatch: vi.fn(),
     completeMatch: vi.fn(),

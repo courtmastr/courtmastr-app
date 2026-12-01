@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 
-// Shown to an organizer when a schedule move was refused only for rest time or court capacity (CP-001: no confirm()).
-defineProps<{
+// Shown to an organizer when a planner move was refused only for rest time (CP-001: no confirm()). The reason goes to
+// the audit entry, so it is required.
+const props = defineProps<{
   modelValue: boolean;
   message: string;
   loading?: boolean;
@@ -10,8 +12,13 @@ defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
-  'confirm': [];
+  'confirm': [reason: string];
 }>();
+
+const reason = ref('');
+watch(() => props.modelValue, (open) => {
+  if (open) reason.value = '';
+});
 </script>
 
 <template>
@@ -24,9 +31,19 @@ const emit = defineEmits<{
     <p class="mb-2">
       {{ message }}
     </p>
-    <p class="text-medium-emphasis">
-      You can move it anyway; the change is recorded with these conflicts.
+    <p class="text-medium-emphasis mb-3">
+      You can move it anyway. The reason is recorded with the change.
     </p>
+    <v-textarea
+      v-model="reason"
+      label="Reason"
+      rows="2"
+      auto-grow
+      counter="500"
+      maxlength="500"
+      variant="outlined"
+      data-testid="move-anyway-reason"
+    />
     <template #actions>
       <v-spacer />
       <v-btn
@@ -40,7 +57,8 @@ const emit = defineEmits<{
         color="warning"
         variant="flat"
         :loading="loading"
-        @click="emit('confirm')"
+        :disabled="!reason.trim()"
+        @click="emit('confirm', reason.trim())"
       >
         Move anyway
       </v-btn>

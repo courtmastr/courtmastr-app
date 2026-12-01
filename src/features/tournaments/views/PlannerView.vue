@@ -14,6 +14,7 @@ import { isApiError, type Schema } from '@/services/api';
 import { localDayKey } from '@/utils/dateTime';
 import { logger } from '@/utils/logger';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
+import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
 import { buildDisplayCodeMap, buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
 import {
   defaultPlannerDay,
@@ -153,6 +154,13 @@ const runApply = async (): Promise<void> => {
     applying.value = false;
   }
 };
+
+const movingMatchId = ref<string | null>(null);
+const movingMatch = computed(() => matchStore.matches.find((m) => m.id === movingMatchId.value) ?? null);
+const showMove = computed<boolean>({
+  get: () => movingMatchId.value !== null,
+  set: (open) => { if (!open) movingMatchId.value = null; },
+});
 
 const toggleLock = async (matchId: string, locked: boolean): Promise<void> => {
   scheduleStore.showNotice(null);
@@ -554,8 +562,21 @@ watch(day, () => {
           :get-category-name="categoryName"
           :get-participant-name="getParticipantName"
           @toggle-lock="toggleLock"
+          @move="movingMatchId = $event"
         />
       </v-card-text>
     </v-card>
+
+    <ScheduleMatchDialog
+      v-if="scheduleStore.venueDay"
+      v-model="showMove"
+      :match="movingMatch"
+      :tournament-id="tournamentId"
+      :day="scheduleStore.venueDay.day"
+      :courts="courts"
+      :venue-day="scheduleStore.venueDay"
+      :match-label="matchLabel"
+      :match-duration-minutes="matchDurationMinutes"
+    />
   </v-container>
 </template>

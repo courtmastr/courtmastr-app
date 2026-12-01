@@ -6,7 +6,7 @@ import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
 import { api, call, isApiErrorWith, newIdempotencyKey, toIso, type Schema } from '@/services/api';
 import { getRealtimeClient, tournamentChannel } from '@/services/realtime';
-import { ifMatch, isStaleVersion, withMatchVersion } from '@/stores/matchApiSupport';
+import { ifMatch, isStaleVersion } from '@/stores/matchApiSupport';
 import { logger } from '@/utils/logger';
 
 export interface GenerateScheduleInput {
@@ -264,61 +264,6 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
     }
   }
 
-  /** Publishes the draft that one match belongs to (its category's draft version). */
-  async function publishMatchSchedule(tournamentId: string, matchId: string, categoryId?: string, _levelId?: string, _publishedBy?: string): Promise<void> {
-    const match = matchStore.serverMatch(matchId) ?? matchStore.findMatch(matchId);
-    const scope = categoryId ?? match?.categoryId;
-    await publishSchedule(tournamentId, scope ? [scope] : undefined, match?.scheduleVersion ?? undefined);
-  }
-
-  /**
-   * Sets (or clears) one match's planned start, optionally locking it against re-scheduling. No toast here: the caller
-   * shows one message (useScheduleConflictMessage names the player and match of a SCHEDULE_CONFLICT).
-   */
-  async function saveManualPlannedTime(
-    tournamentId: string,
-    matchId: string,
-    plannedStartAt: Date | null,
-    _matchDurationMinutes?: number,
-    locked?: boolean,
-    _categoryId?: string,
-    _levelId?: string,
-    force = false,
-  ): Promise<void> {
-    await withMatchVersion(
-      tournamentId,
-      matchId,
-      (req) =>
-        call(
-          api.PATCH('/tournaments/{tournamentId}/matches/{matchId}/schedule', {
-            params: { path: { tournamentId, matchId }, header: req.header },
-            headers: req.headers,
-            body: { plannedStartAt: plannedStartAt ? (toIso(plannedStartAt) as string) : null, ...(locked !== undefined ? { lockedTime: locked } : {}), force },
-          }),
-          { toast: false },
-        ),
-      (match) => match,
-    );
-  }
-
-  /** Drag-and-drop on the schedule grid: new start and court, locked. The caller toasts a failure (see above). */
-  async function saveDragReschedule(input: { tournamentId: string; matchId: string; newStartAt: Date; newCourtId: string; categoryId?: string; levelId?: string; durationMinutes?: number; force?: boolean }): Promise<void> {
-    await withMatchVersion(
-      input.tournamentId,
-      input.matchId,
-      (req) =>
-        call(
-          api.PATCH('/tournaments/{tournamentId}/matches/{matchId}/schedule', {
-            params: { path: { tournamentId: input.tournamentId, matchId: input.matchId }, header: req.header },
-            headers: req.headers,
-            body: { plannedStartAt: toIso(input.newStartAt) as string, plannedCourtId: input.newCourtId, lockedTime: true, force: input.force ?? false },
-          }),
-          { toast: false },
-        ),
-      (match) => match,
-    );
-  }
-
   return {
     running,
     publishing,
@@ -342,8 +287,5 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
     clearSchedule,
     resetScheduleForCategory,
     publishSchedule,
-    publishMatchSchedule,
-    saveManualPlannedTime,
-    saveDragReschedule,
   };
 });

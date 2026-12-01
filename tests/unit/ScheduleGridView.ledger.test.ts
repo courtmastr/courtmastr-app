@@ -49,6 +49,7 @@ const venueDay: VenueDay = {
 
 const Activator = defineComponent({ template: '<div><slot name="activator" :props="{}" /></div>' });
 const Btn = defineComponent({ inheritAttrs: false, emits: ['click'], template: '<button v-bind="$attrs" @click="$emit(\'click\', $event)"><slot /></button>' });
+const Pass = defineComponent({ template: '<div><slot /></div>' });
 const Icon = defineComponent({ inheritAttrs: false, template: '<i v-bind="$attrs" />' });
 
 const mountGrid = (matches: Match[], ghostIds?: Set<string>) =>
@@ -65,7 +66,7 @@ const mountGrid = (matches: Match[], ghostIds?: Set<string>) =>
     global: {
       stubs: {
         'v-tooltip': Activator, 'v-btn': Btn, 'v-icon': Icon, 'v-chip': { template: '<span class="chip"><slot /></span>' },
-        'v-btn-toggle': true, 'v-alert': true, 'v-expansion-panels': true, 'v-expansion-panel': true, 'v-expansion-panel-title': true, 'v-expansion-panel-text': true, 'v-list': true, 'v-list-item': true,
+        'v-btn-toggle': true, 'v-alert': true, 'v-expansion-panels': Pass, 'v-expansion-panel': Pass, 'v-expansion-panel-title': Pass, 'v-expansion-panel-text': Pass, 'v-list': Pass, 'v-list-item': Btn,
       },
     },
   });
@@ -99,11 +100,22 @@ describe('ScheduleGridView with a venue day', () => {
     expect(wrapper.findAll('.grid-empty-cell--outside')).toHaveLength(0);
   });
 
+  it('asks to move a slot, and to place an unplanned match', async () => {
+    const unplanned = match('m4', '09:00', '09:30');
+    unplanned.plannedStartAt = undefined;
+    unplanned.plannedEndAt = undefined;
+    const wrapper = mountGrid([...placed, unplanned]);
+    await wrapper.get('[data-testid="grid-card-m2"] [data-testid="grid-move"]').trigger('click');
+    await wrapper.get('[data-testid="grid-place-m4"]').trigger('click');
+    expect(wrapper.emitted('move')).toEqual([['m2'], ['m4']]);
+  });
+
   it('draws preview ghosts without a lock', () => {
     const wrapper = mountGrid([match('m3', '09:00', '09:30', { courtId: 'c2' })], new Set(['m3']));
     const ghost = wrapper.get('[data-testid="grid-card-m3"]');
     expect(ghost.classes()).toContain('grid-match-card--ghost');
     expect(ghost.text()).toContain('Preview');
     expect(ghost.find('[data-testid="grid-lock"]').exists()).toBe(false);
+    expect(ghost.find('[data-testid="grid-move"]').exists()).toBe(false);
   });
 });

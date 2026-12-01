@@ -50,6 +50,11 @@ const Grid = defineComponent({
   emits: ['toggle-lock'],
   template: '<div data-testid="grid-stub" />',
 });
+const MoveDialog = defineComponent({
+  name: 'ScheduleMatchDialog',
+  props: { modelValue: Boolean, match: { type: Object, default: null }, day: { type: String, default: '' } },
+  template: '<div data-testid="move-dialog-stub" />',
+});
 const Item = defineComponent({ props: { title: { type: String, default: '' }, subtitle: { type: String, default: '' } }, template: '<div class="item">{{ title }}|{{ subtitle }}<slot name="append" /></div>' });
 
 const mountView = () =>
@@ -58,7 +63,7 @@ const mountView = () =>
       stubs: {
         'v-container': Pass, 'v-row': Pass, 'v-col': Pass, 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-card-actions': Pass,
         'v-list': Pass, 'v-list-item': Item, 'v-alert': Pass, 'v-chip': Pass, 'v-btn': Btn, 'v-btn-toggle': Pass,
-        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid,
+        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid, ScheduleMatchDialog: MoveDialog,
       },
     },
   });
@@ -161,6 +166,18 @@ describe('PlannerView', () => {
     grid().vm.$emit('toggle-lock', 'm1', true);
     await flushPromises();
     expect(store.setLocks).toHaveBeenCalledWith('t1', '2026-12-05', ['m1'], true);
+  });
+
+  it('opens the move dialog on the match the grid asks to move', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const dialog = () => wrapper.getComponent({ name: 'ScheduleMatchDialog' });
+    expect(dialog().props('modelValue')).toBe(false);
+    wrapper.getComponent({ name: 'ScheduleGridView' }).vm.$emit('move', 'm2');
+    await flushPromises();
+    expect(dialog().props('modelValue')).toBe(true);
+    expect(dialog().props('match')).toMatchObject({ id: 'm2' });
+    expect(dialog().props('day')).toBe('2026-12-05');
   });
 
   it('exports the day as it stands in the ledger, not the preview', async () => {

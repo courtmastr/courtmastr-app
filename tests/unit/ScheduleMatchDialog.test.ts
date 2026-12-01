@@ -1,5 +1,6 @@
-// The Edit Schedule dialog: the time it shows and the time it saves are the same instant in the viewer's zone, and an
-// organizer whose move is refused only for rest or court capacity can move it anyway (never over a player overlap).
+// The Move dialog on the planner (spec 03 PR 3c): it places or moves one slot on the venue day in the viewer's zone.
+// A refusal names the rule, the people or court, and the conflicting slot. "Move anyway" appears only for rest, only
+// for organizers, and needs a reason that goes to the server.
 process.env.TZ = 'America/Chicago';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,37 +8,63 @@ import { defineComponent, nextTick } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
 import { ApiError } from '@/services/api';
-import type { Match } from '@/types';
+import type { Court, Match } from '@/types';
+import type { VenueDay } from '@/features/tournaments/utils/venueDayGrid';
 
 const deps = vi.hoisted(() => ({
-  saveManualPlannedTime: vi.fn(),
-  assignCourt: vi.fn(),
+  placeSlot: vi.fn(),
   showToast: vi.fn(),
   canManage: true,
+  notice: null as null | { kind: string; text: string },
 }));
 
-vi.mock('@/stores/schedule', () => ({ useMatchScheduleStore: () => ({ saveManualPlannedTime: deps.saveManualPlannedTime }) }));
-vi.mock('@/stores/courtQueue', () => ({ useCourtQueueStore: () => ({ assignCourt: deps.assignCourt }) }));
+vi.mock('@/stores/schedule', () => ({
+  useMatchScheduleStore: () => ({ placeSlot: deps.placeSlot, get notice() { return deps.notice; }, showNotice: vi.fn() }),
+}));
 vi.mock('@/stores/notifications', () => ({ useNotificationStore: () => ({ showToast: deps.showToast }) }));
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canManageTournament: () => deps.canManage }) }));
 vi.mock('@/stores/tournaments', () => ({ useTournamentStore: () => ({ currentTournament: { id: 't1', orgId: 'o1' } }) }));
-vi.mock('@/stores/matches', () => ({ useMatchStore: () => ({ matches: [{ id: 'm2' }] }) }));
-vi.mock('@/composables/useMatchDisplay', () => ({ useMatchDisplay: () => ({ getMatchDisplayName: () => 'R1 M1', getMatchWithContext: () => 'Round 1 - Match #2' }) }));
-vi.mock('@/composables/useParticipantResolver', () => ({ useParticipantResolver: () => ({ getPlayerName: () => 'Asha Rao' }) }));
 
 const Slots = defineComponent({ props: { modelValue: Boolean }, template: '<div v-if="modelValue"><slot /><slot name="actions" /></div>' });
-const Btn = defineComponent({ emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' });
-const Field = defineComponent({ props: { modelValue: { type: String, default: '' } }, emits: ['update:modelValue'], template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' });
+const Btn = defineComponent({ inheritAttrs: false, props: { disabled: Boolean }, emits: ['click'], template: '<button :disabled="disabled" v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>' });
+const Field = defineComponent({
+  inheritAttrs: false,
+  props: { modelValue: { type: [String, Number], default: '' } },
+  emits: ['update:modelValue'],
+  template: '<input v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+});
+const Alert = defineComponent({ inheritAttrs: false, template: '<div v-bind="$attrs"><slot /></div>' });
 
-const match = { id: 'm1', tournamentId: 't1', categoryId: 'c1', plannedStartAt: new Date('2026-03-01T15:00:00.000Z'), lockedTime: false } as unknown as Match;
+const match = { id: 'm1', tournamentId: 't1', categoryId: 'ms', round: 1, matchNumber: 1, status: 'ready' } as unknown as Match;
+const courts = [{ id: 'c1', name: 'Court 1', number: 1 }, { id: 'c2', name: 'Court 2', number: 2 }] as unknown as Court[];
+const venueDay: VenueDay = {
+  venueId: 'v1',
+  day: '2026-03-01',
+  version: 4,
+  windows: [],
+  busy: [],
+  unscheduled: [],
+  planConflicts: [],
+  slots: [
+    { matchId: 'm1', categoryId: 'ms', courtId: 'c1', startAt: '2026-03-01T15:00:00.000Z', endAt: '2026-03-01T15:40:00.000Z', locked: false, published: false, people: [] },
+    { matchId: 'm2', categoryId: 'ms', courtId: 'c2', startAt: '2026-03-01T14:00:00.000Z', endAt: '2026-03-01T14:30:00.000Z', locked: false, published: false, people: [{ personId: 'p1', name: 'Asha Rao' }] },
+  ],
+};
 
-const conflict = (reasons: string[]): ApiError =>
-  new ApiError(409, { type: 'about:blank', status: 409, title: 'Conflict', code: 'SCHEDULE_CONFLICT', ...{ conflicts: reasons.map((reason) => ({ matchId: 'm2', reason, playerId: 'p1' })) } });
+const refused = (codes: string[]): ApiError =>
+  new ApiError(409, {
+    type: 'about:blank', status: 409, title: 'Conflict', code: codes[0],
+    ...{ conflicts: codes.map((code) => ({ matchId: 'm1', code, conflictingMatchId: 'm2', courtId: 'c1', personId: 'p1', nextFreeAt: null, overridable: code === 'PLAYER_REST' })) },
+  });
 
-const mountDialog = async () => {
+const mountDialog = async (m: Match = match) => {
   const wrapper = mount(ScheduleMatchDialog, {
-    props: { modelValue: false, match, tournamentId: 't1', courts: [] },
-    global: { stubs: { BaseDialog: Slots, 'v-btn': Btn, 'v-text-field': Field, 'v-checkbox': true, 'v-select': true, 'v-spacer': true } },
+    props: { modelValue: false, match: m, tournamentId: 't1', day: '2026-03-01', courts, venueDay, matchLabel: (id: string) => (id === 'm2' ? 'MS M2' : 'MS M1') },
+    global: {
+      stubs: {
+        BaseDialog: Slots, 'v-btn': Btn, 'v-text-field': Field, 'v-textarea': Field, 'v-select': true, 'v-spacer': true, 'v-alert': Alert,
+      },
+    },
   });
   await wrapper.setProps({ modelValue: true });
   await nextTick();
@@ -45,50 +72,68 @@ const mountDialog = async () => {
 };
 const button = (wrapper: Awaited<ReturnType<typeof mountDialog>>, label: string) => wrapper.findAll('button').find((b) => b.text() === label);
 
-describe('ScheduleMatchDialog', () => {
+describe('ScheduleMatchDialog on the planner', () => {
   beforeEach(() => {
-    deps.saveManualPlannedTime.mockReset().mockResolvedValue(undefined);
+    deps.placeSlot.mockReset().mockResolvedValue(venueDay);
     deps.showToast.mockReset();
     deps.canManage = true;
+    deps.notice = null;
   });
 
-  it('shows the planned time in the viewer zone and saves that same instant', async () => {
+  it('opens on the slot as the ledger has it and saves the same instants on the chosen court', async () => {
     const wrapper = await mountDialog();
-    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('2026-03-01T09:00');
+    expect((wrapper.get('[data-testid="move-start"]').element as HTMLInputElement).value).toBe('09:00');
+    expect((wrapper.get('[data-testid="move-duration"]').element as HTMLInputElement).value).toBe('40');
     await button(wrapper, 'Save')?.trigger('click');
     await flushPromises();
-    const saved = deps.saveManualPlannedTime.mock.calls[0][2] as Date;
-    expect(saved.toISOString()).toBe('2026-03-01T15:00:00.000Z');
+    expect(deps.placeSlot).toHaveBeenCalledWith('t1', '2026-03-01', 'm1', { courtId: 'c1', startAt: '2026-03-01T15:00:00.000Z', endAt: '2026-03-01T15:40:00.000Z' });
+    expect(deps.showToast).toHaveBeenCalledWith('success', 'Match moved');
+    expect(wrapper.emitted('saved')).toHaveLength(1);
   });
 
-  it('offers "Move anyway" for a rest-time or court-capacity refusal and resends with force', async () => {
-    deps.saveManualPlannedTime.mockRejectedValueOnce(conflict(['REST_TIME', 'COURT_CAPACITY']));
+  it('names the rule, the person and the conflicting slot when a move is refused', async () => {
+    deps.placeSlot.mockRejectedValueOnce(refused(['PLAYER_OVERLAP', 'PLAYER_REST']));
+    const wrapper = await mountDialog();
+    await button(wrapper, 'Save')?.trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="move-refusal"]').text()).toContain('Asha Rao is already playing MS M2 (08:00 to 08:30).');
+    expect(button(wrapper, 'Move anyway')).toBeUndefined();
+    expect(deps.showToast).not.toHaveBeenCalled();
+  });
+
+  it('offers "Move anyway" for rest only, and resends with the reason', async () => {
+    deps.placeSlot.mockRejectedValueOnce(refused(['PLAYER_REST']));
+    const wrapper = await mountDialog();
+    await button(wrapper, 'Save')?.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Asha Rao would not get the minimum rest around MS M2 (08:00 to 08:30).');
+    expect(button(wrapper, 'Move anyway')?.attributes('disabled')).toBeDefined();
+    await wrapper.get('[data-testid="move-anyway-reason"]').setValue('Player asked to finish early');
+    await button(wrapper, 'Move anyway')?.trigger('click');
+    await flushPromises();
+    expect(deps.placeSlot).toHaveBeenLastCalledWith('t1', '2026-03-01', 'm1', expect.objectContaining({ override: { reason: 'Player asked to finish early' } }));
+    expect(deps.showToast).toHaveBeenCalledWith('success', 'Match moved');
+  });
+
+  it('never offers it to someone who cannot manage the tournament', async () => {
+    deps.canManage = false;
+    deps.placeSlot.mockRejectedValueOnce(refused(['PLAYER_REST']));
+    const wrapper = await mountDialog();
+    await button(wrapper, 'Save')?.trigger('click');
+    await flushPromises();
+    expect(button(wrapper, 'Move anyway')).toBeUndefined();
+    expect(wrapper.get('[data-testid="move-refusal"]').text()).toContain('minimum rest');
+  });
+
+  it('leaves a raced refusal to the banner instead of a second message', async () => {
+    deps.placeSlot.mockImplementationOnce(async () => {
+      deps.notice = { kind: 'refused', text: 'Someone else changed the schedule.' };
+      throw new Error('Court 1 is taken');
+    });
     const wrapper = await mountDialog();
     await button(wrapper, 'Save')?.trigger('click');
     await flushPromises();
     expect(deps.showToast).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain('Asha Rao would not get the minimum rest around Round 1 - Match #2.');
-    expect(deps.saveManualPlannedTime.mock.calls[0][7]).toBe(false);
-    await button(wrapper, 'Move anyway')?.trigger('click');
-    await flushPromises();
-    expect(deps.saveManualPlannedTime).toHaveBeenCalledTimes(2);
-    expect(deps.saveManualPlannedTime.mock.calls[1][7]).toBe(true);
-    expect(deps.showToast).toHaveBeenCalledWith('success', 'Schedule updated');
-  });
-
-  it('never offers it for a player overlap, or to someone who cannot manage the tournament', async () => {
-    deps.saveManualPlannedTime.mockRejectedValueOnce(conflict(['REST_TIME', 'PLAYER_OVERLAP']));
-    const wrapper = await mountDialog();
-    await button(wrapper, 'Save')?.trigger('click');
-    await flushPromises();
-    expect(button(wrapper, 'Move anyway')).toBeUndefined();
-    expect(deps.showToast).toHaveBeenCalledWith('error', expect.stringContaining('is already playing'));
-
-    deps.canManage = false;
-    deps.saveManualPlannedTime.mockRejectedValueOnce(conflict(['REST_TIME']));
-    await button(wrapper, 'Save')?.trigger('click');
-    await flushPromises();
-    expect(button(wrapper, 'Move anyway')).toBeUndefined();
-    expect(deps.saveManualPlannedTime).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-testid="move-refusal"]').exists()).toBe(false);
   });
 });
