@@ -1445,6 +1445,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/venue-days/{day}/schedule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a generated schedule for the day
+         * @description Runs the court-aware planner over this venue day and writes nothing. Other events, other categories, and locked, published or live slots are obstacles; the tournament's court windows bound each court; a knockout match waits for its feeders plus the rest. `basedOnVersion` (also the ETag) is the ledger version the plan was made from. Matches planned on another venue day are reported unscheduled with PLANNED_ON_OTHER_DAY.
+         */
+        post: operations["previewVenueDaySchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}/schedule/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate the schedule for the day
+         * @description Writes the planner's plan as one ledger command: draft slots of the requested matches that the plan leaves out are removed, and every match new to the day is claimed for it. Fixed slots (locked, published or live) stay. 409 MATCH_PLANNED_ON_OTHER_DAY when a match is being planned on another day at the same time. Ledger version in If-Match.
+         */
+        post: operations["generateVenueDaySchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tournaments/{tournamentId}/venue": {
         parameters: {
             query?: never;
@@ -4833,6 +4873,58 @@ export interface components {
         };
         CategoryScheduleRequest: {
             categoryId: components["schemas"]["Id"];
+        };
+        /** @description One planner run over a venue day (spec 03 PR 3b-3). Times are instants on the day; endAt defaults to the end of the day. */
+        VenueDayScheduleRequest: {
+            categoryIds: components["schemas"]["Id"][];
+            levelIds?: components["schemas"]["Id"][];
+            /**
+             * @description sequential plans categories one after another on all courts; parallel_locked splits the courts between categories; parallel_flexible also lets a category borrow an idle court.
+             * @enum {string}
+             */
+            mode: "sequential" | "parallel_locked" | "parallel_flexible";
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt?: string;
+            /** @description The courts to plan on, in priority order. Defaults to every court of the venue; managed courts are usable only inside the tournament's windows. */
+            courtIds?: components["schemas"]["Id"][];
+            matchDurationMinutes?: number;
+            minRestMinutes?: number;
+            bufferMinutes?: number;
+        };
+        VenueDayUnscheduled: {
+            matchId: components["schemas"]["Id"];
+            categoryId: components["schemas"]["Id"];
+            /** @description A planner reason such as NO_COURT_TIME, PLAYER_REST, PLACEHOLDER_PARTICIPANTS or WAITING_FOR_FEEDERS, or PLANNED_ON_OTHER_DAY. */
+            reason: string;
+        };
+        VenueDaySchedulePreview: {
+            basedOnVersion: number;
+            assignments: {
+                matchId: components["schemas"]["Id"];
+                categoryId: components["schemas"]["Id"];
+                courtId: components["schemas"]["Id"];
+                /** Format: date-time */
+                startAt: string;
+                /** Format: date-time */
+                endAt: string;
+                borrowedCourt?: boolean;
+            }[];
+            unscheduled: components["schemas"]["VenueDayUnscheduled"][];
+            recommendations: {
+                /** @enum {string} */
+                type: "move_category_earlier" | "pull_matches_forward" | "borrow_idle_courts";
+                message: string;
+                affectedCategoryIds: components["schemas"]["Id"][];
+                affectedMatchIds: components["schemas"]["Id"][];
+                /** @enum {string} */
+                confidence: "high" | "medium" | "low";
+            }[];
+        };
+        VenueDayGenerateResult: {
+            venueDay: components["schemas"]["VenueDay"];
+            unscheduled: components["schemas"]["VenueDayUnscheduled"][];
         };
         VenueDayWindow: {
             id: components["schemas"]["Id"];
@@ -10689,6 +10781,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    previewVenueDaySchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueDayScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan generate would write. ETag is the ledger version it was based on. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDaySchedulePreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    generateVenueDaySchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueDayScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change and the matches left unplanned. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDayGenerateResult"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -4544,6 +4544,113 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}/schedule/preview:
+    post:
+      operationId: previewVenueDaySchedule
+      summary: Preview a generated schedule for the day
+      description: 'Runs the court-aware planner over this venue day and writes nothing. Other events, other categories, and locked, published or live slots are obstacles; the tournament''s court windows bound each court; a knockout match waits for its feeders plus the rest. `basedOnVersion` (also the ETag) is the ledger version the plan was made from. Matches planned on another venue day are reported unscheduled with PLANNED_ON_OTHER_DAY.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VenueDayScheduleRequest'
+      responses:
+        '200':
+          description: The plan generate would write. ETag is the ledger version it was based on.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDaySchedulePreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}/schedule/generate:
+    post:
+      operationId: generateVenueDaySchedule
+      summary: Generate the schedule for the day
+      description: 'Writes the planner''s plan as one ledger command: draft slots of the requested matches that the plan leaves out are removed, and every match new to the day is claimed for it. Fixed slots (locked, published or live) stay. 409 MATCH_PLANNED_ON_OTHER_DAY when a match is being planned on another day at the same time. Ledger version in If-Match.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VenueDayScheduleRequest'
+      responses:
+        '200':
+          description: The venue day after the change and the matches left unplanned. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDayGenerateResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/venue:
     put:
       operationId: setTournamentVenue
@@ -15408,6 +15515,164 @@ components:
       properties:
         categoryId:
           $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    VenueDayScheduleRequest:
+      type: object
+      description: One planner run over a venue day (spec 03 PR 3b-3). Times are instants on the day; endAt defaults to the end of the day.
+      required:
+      - categoryIds
+      - mode
+      - startAt
+      properties:
+        categoryIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+        levelIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+          maxItems: 64
+        mode:
+          type: string
+          enum:
+          - sequential
+          - parallel_locked
+          - parallel_flexible
+          description: 'sequential plans categories one after another on all courts; parallel_locked splits the courts between categories; parallel_flexible also lets a category borrow an idle court.'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        courtIds:
+          type: array
+          description: The courts to plan on, in priority order. Defaults to every court of the venue; managed courts are usable only inside the tournament's windows.
+          items:
+            $ref: '#/components/schemas/Id'
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+        matchDurationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 600
+        minRestMinutes:
+          type: integer
+          minimum: 0
+          maximum: 600
+        bufferMinutes:
+          type: integer
+          minimum: 0
+          maximum: 240
+      additionalProperties: false
+    VenueDayUnscheduled:
+      type: object
+      required:
+      - matchId
+      - categoryId
+      - reason
+      properties:
+        matchId:
+          $ref: '#/components/schemas/Id'
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        reason:
+          type: string
+          description: A planner reason such as NO_COURT_TIME, PLAYER_REST, PLACEHOLDER_PARTICIPANTS or WAITING_FOR_FEEDERS, or PLANNED_ON_OTHER_DAY.
+      additionalProperties: false
+    VenueDaySchedulePreview:
+      type: object
+      required:
+      - basedOnVersion
+      - assignments
+      - unscheduled
+      - recommendations
+      properties:
+        basedOnVersion:
+          type: integer
+          minimum: 0
+        assignments:
+          type: array
+          items:
+            type: object
+            required:
+            - matchId
+            - categoryId
+            - courtId
+            - startAt
+            - endAt
+            properties:
+              matchId:
+                $ref: '#/components/schemas/Id'
+              categoryId:
+                $ref: '#/components/schemas/Id'
+              courtId:
+                $ref: '#/components/schemas/Id'
+              startAt:
+                type: string
+                format: date-time
+              endAt:
+                type: string
+                format: date-time
+              borrowedCourt:
+                type: boolean
+            additionalProperties: false
+        unscheduled:
+          type: array
+          items:
+            $ref: '#/components/schemas/VenueDayUnscheduled'
+        recommendations:
+          type: array
+          items:
+            type: object
+            required:
+            - type
+            - message
+            - affectedCategoryIds
+            - affectedMatchIds
+            - confidence
+            properties:
+              type:
+                type: string
+                enum:
+                - move_category_earlier
+                - pull_matches_forward
+                - borrow_idle_courts
+              message:
+                type: string
+              affectedCategoryIds:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Id'
+              affectedMatchIds:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Id'
+              confidence:
+                type: string
+                enum:
+                - high
+                - medium
+                - low
+            additionalProperties: false
+      additionalProperties: false
+    VenueDayGenerateResult:
+      type: object
+      required:
+      - venueDay
+      - unscheduled
+      properties:
+        venueDay:
+          $ref: '#/components/schemas/VenueDay'
+        unscheduled:
+          type: array
+          items:
+            $ref: '#/components/schemas/VenueDayUnscheduled'
       additionalProperties: false
     VenueDayWindow:
       type: object

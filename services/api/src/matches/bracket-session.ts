@@ -30,7 +30,7 @@ import { TTL_ATTRIBUTE } from '../data/table-schema';
 import { TransactionConflictError, TransactionTooLargeError, transaction, type Transaction } from '../data/transaction';
 import { BRACKET_TABLES, bracketKeys, isBracketTable, parseScope, type BracketTable } from '../data/bracket/scope';
 import { persistedRecord, UnitOfWorkStore, type BracketId, type BracketRecord, type BracketTables, type NextIds } from '../data/bracket/uow-storage';
-import { BULK_LEASE_ATTRIBUTE, fromMatchStateItem, toMatchStateItem, type BulkLease, type MatchStateRecord } from './match-state';
+import { BULK_LEASE_ATTRIBUTE, PLAN_CLAIM_ATTRIBUTE, fromMatchStateItem, toMatchStateItem, type BulkLease, type MatchStateRecord } from './match-state';
 
 export type ScopeState = 'ready' | 'generating' | 'deleting';
 
@@ -263,7 +263,7 @@ export class BracketSession {
     const current = this.states.get(bracketMatchId);
     if (!current) return 0;
     if (!original) return 1;
-    const unchanged = canonicalJson(stripVolatile(toMatchStateItem(current))) === canonicalJson(stripVolatile(original));
+    const unchanged = canonicalJson(stripVolatile(this.stateItem(current))) === canonicalJson(stripVolatile(original));
     return unchanged ? (original.ver as number) : (original.ver as number) + 1;
   }
 
@@ -283,7 +283,7 @@ export class BracketSession {
     for (const table of BRACKET_TABLES) {
       for (const record of snapshot[table]) next.set(bracketKeys.record(this.tournamentId, this.scope, table, record.id).SK, this.recordItem(table, record));
     }
-    for (const ms of this.states.values()) next.set(bracketKeys.matchState(this.tournamentId, this.scope, ms.bracketMatchId).SK, toMatchStateItem(ms));
+    for (const ms of this.states.values()) next.set(bracketKeys.matchState(this.tournamentId, this.scope, ms.bracketMatchId).SK, this.stateItem(ms));
 
     const writes: PlannedWrite[] = [];
     for (const [sk, item] of next) {
@@ -299,6 +299,13 @@ export class BracketSession {
     for (const item of this.extraPuts.values()) writes.push({ kind: 'put', item, expectedVer: null });
     for (const key of this.extraDeletes.values()) writes.push({ kind: 'delete', key, expectedVer: null });
     return writes;
+  }
+
+  /** The MatchState item to write. The plan claim is not part of the record, so the put keeps the loaded one. */
+  private stateItem(ms: MatchStateRecord): Item {
+    const item = toMatchStateItem(ms);
+    const claim = this.originals.get(bracketKeys.matchState(this.tournamentId, this.scope, ms.bracketMatchId).SK)?.[PLAN_CLAIM_ATTRIBUTE];
+    return claim === undefined ? item : { ...item, [PLAN_CLAIM_ATTRIBUTE]: claim };
   }
 
   private recordItem(table: BracketTable, record: BracketRecord): Item {
