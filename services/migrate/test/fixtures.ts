@@ -251,8 +251,11 @@ export const fixtureSnapshot = (): Snapshot => ({ docs: fixtureDocs(), auth: fix
  * and diacritics are folded, neither has a user or an org. The email index points at gpA and a registration names
  * gpA's row; gpB has its own row in the same tournament (t2), and a team registration names gpB's row as partner.
  */
+/** uZoe owns zoe.q@example.test by a verified email, so players/gpA holds the trusted link and survives the merge (#319). */
+export const mergeFixtureAuth = (): AuthAccount[] => [{ localId: 'uZoe', email: 'zoe.q@example.test', emailVerified: true, providerUserInfo: [{ providerId: 'password' }] }];
+
 export const mergeFixtureDocs = (): SourceDoc[] => [
-  doc('players/gpA', { firstName: 'Zoë', lastName: 'Quinn', email: 'zoe.q@example.test', skillLevel: 4, stats: { overall: { wins: 3, losses: 1, gamesPlayed: 4, tournamentsPlayed: 1 } }, createdAt: '2026-04-02T00:00:00.000Z' }),
+  doc('players/gpA', { firstName: 'Zoë', lastName: 'Quinn', email: 'zoe.q@example.test', userId: 'uZoe', skillLevel: 4, stats: { overall: { wins: 3, losses: 1, gamesPlayed: 4, tournamentsPlayed: 1 } }, createdAt: '2026-04-02T00:00:00.000Z' }),
   doc('players/gpB', { firstName: ' zoe', lastName: 'QUINN ', email: 'Zoe.Q@Example.test', skillLevel: 3, createdAt: '2026-04-01T00:00:00.000Z' }),
   doc('playerEmailIndex/zoe.q%40example.test', { playerId: 'gpA' }),
   doc('tournaments/t2/categories/cx', { name: 'Mixed', type: 'doubles', format: 'single_elimination', status: 'registration' }),

@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import type { SourceData, SourceDoc } from '../snapshot';
 import { transformBrackets } from './brackets';
 import { bool, createdAtOf, dataOf, defined, idString, isValidId, iso, MIGRATION_ACTOR, num, plain, record, str, updatedAtOf, type TransformState } from './common';
-import { normalizedName, playerMerges, rosterAliases, roleReport, sponsorsOf, urlRewrites } from './identity';
+import { authAccounts, normalizedName, playerMerges, rosterAliases, roleReport, sponsorsOf, trustedGlobalLinks, trustedLink, untrustedLinks, urlRewrites } from './identity';
 import { rewriteAssetUrl } from '../storage';
 import type { SourceIndex, TournamentSource } from './source-index';
 import { transformVolunteerAccess } from './volunteer';
@@ -288,6 +288,25 @@ const personForRow = (t: TournamentSource, orgId: string | undefined, rowId: str
   return personId;
 };
 
+/**
+ * The user a legacy roster row may stay linked to (#318). Legacy rules let any signed-in user create roster rows, so the
+ * link is kept only when proven: its global player imports with the same proven link, or Firebase Auth proves the user
+ * owns the row's email (trustedLink). Anything else is dropped and listed under untrustedPlayerLinks with the
+ * tournament; the owner relinks by verified email on AWS.
+ */
+const rosterLink = (tournamentId: string, rowId: string, data: SourceData, globalPlayerId: string, state: TransformState, path: string): string | undefined => {
+  const raw = isValidId(data.userId) ? data.userId : undefined;
+  if (!raw) return undefined;
+  if (trustedGlobalLinks(state).get(globalPlayerId) === raw) return raw;
+  const email = str(data.email) ? normalizeEmail(str(data.email) as string) : undefined;
+  const link = trustedLink(raw, email, authAccounts(state));
+  if (link.userId) return link.userId;
+  const reason = link.reason ?? 'no_email';
+  untrustedLinks(state).push({ playerId: rowId, userId: raw, reason, tournamentId });
+  state.warn('roster_link_untrusted', `roster row ${tournamentId}/${rowId} drops its link to user ${raw}: ${reason}`, path);
+  return undefined;
+};
+
 /** Roster row id -> person id (the global player; a row without one gets a new person, decision 2). */
 const transformPlayers = (t: TournamentSource, orgId: string | undefined, state: TransformState): Map<string, string> => {
   const ids = new Map<string, string>();
@@ -318,14 +337,15 @@ const transformPlayers = (t: TournamentSource, orgId: string | undefined, state:
       merge.repointed.tournamentPlayers += 1;
     }
     const createdAt = createdAtOf(doc, state);
-    const userId = isValidId(data.userId) ? data.userId : undefined;
+    const globalPlayerId = merge ? merge.survivorId : (sourceGlobalId ?? personForRow(t, orgId, id, data, createdAt, state));
+    const userId = rosterLink(t.id, id, data, globalPlayerId, state, doc.path);
     const rec: TournamentPlayerRecord = defined({
       id,
       tournamentId: t.id,
       firstName: str(data.firstName) ?? '',
       lastName: str(data.lastName) ?? '',
       skillLevel: num(data.skillLevel),
-      globalPlayerId: merge ? merge.survivorId : (sourceGlobalId ?? personForRow(t, orgId, id, data, createdAt, state)),
+      globalPlayerId,
       userId,
       createdAt,
       updatedAt: updatedAtOf(doc, createdAt),
