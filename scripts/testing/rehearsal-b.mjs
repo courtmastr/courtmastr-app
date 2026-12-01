@@ -5,8 +5,9 @@
 //        [--tokens-env NAME | --dev-tokens] [--org ORG_ID] [--tournament-slug SLUG] [--day YYYY-MM-DD]
 //
 // Fresh: creates an org (platform admin token), a tournament with courts C1 and C2, and a league next to it.
-// Migrated: Rehearsal B has no legacy form (spec 07 decision 10): the league is created new at the venue of the
-// migrated tournament found by `--tournament-slug` in `--org`, whose first two courts are C1 and C2.
+// Migrated: Rehearsal B has no legacy form (spec 07 decision 10). The migrated tournament found by `--tournament-slug`
+// in `--org` is moved to a new org venue with C1 and C2 (its transition venue is never shared), and the league is
+// created new next to it.
 //
 // Steps 3 and 4 and the corrections of step 5 need fixtures on courts; the publish route is not built yet (spec 05
 // 5a-2), so they are reported as gaps with their step numbers.
@@ -59,12 +60,17 @@ export const runRehearsalB = async (options) => {
     let tournament;
     let courts;
     if (options.seed === 'migrated' && label === 'main') {
+      // Planner ruling (a): a migrated tournament sits on its own transition venue, which is never shared. Move it to
+      // an org venue with C1 and C2 first (setTournamentVenue), then book league windows there.
       if (!options.tournamentSlug || !options.orgId) throw new Error('--seed migrated needs --org and --tournament-slug');
       const list = must('list tournaments', await v1('GET', `/tournaments?orgId=${encodeURIComponent(orgId)}&limit=100`, { token: organizer }));
       tournament = (list.items ?? []).find((t) => t.slug === options.tournamentSlug);
       if (!tournament) throw new Error(`no tournament with slug ${options.tournamentSlug} in org ${orgId}`);
-      courts = must('courts', await v1('GET', `/tournaments/${tournament.id}/courts`, { token: organizer })).items ?? [];
-      if (courts.length < 2) throw new Error('the migrated tournament needs two courts (C1 and C2)');
+      const zone0 = tournament.timezone ?? TZ;
+      const venue = must('create venue', await v1('POST', `/orgs/${orgId}/venues`, { token: organizer, body: { name: `Rehearsal B venue ${tag}`, timezone: zone0 } }));
+      courts = [];
+      for (const n of [1, 2]) courts.push(must(`court C${n}`, await v1('POST', `/orgs/${orgId}/venues/${venue.id}/courts`, { token: organizer, body: { name: `C${n}`, number: n } })));
+      must('move the migrated tournament to the org venue', await v1('PUT', `/tournaments/${tournament.id}/venue`, { token: organizer, body: { venueId: venue.id } }));
     } else {
       // An org venue with C1 and C2: only an org venue takes league windows (a tournament's own transition venue does not).
       const venue = must('create venue', await v1('POST', `/orgs/${orgId}/venues`, { token: organizer, body: { name: `Rehearsal B venue ${tag} ${label}`, timezone: TZ } }));
@@ -131,7 +137,8 @@ export const runRehearsalB = async (options) => {
         return null;
       },
     });
-    rec.check('1.race', 'every run: one accepted, one COURT_WINDOW_CONFLICT; no 5xx', r, r.ok, null);
+    // Planner ruling (b): the loser is COURT_WINDOW_CONFLICT, or STALE_WRITE then COURT_WINDOW_CONFLICT on one retry; counts per outcome are reported.
+    rec.check('1.race', 'every run: one accepted, the other named directly or after one retry; no 5xx', r, r.ok, null);
     if (r.ok && !r.bothOrderings) rec.rows.push({ step: '1.race', expectation: 'both orderings seen', observed: JSON.stringify(r.outcomes), outcome: 'warn', ms: null });
   });
 
