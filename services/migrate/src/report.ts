@@ -52,7 +52,7 @@ export const buildReport = (result: TransformResult, docs: readonly SourceDoc[],
   for (const w of result.warnings) bump(warningsByCode, w.code);
   const manifest = result.storageManifest;
   // Internal lookups (Maps, or emails) stay out of the report.
-  const { emailClaims: _claims, roles: _roles, urlRewrites: _rewrites, playerAliases: _aliases, rosterAliases: _rosters, ...sections } = result.sections;
+  const { emailClaims: _claims, roles: _roles, urlRewrites: _rewrites, playerAliases: _aliases, rosterAliases: _rosters, rosterPeople: _people, ...sections } = result.sections;
   void _claims;
   void _roles;
   void _rewrites;

@@ -1,5 +1,6 @@
 // Validators (DDB 10.2 step 4): checks over the transformed items that must hold before anything is written. A
 // blocking finding fails the dry run (exit code 2); warnings are printed in the report and need a human decision.
+import { formatCheckInDateKey } from '@courtmastr/domain';
 import { bracketKeys, keys, type Item } from '@courtmastr/services-api';
 import type { SourceDoc } from './snapshot';
 import { BLOCKING_REJECTS, isValidId, maskKey, shownId } from './transform/common';
@@ -100,5 +101,115 @@ export const validate = (result: TransformResult, docs: readonly SourceDoc[]): V
     }
   }
   if (!byKey.has(`${keys.platformCounters.PK}|${keys.platformCounters.SK}`)) out.hit('platform_counters_missing', true, 'PLATFORM|COUNTERS');
+  peopleChecks(result.items, byKey, out);
+  attendanceAgainstSource(result, docs, out);
   return out.result();
 };
+
+/**
+ * Spec 07 7a: report-only checks on people, bibs, attendance and revisions. They never block: a hit needs a human
+ * decision, and the slot check waits for the calendar transform (spec 03 3b-3).
+ */
+const peopleChecks = (items: readonly Item[], byKey: ReadonlyMap<string, Item>, out: Collector): void => {
+  const tp = (t: string, id: string): string => `${t}|${id}`;
+  const rosterPeople = new Map<string, Set<string>>();
+  const personOfPlayer = new Map<string, string>();
+  for (const item of items) {
+    if (item.type !== 'TournamentPlayer' || typeof item.tournamentId !== 'string') continue;
+    const person = typeof item.globalPlayerId === 'string' ? item.globalPlayerId : String(item.id);
+    personOfPlayer.set(tp(item.tournamentId, String(item.id)), person);
+    const set = rosterPeople.get(item.tournamentId) ?? new Set<string>();
+    set.add(person);
+    rosterPeople.set(item.tournamentId, set);
+  }
+  const personsOfReg = new Map<string, string[]>();
+  for (const item of items) {
+    if (item.type !== 'RegLink' || typeof item.tournamentId !== 'string') continue;
+    const person = personOfPlayer.get(tp(item.tournamentId, String(item.playerId)));
+    if (!person) continue;
+    const key = tp(item.tournamentId, String(item.registrationId));
+    personsOfReg.set(key, [...(personsOfReg.get(key) ?? []), person]);
+  }
+
+  const courtOf = new Map<string, { court: string; key: string }>();
+  const bibsOf = new Map<string, number>();
+  for (const item of items) {
+    const t = typeof item.tournamentId === 'string' ? item.tournamentId : undefined;
+    if (!t) continue;
+    const key = itemKey(item);
+    if (item.type === 'MatchState') {
+      if (item.status === 'in_progress' && typeof item.courtId === 'string') {
+        for (const reg of [item.participant1Id, item.participant2Id]) {
+          for (const person of typeof reg === 'string' ? (personsOfReg.get(tp(t, reg)) ?? []) : []) {
+            const seen = courtOf.get(tp(t, person));
+            if (seen && seen.court !== item.courtId) out.hit('person_on_two_courts', false, `${seen.key} + ${key}`);
+            else courtOf.set(tp(t, person), { court: item.courtId, key });
+          }
+        }
+      }
+      // A played final (completed or walkover, not a bye) holds revision 1 after import (decision 3).
+      if ((item.status === 'completed' || item.status === 'walkover') && item.bye !== true) {
+        const k = keys.resultRevision(t, String(item.apiMatchId), Number(item.resultRevision ?? 1));
+        const revision = byKey.get(`${k.PK}|${k.SK}`);
+        if (!revision) out.hit('final_match_without_revision', false, key);
+        else if ((revision.winnerId ?? null) !== (item.winnerId ?? null)) out.hit('revision_winner_mismatch', false, key);
+      }
+    } else if (item.type === 'Bib') {
+      const n = (bibsOf.get(tp(t, String(item.personId))) ?? 0) + 1;
+      bibsOf.set(tp(t, String(item.personId)), n);
+      if (n === 2) out.hit('person_with_two_bibs', false, key);
+    } else if (item.type === 'Attendance') {
+      if (!rosterPeople.get(t)?.has(String(item.personId))) out.hit('attendance_person_not_on_roster', false, key);
+    }
+  }
+};
+
+const REGISTRATION_DOC = /^tournaments\/([^/]+)\/registrations\/([^/]+)$/;
+const rec = (v: unknown): Record<string, unknown> | undefined => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+
+/**
+ * Spec 07 7a (planner ruling): past-day attendance has no API read path, so it is checked on the item set. Every
+ * ATT#<day>#<person> item must equal the legacy check-ins of that person's registrations on that day (present when any
+ * entry had them present), and every legacy check-in must have its item. Report-only.
+ */
+const attendanceAgainstSource = (result: TransformResult, docs: readonly SourceDoc[], out: Collector): void => {
+  const aliases = result.sections.rosterAliases instanceof Map ? (result.sections.rosterAliases as Map<string, { survivorRowId: string }>) : new Map<string, { survivorRowId: string }>();
+  const zoneOf = new Map<string, string>();
+  const personOf = new Map<string, string>();
+  const actual = new Map<string, { present: boolean; key: string }>();
+  for (const item of result.items) {
+    if (item.type === 'Tournament' && typeof item.timezone === 'string') zoneOf.set(String(item.id), item.timezone);
+    else if (item.type === 'TournamentPlayer' && typeof item.globalPlayerId === 'string') personOf.set(`${String(item.tournamentId)}|${String(item.id)}`, item.globalPlayerId);
+    else if (item.type === 'Attendance') actual.set(`${String(item.tournamentId)}|${String(item.dateKey)}|${String(item.personId)}`, { present: item.disposition === 'present', key: itemKey(item) });
+  }
+  const expected = new Map<string, boolean>();
+  for (const doc of docs) {
+    const m = REGISTRATION_DOC.exec(doc.path);
+    if (!m || !doc.data || !result.outcomes.has(doc.path) || result.rejects.some((r) => r.path === doc.path)) continue;
+    const t = m[1];
+    const data = doc.data;
+    const days: { day: string; presence?: Record<string, unknown> }[] = [];
+    const daily = rec(data.dailyCheckIns);
+    if (daily) {
+      for (const [day, v] of Object.entries(daily)) if (/^\d{4}-\d{2}-\d{2}$/.test(day) && rec(v)) days.push({ day, presence: rec(rec(v)?.presence) });
+    } else if ((data.status === 'checked_in' || data.isCheckedIn === true) && typeof data.checkedInAt === 'string' && !Number.isNaN(Date.parse(data.checkedInAt))) {
+      days.push({ day: formatCheckInDateKey(new Date(data.checkedInAt), zoneOf.get(t) ?? 'America/Chicago'), presence: rec(data.participantPresence) });
+    }
+    for (const { day, presence } of days) {
+      for (const source of [data.playerId, data.partnerPlayerId]) {
+        if (typeof source !== 'string' || source === '') continue;
+        const row = aliases.get(`${t}/${source}`)?.survivorRowId ?? source;
+        const key = `${t}|${day}|${personOf.get(`${t}|${row}`) ?? row}`;
+        const present = presence ? presence[source] === true || presence[row] === true : true;
+        expected.set(key, (expected.get(key) ?? false) || present);
+      }
+    }
+  }
+  for (const [key, present] of expected) {
+    const a = actual.get(key);
+    if (!a) out.hit('attendance_missing_for_legacy_check_in', false, key);
+    else if (a.present !== present) out.hit('attendance_differs_from_legacy', false, a.key);
+  }
+  for (const [key, a] of actual) if (!expected.has(key)) out.hit('attendance_without_legacy_check_in', false, a.key);
+};
+
