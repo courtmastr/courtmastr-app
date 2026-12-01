@@ -5,9 +5,10 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
+import { useScoringStore } from '@/stores/scoring';
 import { api, call, newIdempotencyKey, type Schema } from '@/services/api';
 import { mapCourt } from '@/services/apiMappers';
-import { authHeadersFor, withMatchVersion } from '@/stores/matchApiSupport';
+import { authHeadersFor, ifMatch, isStaleVersion, withMatchVersion } from '@/stores/matchApiSupport';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -23,6 +24,17 @@ export interface AssignCourtOptions {
   quietConflicts?: boolean;
 }
 
+/** Shown when a call command met a court or match that changed since the board was read (412). */
+export const COURT_CHANGED_MESSAGE = 'This court changed. Check and try again.';
+
+/** A Call to Court command was refused because the match changed; the board was reloaded, nothing was retried. */
+export class CourtChangedError extends Error {
+  constructor() {
+    super(COURT_CHANGED_MESSAGE);
+    this.name = 'CourtChangedError';
+  }
+}
+
 export interface UnscheduleOptions {
   /** Kept for callers; the server decides what a reset clears. */
   clearInProgressState?: boolean;
@@ -33,6 +45,11 @@ export interface UnscheduleOptions {
 export const useCourtQueueStore = defineStore('courtQueue', () => {
   const matchStore = useMatchStore();
   const busy = ref<Record<string, boolean>>({});
+  const board = ref<Schema<'CourtBoard'> | null>(null);
+  const boardTournamentId = ref<string | null>(null);
+  const boardLoading = ref(false);
+  const boardError = ref<string | null>(null);
+  let boardInFlight: { tournamentId: string; promise: Promise<Schema<'CourtBoard'> | null> } | null = null;
 
   const track = async <T>(matchId: string, run: () => Promise<T>): Promise<T> => {
     busy.value = { ...busy.value, [matchId]: true };
@@ -163,6 +180,124 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
     );
   }
 
+  /** Loads the court board into `board`. A load already in flight for the same tournament is joined. Never throws. */
+  function loadBoard(tournamentId: string): Promise<Schema<'CourtBoard'> | null> {
+    if (boardInFlight?.tournamentId === tournamentId) return boardInFlight.promise;
+    if (boardTournamentId.value !== tournamentId) board.value = null;
+    boardTournamentId.value = tournamentId;
+    boardLoading.value = true;
+    const promise = fetchCourtBoard(tournamentId)
+      .then((loaded) => {
+        if (boardTournamentId.value === tournamentId) {
+          board.value = loaded;
+          boardError.value = null;
+        }
+        return loaded;
+      })
+      .catch((err: unknown) => {
+        logger.error('Error loading the court board:', err);
+        if (boardTournamentId.value === tournamentId) boardError.value = 'Could not load the courts. Retrying on the next change.';
+        return null;
+      })
+      .finally(() => {
+        if (boardInFlight?.promise === promise) boardInFlight = null;
+        boardLoading.value = false;
+      });
+    boardInFlight = { tournamentId, promise };
+    return promise;
+  }
+
+  /** The match version to send in If-Match: the newest the board or the match store holds, else a fresh read. */
+  const matchVersion = async (tournamentId: string, matchId: string): Promise<number> => {
+    const fromBoard = [
+      ...(board.value?.waiting.map((w) => w.match) ?? []),
+      ...(board.value?.courts.flatMap((c) => [c.currentMatch, c.onDeckMatch]) ?? []),
+    ].find((m) => m?.id === matchId)?.version;
+    const held = matchStore.serverMatch(matchId)?.version;
+    const known = [fromBoard, held].filter((v): v is number => typeof v === 'number');
+    if (known.length > 0) return Math.max(...known);
+    await matchStore.fetchMatch(tournamentId, matchId, undefined, undefined, { fresh: true });
+    const fetched = matchStore.serverMatch(matchId)?.version;
+    if (typeof fetched !== 'number') throw new Error('Match not found');
+    return fetched;
+  };
+
+  /**
+   * Runs one Call to Court command with the version held. A 412 reloads the board and throws CourtChangedError:
+   * staff check the court again, nothing is retried silently. The answer's court and match are applied, then the
+   * board is reloaded.
+   */
+  const callCommand = async (
+    tournamentId: string,
+    matchId: string,
+    send: (header: { 'If-Match': string; 'Idempotency-Key': string }, headers: Record<string, string>) => Promise<Schema<'CourtCallResult'>>,
+  ): Promise<Schema<'CourtCallResult'>> =>
+    track(matchId, async () => {
+      const headers = authHeadersFor(tournamentId);
+      const version = await matchVersion(tournamentId, matchId);
+      let result: Schema<'CourtCallResult'>;
+      try {
+        result = await send({ 'If-Match': ifMatch(version), 'Idempotency-Key': newIdempotencyKey() }, headers);
+      } catch (err) {
+        if (isStaleVersion(err)) {
+          await loadBoard(tournamentId);
+          throw new CourtChangedError();
+        }
+        throw err;
+      }
+      applyCourt(result.court);
+      matchStore.applyServerMatch(result.match);
+      await loadBoard(tournamentId);
+      return result;
+    });
+
+  /** Calls a waiting match to a court as next up. `overrideReason` lifts soft blockers (organizer only). */
+  async function callToCourt(tournamentId: string, courtId: string, matchId: string, overrideReason?: string): Promise<Schema<'CourtCallResult'>> {
+    return callCommand(tournamentId, matchId, (header, headers) =>
+      call(
+        api.POST('/tournaments/{tournamentId}/courts/{courtId}/call', {
+          params: { path: { tournamentId, courtId }, header },
+          headers,
+          body: { matchId, ...(overrideReason ? { override: { reason: overrideReason } } : {}) },
+        }),
+        { toast: false },
+      ),
+    );
+  }
+
+  /** Replaces the on-deck match of a court with `matchId` in one step. */
+  async function replaceCall(tournamentId: string, courtId: string, matchId: string, overrideReason?: string): Promise<Schema<'CourtCallResult'>> {
+    return callCommand(tournamentId, matchId, (header, headers) =>
+      call(
+        api.PUT('/tournaments/{tournamentId}/courts/{courtId}/call', {
+          params: { path: { tournamentId, courtId }, header },
+          headers,
+          body: { matchId, ...(overrideReason ? { override: { reason: overrideReason } } : {}) },
+        }),
+        { toast: false },
+      ),
+    );
+  }
+
+  /** Withdraws the call: the on-deck match goes back to the queue. */
+  async function undoCall(tournamentId: string, courtId: string, matchId: string): Promise<Schema<'CourtCallResult'>> {
+    return callCommand(tournamentId, matchId, (header, headers) =>
+      call(
+        api.DELETE('/tournaments/{tournamentId}/courts/{courtId}/call', {
+          params: { path: { tournamentId, courtId }, query: { matchId }, header },
+          headers,
+        }),
+        { toast: false },
+      ),
+    );
+  }
+
+  /** Starts a called match on its court (the server runs the blockers again), then reloads the board. */
+  async function startCalled(tournamentId: string, matchId: string, courtId: string): Promise<void> {
+    await track(matchId, () => useScoringStore().startMatch(tournamentId, matchId, undefined, undefined, courtId));
+    await loadBoard(tournamentId);
+  }
+
   /** Server-side repair of courts held by finished matches and other drift (COR-06). */
   async function checkAndFixConsistency(tournamentId: string): Promise<Schema<'ConsistencyReport'> | null> {
     try {
@@ -185,6 +320,15 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
   return {
     busy,
     isBusy,
+    board,
+    boardTournamentId,
+    boardLoading,
+    boardError,
+    loadBoard,
+    callToCourt,
+    replaceCall,
+    undoCall,
+    startCalled,
     assignMatchToCourt,
     assignCourt: assignMatchToCourt,
     unassignMatchCourt,

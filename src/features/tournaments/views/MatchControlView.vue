@@ -15,9 +15,11 @@ import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import { useScheduleConflictMessage } from '@/composables/useScheduleConflictMessage';
 import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useDialogManager } from '@/composables/useDialogManager';
+import { useCourtBoard } from '@/features/tournaments/composables/useCourtBoard';
 import { isApiError } from '@/services/api';
 import AssignCourtDialog from '@/features/tournaments/dialogs/AssignCourtDialog.vue';
 import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatchForCourtDialog.vue';
+import CallMatchDialog from '@/features/tournaments/dialogs/CallMatchDialog.vue';
 import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
 import MoveAnywayDialog from '@/features/tournaments/dialogs/MoveAnywayDialog.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
@@ -683,6 +685,29 @@ const repairFloor = async (): Promise<void> => {
   } finally {
     floorRepaired.value = true;
   }
+};
+
+// Slice 2 court board: drives the court cards and the waiting queue once the floor repair is done (PR 331 order).
+const {
+  courts: boardCourts,
+  waiting: boardWaiting,
+  callableCourts,
+  loaded: boardLoaded,
+  callMatch,
+  replaceCall,
+  undoCall,
+  startCalled,
+  isBusy: isBoardBusy,
+} = useCourtBoard(tournamentId, floorRepaired);
+const canOverrideBlockers = computed(() => authStore.canManageTournament(tournamentId.value, tournament.value?.orgId));
+const callPicker = ref<{ courtId: string; mode: 'call' | 'replace'; excludeMatchId: string | null } | null>(null);
+const openCallPicker = (courtId: string, mode: 'call' | 'replace', excludeMatchId: string | null = null): void => {
+  callPicker.value = { courtId, mode, excludeMatchId };
+};
+const onCallPicked = (matchId: string): void => {
+  const picker = callPicker.value;
+  if (!picker) return;
+  void (picker.mode === 'replace' ? replaceCall(picker.courtId, matchId) : callMatch(picker.courtId, matchId));
 };
 
 onMounted(async () => {
@@ -2085,9 +2110,15 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                 :courts="courts"
                 :matches="matches"
                 :get-category-name="getCategoryName"
+                :board="boardLoaded ? boardCourts : null"
+                :is-busy="isBoardBusy"
                 @assign="openAssignCourtDialogForCourt"
                 @score="openScoreDialog"
                 @release="releaseCourt"
+                @call="(courtId) => openCallPicker(courtId, 'call')"
+                @undo-call="(courtId, match) => undoCall(courtId, match)"
+                @replace-call="(courtId, match) => openCallPicker(courtId, 'replace', match.id)"
+                @start="(courtId, match) => startCalled(courtId, match)"
               >
                 <!-- Phone: the Ready Queue sits above the free-court list -->
                 <template #before-free>
@@ -2102,6 +2133,11 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                       :get-assign-blocked-reason="getQueueBlockedReason"
                       :held-match-ids="heldMatchIds"
                       :all-blocked-by-publish="queueAllNeedPublish"
+                      :waiting="boardLoaded ? boardWaiting : null"
+                      :callable-courts="callableCourts"
+                      :can-override="canOverrideBlockers"
+                      :is-busy="isBoardBusy"
+                      @call="(req) => callMatch(req.courtId, req.matchId, req.overrideReason)"
                       @select="selectMatchFromQueue"
                       @assign="openAssignCourtDialogFromQueue"
                       @resume="resumeMatch"
@@ -2129,6 +2165,11 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                 :get-assign-blocked-reason="getQueueBlockedReason"
                 :held-match-ids="heldMatchIds"
                 :all-blocked-by-publish="queueAllNeedPublish"
+                :waiting="boardLoaded ? boardWaiting : null"
+                :callable-courts="callableCourts"
+                :can-override="canOverrideBlockers"
+                :is-busy="isBoardBusy"
+                @call="(req) => callMatch(req.courtId, req.matchId, req.overrideReason)"
                 @select="selectMatchFromQueue"
                 @assign="openAssignCourtDialogFromQueue"
                 @resume="resumeMatch"
@@ -2164,6 +2205,18 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       :courts="courts"
       :ignore-check-in-gate="assignIgnoreCheckInGate"
       @assigned="showAssignCourtDialog = false"
+    />
+
+    <CallMatchDialog
+      :model-value="Boolean(callPicker)"
+      :court-name="boardCourts.find((c) => c.court.id === callPicker?.courtId)?.court.name ?? ''"
+      :mode="callPicker?.mode ?? 'call'"
+      :waiting="boardWaiting"
+      :exclude-match-id="callPicker?.excludeMatchId ?? null"
+      :get-participant-name="getParticipantName"
+      :get-category-name="getCategoryName"
+      @update:model-value="(open) => { if (!open) callPicker = null; }"
+      @pick="onCallPicked"
     />
 
     <SelectMatchForCourtDialog
