@@ -58,9 +58,6 @@ export const getDisplay = async (table: Table, tournamentId: string, displayId: 
   return item?.type === 'Display' ? strip(item) : null;
 };
 
-export const activeDisplayIds = async (table: Table, tournamentId: string): Promise<Set<string>> =>
-  new Set((await listDisplayRecords(table, tournamentId)).filter((d) => !d.revokedAt).map((d) => d.id));
-
 /** The active display of `tournamentId` that `key` belongs to, or null (wrong tournament, wrong secret, revoked). */
 export const verifyDisplayKey = async (table: Table, tournamentId: string, key: string): Promise<DisplayRecord | null> => {
   const parsed = parseDisplayKey(key);

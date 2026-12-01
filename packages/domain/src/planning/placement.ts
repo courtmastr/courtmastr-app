@@ -15,6 +15,8 @@ export interface Placement {
 
 /** A competition holding a court from start to end. `holder` is the competition id. */
 export interface CourtWindow {
+  /** Set by the ledger store so a window can be released by id. */
+  id?: string;
   courtId: string;
   holder: string;
   start: number;

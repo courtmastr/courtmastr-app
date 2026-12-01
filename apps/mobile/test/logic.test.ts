@@ -3,7 +3,7 @@ import { buildPadView, checkTap, courtLabel, partnersOf, reachedDecidingInterval
 import { syncChip } from '../src/logic/syncState';
 import { formatWait, matchWait } from '../src/logic/wait';
 import { parseScannedCode } from '../src/logic/appLink';
-import { groupByDay, nextMatch } from '../src/logic/myMatches';
+import { groupByDay, liveTournaments, nextMatch } from '../src/logic/myMatches';
 import { routeForPush } from '../src/logic/alerts';
 import { formatPlayerCode, formatTournamentCode, greetingName, isCompletePlayerCode, pinFormProblem } from '../src/logic/codes';
 
@@ -211,5 +211,15 @@ describe('serving labels (#280)', () => {
     expect(partnersOf('Rohan Lim')).toBeNull();
     expect(courtLabel('right')).toBe('Right court');
     expect(courtLabel('left')).toBe('Left court');
+  });
+});
+
+describe('liveTournaments', () => {
+  const m = (tournamentId: string, status: string, liveScores = true) =>
+    ({ matchId: `m-${tournamentId}-${status}`, tournamentId, tournamentSlug: `s-${tournamentId}`, liveScores, categoryId: 'c', registrationId: 'r', status }) as never;
+
+  it('keeps tournaments with live scores and a match to play, at most three', () => {
+    const picked = liveTournaments([m('a', 'ready'), m('b', 'completed'), m('c', 'in_progress', false), m('d', 'scheduled'), m('e', 'ready'), m('f', 'ready'), m('a', 'scheduled')]);
+    expect([...picked]).toEqual([['a', 's-a'], ['d', 's-d'], ['e', 's-e']]);
   });
 });

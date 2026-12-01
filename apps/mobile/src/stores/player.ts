@@ -1,5 +1,6 @@
 // Player store: my matches, self check-in, in-app alerts, push registration and alert preferences.
 import { defineStore } from 'pinia';
+import { RealtimeClient, tournamentChannel, type RealtimeEvent } from '@courtmastr/api-client';
 import { computed, ref } from 'vue';
 import { api, call, isApiError, type Schema } from '../services/api';
 import {
@@ -21,7 +22,7 @@ import {
   type PlayerLinkResult,
 } from '../services/mobileEndpoints';
 import { APNS_SANDBOX, CLIENT_VERSION, platform } from '../services/config';
-import { groupByDay, nextMatch } from '../logic/myMatches';
+import { groupByDay, liveTournaments, nextMatch } from '../logic/myMatches';
 import { DEFAULT_PREFERENCES } from '../logic/alerts';
 import { installId, store } from '../native/device';
 import { enablePush, pushPermission } from '../native/push';
@@ -31,6 +32,17 @@ type Notification = Schema<'Notification'>;
 const PUSH_ASKED_KEY = 'courtmastr.mobile.pushAsked';
 /** Tournaments whose entries Today lists before a schedule exists (newest registrations first). */
 const ENTRY_TOURNAMENT_LIMIT = 3;
+
+/** Refetch my matches this long after a pushed change to one of them, and not more than once per second. */
+const LIVE_REFETCH_DEBOUNCE_MS = 300;
+const LIVE_REFETCH_MIN_GAP_MS = 1_000;
+/** Ask the server to replay from a minute before the last event we saw, to cover clock skew. */
+const SINCE_SLACK_MS = 60_000;
+
+interface LiveConnection {
+  readonly client: RealtimeClient;
+  readonly unsubscribe: () => void;
+}
 
 export const usePlayerStore = defineStore('player', () => {
   const matches = ref<MyMatch[]>([]);
@@ -48,6 +60,95 @@ export const usePlayerStore = defineStore('player', () => {
   const upcomingGroups = computed(() => groupByDay(matches.value.filter((m) => m.status === 'scheduled' || m.status === 'ready' || m.status === 'in_progress')));
   const results = computed(() => matches.value.filter((m) => m.status === 'completed' || m.status === 'walkover'));
   const unread = computed(() => notifications.value.filter((n) => !n.read).length);
+
+  // --- Live scores (spec 01 section 7): a public live ticket per tournament with live scores, at most three. ---
+  const live = new Map<string, LiveConnection>();
+  /** Tournaments whose ticket was refused for good (live scores off); retried after the app comes back to the foreground. */
+  const refused = new Set<string>();
+  let foreground = true;
+  let lastEventAt: string | null = null;
+  let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastRefetchAt = 0;
+
+  const scheduleRefetch = (): void => {
+    if (refetchTimer) return;
+    const wait = Math.max(LIVE_REFETCH_DEBOUNCE_MS, lastRefetchAt + LIVE_REFETCH_MIN_GAP_MS - Date.now());
+    refetchTimer = setTimeout(() => {
+      refetchTimer = null;
+      lastRefetchAt = Date.now();
+      void loadMatches();
+    }, wait);
+  };
+
+  const onLiveEvents = (events: readonly RealtimeEvent[]): void => {
+    const mine = new Set(matches.value.map((m) => m.matchId));
+    let touched = false;
+    for (const e of events) {
+      if (e.type !== 'matchUpdated') continue;
+      if (e.sentAt) lastEventAt = e.sentAt;
+      if (mine.has(e.matchId)) touched = true;
+    }
+    if (touched) scheduleRefetch();
+  };
+
+  const connectLive = (tournamentId: string, slug: string): void => {
+    let ticket: { value: string; wsUrl: string; expiresAtMs: number } | null = null;
+    const ensureTicket = async (): Promise<string | null> => {
+      if (!ticket || ticket.expiresAtMs - Date.now() < 60_000) {
+        try {
+          const issued = await call(api.POST('/public/tournaments/{slug}/live-tickets', { params: { path: { slug } } }));
+          ticket = { value: issued.ticket, wsUrl: issued.wsUrl, expiresAtMs: Date.parse(issued.expiresAt) };
+        } catch (err) {
+          // No ticket: the screen keeps refreshing the way it always has. A final refusal stops asking.
+          if (isApiError(err) && (err.code === 'LIVE_SCORES_NOT_ENABLED' || err.code === 'LIVE_TICKETS_DISABLED')) {
+            refused.add(tournamentId);
+            queueMicrotask(() => disconnectLive(tournamentId));
+          } else {
+            console.warn('Live ticket unavailable; retrying:', err);
+          }
+          return null;
+        }
+      }
+      return ticket.value;
+    };
+    const client = new RealtimeClient({
+      url: () => ticket?.wsUrl ?? '',
+      getToken: ensureTicket,
+      logger: { warn: (message, details) => console.warn(`[live] ${message}`, details) },
+    });
+    const unsubscribe = client.subscribe(tournamentChannel(tournamentId), {
+      onEvents: onLiveEvents,
+      onResync: scheduleRefetch,
+      since: () => (lastEventAt ? new Date(Date.parse(lastEventAt) - SINCE_SLACK_MS).toISOString() : undefined),
+    });
+    live.set(tournamentId, { client, unsubscribe });
+  };
+
+  const disconnectLive = (tournamentId: string): void => {
+    const conn = live.get(tournamentId);
+    if (!conn) return;
+    conn.unsubscribe();
+    conn.client.close();
+    live.delete(tournamentId);
+  };
+
+  /** Opens connections for the tournaments that need one and closes the rest. */
+  const syncLive = (): void => {
+    const wanted = foreground ? liveTournaments(matches.value) : new Map<string, string>();
+    for (const id of [...live.keys()]) if (!wanted.has(id)) disconnectLive(id);
+    for (const [id, slug] of wanted) if (!live.has(id) && !refused.has(id)) connectLive(id, slug);
+  };
+
+  /** App moved to the background (close every connection) or back to the foreground (reconnect and refetch). */
+  const setForeground = async (active: boolean): Promise<void> => {
+    foreground = active;
+    if (!active) {
+      syncLive();
+      return;
+    }
+    refused.clear();
+    await loadMatches();
+  };
 
   const loadMatches = async (): Promise<void> => {
     loading.value = true;
@@ -71,6 +172,7 @@ export const usePlayerStore = defineStore('player', () => {
       matches.value = all.map((item) => toMyMatch(item, ids ? ids.has(item.registrationId) : undefined));
       if (regs) await loadEntries(regs.filter((r) => r.status !== 'withdrawn' && r.status !== 'rejected').map((r) => r.tournamentId));
       loaded.value = true;
+      syncLive();
     } catch (err) {
       console.error('Error loading my matches:', err);
       loadError.value = isApiError(err) ? err.userMessage : 'Could not load your matches.';
@@ -223,6 +325,7 @@ export const usePlayerStore = defineStore('player', () => {
     results,
     unread,
     loadMatches,
+    setForeground,
     linkWithCode,
     findMatch,
     selfCheckInEnabled,

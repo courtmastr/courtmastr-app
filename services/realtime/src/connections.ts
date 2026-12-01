@@ -7,6 +7,10 @@ import { isConditionalCheckFailed, keys, transaction, type Principal, type Table
 
 /** API Gateway closes a connection after 2 h; the item outlives it a little so a late $disconnect still finds it. */
 export const CONNECTION_TTL_SECONDS = 2 * 3600 + 10 * 60;
+/** Open viewer (non-display) connections per tournament (spec x-websocket maxPublicFanoutPerEvent); displays are exempt. */
+export const MAX_PUBLIC_CONNECTIONS_PER_TOURNAMENT = 1500;
+/** The counter item of a tournament's viewer connections, kept with the ticket counters. */
+export const viewerCounterId = (tournamentId: string): string => `tp_${tournamentId}`;
 /** spec x-websocket limits.maxSubscriptionsPerConnection */
 export const MAX_SUBSCRIPTIONS = 10;
 
@@ -67,18 +71,38 @@ export class ConnectionStore {
     return rest as unknown as ConnectionRecord;
   }
 
-  /** Claims one of the ticket's `max` connection slots (conditional ADD, capped). */
+  /**
+   * Claims one of the ticket's `max` connection slots (conditional ADD, capped). Every claim pushes the TTL out, since
+   * `expiresAt` derives from now and so is always the later value: an all-day display keeps its cap.
+   */
   async claimTicket(ticketId: string, expiresAt: number, max: number): Promise<void> {
     try {
       await this.table.update({
         Key: keys.wsTicket(ticketId),
-        UpdateExpression: 'SET #type = :type, expiresAt = if_not_exists(expiresAt, :exp) ADD connections :one',
+        UpdateExpression: 'SET #type = :type, expiresAt = :exp ADD connections :one',
         ConditionExpression: 'attribute_not_exists(connections) OR connections < :max',
         ExpressionAttributeNames: { '#type': 'type' },
         ExpressionAttributeValues: { ':type': 'WsTicket', ':exp': expiresAt, ':one': 1, ':max': max },
       });
     } catch (err) {
       if (isConditionalCheckFailed(err)) throw new TicketExhausted();
+      throw err;
+    }
+  }
+
+  /** One replay per `windowMs` on a connection, whatever the channel: false while the last one is too recent. */
+  async claimReplay(connectionId: string, nowMs: number, windowMs: number): Promise<boolean> {
+    try {
+      await this.table.update({
+        Key: keys.wsConnection(connectionId),
+        UpdateExpression: 'SET #r = :now',
+        ConditionExpression: 'attribute_exists(PK) AND (attribute_not_exists(#r) OR #r < :cutoff)',
+        ExpressionAttributeNames: { '#r': 'replayAt' },
+        ExpressionAttributeValues: { ':now': nowMs, ':cutoff': nowMs - windowMs },
+      });
+      return true;
+    } catch (err) {
+      if (isConditionalCheckFailed(err)) return false;
       throw err;
     }
   }
@@ -138,7 +162,10 @@ export class ConnectionStore {
     for (const channel of channels) await this.table.delete({ Key: keys.wsTopic(channel, connectionId) });
     if (!connection) return;
     await this.table.delete({ Key: keys.wsConnection(connectionId) });
-    if (connection.principal.kind === 'ticket') await this.releaseTicket(connection.principal.ticketId);
+    if (connection.principal.kind === 'ticket') {
+      await this.releaseTicket(connection.principal.ticketId);
+      if (!connection.principal.displayId) await this.releaseTicket(viewerCounterId(connection.principal.tournamentId));
+    }
   }
 
   /** Live subscribers of a channel (AP27). */

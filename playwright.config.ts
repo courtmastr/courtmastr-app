@@ -43,7 +43,8 @@ const apiStackServers: NonNullable<PlaywrightTestConfig['webServer']> = [
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
     timeout: 60000,
-    env: { VITE_BACKEND: 'local' },
+    // Live tickets on, as on staging (spec 01); only tournaments with live scores or a display key take one.
+    env: { VITE_BACKEND: 'local', VITE_PUBLIC_WS_ENABLED: 'true' },
   },
 ];
 
@@ -148,6 +149,7 @@ export default defineConfig({
       testMatch: [
         /p0-post-completion-outcomes\.spec\.ts$/,
         /p0-public-views\.spec\.ts$/,
+        /p0-public-live\.spec\.ts$/,
         /leaderboard\.spec\.ts$/,
         /leaderboard-pool-to-elimination\.spec\.ts$/,
         /p0-player-profile\.spec\.ts$/,
