@@ -25,7 +25,7 @@ Secrets are never passed as raw values on the command line (AGENTS.md "Secrets M
 | `storage-copy --manifest FILE (--bucket NAME \| --dest-dir DIR) [--execute]` | S3 or a local dir | Copies the `copy` entries. A rerun skips keys that already hold an object of the same size. |
 | `parity --snapshot DIR --api URL (--dev-token \| --token REF) [--report report.json] [--check-public]` | none | Reads the loaded table back through the API and compares it with the raw snapshot. See below. Exit code 4 on mismatches. |
 | `reverse-delta (--items FILE \| --table NAME) --cutover ISO --out DIR [--execute]` | Firestore | The 72 h rollback (O10). Turns every item changed after the cutover back into Firestore writes with update masks. |
-| `seed-legacy --pin-secret REF` | local emulators only | Tops the emulators up with the legacy shapes the repo seeds no longer produce, for rehearsals. |
+| `seed-legacy --pin-secret REF [--rehearsal-a] [--day D]` | local emulators only | Tops the emulators up with the legacy shapes the repo seeds no longer produce, for rehearsals. `--rehearsal-a` adds the Rehearsal A setup (org `rehearsalOrgA`, slug `rehearsal-a`) for `scripts/testing/rehearsal-a.mjs --seed migrated`. |
 
 The defaults point at the local emulators: Firestore `127.0.0.1:8080`, Auth `9099`, Storage `9199`, project
 `demo-courtmaster`.

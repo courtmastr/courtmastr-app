@@ -43,7 +43,6 @@ export * from './scheduling/feeders';
 
 // Check-in
 export * from './checkin/dayKey';
-export * from './checkin/presence';
 
 // Competition core (slice 1): placement, planning, venue-day ledger
 export * from './planning/placement';
