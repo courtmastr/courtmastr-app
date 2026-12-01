@@ -21,7 +21,7 @@ export interface TableChange {
 }
 
 /** Item types that feed public read models (the Lambda event filter uses the same list). */
-export const PROJECTED_TYPES: ReadonlySet<string> = new Set(['Tournament', 'Category', 'Level', 'Court', 'MatchState', 'TbdEntry', 'Announcement', 'Registration', 'TournamentPlayer', 'Org']);
+export const PROJECTED_TYPES: ReadonlySet<string> = new Set(['Tournament', 'Category', 'Level', 'Court', 'MatchState', 'TbdEntry', 'Announcement', 'Registration', 'TournamentPlayer', 'Org', 'LeagueSession']);
 
 export interface ProjectionRequest {
   readonly tournamentId: string;

@@ -15,6 +15,7 @@ export type PublicCourtBoard = Schema<'PublicCourtBoard'>;
 export type PublicParticipantPage = Schema<'PublicParticipantPage'>;
 export type PublicParticipantSchedule = Schema<'PublicParticipantSchedule'>;
 export type PublicChampions = Schema<'PublicChampions'>;
+export type PublicLeagueStandings = Schema<'PublicLeagueStandings'>;
 export type PublicAnnouncement = Schema<'PublicAnnouncement'>;
 export type PublicLiveMatches = { items: PublicMatch[]; updatedAt?: string };
 export type PublicTournamentSnapshot = Schema<'TournamentSnapshot'>;
@@ -74,6 +75,10 @@ export const fetchPublicParticipantSchedule = (slug: string, registrationId: str
 
 export const fetchPublicChampions = (slug: string, etag?: string | null): Promise<ReadModelResult<PublicChampions>> =>
   conditional((headers) => publicApi.GET('/public/tournaments/{slug}/champions', { params: { path: { slug } }, headers }), etag);
+
+/** A league's table (spec 05 5c); `missing` for a tournament or before the first projection. */
+export const fetchPublicLeagueStandings = (slug: string, etag?: string | null): Promise<ReadModelResult<PublicLeagueStandings>> =>
+  conditional((headers) => publicApi.GET('/public/tournaments/{slug}/league-standings', { params: { path: { slug } }, headers }), etag);
 
 export const fetchPublicAnnouncements = (slug: string, etag?: string | null): Promise<ReadModelResult<{ items: PublicAnnouncement[] }>> =>
   conditional((headers) => publicApi.GET('/public/tournaments/{slug}/announcements', { params: { path: { slug } }, headers }), etag) as Promise<ReadModelResult<{ items: PublicAnnouncement[] }>>;

@@ -38,7 +38,7 @@
     },
     "leagues": {
       "tag": "Leagues",
-      "operations": 7,
+      "operations": 8,
       "volunteerSession": false
     },
     "levels": {
@@ -58,7 +58,7 @@
     },
     "me": {
       "tag": "Me",
-      "operations": 15,
+      "operations": 16,
       "volunteerSession": false
     },
     "merge-requests": {
@@ -261,6 +261,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "DELETE /tournaments/{tournamentId}/league-sessions/{sessionId}/lineup": {
+      "operationId": "unlockLeagueLineup",
+      "function": "leagues",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "DELETE /tournaments/{tournamentId}/matches/{matchId}/court-assignment": {
       "operationId": "unassignMatchCourt",
       "function": "match-commands",
@@ -377,6 +383,12 @@
     },
     "GET /me/check-in": {
       "operationId": "getMyCheckIn",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "GET /me/league-sessions": {
+      "operationId": "listMyLeagueSessions",
       "function": "me",
       "authorizer": "jwt",
       "publicWrite": false

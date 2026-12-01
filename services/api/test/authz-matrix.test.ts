@@ -333,6 +333,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   getLeagueSession: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session` }),
   lockLeagueLineup: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/lineup`, body: { personIds: ['p1'] } }),
   closeLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/close`, body: { expectedCounter: 0 } }),
+  unlockLeagueLineup: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/lineup` }),
   reopenLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/reopen`, body: { reason: 'fix' } }),
   getLeagueStandings: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-standings` }),
   listMatchEvents: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/matches/${f.matchId}/events` }),
@@ -357,6 +358,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   deleteNotification: async () => ({ method: 'DELETE', path: '/v1/me/notifications/no-notification' }),
   // ---- Me: mobile (self-scoped; no path ID belongs to anyone else)
   listMyMatches: async () => ({ method: 'GET', path: '/v1/me/matches?status=all' }),
+  listMyLeagueSessions: async () => ({ method: 'GET', path: '/v1/me/league-sessions' }),
   putMyDevice: async () => ({ method: 'PUT', path: `/v1/me/devices/matrix-${uuid().slice(0, 8)}`, body: { platform: 'android', pushToken: 'matrix-token-0001' } }),
   deleteMyDevice: async () => ({ method: 'DELETE', path: '/v1/me/devices/no-device' }),
   getMyNotificationPreferences: async () => ({ method: 'GET', path: '/v1/me/notification-preferences' }),

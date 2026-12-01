@@ -40,6 +40,10 @@ export const leagueErrorMessage = (err: unknown, nameOf: (personId: string) => s
       return names ? `In the lineup twice: ${names}.` : 'Someone is in the lineup twice.';
     case 'FIXTURES_IN_PLAY':
       return 'A fixture is called, on court or in progress. Finish or undo it before closing.';
+    case 'FIXTURE_STARTED':
+      return 'This lineup changes the pairs of a fixture that has already started. Keep those four together in the same order.';
+    case 'FIXTURE_INCOMPLETE':
+      return names ? `Not playable: ${names} withdrew or is absent today.` : 'Someone in this fixture withdrew or is absent today.';
     case 'LINEUP_NOT_LOCKED':
       return 'Lock the lineup first.';
     case 'SESSION_CLOSED':
@@ -56,6 +60,7 @@ export interface FixtureLike {
   readonly round: number;
   readonly status: string;
   readonly courtId?: string;
+  readonly incomplete?: boolean;
 }
 
 /** Fixtures as a grid: groups as rows, rounds as columns (missing cells are null). */
@@ -80,6 +85,7 @@ export const isInPlay = (f: FixtureLike): boolean => f.status === 'in_progress';
 export const closeReadiness = (fixtures: readonly FixtureLike[]): { blockingCourts: string[]; unplayed: number } => ({
   blockingCourts: [...new Set(fixtures.filter(isInPlay).map((f) => f.courtId ?? 'no court'))],
   unplayed: fixtures.filter((f) => !FINAL.has(f.status) && !isInPlay(f)).length,
+  // Incomplete ones (5c) are among the unplayed: someone withdrew, so they count for nobody either way.
 });
 
 /** "3 fixtures were not played and count for nobody", or '' when all were played. */

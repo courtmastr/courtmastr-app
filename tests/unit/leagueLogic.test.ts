@@ -56,3 +56,12 @@ describe('league fixtures and close', () => {
     expect(unplayedWarning(3)).toBe('3 fixtures were not played and count for nobody.');
   });
 });
+
+describe('league 5c refusals', () => {
+  const problem = (status: number, code: string, extra: Record<string, unknown> = {}) => new ApiError(status, { status, title: code, code, ...extra });
+
+  it('words a re-lock that changes a started fixture and an incomplete fixture with names', () => {
+    expect(leagueErrorMessage(problem(409, 'FIXTURE_STARTED', { fixtureKeys: ['s-G1-R2'] }))).toContain('already started');
+    expect(leagueErrorMessage(problem(409, 'FIXTURE_INCOMPLETE', { personIds: ['p4'] }), (id) => (id === 'p4' ? 'Dee Test' : id))).toBe('Not playable: Dee Test withdrew or is absent today.');
+  });
+});
