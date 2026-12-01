@@ -133,3 +133,9 @@ This draft captures the known work that exists after the latest recorded product
 - Vuetify defaults: buttons are filled without a shadow (`flat`), cards are flat with a 1px outline, chips are tonal and small, tabs use the primary colour, data tables are comfortable with a sticky header. An outlined card without a colour now draws its line in the theme's border colour instead of near-black.
 - New shared components in `src/components/common/`: `StatusBandCard` (coloured top band with a state label), `CountChipStrip` (count chips that filter; selecting the active chip clears it), `PageHeader` (title, one primary action, overflow menu). `EmptyState` now follows the theme (surface background, medium-emphasis text) instead of fixed grey and black.
 - The five screens adopt these in 6b and 6c.
+
+## Players and registrations screens (spec 06 6b, part 1)
+
+- Players: the dark header and card list become a directory table (name, entries, contact, status, record) under a plain page header. A "Possible duplicates (n)" chip counts people who share a full name and opens the merge review; those rows show a second line (email, club or phone) to tell them apart. Contact and record columns hide on phones.
+- Registrations: the six large tiles become one strip of count chips that filter (All, Bracket ready, Pending, Approved, Checked in, Withdrawn, No show, Rejected), replacing the Status select. The info banner is now a "Participants" link beside the tabs, and the header is compact, so the table starts in the first screen at 1024 by 768.
+- Filter bar: fields get more room at tablet widths so labels are not cut.

@@ -63,7 +63,8 @@ const showSort = computed(() => props.sortOptions.length > 0);
       >
         <v-col
           cols="12"
-          md="3"
+          md="12"
+          lg="3"
         >
           <v-text-field
             :model-value="search"
@@ -82,7 +83,8 @@ const showSort = computed(() => props.sortOptions.length > 0);
           v-if="enableCategory"
           cols="12"
           sm="6"
-          md="2"
+          md="4"
+          lg="2"
         >
           <v-autocomplete
             :model-value="category"
@@ -103,7 +105,8 @@ const showSort = computed(() => props.sortOptions.length > 0);
           v-if="enableStatus"
           cols="12"
           sm="6"
-          md="2"
+          md="4"
+          lg="2"
         >
           <v-autocomplete
             :model-value="status"
@@ -124,7 +127,8 @@ const showSort = computed(() => props.sortOptions.length > 0);
           v-if="enableCourt"
           cols="12"
           sm="6"
-          md="2"
+          md="4"
+          lg="2"
         >
           <v-autocomplete
             :model-value="court"
@@ -147,7 +151,8 @@ const showSort = computed(() => props.sortOptions.length > 0);
           v-if="showSort"
           cols="12"
           sm="6"
-          md="2"
+          md="4"
+          lg="2"
         >
           <v-autocomplete
             :model-value="sort"
@@ -167,7 +172,8 @@ const showSort = computed(() => props.sortOptions.length > 0);
         <v-col
           cols="12"
           sm="6"
-          md="1"
+          md="4"
+          lg="auto"
           class="d-flex align-center justify-end"
         >
           <v-btn
