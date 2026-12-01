@@ -42,7 +42,9 @@ export interface CategoryRecord {
   readonly type: string;
   readonly gender: string;
   readonly ageGroup: string;
-  readonly format: 'single_elimination' | 'double_elimination' | 'round_robin' | 'pool_to_elimination';
+  readonly format: 'single_elimination' | 'double_elimination' | 'round_robin' | 'pool_to_elimination' | 'league_session';
+  /** The league session that owns a `league_session` category (spec 05). */
+  readonly leagueSessionId?: string;
   readonly seedingEnabled: boolean;
   readonly status: 'setup' | 'registration' | 'active' | 'completed';
   readonly order?: number;

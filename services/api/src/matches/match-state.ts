@@ -86,6 +86,9 @@ export interface MatchStateRecord {
   delayedAt?: string;
   delayMinutes?: number;
   delayReason?: string;
+  /** League fixture key `<session>-G<g>-R<r>` and its group (spec 05 decision 6). */
+  fixtureKey?: string;
+  fixtureGroup?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -144,6 +147,8 @@ const MATCH_STATE_FIELDS: readonly (keyof MatchStateRecord)[] = [
   'delayedAt',
   'delayMinutes',
   'delayReason',
+  'fixtureKey',
+  'fixtureGroup',
   'createdAt',
   'updatedAt',
 ];
@@ -308,6 +313,8 @@ export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {})
     createdAt: ms.createdAt,
     updatedAt: ms.updatedAt,
   };
+  if (ms.fixtureKey) view.fixtureKey = ms.fixtureKey;
+  if (ms.fixtureGroup) view.group = ms.fixtureGroup;
   if (options.scoringConfig) view.scoringConfig = { ...options.scoringConfig };
   if (options.names) {
     view.participant1Name = ms.participant1Id ? (options.names.get(ms.participant1Id) ?? null) : null;
