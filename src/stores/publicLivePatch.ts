@@ -193,3 +193,37 @@ export const mergeLive = (m: LiveModels, liveById: ReadonlyMap<string, { match: 
   for (const { match } of liveById.values()) out = patchAll(out, match);
   return out;
 };
+
+/** Store keys of the read models that carry matches (the keyOf form: `bracket:<scope>`, `match:<id>`, `participant:<id>`). */
+export const carriesMatches = (key: string): boolean =>
+  ['schedule', 'live', 'courts', 'snapshot'].includes(key) || /^(bracket|match|participant):/.test(key);
+
+/**
+ * The version of match `id` in the model behind store key `key`: null when that model holds no copy (nothing there
+ * can roll back), -1 for a copy without a version. Only called with a key that carriesMatches.
+ */
+export const copyVersionIn = (m: LiveModels, key: string, id: string): number | null => {
+  const versions: number[] = [];
+  const note = (x: { id: string; version?: number } | null | undefined): void => {
+    if (x && x.id === id) versions.push(x.version ?? -1);
+  };
+  const [kind, ...rest] = key.split(':');
+  const ref = rest.join(':');
+  if (kind === 'schedule') m.schedule?.items.forEach(note);
+  else if (kind === 'live') m.liveMatches.forEach(note);
+  else if (kind === 'courts') m.courts.forEach((c) => { note(c.currentMatch); note(c.nextMatch); note(c.onDeckMatch); });
+  else if (kind === 'match') note(m.matches[ref]);
+  else if (kind === 'participant') m.participantSchedules[ref]?.matches.forEach(note);
+  else if (kind === 'bracket') {
+    const b = m.brackets[ref];
+    b?.pools?.forEach((p) => p.matches.forEach(note));
+    b?.bracket?.rounds.forEach((r) => r.matches.forEach(note));
+  } else if (kind === 'snapshot') {
+    m.snapshot?.categories.forEach((c) => {
+      c.schedule.forEach(note);
+      c.pools?.forEach((p) => p.matches.forEach(note));
+      c.bracket?.rounds.forEach((r) => r.matches.forEach(note));
+    });
+  }
+  return versions.length === 0 ? null : Math.min(...versions);
+};
