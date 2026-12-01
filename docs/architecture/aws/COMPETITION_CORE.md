@@ -169,13 +169,24 @@ slots with people and every other slot as a busy block `{courtId, startAt, endAt
 only when it is a publicly visible tournament of the same org, resolved at read time; everyone else (another org, a
 draft, a league or external holder, an unowned slot) reads as "In use". Plan conflicts hide the other side's match id, and
 `PUT /tournaments/{t}/venue` refuses `VENUE_HAS_PLAN` while the old venue's ledger holds an open slot owned by `t`.
-Writes on another owner's slot (3b-2) answer 404 `MATCH_NOT_FOUND`.
+
+**Tournament ledger commands (as built in 3b-2).** Under `/tournaments/{t}/venue-days/{day}`: `POST windows`
+(`bookCourtWindow`), `DELETE windows/{w}` (`releaseCourtWindow`), `PUT` and `DELETE schedule/slots/{m}`
+(`placeScheduleSlot`, `removeScheduleSlot`), `POST schedule/locks` (`setScheduleLocks`), `POST schedule/publish` and
+`schedule/unpublish` (`publishCategorySchedule`, `unpublishCategorySchedule`); organizers and org admins only. Each
+requires `If-Match` with the ledger version (428 missing, 412 stale), repairs stale plan copies first, runs one domain
+function, and commits the ledger save, an `ADD plans` on the `USE#t` item (conditioned on it existing, else 409
+`VENUE_CHANGED`), the audit entry and the idempotency record in one transaction. Plan copies are written after the
+commit. A command that changes nothing (a lock on a locked slot, a publish with nothing new) writes nothing and keeps
+the version. Every response is the tournament's venue-day view with the new ETag. Placement conflicts return 409 with
+the first conflict as `code` and every conflict in `conflicts[]`, another event's match id as null. Another owner's slot
+or window answers 404 (`MATCH_NOT_FOUND`, `SLOT_NOT_FOUND`, `WINDOW_NOT_FOUND`), and publish touches only the
+tournament's own slots. The org venue routes, generate and preview follow in later 3b slices.
 
 Plan copies compare `planVer` only within the same `planDay` (versions count per venue day): a set from another day
 replaces the copy, a removal clears it only while it still names that day, and a removal also clears the published copy.
-Open for 3b-2: the venue switch reads the ledger before its transaction, so a ledger command racing the switch is not
-covered; the ledger commands must condition on the tournament still using that venue (the `USE#t` item), and the switch on
-nothing having planned since it read.
+The venue switch deletes `USE#t` only while its `plans` counter is unchanged from its read (PR 344), and every ledger
+command bumps that counter, so a command racing the switch either fails or makes the switch refuse.
 
 ## Slice 4: official results
 

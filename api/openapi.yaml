@@ -3939,6 +3939,388 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}/windows:
+    post:
+      operationId: bookCourtWindow
+      summary: Book a court window for the tournament
+      description: 'Reserves a court for this tournament for part of the venue day (spec 03). 409 COURT_WINDOW_CONFLICT when another holder''s window overlaps, with `holderName` ("In use" unless a published tournament of the same org), `courtId` and `until`. Ledger version in If-Match.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourtWindowRequest'
+      responses:
+        '200':
+          description: The venue day after the change, as the tournament sees it. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}/windows/{windowId}:
+    delete:
+      operationId: releaseCourtWindow
+      summary: Release a court window of the tournament
+      description: 'Releases a window this tournament holds. Another holder''s window is 404 WINDOW_NOT_FOUND. 409 OUTSIDE_WINDOW while this tournament''s slots sit in it, listing their match ids in `matchIds`.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/WindowId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      responses:
+        '200':
+          description: The venue day after the change, as the tournament sees it. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}/schedule/slots/{matchId}:
+    put:
+      operationId: placeScheduleSlot
+      summary: Place or move a match on the venue day
+      description: 'Places an unscheduled match as a draft slot, or moves its slot. 409 with `conflicts[]` (COURT_OVERLAP, PLAYER_OVERLAP, PLAYER_REST, OUTSIDE_WINDOW, SCHEDULE_ASSIGNMENT_LOCKED); the problem `code` is the first conflict''s. `override.reason` lifts PLAYER_REST only and is written to the audit. Another holder''s match id is never named.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/MatchId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleSlotPlacement'
+      responses:
+        '200':
+          description: The venue day after the change, as the tournament sees it. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: removeScheduleSlot
+      summary: Remove a draft slot
+      description: 'Takes a draft slot off the venue day; the match shows as unscheduled. Locked, published and live slots are refused with 409 SCHEDULE_ASSIGNMENT_LOCKED.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/MatchId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      responses:
+        '200':
+          description: The venue day after the change, as the tournament sees it. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}/schedule/locks:
+    post:
+      operationId: setScheduleLocks
+      summary: Lock or unlock slots
+      description: 'Locks or unlocks this tournament''s slots. A locked slot never moves, including on generate. Ids with no slot of this tournament are 404 MATCH_NOT_FOUND.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleLocksRequest'
+      responses:
+        '200':
+          description: The venue day after the change, as the tournament sees it. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}/schedule/publish:
+    post:
+      operationId: publishCategorySchedule
+      summary: Publish the slots of a category for the day
+      description: 'Marks every slot of the category on this venue day as published; public pages show those times from then on.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryScheduleRequest'
+      responses:
+        '200':
+          description: The venue day after the change, as the tournament sees it. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}/schedule/unpublish:
+    post:
+      operationId: unpublishCategorySchedule
+      summary: Unpublish the slots of a category for the day
+      description: 'Clears the published flag of the category''s slots on this venue day. Public pages keep the last published times until the next publish.'
+      tags:
+      - Scheduling
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryScheduleRequest'
+      responses:
+        '200':
+          description: The venue day after the change, as the tournament sees it. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/venue:
     put:
       operationId: setTournamentVenue
@@ -11227,6 +11609,21 @@ components:
       schema:
         type: string
         pattern: ^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$
+    WindowId:
+      name: windowId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    LedgerIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns
+        412.
+      schema:
+        type: string
+        pattern: ^"\d+"$
     VenueId:
       name: venueId
       in: path
@@ -13994,6 +14391,67 @@ components:
           maxItems: 1000
           items:
             $ref: '#/components/schemas/VenueDayPlanConflict'
+      additionalProperties: false
+    CourtWindowRequest:
+      type: object
+      required: [courtId, startAt, endAt]
+      properties:
+        courtId:
+          $ref: '#/components/schemas/Id'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+          description: After startAt and on the same venue day.
+      additionalProperties: false
+    ScheduleSlotPlacement:
+      type: object
+      required: [courtId, startAt, endAt]
+      properties:
+        courtId:
+          $ref: '#/components/schemas/Id'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+          description: After startAt and on the same venue day.
+        override:
+          $ref: '#/components/schemas/ScheduleOverride'
+      additionalProperties: false
+    ScheduleOverride:
+      type: object
+      description: Lifts PLAYER_REST only; organizers. The reason is written to the audit entry.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+      additionalProperties: false
+    ScheduleLocksRequest:
+      type: object
+      required: [matchIds, locked]
+      properties:
+        matchIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
+        locked:
+          type: boolean
+      additionalProperties: false
+    CategoryScheduleRequest:
+      type: object
+      required: [categoryId]
+      properties:
+        categoryId:
+          $ref: '#/components/schemas/Id'
       additionalProperties: false
     VenueDayWindow:
       type: object
@@ -19033,7 +19491,15 @@ components:
       - match.scores_replaced
       - match.started
       - match.walkover
+      - schedule.category_published
+      - schedule.category_unpublished
       - schedule.generated
+      - schedule.slot_placed
+      - schedule.slot_removed
+      - schedule.slots_locked
+      - schedule.slots_unlocked
+      - schedule.window_booked
+      - schedule.window_released
     AuditEntityType:
       type: string
       enum:
