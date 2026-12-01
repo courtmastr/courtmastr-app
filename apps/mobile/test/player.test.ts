@@ -210,3 +210,35 @@ describe('player store', () => {
     });
   });
 });
+
+describe('player store league sessions (spec 05 5c)', () => {
+  const leagueSession = { tournament: { id: 'l1', name: 'Tuesday League', slug: 'tue' }, session: { id: 's1', name: 'Week 3', day: '2026-12-01', state: 'locked' }, inLineup: false, standby: true, late: true };
+
+  it('loads league sessions with my matches and clears them on sign-out', async () => {
+    const { player } = await setup((m, path) => {
+      if (path.startsWith('/v1/me/registrations')) return json(200, { items: [], nextCursor: null });
+      if (path.startsWith('/v1/me/league-sessions')) return json(200, { items: [leagueSession] });
+      if (m === 'DELETE') return new Response(null, { status: 204 });
+      return json(200, { items: [], nextCursor: null });
+    });
+    await player.loadMatches();
+    expect(player.leagueSessions).toEqual([
+      { tournamentId: 'l1', tournamentName: 'Tuesday League', sessionId: 's1', sessionName: 'Week 3', day: '2026-12-01', state: 'locked', inLineup: false, standby: true, late: true },
+    ]);
+    expect(player.leagueCards[0].status).toBe('Standby: arrived after the lineup was locked');
+    await player.unregisterDevice();
+    expect(player.leagueSessions).toEqual([]);
+  });
+
+  it('keeps my matches when the league sessions call fails', async () => {
+    const { player } = await setup((_m, path) => {
+      if (path.startsWith('/v1/me/registrations')) return registrations(false);
+      if (path.startsWith('/v1/me/league-sessions')) return json(500, { status: 500, title: 'Server error' });
+      return json(200, { items: [wire('m1', 'ready')], nextCursor: null });
+    });
+    await player.loadMatches();
+    expect(player.matches).toHaveLength(1);
+    expect(player.leagueSessions).toEqual([]);
+    expect(player.loadError).toBeNull();
+  });
+});

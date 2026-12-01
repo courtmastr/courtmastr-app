@@ -158,3 +158,32 @@ export type AppLinkTarget = Schema<'PublicAppLink'>;
 
 /** Resolves a scanned code (court scorer or venue check-in). 404 LINK_INVALID for any bad or expired code. */
 export const resolveAppLink = (code: string): Promise<AppLinkTarget> => call(api.POST('/public/app-link-resolutions', { body: { code } }));
+
+/** A league session of the signed-in player (spec 05 5c): lineup place, standby and late, for the Today card. */
+export interface MyLeagueSession {
+  readonly tournamentId: string;
+  readonly tournamentName: string;
+  readonly sessionId: string;
+  readonly sessionName: string;
+  /** The session day, YYYY-MM-DD in the league's time zone. */
+  readonly day: string;
+  readonly state: Schema<'LeagueSessionState'>;
+  readonly inLineup: boolean;
+  readonly standby: boolean;
+  readonly late: boolean;
+}
+
+export const toMyLeagueSession = (item: Schema<'MyLeagueSession'>): MyLeagueSession => ({
+  tournamentId: item.tournament.id,
+  tournamentName: item.tournament.name,
+  sessionId: item.session.id,
+  sessionName: item.session.name,
+  day: item.session.day,
+  state: item.session.state,
+  inLineup: item.inLineup,
+  standby: item.standby,
+  late: item.late,
+});
+
+/** The caller's league sessions that are today's, open or locked (GET /me/league-sessions). */
+export const listMyLeagueSessions = async (): Promise<MyLeagueSession[]> => (await call(api.GET('/me/league-sessions'))).items.map(toMyLeagueSession);

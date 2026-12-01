@@ -243,3 +243,34 @@ describe('on deck (spec 02 section 4.6)', () => {
     expect(nextMatch([planned, called])?.matchId).toBe('d');
   });
 });
+
+import { leagueSessionCards, leagueStatus } from '../src/logic/league';
+import type { MyLeagueSession } from '../src/services/mobileEndpoints';
+
+describe('league session cards (spec 05 5c)', () => {
+  const session = (over: Partial<MyLeagueSession> = {}): MyLeagueSession => ({
+    tournamentId: 'l1', tournamentName: 'Tuesday League', sessionId: 's1', sessionName: 'Week 3', day: '2026-12-01', state: 'locked', inLineup: false, standby: false, late: false, ...over,
+  });
+  const fixture = (matchId: string, over: Partial<MyMatch> = {}): MyMatch =>
+    ({ matchId, tournamentId: 'l1', categoryId: 'c-s1', categoryName: 'Week 3', registrationId: 'fx', status: 'scheduled', ...over }) as MyMatch;
+
+  it('labels lineup, standby, late and open sessions', () => {
+    expect(leagueStatus(session({ inLineup: true }))).toBe('In the lineup');
+    expect(leagueStatus(session({ standby: true }))).toBe('Standby, no fixtures');
+    expect(leagueStatus(session({ standby: true, late: true }))).toBe('Standby: arrived after the lineup was locked');
+    expect(leagueStatus(session({ state: 'open', standby: true }))).toBe('Checked in. The lineup is not locked yet.');
+    expect(leagueStatus(session({ state: 'open' }))).toBe('The lineup is not locked yet');
+  });
+
+  it("lists a lineup player's fixtures of that session only, in start order", () => {
+    const matches = [
+      fixture('r2', { round: 2, plannedStartAt: '2026-12-01T19:20:00Z' }),
+      fixture('r1', { round: 1, plannedStartAt: '2026-12-01T19:00:00Z' }),
+      fixture('other-session', { categoryName: 'Week 4' }),
+      fixture('other-league', { tournamentId: 'l2' }),
+    ];
+    const [card] = leagueSessionCards([session({ inLineup: true })], matches);
+    expect(card.fixtures.map((m) => m.matchId)).toEqual(['r1', 'r2']);
+    expect(leagueSessionCards([session({ standby: true })], matches)[0].fixtures).toEqual([]);
+  });
+});
