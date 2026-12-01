@@ -330,6 +330,6 @@ export const generateVenueDaySchedule = (ctx: RequestContext): Promise<ApiRespon
         metadata: { categoryIds: request.categoryIds, mode: request.mode, planned: plan.result.assignments.length, unscheduled: plan.unscheduled.length },
       });
     },
-    { respond: async (run) => json(200, { venueDay: await venueDayView(ctx, run.day, run.next, run.states), unscheduled: [...unscheduled] }, { etag: etag(run.next.version) }) },
+    { respond: async (run) => json(200, { venueDay: await venueDayView(ctx, run.day, run.next, run.states, run.holders), unscheduled: [...unscheduled] }, { etag: etag(run.next.version) }) },
   );
 };

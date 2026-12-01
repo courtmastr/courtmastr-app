@@ -58,6 +58,7 @@ export interface LedgerRun {
   readonly day: VenueDayContext;
   readonly next: VenueDayLedger;
   readonly states: readonly MatchStateRecord[];
+  readonly holders: Readonly<Record<string, WindowHolder>>;
 }
 
 export interface RunOptions {
@@ -100,12 +101,12 @@ const runOnce = async (ctx: RequestContext, decide: (input: CommandInput) => Pro
     competitionId: own,
     liveMatchIds: states.filter(isLive).map((ms) => ms.apiMatchId),
   };
-  const respond = options.respond ?? (async (run: LedgerRun): Promise<ApiResponse> => json(200, await venueDayView(ctx, run.day, run.next, run.states), { etag: etag(run.next.version) }));
+  const respond = options.respond ?? (async (run: LedgerRun): Promise<ApiResponse> => json(200, await venueDayView(ctx, run.day, run.next, run.states, run.holders), { etag: etag(run.next.version) }));
   const change = await decide({ day, read, states, own, rules });
-  if (!change) return respond({ day, next: read.ledger, states });
+  if (!change) return respond({ day, next: read.ledger, states, holders: read.holders });
 
   const { next } = change;
-  const response = await respond({ day, next, states });
+  const response = await respond({ day, next, states, holders: change.holders ?? read.holders });
   const tx = transaction(ctx.deps.table);
   saveLedger(tx, read, next, change.holders ?? read.holders, now);
   tx.update(keys.venueUse(day.venueId, tournamentId), 'ADD plans :one', { condition: 'attribute_exists(PK)', values: { ':one': 1 } }, () =>
@@ -194,7 +195,7 @@ const ownSlot = (input: CommandInput, matchId: string): void => {
  * venue-day read does. A holder is named only by holderNamer. `courtOf` gives the court a changed slot is going to.
  */
 const conflictError = async (ctx: RequestContext, input: CommandInput, conflicts: readonly LedgerConflict[], courtOf: Readonly<Record<string, string>> = {}): Promise<ApiError> => {
-  const nameOf = await holderNamer(ctx, input.day.tournament, conflicts.map((c) => c.holder));
+  const nameOf = await holderNamer(ctx, input.day.tournament, conflicts.map((c) => c.holder), input.read.holders);
   const ours = (id: string | null): boolean => id !== null && input.read.ledger.slots[id]?.owner === input.own;
   const shown = conflicts.map((c) => {
     const foreign = c.conflictingMatchId !== null && !ours(c.conflictingMatchId);
@@ -231,7 +232,7 @@ export const bookWindow = (ctx: RequestContext): Promise<ApiResponse> =>
     const id = ctx.deps.ids.next();
     const result = bookCourtWindow(input.read.ledger, { id, courtId: request.courtId, holder: input.own, start, end });
     if (!result.ok) {
-      const nameOf = await holderNamer(ctx, input.day.tournament, [result.holder]);
+      const nameOf = await holderNamer(ctx, input.day.tournament, [result.holder], input.read.holders);
       throw new ApiError(409, result.code, {
         detail: 'Another event holds this court at that time.',
         extensions: { holderName: nameOf(result.holder), courtId: result.courtId, until: minutesToIso(input.day.dayStart, result.until) },
