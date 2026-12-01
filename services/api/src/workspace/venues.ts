@@ -10,12 +10,12 @@ import { errors } from '../http/problem';
 import { loadTournament } from '../matches/support';
 
 
-/** Courts plus venue, listing, use, marker and the tournament update must fit one transaction (100 items). */
-const MAX_MOVED_COURTS = 45;
+/** Courts moved per transaction: two items each, plus venue, listing, use, marker and the tournament update (limit 100). */
+export const MOVE_BATCH = 45;
 const ATTEMPTS = 3;
 
 /** The venue item, the org (or legacy tournament) listing and the use item of a tournament at a venue. */
-export const venueItems = (venue: VenueRecord, tournament: TournamentRecord): Item[] => [
+export const venueItems = (venue: VenueRecord, tournament: Pick<TournamentRecord, 'id' | 'name'>): Item[] => [
   { ...keys.venue(venue.id), type: 'Venue', ...venue },
   {
     ...(venue.orgId ? keys.orgVenue(venue.orgId, venue.id) : keys.tournamentVenue(tournament.id, venue.id)),
@@ -35,7 +35,6 @@ const moveCourts = async (ctx: RequestContext, tournament: TournamentRecord): Pr
       ConsistentRead: true,
     })
   ).filter((item) => item.type === 'Court');
-  if (legacy.length > MAX_MOVED_COURTS) throw new Error(`Tournament ${tournament.id} has ${legacy.length} courts; transition 3a moves at most ${MAX_MOVED_COURTS}.`);
   const now = ctx.now.toISOString();
   const venueId = tournament.id;
   const venue: VenueRecord = {
@@ -47,20 +46,31 @@ const moveCourts = async (ctx: RequestContext, tournament: TournamentRecord): Pr
     createdAt: now,
     updatedAt: now,
   };
-  const tx = transaction(table);
-  const [venueItem, ...rest] = venueItems(venue, tournament);
-  tx.put(venueItem, { condition: 'attribute_not_exists(PK)' });
-  for (const item of rest) tx.put(item);
-  for (const item of legacy) {
-    const { PK: _pk, SK: _sk, ...court } = item;
-    const courtId = String(court.id);
-    tx.put({ ...court, ...keys.court(venueId, courtId), venueId }, { condition: 'attribute_not_exists(PK)' });
-    // Conditional on the version read: a floor write racing the move makes the whole move retry.
-    tx.delete(keys.legacyCourt(tournament.id, courtId), { condition: 'ver = :ver', values: { ':ver': court.ver } });
+  // A venue already there means an earlier batch (or a racing transition) wrote it; the courts left are moved now.
+  const venueExists = (await table.get(keys.venue(venueId), { consistent: true })) !== undefined;
+  const batches: Item[][] = [];
+  for (let i = 0; i < legacy.length; i += MOVE_BATCH) batches.push(legacy.slice(i, i + MOVE_BATCH));
+  if (batches.length === 0) batches.push([]);
+  for (const [index, batch] of batches.entries()) {
+    const tx = transaction(table);
+    if (index === 0 && !venueExists) {
+      const [venueItem, ...rest] = venueItems(venue, tournament);
+      tx.put(venueItem, { condition: 'attribute_not_exists(PK)' });
+      for (const item of rest) tx.put(item);
+    }
+    for (const item of batch) {
+      const { PK: _pk, SK: _sk, ...court } = item;
+      const courtId = String(court.id);
+      tx.put({ ...court, ...keys.court(venueId, courtId), venueId }, { condition: 'attribute_not_exists(PK)' });
+      // Conditional on the version read: a floor write racing the move makes the whole move retry.
+      tx.delete(keys.legacyCourt(tournament.id, courtId), { condition: 'ver = :ver', values: { ':ver': court.ver } });
+    }
+    if (index === batches.length - 1) {
+      tx.update(keys.tournament(tournament.id), 'SET venueId = :venue', { condition: 'attribute_exists(PK) AND attribute_not_exists(venueId)', values: { ':venue': venueId } });
+      tx.put({ ...keys.transition(tournament.id, '3a'), type: 'Transition', name: '3a', doneAt: now, movedCourts: legacy.length });
+    }
+    await tx.commit();
   }
-  tx.update(keys.tournament(tournament.id), 'SET venueId = :venue', { condition: 'attribute_exists(PK) AND attribute_not_exists(venueId)', values: { ':venue': venueId } });
-  tx.put({ ...keys.transition(tournament.id, '3a'), type: 'Transition', name: '3a', doneAt: now, movedCourts: legacy.length });
-  await tx.commit();
 };
 
 /**

@@ -379,3 +379,15 @@ describe('validation and report', () => {
     expect(clean).toContain('No findings.');
   });
 });
+
+describe('venues (spec 03, transition 3a at import)', () => {
+  it('gives each tournament its venue, listing, use item and marker, and puts its courts under the venue', () => {
+    expect(get(keys.tournament('t1'))).toMatchObject({ venueId: 't1' });
+    expect(get(keys.venue('t1'))).toMatchObject({ type: 'Venue', id: 't1', orgId: 'org1', ver: 1 });
+    expect(get(keys.orgVenue('org1', 't1'))).toMatchObject({ type: 'VenueListing', venueId: 't1' });
+    expect(get(keys.venueUse('t1', 't1'))).toMatchObject({ type: 'VenueUse', tournamentId: 't1', status: 'active' });
+    expect(get(keys.transition('t1', '3a'))).toMatchObject({ type: 'Transition', name: '3a' });
+    expect(get(keys.court('t1', 'court1'))).toMatchObject({ type: 'Court', venueId: 't1' });
+  });
+});
+
