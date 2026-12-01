@@ -43,6 +43,8 @@ import { withScopeRetry } from './bracket-session';
 import { andNotBulkLeased, fromMatchStateItem, isFinal, refreshQueue, writeMatchState, type MatchStateRecord } from './match-state';
 import { isOrganizerLevel, loadTournament } from './support';
 import { holderOf, venueOf } from '../workspace/venues';
+import { holderToken, loadLedger, tournamentToken, venueDayStart } from '../schedule/ledger-store';
+import { dayOfInstant, venueTimeZone } from '../schedule/venue-day';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
@@ -82,6 +84,7 @@ const BLOCKER_CODE: Record<string, AssignmentBlocker['code']> = {
   ON_DECK_TAKEN: 'ON_DECK_TAKEN',
   WRONG_STATE: 'WRONG_STATE',
   PERSON_ON_COURT: 'PERSON_ON_COURT',
+  OUTSIDE_WINDOW: 'OUTSIDE_WINDOW',
 };
 
 /** Domain status of a MatchState: ready = waiting (no court, not called), called = on deck, on_court = waiting on its court. */
@@ -172,6 +175,28 @@ export interface FloorLoadInput {
   readonly place?: readonly string[];
 }
 
+/** Today's court windows of the venue (spec 03), in epoch ms, and the ledger item the floor write is conditioned on. */
+interface FloorWindows {
+  readonly day: string;
+  readonly version: number;
+  readonly windows: NonNullable<FloorState['windows']>;
+  /** Holder token to display name. */
+  readonly names: Map<string, string>;
+}
+
+const todaysWindows = async (ctx: RequestContext, venueId: string): Promise<FloorWindows> => {
+  const timeZone = await venueTimeZone(ctx, await ctx.deps.repos.venues.get(venueId));
+  const day = dayOfInstant(ctx.now.toISOString(), timeZone);
+  const { ledger, holders } = await loadLedger(ctx.deps.table, venueId, day);
+  const origin = venueDayStart(day, timeZone).getTime();
+  return {
+    day,
+    version: ledger.windowsVersion,
+    windows: ledger.windows.map((w) => ({ ...w, start: origin + w.start * 60_000, end: origin + w.end * 60_000 })),
+    names: new Map(Object.values(holders).map((h) => [holderToken(h), h.name])),
+  };
+};
+
 export class Floor {
   private conditions: FloorCondition[] = [];
   /** Rest and attendance blockers an organizer override lifted (recorded in the audit). */
@@ -195,6 +220,8 @@ export class Floor {
     private readonly rules: FloorRules,
     /** Matches of other competitions the caller may not see (R6): blockers say only "busy in another competition". */
     private readonly hiddenMatches: ReadonlySet<string> = new Set(),
+    /** Read for a placement: the tournament must hold a court that has windows today. */
+    private readonly windows: FloorWindows | null = null,
   ) {
     this.state = initial;
   }
@@ -310,9 +337,11 @@ export class Floor {
     for (const c of courts.values()) {
       floorCourts[c.id] = { id: c.id, ...(c.currentMatch ? { current: c.currentMatch.matchId } : {}), ...(c.onDeck ? { onDeck: c.onDeck.matchId } : {}) };
     }
-    const state: FloorState = { courts: floorCourts, matches, persons, attendance };
-    const rules: FloorRules = { restMinutes: minutes(tournament, 'minRestTimeMinutes') * 60_000 };
-    return new Floor(ctx, tournament, venueId, claimPk, day, enforceAttendance, state, courts, records, resolved, names, claimCourtNames, rules, hiddenMatches);
+    // Spec 03: a placement needs the tournament to hold the court now, where the court has windows today.
+    const windows = placing.length > 0 ? await todaysWindows(ctx, venueId) : null;
+    const state: FloorState = { courts: floorCourts, matches, persons, attendance, ...(windows ? { windows: windows.windows, windowsVersion: windows.version } : {}) };
+    const rules: FloorRules = { restMinutes: minutes(tournament, 'minRestTimeMinutes') * 60_000, ...(windows ? { competitionId: tournamentToken(t) } : {}) };
+    return new Floor(ctx, tournament, venueId, claimPk, day, enforceAttendance, state, courts, records, resolved, names, claimCourtNames, rules, hiddenMatches, windows);
   }
 
   private get now(): number {
@@ -566,6 +595,9 @@ export class Floor {
       ON_DECK_TAKEN: `${where} already has a match on deck.`,
       WRONG_STATE: 'The match cannot do that from its current state.',
       PERSON_ON_COURT: `${who} is called or on court; undo the call first.`,
+      OUTSIDE_WINDOW: c.holder
+        ? `${where} is held by ${this.windows?.names.get(c.holder) ?? 'another event'} until ${iso(c.nextFreeAt) ?? 'later'}.`
+        : `${where} is outside this tournament's court time now.`,
     };
     return {
       code,
@@ -576,7 +608,7 @@ export class Floor {
       courtId: realCourt,
       courtName,
       conflictingMatchId: this.visibleMatchId(c.conflictingMatchId?.startsWith('live:') ? c.conflictingMatchId.slice(5) : c.conflictingMatchId),
-      nextFreeAt: code === 'REST_TIME' ? iso(c.nextFreeAt) : null,
+      nextFreeAt: code === 'REST_TIME' || code === 'OUTSIDE_WINDOW' ? iso(c.nextFreeAt) : null,
     };
   }
 
@@ -738,6 +770,16 @@ export class Floor {
       }
       const update = `SET ${sets.join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`;
       tx.update(key, update, { condition, names: e.names, values: e.values });
+    }
+
+    // The windows the decision read are unchanged: a booking or release since then retries on fresh windows.
+    const window = conditions.get('window');
+    if (window?.item === 'window' && this.windows) {
+      tx.conditionCheck(keys.ledger(this.venueId, this.windows.day), {
+        condition: window.version === 0 ? 'attribute_not_exists(#wv) OR #wv = :wv' : '#wv = :wv',
+        names: { '#wv': 'windowsVer' },
+        values: { ':wv': window.version },
+      });
     }
 
     if (this.enforceAttendance) {

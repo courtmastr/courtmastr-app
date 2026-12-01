@@ -5829,7 +5829,7 @@ export interface components {
         };
         AssignmentBlocker: {
             /** @enum {string} */
-            code: "COURT_BUSY" | "COURT_MAINTENANCE" | "PLAYER_BUSY" | "REST_TIME" | "PARTICIPANT_MISSING" | "NOT_CHECKED_IN" | "ON_DECK_TAKEN" | "WRONG_STATE" | "PERSON_ON_COURT";
+            code: "COURT_BUSY" | "COURT_MAINTENANCE" | "PLAYER_BUSY" | "REST_TIME" | "PARTICIPANT_MISSING" | "NOT_CHECKED_IN" | "ON_DECK_TAKEN" | "WRONG_STATE" | "PERSON_ON_COURT" | "OUTSIDE_WINDOW";
             detail?: string;
             /** @description True when an organizer may override it (REST_TIME, NOT_CHECKED_IN). */
             soft: boolean;
@@ -5841,7 +5841,7 @@ export interface components {
             conflictingMatchId?: components["schemas"]["Id"] | null;
             /**
              * Format: date-time
-             * @description When the person is rested (REST_TIME).
+             * @description When the person is rested (REST_TIME), or when another holder's window on the court ends (OUTSIDE_WINDOW).
              */
             nextFreeAt?: string | null;
         };

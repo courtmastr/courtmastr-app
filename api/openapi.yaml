@@ -18035,6 +18035,7 @@ components:
           - ON_DECK_TAKEN
           - WRONG_STATE
           - PERSON_ON_COURT
+          - OUTSIDE_WINDOW
         detail:
           type: string
         soft:
@@ -18062,7 +18063,7 @@ components:
           - $ref: '#/components/schemas/Id'
           - type: 'null'
         nextFreeAt:
-          description: When the person is rested (REST_TIME).
+          description: When the person is rested (REST_TIME), or when another holder's window on the court ends (OUTSIDE_WINDOW).
           type:
           - string
           - 'null'
