@@ -48,6 +48,7 @@ export const tournamentToApi = (t: TournamentRecord): Tournament =>
     endDate: t.endDate,
     registrationDeadline: t.registrationDeadline,
     location: t.location,
+    venueId: t.venueId,
     timezone: t.timezone,
     maxParticipants: t.maxParticipants,
     settings: t.settings as Tournament['settings'],

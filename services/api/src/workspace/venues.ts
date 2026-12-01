@@ -3,7 +3,7 @@
 // in one transaction, the first time anything reads the tournament's courts.
 import type { RequestContext } from '../context';
 import { keys } from '../data/keys';
-import type { TournamentRecord, VenueRecord } from '../data/repositories';
+import type { CourtCurrentMatch, CourtRecord, TournamentRecord, VenueRecord } from '../data/repositories';
 import type { Item } from '../data/table';
 import { transaction, TransactionConflictError } from '../data/transaction';
 import { errors } from '../http/problem';
@@ -52,7 +52,7 @@ const moveCourts = async (ctx: RequestContext, tournament: TournamentRecord): Pr
   tx.put(venueItem, { condition: 'attribute_not_exists(PK)' });
   for (const item of rest) tx.put(item);
   for (const item of legacy) {
-    const { PK: _pk, SK: _sk, ...court } = item;
+    const { PK: _pk, SK: _sk, tournamentId: _t, ...court } = item;
     const courtId = String(court.id);
     tx.put({ ...court, ...keys.court(venueId, courtId), venueId }, { condition: 'attribute_not_exists(PK)' });
     // Conditional on the version read: a floor write racing the move makes the whole move retry.
@@ -82,3 +82,10 @@ export const venueOf = async (ctx: RequestContext, tournamentOrId: TournamentRec
   if (tournament.venueId) return tournament.venueId;
   throw errors.conflict('STALE_WRITE', 'The courts changed while moving to their venue. Try again.');
 };
+
+/** The tournament holding a court ref. Refs written before slice 3 name none; their court is the venue of that tournament (venue id = tournament id). */
+export const holderOf = (ref: CourtCurrentMatch, court: CourtRecord): string | null => ref.tournamentId ?? (court.venueId as string | undefined) ?? null;
+
+/** The ref of another tournament on this court (current match first), or null when the court is free or ours. */
+export const heldElsewhere = (court: CourtRecord, tournamentId: string): CourtCurrentMatch | null =>
+  [court.currentMatch, court.onDeck].find((r): r is CourtCurrentMatch => r !== undefined && (holderOf(r, court) ?? tournamentId) !== tournamentId) ?? null;

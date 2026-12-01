@@ -14,18 +14,11 @@ import { assertVersion, etag } from '../middleware/conditional';
 import { activeBulkLease, andNotBulkLeased, bracketBusy, fromMatchStateItem, isFinal, matchToApi, stampScoreEvent, toMatchStateItem, type MatchStateRecord } from './match-state';
 import { Floor, withFloorRetry } from './floor';
 import { commandAudit, loadMatchState, loadTournament } from './support';
-import { venueOf } from '../workspace/venues';
+import { heldElsewhere, holderOf, venueOf } from '../workspace/venues';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
 
 const defined = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
-
-/** The tournament holding a court ref. Refs written before slice 3 name none; their court is the venue of that tournament (venue id = tournament id). */
-export const holderOf = (ref: CourtCurrentMatch, court: CourtRecord): string | null => ref.tournamentId ?? (court.venueId as string | undefined) ?? null;
-
-/** The ref of another tournament on this court (current match first), or null when the court is free or ours. */
-export const heldElsewhere = (court: CourtRecord, tournamentId: string): CourtCurrentMatch | null =>
-  [court.currentMatch, court.onDeck].find((r): r is CourtCurrentMatch => r !== undefined && (holderOf(r, court) ?? tournamentId) !== tournamentId) ?? null;
 
 /**
  * The court as `tournamentId` sees it (spec 03 ruling): `tournamentId` comes from the route. Another tournament's
@@ -193,6 +186,9 @@ export const releaseCourt = async (ctx: RequestContext, tournamentId: string, co
     const venueId = await venueOf(ctx, tournamentId);
     const court = await ctx.deps.repos.courts.get(venueId, courtId);
     if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
+    if (court.currentMatch && heldElsewhere(court, tournamentId) === court.currentMatch) {
+      throw errors.conflict('COURT_HELD_ELSEWHERE', `${court.name} is in use by ${court.currentMatch.holderName ?? 'another event'} at this venue.`);
+    }
     const tx = transaction(ctx.deps.table);
     const current = court.currentMatch;
     const written: MatchStateRecord[] = [];
