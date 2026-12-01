@@ -82,8 +82,12 @@ const BRACKET_ORDER: Record<MatchStateRecord['bracket'], number> = { winners: 0,
 const roundLabel = (ms: MatchStateRecord): string => (ms.bracket === 'losers' ? `Losers round ${ms.round}` : ms.bracket === 'finals' ? 'Grand final' : `Round ${ms.round}`);
 
 /** Only a published planned time is public; a draft schedule stays private until publishSchedule. */
-const publishedSlot = (ms: MatchStateRecord): { start?: string; end?: string; courtId?: string } =>
-  ms.scheduleStatus === 'published' ? { start: ms.plannedStartAt, end: ms.plannedEndAt, courtId: ms.plannedCourtId } : {};
+// A published plan is public as planned (ledger and legacy writers alike). A draft re-plan of a ledger slot keeps the
+// separate published copy (spec 03), so it never moves what the public already saw.
+const publishedSlot = (ms: MatchStateRecord): { start?: string; end?: string; courtId?: string } => {
+  if (ms.scheduleStatus === 'published') return { start: ms.plannedStartAt, end: ms.plannedEndAt, courtId: ms.plannedCourtId };
+  return ms.publishedStartAt ? { start: ms.publishedStartAt, end: ms.publishedEndAt, courtId: ms.publishedCourtId } : {};
+};
 
 export const toPublicMatch = (index: ProjectionIndex, ms: MatchStateRecord): PublicMatch => {
   const slot = publishedSlot(ms);
@@ -251,8 +255,8 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
         const current = own(court.currentMatch) ? byApiId.get(court.currentMatch.matchId) : undefined;
         const onDeck = own(court.onDeck) ? byApiId.get(court.onDeck.matchId) : undefined;
         const next = matches
-          .filter((ms) => ms.status === 'scheduled' && ms.scheduleStatus === 'published' && ms.plannedCourtId === court.id && ms.plannedStartAt)
-          .sort((a, b) => (a.plannedStartAt ?? '').localeCompare(b.plannedStartAt ?? ''))[0];
+          .filter((ms) => ms.status === 'scheduled' && publishedSlot(ms).courtId === court.id && publishedSlot(ms).start)
+          .sort((a, b) => (publishedSlot(a).start ?? '').localeCompare(publishedSlot(b).start ?? ''))[0];
         return {
           id: court.id,
           name: court.name,

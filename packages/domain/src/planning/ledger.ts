@@ -24,6 +24,8 @@ export interface LedgerSlot {
   flags: string;
   categoryId: string;
   personIds: string[];
+  /** The competition token owning the slot (`t:<id>`, `l:<id>`, `x:<slug>`, spec 03 section 4.1). No rule reads it. */
+  owner?: string;
 }
 
 export interface VenueDayLedger {
@@ -269,21 +271,27 @@ export function slotsFromPlan(
   assignments: readonly { matchId: string; categoryId: string; courtId: string; plannedStartAt: string; plannedEndAt: string }[],
   personIdsByMatch: Record<string, string[]>,
   dayStart: Date,
+  owner?: string,
 ): Record<string, Omit<LedgerSlot, 'flags'>> {
   const minutes = (iso: string): number => Math.round((new Date(iso).getTime() - dayStart.getTime()) / 60_000);
   return Object.fromEntries(
-    assignments.map((a) => [a.matchId, { courtId: a.courtId, start: minutes(a.plannedStartAt), end: minutes(a.plannedEndAt), categoryId: a.categoryId, personIds: personIdsByMatch[a.matchId] ?? [] }]),
+    assignments.map((a) => [a.matchId, { courtId: a.courtId, start: minutes(a.plannedStartAt), end: minutes(a.plannedEndAt), categoryId: a.categoryId, personIds: personIdsByMatch[a.matchId] ?? [], ...(owner ? { owner } : {}) }]),
   );
 }
 
 // ---- Stored shape and size ----
 
-/** The stored slot value, as in the persistence spike: court|start|end|flags|category|person,person. */
-export const encodeLedgerSlot = (s: LedgerSlot): string => `${s.courtId}|${s.start}|${s.end}|${s.flags}|${s.categoryId}|${s.personIds.join(',')}`;
+/** The stored slot value: court|start|end|flags|category|person,person|owner (owner omitted when absent). */
+export const encodeLedgerSlot = (s: LedgerSlot): string => {
+  // A separator inside a field would shift every field after it on decode.
+  const bad = [s.courtId, s.flags, s.categoryId, s.owner ?? '', ...s.personIds].find((f) => /[|,]/.test(f));
+  if (bad !== undefined) throw new Error(`ledger slot field holds a separator: ${bad}`);
+  return `${s.courtId}|${s.start}|${s.end}|${s.flags}|${s.categoryId}|${s.personIds.join(',')}${s.owner ? `|${s.owner}` : ''}`;
+};
 
 export function decodeLedgerSlot(value: string): LedgerSlot {
-  const [courtId, start, end, flags, categoryId, people] = value.split('|');
-  return { courtId, start: Number(start), end: Number(end), flags, categoryId, personIds: people ? people.split(',') : [] };
+  const [courtId, start, end, flags, categoryId, people, owner] = value.split('|');
+  return { courtId, start: Number(start), end: Number(end), flags, categoryId, personIds: people ? people.split(',') : [], ...(owner ? { owner } : {}) };
 }
 
 /**

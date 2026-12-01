@@ -3897,6 +3897,48 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/venue-days/{day}:
+    get:
+      operationId: getTournamentVenueDay
+      summary: One venue day of the tournament's schedule
+      tags:
+      - Scheduling
+      description: 'The venue-day ledger as this tournament sees it (spec 03): its own slots with people, every other holder''s slots as busy blocks (court, time, holder name only), court windows, its unscheduled matches and plan conflicts. The version is the ledger version that ledger commands take in If-Match.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        - tournament:scorekeeper
+        - tournament:checkin
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/VenueDay'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueDay'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/venue:
     put:
       operationId: setTournamentVenue
@@ -11177,6 +11219,14 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Id'
+    VenueDay:
+      name: day
+      in: path
+      required: true
+      description: Venue-local date, YYYY-MM-DD.
+      schema:
+        type: string
+        pattern: ^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$
     VenueId:
       name: venueId
       in: path
@@ -13903,6 +13953,139 @@ components:
           type: string
           format: date-time
           readOnly: true
+      additionalProperties: false
+    VenueDay:
+      type: object
+      description: A venue day as one tournament sees it (spec 03).
+      required: [venueId, day, version, windows, slots, busy, unscheduled, planConflicts]
+      properties:
+        venueId:
+          $ref: '#/components/schemas/Id'
+        day:
+          type: string
+          description: Venue-local date, YYYY-MM-DD.
+        version:
+          type: integer
+          minimum: 0
+          description: Ledger version (0 before the first write).
+        windows:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/VenueDayWindow'
+        slots:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/VenueDaySlot'
+        busy:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/VenueDayBusy'
+        unscheduled:
+          type: array
+          maxItems: 2000
+          description: This tournament's open matches with no planned time.
+          items:
+            $ref: '#/components/schemas/Id'
+        planConflicts:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/VenueDayPlanConflict'
+      additionalProperties: false
+    VenueDayWindow:
+      type: object
+      required: [id, courtId, holderName, own, startAt, endAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        courtId:
+          $ref: '#/components/schemas/Id'
+        holderName:
+          type: string
+          maxLength: 200
+        own:
+          type: boolean
+          description: True for this tournament's own window.
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    VenueDaySlot:
+      type: object
+      required: [matchId, categoryId, courtId, startAt, endAt, locked, published, people]
+      properties:
+        matchId:
+          $ref: '#/components/schemas/Id'
+        categoryId:
+          $ref: '#/components/schemas/Id'
+        courtId:
+          $ref: '#/components/schemas/Id'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        locked:
+          type: boolean
+        published:
+          type: boolean
+        people:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            required: [personId, name]
+            properties:
+              personId:
+                $ref: '#/components/schemas/Id'
+              name:
+                type: string
+                maxLength: 200
+            additionalProperties: false
+      additionalProperties: false
+    VenueDayBusy:
+      type: object
+      description: Another holder's planned slot; no people and no match id.
+      required: [courtId, startAt, endAt, holderName]
+      properties:
+        courtId:
+          $ref: '#/components/schemas/Id'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        holderName:
+          type: string
+          maxLength: 200
+      additionalProperties: false
+    VenueDayPlanConflict:
+      type: object
+      description: A person in two overlapping slots, found after planning (a result filled them in). Never blocks a call.
+      required: [matchId, personId, personName, conflictingMatchId, courtId]
+      properties:
+        matchId:
+          $ref: '#/components/schemas/Id'
+        personId:
+          $ref: '#/components/schemas/Id'
+        personName:
+          type: string
+          maxLength: 200
+        conflictingMatchId:
+          description: Null when the other match belongs to another holder.
+          anyOf:
+          - $ref: '#/components/schemas/Id'
+          - type: 'null'
+        courtId:
+          $ref: '#/components/schemas/Id'
       additionalProperties: false
     VenueDetail:
       type: object
