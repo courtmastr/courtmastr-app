@@ -175,8 +175,11 @@ const withFlag = (ledger: VenueDayLedger, matchIds: readonly string[], flag: 'L'
     const flags = new Set(slot.flags);
     if (on) flags.add(flag);
     else flags.delete(flag);
-    changes[id] = { ...slot, flags: [...flags].sort().join('') };
+    const next = [...flags].sort().join('');
+    if (next !== slot.flags) changes[id] = { ...slot, flags: next };
   }
+  // Nothing to change: same version, so the caller skips the write and a concurrent If-Match edit is not refused.
+  if (Object.keys(changes).length === 0) return { ok: true, ledger, changed: [], overridden: [] };
   return applyLedgerChanges(ledger, changes, ctx);
 };
 
@@ -204,7 +207,10 @@ export function bookCourtWindow(
   return { ok: true, ledger: { ...ledger, version: ledger.version + 1, windows: [...ledger.windows, window], windowsVersion: ledger.windowsVersion + 1 } };
 }
 
-/** Release a window by id. Refused while any of the holder's slots (`ownMatchIds`) sits on that court inside it. */
+/**
+ * Release a window by id. Refused while any of the holder's slots (`ownMatchIds`) sits on that court inside it.
+ * The caller checks that the window's holder is the caller's competition: this function does not know who is asking.
+ */
 export function releaseCourtWindow(
   ledger: VenueDayLedger,
   windowId: string,

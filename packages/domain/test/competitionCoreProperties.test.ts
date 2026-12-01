@@ -75,7 +75,7 @@ describe('ledger properties', () => {
     return v;
   };
 
-  it.each(SEEDS)('seed %i: no court holds two matches, no person is in two places, fixed slots never move, version +1 per applied change', (seed) => {
+  it.each(SEEDS)('seed %i: no court holds two matches, no person is in two places, fixed slots never move, version +1 per change that changed something', (seed) => {
     const r = rng(seed);
     let l = createLedger('v', 'd');
     for (let step = 0; step < 60; step += 1) {
@@ -94,7 +94,7 @@ describe('ledger properties', () => {
         result = replanCategories(l, [cat], planned, ctx);
       }
       if (!result.ok) continue;
-      expect(result.ledger.version).toBe(l.version + 1);
+      expect(result.ledger.version).toBe(l.version + (result.changed.length > 0 ? 1 : 0));
       for (const [id, slot] of Object.entries(l.slots)) {
         if (slot.flags.includes('L') || slot.flags.includes('P')) {
           const after = result.ledger.slots[id];

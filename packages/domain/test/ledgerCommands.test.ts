@@ -34,6 +34,15 @@ describe('ledger commands for slice 3', () => {
     expect(must(placeSlot(draft, 'm1', { courtId: 'c1', start: 60, end: 90, categoryId: 'singles', personIds: ['a', 'b'] }, ctx)).ledger.slots.m1.start).toBe(60);
   });
 
+  it('a flag command that changes nothing keeps the version and reports no change', () => {
+    const ledger = seeded();
+    const result = must(unlockSlots(ledger, ['m1', 'missing'], ctx));
+    expect(result.ledger).toBe(ledger);
+    expect(result.changed).toEqual([]);
+    const published = must(publishCategory(ledger, 'singles', ctx)).ledger;
+    expect(must(publishCategory(published, 'singles', ctx)).ledger.version).toBe(published.version);
+  });
+
   it('unpublish removes the publish flag from every slot of the category and keeps locks', () => {
     const ledger = must(lockSlots(must(publishCategory(seeded(), 'singles', ctx)).ledger, ['m2'], ctx)).ledger;
     const result = must(unpublishCategory(ledger, 'singles', ctx));
