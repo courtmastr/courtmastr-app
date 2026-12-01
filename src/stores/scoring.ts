@@ -24,6 +24,7 @@ import type { GameScore, Match } from '@/types';
 import { outcomeOfError, type CorrectionChoice, type CorrectionOutcome, type ResultRevision } from '@/features/scoring/correctionOutcome';
 import { getPendingGameCompletion, resolveMatchScoringConfig, type ScoringConfig } from '@courtmastr/domain';
 import { logger } from '@/utils/logger';
+import { registerReloadBlocker } from '@/composables/useAppUpdate';
 
 type ApiMatch = Schema<'Match'>;
 type WalkoverReason = Schema<'WalkoverRequest'>['reason'];
@@ -158,6 +159,8 @@ export const useScoringStore = defineStore('scoring', () => {
   outbox.start();
 
   const pendingTotal = computed(() => Object.values(pendingByMatch.value).reduce((sum, n) => sum + n, 0));
+  // Spec 06 6d: a new app version never reloads over unsent points.
+  registerReloadBlocker(() => pendingTotal.value);
 
   const pendingCount = (matchId: string): number => pendingByMatch.value[matchId] ?? 0;
 
