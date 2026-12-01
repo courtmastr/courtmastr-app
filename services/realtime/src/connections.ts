@@ -71,12 +71,15 @@ export class ConnectionStore {
     return rest as unknown as ConnectionRecord;
   }
 
-  /** Claims one of the ticket's `max` connection slots (conditional ADD, capped). */
+  /**
+   * Claims one of the ticket's `max` connection slots (conditional ADD, capped). Every claim pushes the TTL out, since
+   * `expiresAt` derives from now and so is always the later value: an all-day display keeps its cap.
+   */
   async claimTicket(ticketId: string, expiresAt: number, max: number): Promise<void> {
     try {
       await this.table.update({
         Key: keys.wsTicket(ticketId),
-        UpdateExpression: 'SET #type = :type, expiresAt = if_not_exists(expiresAt, :exp) ADD connections :one',
+        UpdateExpression: 'SET #type = :type, expiresAt = :exp ADD connections :one',
         ConditionExpression: 'attribute_not_exists(connections) OR connections < :max',
         ExpressionAttributeNames: { '#type': 'type' },
         ExpressionAttributeValues: { ':type': 'WsTicket', ':exp': expiresAt, ':one': 1, ':max': max },
@@ -87,14 +90,14 @@ export class ConnectionStore {
     }
   }
 
-  /** One replay per channel per `windowMs` on a connection (spec 01): false while the last one is too recent. */
-  async claimReplay(connectionId: string, channel: string, nowMs: number, windowMs: number): Promise<boolean> {
+  /** One replay per `windowMs` on a connection, whatever the channel: false while the last one is too recent. */
+  async claimReplay(connectionId: string, nowMs: number, windowMs: number): Promise<boolean> {
     try {
       await this.table.update({
         Key: keys.wsConnection(connectionId),
         UpdateExpression: 'SET #r = :now',
         ConditionExpression: 'attribute_exists(PK) AND (attribute_not_exists(#r) OR #r < :cutoff)',
-        ExpressionAttributeNames: { '#r': `replayAt:${channel}` },
+        ExpressionAttributeNames: { '#r': 'replayAt' },
         ExpressionAttributeValues: { ':now': nowMs, ':cutoff': nowMs - windowMs },
       });
       return true;

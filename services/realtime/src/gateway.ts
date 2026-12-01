@@ -3,7 +3,7 @@
 // unsubscribe, ping) are validated against the spec schemas before anything else happens. A subscribe with `since`
 // replays the matches changed after it straight from the table (spec 01), so catch-up never waits on the CDN copy.
 import { componentValidators } from '@courtmastr/api-schema/readmodel-validators';
-import { loadLiveAccess, MAX_CONNECTIONS_PER_DISPLAY, MAX_CONNECTIONS_PER_TICKET, publicLiveAllowed, type AppDeps } from '@courtmastr/services-api';
+import { LiveAccessCache, MAX_CONNECTIONS_PER_DISPLAY, MAX_CONNECTIONS_PER_TICKET, publicLiveAllowed, type AppDeps } from '@courtmastr/services-api';
 import { indexSource, loadTournamentSource } from '@courtmastr/services-projector';
 import { authenticateConnection, authorizeChannel, ConnectionRejected, parseChannel, type Channel } from './auth';
 import { CONNECTION_TTL_SECONDS, ConnectionStore, MAX_PUBLIC_CONNECTIONS_PER_TOURNAMENT, TicketExhausted, TooManySubscriptions, viewerCounterId, type ConnectionRecord } from './connections';
@@ -22,6 +22,8 @@ export interface GatewayOptions {
   readonly apiBaseUrl: string;
   /** Base URL of the public read models (`.../v1/public`). */
   readonly publicBaseUrl: string;
+  /** Live access per tournament (60 s), shared by warm invocations so a subscribe loop costs no table reads. */
+  readonly accessCache?: LiveAccessCache;
 }
 
 interface ClientMessage {
@@ -49,7 +51,11 @@ const parse = (raw: string): ClientMessage | null => {
 };
 
 export class RealtimeGateway {
-  constructor(private readonly options: GatewayOptions) {}
+  private readonly access: LiveAccessCache;
+
+  constructor(private readonly options: GatewayOptions) {
+    this.access = options.accessCache ?? new LiveAccessCache(options.deps);
+  }
 
   private now(): Date {
     return this.options.deps.clock.now();
@@ -78,8 +84,6 @@ export class RealtimeGateway {
         throw err;
       }
       if (!auth.principal.displayId) {
-        // shortcut: the counter keeps the first connection's TTL, so after ~2 h it resets while viewers stay connected
-        // (a soft cap); move to a per-connection count if the cap ever has to be exact.
         try {
           await this.options.store.claimTicket(viewerCounterId(auth.principal.tournamentId), expiresAt, this.options.maxPublicConnectionsPerTournament ?? MAX_PUBLIC_CONNECTIONS_PER_TOURNAMENT);
         } catch (err) {
@@ -140,7 +144,7 @@ export class RealtimeGateway {
     const allowed =
       (await authorizeChannel(this.options.deps, principal, channel)) &&
       // Public tickets also need live scores on the tournament, or an active display: a downgrade bites on the next subscribe.
-      (principal.kind !== 'ticket' || publicLiveAllowed(await loadLiveAccess(this.options.deps, channel.tournamentId), principal.displayId));
+      (principal.kind !== 'ticket' || publicLiveAllowed(await this.access.get(channel.tournamentId, now.getTime()), principal.displayId));
     if (!allowed) {
       return this.send(connectionId, errorEnvelope('FORBIDDEN_CHANNEL', 'This connection may not subscribe to the channel.', now, { channel: channel.name, requestId }));
     }
@@ -154,7 +158,7 @@ export class RealtimeGateway {
       throw err;
     }
     await this.send(connectionId, envelope('subscribed', now, { channel: channel.name, requestId, data: { channel: channel.name, snapshotUrl: await this.snapshotUrl(connection, channel) } }));
-    if (msg.since !== undefined && !alreadySubscribed && (await this.options.store.claimReplay(connectionId, channel.name, now.getTime(), REPLAY_MIN_INTERVAL_MS))) {
+    if (msg.since !== undefined && !alreadySubscribed && (await this.options.store.claimReplay(connectionId, now.getTime(), REPLAY_MIN_INTERVAL_MS))) {
       await this.replay(connectionId, connection, channel, msg.since, now);
     }
   }

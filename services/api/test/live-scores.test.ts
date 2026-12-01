@@ -6,9 +6,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { componentValidators } from '@courtmastr/api-schema/readmodel-validators';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Broadcaster, ConnectionStore, RealtimeGateway, RecordingPoster } from '../../realtime/src';
-import { displayLimit, liveScoresEnabled, signLiveTicket } from '../src';
+import { displayLimit, LiveAccessCache, liveScoresEnabled, signLiveTicket } from '../src';
 import { startHarness, type Harness, type TestUser } from './support/harness';
 import { cmd, entitle, expectStatus, generate, workspace } from './support/workspace';
 
@@ -137,6 +137,29 @@ describe('venue displays', () => {
   });
 });
 
+describe('connection caps', () => {
+  it('push the counter TTL out on every claim, so an all-day display keeps its cap', async () => {
+    const store = new ConnectionStore(h.runtime.deps.table);
+    await store.claimTicket('d_all-day', 1_000, 4);
+    await store.claimTicket('d_all-day', 9_000, 4);
+    const item = await h.runtime.deps.table.get({ PK: 'WSTICKET#d_all-day', SK: 'META' }, { consistent: true });
+    expect(item).toMatchObject({ connections: 2, expiresAt: 9_000 });
+  });
+
+  it('answer public subscribes from the shared live access cache', async () => {
+    const t = await openTournament();
+    await entitle(h, t.id);
+    await quiet();
+    const accessCache = new LiveAccessCache(h.runtime.deps);
+    const get = vi.spyOn(accessCache, 'get');
+    const store = new ConnectionStore(h.runtime.deps.table);
+    const gw = new RealtimeGateway({ deps: h.runtime.deps, store, poster: new RecordingPoster(), publicWsEnabled: true, apiBaseUrl: 'http://api/v1', publicBaseUrl: 'http://api/v1/public', accessCache });
+    await gw.connect('c-pub', (await liveTicket(t.slug)).body.ticket);
+    await subscribe(gw, 'c-pub', t.id);
+    expect(get).toHaveBeenCalledWith(t.id, expect.any(Number));
+  });
+});
+
 describe('downgrade', () => {
   it('keeps only the oldest displays up to the free limit live once live scores are off', async () => {
     const t = await openTournament();
@@ -259,7 +282,7 @@ describe('subscribe replay', () => {
     expect(poster.sent.at(-1)?.message).toMatchObject({ type: 'resync', data: { hint: 'since too old' } });
   });
 
-  it('replays once per channel per 30 s, and never on a re-subscribe to a held channel', async () => {
+  it('replays once per connection per 30 s, and never on a re-subscribe to a held channel', async () => {
     const t = await openTournament();
     await entitle(h, t.id);
     await quiet();
