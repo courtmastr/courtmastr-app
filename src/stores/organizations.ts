@@ -191,6 +191,10 @@ export const useOrganizationsStore = defineStore('organizations', () => {
     );
   };
 
+  const removeOrgMember = async (orgId: string, userId: string): Promise<void> => {
+    await call(api.DELETE('/orgs/{orgId}/members/{userId}', { params: { path: { orgId, userId } } }), { toast: 'Failed to remove member' });
+  };
+
   return {
     myOrgs,
     currentOrg,
@@ -210,6 +214,7 @@ export const useOrganizationsStore = defineStore('organizations', () => {
     fetchPublicOrgTournaments,
     fetchOrgMembers,
     addOrgMember,
+    removeOrgMember,
     addOrgSponsor,
     removeOrgSponsor,
     reorderOrgSponsors,

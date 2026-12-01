@@ -140,3 +140,10 @@ This draft captures the known work that exists after the latest recorded product
 - Players: the dark header and card list become a directory table (name, entries, contact, status, record) under a plain page header. A "Possible duplicates (n)" chip counts people who share a full name and opens the merge review; those rows show a second line (email, club or phone) to tell them apart. Contact and record columns hide on phones.
 - Registrations: the six large tiles become one strip of count chips that filter (All, Bracket ready, Pending, Approved, Checked in, Withdrawn, No show, Rejected), replacing the Status select. The info banner is now a "Participants" link beside the tabs, and the header is compact, so the table starts in the first screen at 1024 by 768.
 - Filter bar: fields get more room at tablet widths so labels are not cut.
+
+## Bracket and organization screens (spec 06 6c)
+
+- Organizer bracket: each match label shows the format ("M 1.1 · Best of 3"), and an empty later-round slot reads "Winner of M 1.2" instead of a blank.
+- Organization page: the dark header becomes a plain page header. Tabs are Profile, Branding, Tournaments, Staff, Sponsors and Partner keys; logo and banner move to Branding.
+- Staff tab: a table with name, email, role, status and joined date (joined hides on phones). Admins can remove a staff member after a confirm; nobody removes themselves, and the server still refuses the last admin.
+- Not in this change: pending invites with a copy-link. They need a server change and wait on a design answer.
