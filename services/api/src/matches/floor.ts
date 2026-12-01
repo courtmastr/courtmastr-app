@@ -758,6 +758,7 @@ export class Floor {
     const ms = this.records.get(matchId);
     if (!ms) throw new Error(`floor: match ${matchId} was not loaded`);
     // The holder lets the other tournaments at a shared venue show the court as held (spec 03), not read the match.
+    // tournamentId is required: holderOf reads a bare ref on an org or shared venue as another event's.
     return { scope: ms.scope, matchId, bracketMatchId: ms.bracketMatchId, tournamentId: this.tournament.id, holderName: this.tournament.name };
   }
 }

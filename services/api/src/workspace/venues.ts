@@ -95,7 +95,10 @@ export const venueOf = async (ctx: RequestContext, tournamentOrId: TournamentRec
   throw errors.conflict('STALE_WRITE', 'The courts changed while moving to their venue. Try again.');
 };
 
-/** The tournament holding a court ref. Refs written before slice 3 name none; their court is the venue of that tournament (venue id = tournament id). */
+/**
+ * The tournament holding a court ref. Refs written before slice 3 name none; their court is the venue of that tournament (venue id = tournament id).
+ * Every ref written now must carry tournamentId: a bare ref on an org or shared venue reads as another event's.
+ */
 export const holderOf = (ref: CourtCurrentMatch, court: CourtRecord): string | null => ref.tournamentId ?? (court.venueId as string | undefined) ?? null;
 
 /** The ref of another tournament on this court (current match first), or null when the court is free or ours. */
@@ -114,6 +117,23 @@ export const holderNamesFor = async (ctx: RequestContext, tournament: Pick<Tourn
   const ids = [...new Set(courts.map((c) => heldElsewhere(c, tournament.id)).map((ref, i) => (ref ? holderOf(ref, courts[i]!) : null)).filter((t): t is string => t !== null))];
   if (ids.length === 0 || !tournament.orgId) return new Map();
   return visibleHolderNames((await ctx.deps.repos.tournaments.getMany(ids)).filter((t) => t.orgId === tournament.orgId));
+};
+
+/** Consistency repair: the USE# item of a tournament with a venue, missing after an older migration. Schedule writes need it. */
+export const repairVenueUse = async (ctx: RequestContext, tournament: TournamentRecord, repair: boolean): Promise<Schema<'ConsistencyReport'>['issues']> => {
+  const venueId = tournament.venueId;
+  if (!venueId || (await ctx.deps.table.get(keys.venueUse(venueId, tournament.id), { consistent: true }))) return [];
+  const issue = { code: 'MISSING_VENUE_USE', detail: `The tournament plays at venue ${venueId} but is not listed as using it.`, fixed: false };
+  if (!repair) return [issue];
+  try {
+    await transaction(ctx.deps.table)
+      .put({ ...keys.venueUse(venueId, tournament.id), type: 'VenueUse', venueId, tournamentId: tournament.id, holderName: tournament.name, status: 'active' }, { condition: 'attribute_not_exists(PK)' })
+      .commit();
+  } catch (err) {
+    // A racing write created it: the item exists either way.
+    if (!(err instanceof TransactionConflictError)) throw err;
+  }
+  return [{ ...issue, fixed: true }];
 };
 
 export const venueToApi = (venue: VenueRecord): Schema<'Venue'> => ({

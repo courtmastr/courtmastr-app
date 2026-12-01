@@ -178,6 +178,20 @@ describe('tournament court routes on a venue the tournament does not have to its
   });
 });
 
+describe('consistency repair', () => {
+  it('recreates the venue use item an older migration left out', async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    const venue = await createVenue('Repair Hall');
+    expectStatus(await setVenue(t, venue.id), 200);
+    await h.runtime.deps.table.delete({ Key: keys.venueUse(venue.id, t) });
+    const check = (repair: boolean) => h.call<{ issues: { code: string; fixed: boolean }[] }>('POST', `/v1/tournaments/${t}/matches/consistency-check${repair ? '?repair=true' : ''}`, { token: owner.token, headers: cmd() });
+    expect(expectStatus(await check(false), 200).body.issues).toContainEqual(expect.objectContaining({ code: 'MISSING_VENUE_USE', fixed: false }));
+    expect(expectStatus(await check(true), 200).body.issues).toContainEqual(expect.objectContaining({ code: 'MISSING_VENUE_USE', fixed: true }));
+    expect(await h.runtime.deps.table.get(keys.venueUse(venue.id, t), { consistent: true })).toMatchObject({ tournamentId: t, status: 'active' });
+    expect(expectStatus(await check(false), 200).body.issues.map((i) => i.code)).not.toContain('MISSING_VENUE_USE');
+  });
+});
+
 describe('a court shared by two tournaments', () => {
   it("shows the other event's match as in use and refuses to release it", async () => {
     const venue = await createVenue('Shared Arena');
