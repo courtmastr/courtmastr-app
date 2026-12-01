@@ -853,10 +853,12 @@ describe('auto-assign and scheduling', () => {
       expect(new Set(players).size).toBe(players.length);
     }
     const again = expectStatus(await h.call<{ scheduleVersion: number }>('POST', `/v1/tournaments/${tournamentId}/schedule`, { token: owner.token, body, headers: cmd() }), 200).body;
-    expect(again.scheduleVersion).toBe(res.body.scheduleVersion + 1);
+    // The same plan again changes nothing on the venue day, so its version stays.
+    expect(again.scheduleVersion).toBe(res.body.scheduleVersion);
 
-    const badCourt = await h.call('POST', `/v1/tournaments/${tournamentId}/schedule`, { token: owner.token, body: { ...body, courtIds: ['nocourt'] }, headers: cmd() });
-    expect(badCourt.status).toBe(422);
+    // One venue day per run (spec 03).
+    const twoDays = await h.call<{ code: string }>('POST', `/v1/tournaments/${tournamentId}/schedule`, { token: owner.token, body: { ...body, endTime: '2026-12-07T09:00:00Z' }, headers: cmd() });
+    expect(twoDays.body.code).toBe('MULTI_DAY_NOT_SUPPORTED');
     const badWindow = await h.call('POST', `/v1/tournaments/${tournamentId}/schedule`, { token: owner.token, body: { ...body, endTime: '2026-12-05T08:00:00Z' }, headers: cmd() });
     expect(badWindow.status).toBe(422);
     const scorekeeperDenied = await h.call('POST', `/v1/tournaments/${tournamentId}/schedule`, { token: scorekeeper.token, body, headers: cmd() });

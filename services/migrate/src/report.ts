@@ -52,7 +52,9 @@ export const buildReport = (result: TransformResult, docs: readonly SourceDoc[],
   for (const w of result.warnings) bump(warningsByCode, w.code);
   const manifest = result.storageManifest;
   // Internal lookups (Maps, or emails) stay out of the report.
-  const { emailClaims: _claims, roles: _roles, urlRewrites: _rewrites, playerAliases: _aliases, rosterAliases: _rosters, rosterPeople: _people, ...sections } = result.sections;
+  const { emailClaims: _claims, roles: _roles, urlRewrites: _rewrites, playerAliases: _aliases, rosterAliases: _rosters, rosterPeople: _people, trustedGlobalLinks: _trusted, authAccounts: _accounts, ...sections } = result.sections;
+  void _trusted;
+  void _accounts;
   void _claims;
   void _roles;
   void _rewrites;
@@ -127,6 +129,14 @@ export const renderMarkdown = (report: DryRunReport): string => {
         merged.map((m) => [m.survivorId, m.loserId, m.email ?? '', Object.entries(m.repointed).map(([k, v]) => `${k} ${v}`).join(', '), m.differs.join(', ') || 'none']),
         ['survivor', 'merged', 'email (masked)', 'references repointed', 'differs (survivor kept)'],
       )}`,
+    );
+  }
+  const droppedLinks = (report.sections.untrustedPlayerLinks ?? []) as { playerId: string; userId: string; reason: string; tournamentId?: string }[];
+  if (droppedLinks.length > 0) {
+    const byReason: Record<string, number> = {};
+    for (const l of droppedLinks) byReason[`${l.tournamentId ? 'roster row' : 'global player'}: ${l.reason}`] = (byReason[`${l.tournamentId ? 'roster row' : 'global player'}: ${l.reason}`] ?? 0) + 1;
+    parts.push(
+      `## Review: dropped player links (${droppedLinks.length})\n\nLegacy player-to-user links with no proof of ownership are not imported (SEC-10, #318-#321). The player keeps its email claim; the owner relinks by verified email after signing in on AWS. Ids are in \`sections.untrustedPlayerLinks\`.\n\n${table(Object.entries(byReason), ['kind: reason', 'links'])}`,
     );
   }
   parts.push(`## Rejects\n\n${Object.keys(report.rejectsByReason).length === 0 ? 'None.' : table(Object.entries(report.rejectsByReason), ['reason', 'documents'])}`);

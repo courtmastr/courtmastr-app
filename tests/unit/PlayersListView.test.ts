@@ -8,6 +8,7 @@ const routerPush = vi.fn();
 const runtime = vi.hoisted(() => ({ isSuperAdmin: false }));
 const fetchPlayersOfOrgs = vi.fn().mockResolvedValue(undefined);
 
+const mockOrgIds: Record<string, string[]> = { p1: ['org-1'], p2: ['org-2'] };
 const mockPlayers: GlobalPlayer[] = [
   {
     id: 'p1',
@@ -58,7 +59,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/stores/players', () => ({
   usePlayersStore: () => ({
     players: mockPlayers,
-    playerOrgIds: { p1: ['org-1'], p2: ['org-2'] },
+    playerOrgIds: mockOrgIds,
     fetchPlayersOfOrgs,
     fetchPlayers: vi.fn().mockResolvedValue(undefined),
     fetchOrgPlayers: vi.fn().mockResolvedValue(undefined),
@@ -212,6 +213,26 @@ describe('PlayersListView', () => {
       expect(routerPush).toHaveBeenCalledWith({ name: 'player-merge' });
     } finally {
       mockPlayers.pop();
+    }
+  });
+
+  it('does not repeat the club as the tell-apart line for a platform admin (#303)', async () => {
+    runtime.isSuperAdmin = true;
+    const twin: GlobalPlayer = { ...mockPlayers[0], id: 'p3', email: undefined, emailNormalized: undefined, isVerified: false };
+    mockPlayers.push(twin);
+    mockOrgIds.p3 = ['org-1'];
+    try {
+      const passthroughStub = defineComponent({ template: '<div v-bind="$attrs"><slot /></div>' });
+      const wrapper = shallowMount(PlayersListView, {
+        global: { stubs: { 'v-container': passthroughStub, 'v-text-field': passthroughStub, 'v-select': passthroughStub, 'v-progress-circular': passthroughStub, 'v-icon': passthroughStub, 'v-chip': passthroughStub, 'v-btn': passthroughStub, 'v-card': passthroughStub, 'v-table': passthroughStub, PageHeader: pageHeaderStub } },
+      });
+      await Promise.resolve();
+      expect(wrapper.findAll('[data-testid="player-tell-apart"]').map((n) => n.text())).toEqual(['alex@example.com']);
+      const rows = wrapper.findAll('[data-testid="player-list-card"]').map((r) => r.text().match(/Summit Badminton Club/g)?.length ?? 0);
+      expect(rows.filter((n) => n > 0)).toEqual([1, 1]);
+    } finally {
+      mockPlayers.pop();
+      delete mockOrgIds.p3;
     }
   });
 });

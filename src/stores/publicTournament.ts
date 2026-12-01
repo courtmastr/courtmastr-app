@@ -40,7 +40,7 @@ import {
 } from '@/services/publicReadModels';
 import { ApiError } from '@/services/api';
 import { mapPublicTournament } from '@/services/apiMappers';
-import { isPublicMatch, mergeLive, patchAll, patchCourtEvent, type LiveModels } from '@/stores/publicLivePatch';
+import { carriesMatches, copyVersionIn, isPublicMatch, mergeLive, patchAll, patchCourtEvent, type LiveModels } from '@/stores/publicLivePatch';
 import type { Tournament } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -169,8 +169,12 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
   let openToken = 0;
   let visibilityListener: (() => void) | null = null;
   let live: { client: RealtimeClient; unsubscribe: () => void } | null = null;
-  /** Matches pushed over the live connection, kept until a poll catches up (LIVE_HOLD_MS at most). */
-  const liveById = new Map<string, { match: PublicMatch; at: number }>();
+  /**
+   * Matches pushed over the live connection, kept until a poll of every tracked model that carries matches has
+   * returned that version or newer (LIVE_HOLD_MS at most). `pending` holds the keys of those models not yet caught up:
+   * a copy the push itself patched in never counts, only what a poll fetched.
+   */
+  const liveById = new Map<string, { match: PublicMatch; at: number; pending: Set<string> }>();
   let lastEventAt: string | undefined;
   let ticketRetry: { timer: ReturnType<typeof setTimeout> | null; attempt: number } = { timer: null, attempt: 0 };
   let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
@@ -211,7 +215,7 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
     }
     entry.etag = result.etag;
     onFresh(result.data);
-    if (liveById.size > 0) reapplyLive();
+    if (liveById.size > 0) reapplyLive(entry.resource === 'tournament' ? null : keyOf(entry.resource));
     lastUpdatedAt.value = new Date();
   };
 
@@ -236,23 +240,24 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
     if (m.snapshot !== snapshot.value) snapshot.value = m.snapshot;
   };
 
-  /** Drops held matches a poll caught up with (same or newer version) or that are too old, then re-applies the rest. */
-  const reapplyLive = (): void => {
+  /**
+   * After a poll of the model behind `polledKey`: marks that model caught up for each held match it now holds at the
+   * same or a newer version (or does not hold at all), drops held matches every model caught up with or that are too
+   * old, then re-applies the rest so an older cached copy never rolls a pushed score back.
+   */
+  const reapplyLive = (polledKey: string | null): void => {
     const now = Date.now();
-    // The oldest copy each model holds: a held match stays until every model caught up, not just the one we patched.
-    const oldest = new Map<string, number>();
-    const note = (m: PublicMatch | null | undefined): void => {
-      if (m) oldest.set(m.id, Math.min(oldest.get(m.id) ?? Infinity, m.version ?? -1));
-    };
-    schedule.value?.items.forEach(note);
-    courts.value.forEach((c) => { note(c.currentMatch); note(c.nextMatch); });
-    liveMatches.value.forEach(note);
-    Object.values(matches.value).forEach(note);
+    const fresh = liveModels();
     for (const [id, held] of liveById) {
-      const copy = oldest.get(id);
-      if (now - held.at > LIVE_HOLD_MS || (copy !== undefined && copy >= (held.match.version ?? -1))) liveById.delete(id);
+      if (polledKey && held.pending.has(polledKey)) {
+        const copy = copyVersionIn(fresh, polledKey, id);
+        if (copy === null || copy >= (held.match.version ?? -1)) held.pending.delete(polledKey);
+      }
+      // A model untracked since the push will never be polled again: it cannot hold the match back.
+      for (const key of held.pending) if (!tracked.has(key)) held.pending.delete(key);
+      if (now - held.at > LIVE_HOLD_MS || held.pending.size === 0) liveById.delete(id);
     }
-    if (liveById.size > 0) setLiveModels(mergeLive(liveModels(), liveById));
+    if (liveById.size > 0) setLiveModels(mergeLive(fresh, liveById));
   };
 
   const load = async (entry: Tracked, currentSlug: string): Promise<void> => {
@@ -453,7 +458,7 @@ export const usePublicTournamentStore = defineStore('publicTournament', () => {
     for (const event of events) {
       if (event.type === 'matchUpdated') {
         if (!isPublicMatch(event.match)) continue;
-        liveById.set(event.match.id, { match: event.match, at: Date.now() });
+        liveById.set(event.match.id, { match: event.match, at: Date.now(), pending: new Set([...tracked.keys()].filter(carriesMatches)) });
         models = patchAll(models, event.match);
         if (event.sentAt) lastEventAt = event.sentAt;
       } else if (event.type === 'courtUpdated') {

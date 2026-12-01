@@ -27,6 +27,7 @@ import {
   ConnectionStore,
   GoneConnection,
   parseChannel,
+  POST_CONCURRENCY,
   RealtimeGateway,
   reasonOf,
   RecordingPoster,
@@ -290,6 +291,30 @@ describe('broadcaster', () => {
     await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
   });
 
+  it('a ledger change is scheduleUpdated for staff of every tournament at the venue, never for a public ticket (spec 03)', async () => {
+    const other = (await h.tournament(owner, (await h.runtime.deps.repos.tournaments.get(tournamentId))?.orgId ?? '')).id;
+    await h.runtime.deps.table.put({ Item: { ...keys.venueUse(tournamentId, other), type: 'VenueUse', venueId: tournamentId, tournamentId: other, holderName: 'Other', status: 'active' } });
+    const { gw, poster, store } = gateway();
+    await gw.connect('s-a', owner.token);
+    await gw.connect('s-b', owner.token);
+    await gw.connect('s-public', ticket());
+    for (const [id, t] of [['s-a', tournamentId], ['s-b', other], ['s-public', tournamentId]]) await gw.message(id, JSON.stringify({ action: 'subscribe', channel: `tournament/${t}` }));
+    poster.sent.length = 0;
+    const ledgerKey = keys.ledger(tournamentId, '2026-12-05');
+    await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...ledgerKey }, newImage: { ...ledgerKey, type: 'Ledger', day: '2026-12-05', ver: 4, windowsVer: 1, slots: {}, windows: [] } }]);
+    const sentTo = (id: string) => poster.sent.filter((s) => s.connectionId === id).map((s) => s.message as { type: string; data: Record<string, unknown> });
+    expect(sentTo('s-a')).toMatchObject([{ type: 'scheduleUpdated', data: { tournamentId, venueId: tournamentId, day: '2026-12-05', version: 4 } }]);
+    expect(componentValidators.ScheduleUpdatedEvent(sentTo('s-a')[0].data)).toBe(true);
+    expect(sentTo('s-b')).toMatchObject([{ type: 'scheduleUpdated', data: { tournamentId: other, version: 4 } }]);
+    expect(sentTo('s-public')).toEqual([]);
+
+    poster.sent.length = 0;
+    await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...ledgerKey }, oldImage: { type: 'Ledger' } }]);
+    expect(sentTo('s-a')).toMatchObject([{ type: 'resync' }]);
+    expect(sentTo('s-public')).toEqual([]);
+    await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });
+  });
+
   it("sends another event's court hold as in_use with heldBy and no match (slice 3)", async () => {
     const other = (await h.tournament(owner, (await h.runtime.deps.repos.tournaments.get(tournamentId))?.orgId ?? '')).id;
     await h.runtime.deps.table.put({ Item: { ...keys.venueUse(tournamentId, other), type: 'VenueUse', venueId: tournamentId, tournamentId: other, holderName: 'Fall Classic', status: 'active' } });
@@ -370,6 +395,36 @@ describe('broadcaster', () => {
     const result = await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle(courtRemoved());
     expect(result.gone).toEqual(['orphan']);
     expect((await h.scanTable()).filter((i) => String(i.SK) === 'CONN#orphan')).toHaveLength(0);
+  });
+
+  it('posts to a 220-subscriber channel in one round, not waves of 50; a failed post is counted (spec 01, 2 s gate)', async () => {
+    const { store } = gateway();
+    const nowSeconds = Math.floor(h.clock.now().getTime() / 1000);
+    const ids = Array.from({ length: 220 }, (_, i) => `fan-${i}`);
+    for (const id of ids) await h.runtime.deps.table.put({ Item: { ...keys.wsTopic(`tournament/${tournamentId}`, id), type: 'WsSubscription', connectionId: id, kind: 'staff', expiresAt: nowSeconds + 600 } });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const poster = new RecordingPoster();
+    const slow = {
+      post: async (connectionId: string, data: string): Promise<void> => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        inFlight -= 1;
+        if (connectionId === 'fan-7') throw new Error('Throttled');
+        return poster.post(connectionId, data);
+      },
+      close: (connectionId: string, code: number) => poster.close(connectionId, code),
+    };
+    try {
+      const result = await new Broadcaster({ deps: h.runtime.deps, store, poster: slow }).handle(courtRemoved());
+      expect(maxInFlight).toBeGreaterThanOrEqual(220);
+      expect(maxInFlight).toBeLessThanOrEqual(POST_CONCURRENCY);
+      expect(poster.sent.filter((x) => x.connectionId.startsWith('fan-'))).toHaveLength(219);
+      expect(result.postFailures).toBe(1);
+    } finally {
+      for (const id of ids) await h.runtime.deps.table.delete({ Key: keys.wsTopic(`tournament/${tournamentId}`, id) });
+    }
   });
 
   it('isolates a poison change: the rest of the batch is delivered and the poison one is reported (CP-128)', async () => {

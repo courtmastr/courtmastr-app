@@ -1445,6 +1445,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/venue-days/{day}/schedule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a generated schedule for the day
+         * @description Runs the court-aware planner over this venue day and writes nothing. Other events, other categories, and locked, published or live slots are obstacles; the tournament's court windows bound each court; a knockout match waits for its feeders plus the rest. `basedOnVersion` (also the ETag) is the ledger version the plan was made from. Matches planned on another venue day are reported unscheduled with PLANNED_ON_OTHER_DAY.
+         */
+        post: operations["previewVenueDaySchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tournaments/{tournamentId}/venue-days/{day}/schedule/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate the schedule for the day
+         * @description Writes the planner's plan as one ledger command: draft slots of the requested matches that the plan leaves out are removed, and every match new to the day is claimed for it. Fixed slots (locked, published or live) stay. 409 MATCH_PLANNED_ON_OTHER_DAY when a match is being planned on another day at the same time. Ledger version in If-Match.
+         */
+        post: operations["generateVenueDaySchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tournaments/{tournamentId}/venue": {
         parameters: {
             query?: never;
@@ -2653,13 +2693,18 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Clear a match's planned time */
+        /**
+         * Clear a match's planned time (deprecated; use removeScheduleSlot)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03). Removes the match's slot from the venue day that plans it, locked or published; a match planned nowhere comes back unchanged.
+         */
         delete: operations["unscheduleMatch"];
         options?: never;
         head?: never;
         /**
-         * Set a match's planned time and court
-         * @description 409 SCHEDULE_CONFLICT when the new planned time would put a player (registrations resolve to players, across categories) in two planned matches at once (PLAYER_OVERLAP), inside the tournament's minimum rest around another planned match (REST_TIME), or plan more matches at once than the tournament has usable courts at any instant (COURT_CAPACITY). The problem's `conflicts` lists each `{matchId, reason, detail, playerId}` (playerId for the two player reasons). `force` set to true (organizer level) overrides REST_TIME and COURT_CAPACITY, never PLAYER_OVERLAP; the overridden conflicts are recorded in the audit.
+         * Set a match's planned time and court (deprecated; use placeScheduleSlot)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03); placeScheduleSlot and removeScheduleSlot replace it. The slot lands on the venue day of `plannedStartAt` (seconds round up to the minute); a match planned on another day moves there. A time needs a court, which is never picked for the caller (422 COURT_REQUIRED); an unplanned match needs a time (422 TIME_REQUIRED). `plannedStartAt` null, or `plannedCourtId` null with no time, unschedules. A moved published match goes back to draft. 409 SCHEDULE_CONFLICT when the slot would put a player (registrations resolve to players, across categories) in two matches at once (PLAYER_OVERLAP), inside the minimum rest around another match (REST_TIME), or on a court another match holds (COURT_CAPACITY). The problem's `conflicts` lists each `{matchId, reason, detail, playerId}`. `force` set to true (organizer level) lifts REST_TIME only; the override is recorded in the audit.
          */
         patch: operations["updateMatchSchedule"];
         trace?: never;
@@ -2765,9 +2810,17 @@ export interface paths {
         /** Get the draft and published schedule */
         get: operations["getSchedule"];
         put?: never;
-        /** Generate a draft schedule */
+        /**
+         * Generate a draft schedule (deprecated; use generateVenueDaySchedule)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03). Plans one venue day per request, the day of `startTime` (422 MULTI_DAY_NOT_SUPPORTED when `endTime` falls on a later day), on every court of the venue the tournament may use. `courtIds`, `respectLockedTimes` and `includePublished` are ignored; locked and published slots stay where they are. `scheduleVersion` in the result is the venue day's ledger version.
+         */
         post: operations["generateSchedule"];
-        /** Clear draft (or all) planned times */
+        /**
+         * Clear draft (or all) planned times (deprecated)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03). Removes the tournament's slots of matches not on court or finished, on every venue day (drafts only unless includePublished), one transaction per day.
+         */
         delete: operations["clearSchedule"];
         options?: never;
         head?: never;
@@ -2783,7 +2836,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish the draft schedule to players and public pages */
+        /**
+         * Publish the draft schedule to players and public pages (deprecated; use publishCategorySchedule)
+         * @deprecated
+         * @description Deprecated adapter over the venue-day ledger (spec 03). Publishes the drafts of each category (the requested ones, else every one with drafts) on every venue day holding them, days in date order, one transaction per day. Stops at the first failing day and returns its error; a repeat call skips what is already published. 409 NO_DRAFT_SCHEDULE when there is nothing to publish.
+         */
         post: operations["publishSchedule"];
         delete?: never;
         options?: never;
@@ -4834,6 +4891,58 @@ export interface components {
         CategoryScheduleRequest: {
             categoryId: components["schemas"]["Id"];
         };
+        /** @description One planner run over a venue day (spec 03 PR 3b-3). Times are instants on the day; endAt defaults to the end of the day. */
+        VenueDayScheduleRequest: {
+            categoryIds: components["schemas"]["Id"][];
+            levelIds?: components["schemas"]["Id"][];
+            /**
+             * @description sequential plans categories one after another on all courts; parallel_locked splits the courts between categories; parallel_flexible also lets a category borrow an idle court.
+             * @enum {string}
+             */
+            mode: "sequential" | "parallel_locked" | "parallel_flexible";
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt?: string;
+            /** @description The courts to plan on, in priority order. Defaults to every court of the venue; managed courts are usable only inside the tournament's windows. */
+            courtIds?: components["schemas"]["Id"][];
+            matchDurationMinutes?: number;
+            minRestMinutes?: number;
+            bufferMinutes?: number;
+        };
+        VenueDayUnscheduled: {
+            matchId: components["schemas"]["Id"];
+            categoryId: components["schemas"]["Id"];
+            /** @description A planner reason such as NO_COURT_TIME, PLAYER_REST, PLACEHOLDER_PARTICIPANTS or WAITING_FOR_FEEDERS, or PLANNED_ON_OTHER_DAY. */
+            reason: string;
+        };
+        VenueDaySchedulePreview: {
+            basedOnVersion: number;
+            assignments: {
+                matchId: components["schemas"]["Id"];
+                categoryId: components["schemas"]["Id"];
+                courtId: components["schemas"]["Id"];
+                /** Format: date-time */
+                startAt: string;
+                /** Format: date-time */
+                endAt: string;
+                borrowedCourt?: boolean;
+            }[];
+            unscheduled: components["schemas"]["VenueDayUnscheduled"][];
+            recommendations: {
+                /** @enum {string} */
+                type: "move_category_earlier" | "pull_matches_forward" | "borrow_idle_courts";
+                message: string;
+                affectedCategoryIds: components["schemas"]["Id"][];
+                affectedMatchIds: components["schemas"]["Id"][];
+                /** @enum {string} */
+                confidence: "high" | "medium" | "low";
+            }[];
+        };
+        VenueDayGenerateResult: {
+            venueDay: components["schemas"]["VenueDay"];
+            unscheduled: components["schemas"]["VenueDayUnscheduled"][];
+        };
         VenueDayWindow: {
             id: components["schemas"]["Id"];
             courtId: components["schemas"]["Id"];
@@ -5568,6 +5677,8 @@ export interface components {
             /** Format: date-time */
             checkedInAt: string | null;
             bibNumber: number | null;
+            /** @description Whether the doubles partner's attendance for the check-in day is present. Omitted when the entry has no partner. Only present or not; never the disposition or a time. */
+            partnerPresent?: boolean;
         };
         PlayerSelfCheckInRequest: {
             /** @description The venue QR code. Optional while the tournament allows self check-in (`allowSelfCheckIn`, default on); required when the organizer turned it off. */
@@ -5718,7 +5829,7 @@ export interface components {
         };
         AssignmentBlocker: {
             /** @enum {string} */
-            code: "COURT_BUSY" | "COURT_MAINTENANCE" | "PLAYER_BUSY" | "REST_TIME" | "PARTICIPANT_MISSING" | "NOT_CHECKED_IN" | "ON_DECK_TAKEN" | "WRONG_STATE" | "PERSON_ON_COURT";
+            code: "COURT_BUSY" | "COURT_MAINTENANCE" | "PLAYER_BUSY" | "REST_TIME" | "PARTICIPANT_MISSING" | "NOT_CHECKED_IN" | "ON_DECK_TAKEN" | "WRONG_STATE" | "PERSON_ON_COURT" | "OUTSIDE_WINDOW";
             detail?: string;
             /** @description True when an organizer may override it (REST_TIME, NOT_CHECKED_IN). */
             soft: boolean;
@@ -5730,7 +5841,7 @@ export interface components {
             conflictingMatchId?: components["schemas"]["Id"] | null;
             /**
              * Format: date-time
-             * @description When the person is rested (REST_TIME).
+             * @description When the person is rested (REST_TIME), or when another holder's window on the court ends (OUTSIDE_WINDOW).
              */
             nextFreeAt?: string | null;
         };
@@ -6162,7 +6273,7 @@ export interface components {
         };
         SchedulePublishRequest: {
             categoryIds?: components["schemas"]["Id"][];
-            /** @description Must match the current draft version (409 otherwise). */
+            /** @description Accepted and ignored since spec 03 (no version check); sent back in the result. */
             scheduleVersion: number;
         };
         SchedulePublishResult: {
@@ -7131,7 +7242,7 @@ export interface components {
         WsChannel: string;
         WsEnvelope: {
             /** @enum {string} */
-            type: "subscribed" | "unsubscribed" | "matchUpdated" | "courtUpdated" | "standingsUpdated" | "resync" | "error" | "pong";
+            type: "subscribed" | "unsubscribed" | "matchUpdated" | "courtUpdated" | "standingsUpdated" | "scheduleUpdated" | "resync" | "error" | "pong";
             channel?: components["schemas"]["WsChannel"];
             /** @description Per-channel monotonic sequence; a gap means the client should resync. */
             seq?: number;
@@ -7167,6 +7278,14 @@ export interface components {
             categoryId: components["schemas"]["Id"];
             levelId?: components["schemas"]["Id"] | null;
             standings: components["schemas"]["Standings"] | components["schemas"]["PublicStandings"];
+        };
+        /** @description A venue day's plan changed (spec 03). Sent on the tournament channel to every non-public connection the channel admits (organizers, org admins, scorekeepers and check-in staff, by account or volunteer PIN), never to a public ticket. Reload that venue day when `version` is higher than the one held. */
+        ScheduleUpdatedEvent: {
+            tournamentId: components["schemas"]["Id"];
+            venueId: components["schemas"]["Id"];
+            /** Format: date */
+            day: string;
+            version: number;
         };
         ResyncEvent: {
             tournamentId: components["schemas"]["Id"];
@@ -10687,6 +10806,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VenueDay"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    previewVenueDaySchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueDayScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan generate would write. ETag is the ledger version it was based on. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDaySchedulePreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    generateVenueDaySchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                /** @description Venue-local date, YYYY-MM-DD. */
+                day: components["parameters"]["VenueDay"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueDayScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description The venue day after the change and the matches left unplanned. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDayGenerateResult"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -234,6 +234,33 @@ describe('CognitoAuthProvider', () => {
     await expect(provider.completeRedirect('https://app.example.com/login')).resolves.toBeNull();
   });
 
+  it('falls back to <origin>/login for redirect_uri on both the authorize URL and the token exchange (#323)', async () => {
+    // Production builds set no VITE_COGNITO_REDIRECT_URI (#315), so this fallback is the only path Google sign-in uses.
+    const stored = new Map<string, string>();
+    const redirectStorage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) };
+    const navigate = vi.fn();
+    const fetchFn = vi.fn<typeof fetch>(async () => new Response('{}', { status: 400 }));
+    const provider = new CognitoAuthProvider(
+      { ...config, domain: 'https://auth.example.com', redirectUri: undefined },
+      { tokenStore: createMemoryRefreshTokenStore(), redirectStorage, navigate, fetch: fetchFn, randomBytes: (n) => new Uint8Array(n).fill(7) },
+    );
+    const expected = `${window.location.origin}/login`;
+
+    await provider.signInWithGoogle();
+    const authorize = new URL(String(navigate.mock.calls[0][0]));
+    expect(authorize.searchParams.get('redirect_uri')).toBe(expected);
+
+    const state = (JSON.parse(stored.get([...stored.keys()][0]) as string) as { state: string }).state;
+    await expect(provider.completeRedirect(`${expected}?code=abc&state=${encodeURIComponent(state)}`)).rejects.toMatchObject({ code: 'invalid_code' });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const [tokenUrl, init] = fetchFn.mock.calls[0];
+    expect(String(tokenUrl)).toBe('https://auth.example.com/oauth2/token');
+    const body = new URLSearchParams(String(init?.body));
+    expect(body.get('redirect_uri')).toBe(expected);
+    expect(body.get('redirect_uri')).toBe(authorize.searchParams.get('redirect_uri'));
+    expect(body.get('code')).toBe('abc');
+  });
+
   it('changes the password on the signed-in session and maps Cognito refusals', async () => {
     const provider = new CognitoAuthProvider(config, { tokenStore: createMemoryRefreshTokenStore(), redirectStorage: null, now: () => 0 });
     await expect(provider.changePassword('old-pass', 'new-pass-1')).rejects.toMatchObject({ code: 'not_signed_in' });

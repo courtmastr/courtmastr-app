@@ -312,6 +312,7 @@ const COMPONENT_VALIDATORS = [
   'MatchUpdatedEvent',
   'CourtUpdatedEvent',
   'StandingsUpdatedEvent',
+  'ScheduleUpdatedEvent',
   'ResyncEvent',
   'TournamentSnapshot',
   'PublicMatch',

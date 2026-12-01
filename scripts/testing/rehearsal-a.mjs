@@ -258,8 +258,7 @@ export const runRehearsalA = async (options) => {
     const leeD = lee.entries.find((e) => e.categoryId === main.doubles);
     const patBibs = new Set(pat.entries.map((e) => e.bibNumber));
     rec.check('1.player', 'Lee: one entry (doubles, partner Pat), not checked in. Pat: two entries, both checked in, bib 1 on both', { lee: lee.entries.map((e) => ({ category: e.categoryName, partner: e.partnerName, checkedIn: e.checkedIn })), pat: pat.entries.map((e) => ({ category: e.categoryName, checkedIn: e.checkedIn, bib: e.bibNumber })) }, lee.entries.length === 1 && Boolean(leeD) && String(leeD.partnerName ?? '').startsWith('Pat') && leeD.checkedIn === false && pat.entries.length === 2 && pat.entries.every((e) => e.checkedIn === true) && patBibs.size === 1 && patBibs.has(bibs.get('Pat')));
-    // "Your partner Pat is here" needs the partner's presence on Lee's entry; MyCheckInEntry carries partnerName only.
-    rec.gap('1.player-partner', 'Lee\'s phone: "your partner Pat is here"', 'GET /me/check-in has no partner presence field (MyCheckInEntry.partnerName only); planner to rule on adding one (for example partnerCheckedIn).');
+    rec.check('1.player-partner', 'Lee\'s phone: "your partner Pat is here" (partnerPresent on the doubles entry); Pat\'s doubles entry: Lee not here; singles has no partner field', { lee: leeD?.partnerPresent, patDoubles: pat.entries.find((e) => e.categoryId === main.doubles)?.partnerPresent, patSingles: pat.entries.find((e) => e.categoryId === main.singles)?.partnerPresent }, leeD?.partnerPresent === true && pat.entries.find((e) => e.categoryId === main.doubles)?.partnerPresent === false && !('partnerPresent' in (pat.entries.find((e) => e.categoryId === main.singles) ?? {})));
   });
   await rec.step('1.4', 'Lee checks in at 09:50: bib 9 (Sam\'s double check-in used no extra number)', async () => {
     const n = await checkIn(main, 'Lee');
@@ -488,12 +487,12 @@ export const runRehearsalA = async (options) => {
     const res = await consistency(main);
     rec.check('3.verify', 'one current and one on deck at most; no issues', { courts: b.courts.length, issues: (res.issues ?? []).map((i) => i.code) }, b.courts.every((x) => [x.currentMatch, x.onDeckMatch].filter(Boolean).length <= 2) && (res.issues ?? []).length === 0);
   });
-  await phoneStep('3.player', 'Rae\'s phone through 3.1-3.3: on deck, withdrawn, on deck, withdrawn (D3), on deck, on court; the calls page Rae at most once', ['Rae'], async () => {
+  await phoneStep('3.player', 'Rae\'s phone through 3.1-3.3: on deck, withdrawn, on deck, withdrawn (D3), on deck, on court; calls are deduped', ['Rae'], async () => {
     // Spec 02: a call writes one match_ready, deduped per match for two minutes; a withdrawal writes none. So the
     // repeated calls of step 3 add at most one, and Rae has been paged for SF2 (1.fail may have paged first).
     const notices = await myCallNotices('Rae', main.sf2.id);
     const expected = ['on deck', 'waiting', 'on deck', 'waiting', 'on deck', 'on court'];
-    rec.check('3.player', 'phases as expected; match_ready for SF2 grew by 0 or 1 in step 3, and at least 1 in all', { seen: raeSeen, notices: [raeNotices0, notices] }, JSON.stringify(raeSeen) === JSON.stringify(expected) && raeNotices0 !== null && notices - raeNotices0 <= 1 && notices >= 1);
+    rec.check('3.player', 'phases as expected; calls are deduped: match_ready for SF2 grew by 0 or 1 in step 3, and at least 1 in all', { seen: raeSeen, notices: [raeNotices0, notices] }, JSON.stringify(raeSeen) === JSON.stringify(expected) && raeNotices0 !== null && notices - raeNotices0 <= 1 && notices >= 1);
   });
 
   // ── Step 4: correction after a downstream match has started ─────────────────

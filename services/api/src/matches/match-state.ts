@@ -223,6 +223,9 @@ export const writeMatchState = (tx: Transaction, previous: MatchStateRecord, nex
  */
 export const BULK_LEASE_ATTRIBUTE = 'bulkLease';
 
+/** The venue day planning the match (schedule/ledger-store.ts). Not part of MatchStateRecord either. */
+export const PLAN_CLAIM_ATTRIBUTE = 'planClaim';
+
 export interface BulkLease {
   readonly opId: string;
   readonly leaseUntil: string;
@@ -336,7 +339,8 @@ export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {})
     plannedStartAt: ms.plannedStartAt ?? null,
     plannedEndAt: ms.plannedEndAt ?? null,
     plannedCourtId: ms.plannedCourtId ?? null,
-    scheduleVersion: ms.scheduleVersion ?? null,
+    // The venue-day ledger version that wrote the plan copy (spec 03); older matches carry scheduleVersion.
+    scheduleVersion: ms.planVer ?? ms.scheduleVersion ?? null,
     scheduleStatus: ms.scheduleStatus ?? null,
     publishedAt: ms.publishedAt ?? null,
     publishedBy: ms.publishedBy ?? null,

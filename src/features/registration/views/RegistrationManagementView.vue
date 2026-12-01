@@ -1348,7 +1348,7 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
               { title: 'Actions', key: 'actions', sortable: false },
             ]"
             :loading="loading"
-            class="elevation-1"
+            class="elevation-1 registrations-table"
             show-expand
             item-value="id"
             show-select
@@ -1400,7 +1400,7 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
               />
             </template>
             <template #item.participant="{ item }">
-              <div class="d-flex align-center py-2">
+              <div class="registrations-participant d-flex align-center py-2">
                 <v-avatar
                   size="36"
                   color="primary"
@@ -2444,6 +2444,24 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
 </template>
 
 <style scoped>
+/* Phones (#303): the participant gets the full row width (no "Participant" label column squeezing the names to the
+   right) and the select box sits on the left, so each registration reads as a list item. */
+.registrations-table :deep(.v-data-table__tr--mobile > td:has(.registrations-participant)) {
+  grid-template-columns: 1fr;
+}
+
+.registrations-table :deep(.v-data-table__tr--mobile > td:has(.registrations-participant) .v-data-table__td-title) {
+  display: none;
+}
+
+.registrations-table :deep(.v-data-table__tr--mobile > td:has(.registrations-participant) .v-data-table__td-value) {
+  text-align: start;
+}
+
+.registrations-table :deep(.v-data-table__tr--mobile > .v-data-table__td--select-row) {
+  justify-content: start;
+}
+
 .cursor-pointer {
   cursor: pointer;
 }

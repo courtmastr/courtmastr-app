@@ -55,12 +55,35 @@ export const dayClock = (day: string, timeZone: string): DayClock => {
   return { day, dayStart, dayMinutes: Math.round((venueDayStart(nextDay(day), timeZone).getTime() - dayStart.getTime()) / 60_000) };
 };
 
-export const venueDayContext = async (ctx: RequestContext, tournamentId: string, day: string): Promise<VenueDayContext> => {
+export interface TournamentVenue {
+  readonly tournament: TournamentRecord;
+  readonly venueId: string;
+  readonly timeZone: string;
+}
+
+export const tournamentVenue = async (ctx: RequestContext, tournamentId: string): Promise<TournamentVenue> => {
   const tournament = await loadTournament(ctx, tournamentId);
   const venueId = await venueOf(ctx, tournament);
-  const venue = await ctx.deps.repos.venues.get(venueId);
-  return { tournament, venueId, ...dayClock(day, await venueTimeZone(ctx, venue)) };
+  return { tournament, venueId, timeZone: await venueTimeZone(ctx, await ctx.deps.repos.venues.get(venueId)) };
 };
+
+export const venueDayContext = async (ctx: RequestContext, tournamentId: string, day: string): Promise<VenueDayContext> => {
+  const { tournament, venueId, timeZone } = await tournamentVenue(ctx, tournamentId);
+  return { tournament, venueId, ...dayClock(day, timeZone) };
+};
+
+/** The venue-local date (YYYY-MM-DD) of an instant. */
+export const dayOfInstant = (iso: string, timeZone: string): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+
+const numberSetting = (settings: Record<string, unknown> | undefined, name: string, fallback: number, min: number): number => {
+  const value = settings?.[name];
+  return typeof value === 'number' && Number.isFinite(value) && value >= min ? value : fallback;
+};
+
+export const durationMinutes = (settings: Record<string, unknown> | undefined): number => numberSetting(settings, 'matchDurationMinutes', 30, 1);
+export const restMinutes = (settings: Record<string, unknown> | undefined): number => numberSetting(settings, 'minRestTimeMinutes', 15, 0);
+export const bufferMinutes = (settings: Record<string, unknown> | undefined): number => numberSetting(settings, 'bufferMinutes', 5, 0);
 
 /** Ledger minutes of an instant on the venue day; whole minutes inside the day only. */
 const minutesOf = (day: DayClock, iso: string, pointer: string): number => {
@@ -77,7 +100,9 @@ export const timeRange = (day: DayClock, startAt: string, endAt: string): { star
   return { start, end };
 };
 
-const OTHER = 'In use';
+/** What holderNamer shows for a holder it may not name. */
+export const UNNAMED_HOLDER = 'In use';
+const OTHER = UNNAMED_HOLDER;
 
 /**
  * Names holders by their token (spec 03, spec 07 7b): a league window of this tournament's org by its stored holder name,

@@ -175,7 +175,7 @@ const askAlerts = async (): Promise<void> => {
                 v-if="e.partnerName"
                 class="cm-muted"
               >
-                With {{ e.partnerName }}
+                {{ e.partnerPresent ? `Your partner ${e.partnerName} is here` : `With ${e.partnerName}` }}
               </div>
             </div>
             <span

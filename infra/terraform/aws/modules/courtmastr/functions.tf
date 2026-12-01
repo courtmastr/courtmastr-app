@@ -223,9 +223,10 @@ module "broadcaster" {
   service_name = "courtmastr-realtime"
   handler      = "index.streamHandler"
   artifact     = local.artifact["realtime"]
-  memory_size  = 512
-  timeout      = 60
-  environment  = local.realtime_env
+  # 1024 MB for the CPU a 200+ subscriber fan-out of TLS posts needs (spec 01, 2 s gate). Billed per ms: no idle cost.
+  memory_size = 1024
+  timeout     = 60
+  environment = local.realtime_env
   policy_statements = [
     # Reads topics and items; deletes the connection items of gone (410) connections.
     { sid = "Table", actions = concat(local.ddb_read, ["dynamodb:DeleteItem"]), resources = local.table_arns },

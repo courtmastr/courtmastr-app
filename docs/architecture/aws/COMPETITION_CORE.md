@@ -181,20 +181,34 @@ commit. A command that changes nothing (a lock on a locked slot, a publish with 
 the version. Every response is the tournament's venue-day view with the new ETag. Placement conflicts return 409 with
 the first conflict as `code` and every conflict in `conflicts[]`, another event's match id as null. Another owner's slot
 or window answers 404 (`MATCH_NOT_FOUND`, `SLOT_NOT_FOUND`, `WINDOW_NOT_FOUND`), and publish touches only the
-tournament's own slots. A match is planned on one venue day at a time: placing it sets a `planClaim = <day>` attribute on
-its MatchState in the ledger's transaction (conditioned on no claim or the same day) and removing clears it, so a second
-day answers 409 `MATCH_PLANNED_ON_OTHER_DAY` even while the first day's copy is still unwritten. A match planned before
-claims existed has no claim, so its plan copy (`planDay` with a planned time) stands in for it. Removing a slot releases
-the claim only when it names that day; a claim for another day never blocks the removal. A plan-copy set lands
-only while its day holds the claim (or none does), so a late copy from a day the match has left cannot overwrite the
-newer day's copy; reconcile leaves another day's copy alone. `planClaim`, like `bulkLease`, is not part of
-MatchStateRecord, so read-modify-write paths never copy it back; generate (3b-3) must set it too. Plan copies
+tournament's own slots. A match is planned on one venue day at a time: placing it sets a `planClaim = <day>@<version>` attribute on
+its MatchState in the ledger's transaction, the version being the one that save writes. A claim is never released.
+Another day may replace it only once it is stale: that day's ledger has reached the claim's version and holds no slot
+for the match. Until then a second day answers 409 `MATCH_PLANNED_ON_OTHER_DAY`, even while the first day's copy is
+still unwritten. A match planned before claims existed has no claim, so its plan copy (`planDay` with a planned time)
+stands in for it; a value without a version (PR 348) counts as version 0. Generate (3b-3) plans more matches than one
+transaction holds, so it claims each match new to the day just before its save, at the version the save will write: a
+racing command makes the save fail, and the claims it left go stale once the day moves past that version. A plan-copy
+set lands only while its day holds the claim (or none does), so a late copy from a day the match has left cannot
+overwrite the newer day's copy; reconcile leaves another day's copy alone. `planClaim`, like `bulkLease`, is not part of
+MatchStateRecord, so read-modify-write paths never copy it back; a bracket session's whole-item put carries over the
+claim it loaded. Generate plans a knockout match whose players are not known yet after its feeders plus the rest. Plan copies
 do not bump the match's `ver` (`planVer` orders them), so a scorer's If-Match survives a publish; in turn every
 `ver`-conditioned match write is an update that leaves plan fields it did not change as stored (`writeMatchState`), so a
 write from an older read never brings back a moved or cleared plan. A person clash with another event shows our own
 court and no end time. A window never covers another owner's slot (409 `COURT_WINDOW_CONFLICT` with that owner and the
 slot's end). A ledger save that grows the day past 500 windows or 1000 slots, or grows the stored item past 350 KB (UTF-8
 bytes, a moved slot or a long name included), answers 409 `VENUE_DAY_FULL`; a save that shrinks it always goes through.
+
+**Floor and windows (as built in 3b-4).** Assign and call read today's venue-day ledger (the venue-local date of now)
+and pass its windows to the floor domain. A court with no window today stays unmanaged. On a court that has windows, the
+tournament must hold the court now, else 409 `OUTSIDE_WINDOW` (not overridable). Another holder is named only by the
+venue-day policy (`holderNamer`: never an unpublished tournament or an outside group), and when its window ends
+(`nextFreeAt`) is given only to organizer-level callers, as the venue-day commands do. The floor transaction carries a ConditionCheck `windowsVer = :read` on that ledger item, so a
+window booked or released meanwhile cancels it and the floor retry decides again on fresh windows.
+Every ledger change reaches the broadcaster (`Ledger` is in its stream filter) and becomes `scheduleUpdated
+{tournamentId, venueId, day, version}` on the channel of each tournament using the venue, for staff and volunteers
+only; a public ticket gets neither that nor the resync of a removed ledger.
 
 **Org venue-day routes (as built in 3b-2).** Under `/orgs/{orgId}/venues/{venueId}/days/{day}` (org admins and
 organizers): `GET` (`getVenueDay`) shows every holder's windows with their stored holder and every slot as a busy block
@@ -253,9 +267,11 @@ Planned; confirm the exact list at the start of each slice.
   `services/api/src/matches/courts.ts` (`restBlockers`, the check-in gate) and
   `packages/domain/src/matches/assignmentGate.ts` (`participant1Id`, `participant2Id`, `participantsCheckedIn`) give
   way to `assignToCourt`.
-- **Slice 3:** the per-tournament plan in `services/api/src/matches/scheduling.ts` and `schedule.ts`, the
-  scheduling handlers it backs (`generateSchedule`, `updateMatchSchedule`, `publishSchedule`, `unscheduleMatch`,
-  `clearSchedule`), and the rest and court rules of `packages/domain/src/scheduling/timeScheduler.ts`.
+- **Slice 3:** the per-tournament plan in `services/api/src/matches/scheduling.ts` and the write half of `schedule.ts`
+  (done in spec 03 PR 3b-3: the deprecated handlers `generateSchedule`, `updateMatchSchedule`, `publishSchedule`,
+  `unscheduleMatch` and `clearSchedule` are adapters in `services/api/src/schedule/legacy.ts` over the venue-day
+  ledger; left: the rest and court rules of `packages/domain/src/scheduling/timeScheduler.ts`, still imported by
+  domain and web tests).
 - **Slice 4:** the registration-keyed correction path in `services/api/src/matches/corrections.ts` and the
   `correctMatchResult` (was `correctMatchScore`) and `replaceMatchScores` handlers.
 - **Slice 6:** what is left after migration, including the `functions/` copies listed in `packages/domain/README.md`.
