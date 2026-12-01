@@ -289,7 +289,8 @@ export class Broadcaster {
           }
           if (sub.kind === 'public') {
             if (!publicLiveAllowed(await access.get(event.tournamentId, now.getTime()), sub.displayId)) continue;
-            if (publicSent >= cap) {
+            // Venue displays are few and paid for by the organizer's screen: never cut by the viewer cap.
+            if (sub.displayId === undefined && publicSent >= cap) {
               publicCut += 1;
               continue;
             }
@@ -303,7 +304,7 @@ export class Broadcaster {
               }
             }
             if (publicBody !== null) {
-              publicSent += 1;
+              if (sub.displayId === undefined) publicSent += 1;
               posts.push({ connectionId: sub.connectionId, channel, data: JSON.stringify(envelope(event.type, now, { channel, data: publicBody })) });
             }
           } else {

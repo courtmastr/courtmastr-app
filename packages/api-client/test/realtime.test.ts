@@ -154,6 +154,27 @@ describe('RealtimeClient', () => {
     expect(client.currentStatus).toBe('idle');
   });
 
+  it('sends the subscriber since on every (re)subscribe and passes sentAt on match events', async () => {
+    const { client, sockets, runTimers } = setup();
+    const held: { since?: string } = {};
+    const onEvents = vi.fn();
+    client.subscribe(tournamentChannel('t1'), { onEvents, since: () => held.since });
+    await flush();
+    sockets[0].open();
+    expect(sockets[0].sent).toEqual([{ action: 'subscribe', channel: 'tournament/t1' }]);
+    const event = matchEvent(1);
+    sockets[0].push(event);
+    runTimers();
+    expect((onEvents.mock.calls[0][0] as RealtimeEvent[])[0]).toMatchObject({ type: 'matchUpdated', sentAt: event.sentAt });
+
+    held.since = '2026-11-30T10:00:00.000Z';
+    sockets[0].drop();
+    runTimers();
+    await flush();
+    sockets[1].open();
+    expect(sockets[1].sent).toEqual([{ action: 'subscribe', channel: 'tournament/t1', since: held.since }]);
+  });
+
   it('rejects malformed channel names', () => {
     const { client } = setup();
     expect(() => client.subscribe('matches/x', { onEvents: vi.fn() })).toThrow(/Invalid realtime channel/);

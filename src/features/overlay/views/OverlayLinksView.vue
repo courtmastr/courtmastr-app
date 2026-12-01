@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
+import VenueDisplaysCard from '@/features/overlay/components/VenueDisplaysCard.vue';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -34,6 +35,14 @@ const boardUrl = computed(() =>
 const tickerUrl = computed(() =>
   `${origin.value}/overlay/${tournamentId.value}/ticker`
 );
+
+/** Screens a venue display opens; the display card appends each link's key fragment. */
+const displayScreens = computed(() => [
+  { label: 'TV board (schedule display)', url: `${origin.value}/tournaments/${tournamentId.value}/schedule?view=display` },
+  { label: 'Tournament board overlay', url: boardUrl.value },
+  { label: 'All courts ticker overlay', url: tickerUrl.value },
+  ...courtOverlayLinks.value.map((link) => ({ label: `${link.courtName} overlay`, url: link.url })),
+]);
 
 const courtOverlayLinks = computed<CourtOverlayLink[]>(() =>
   tournamentStore.courts.map((court) => ({
@@ -215,6 +224,13 @@ onUnmounted(() => {
             </v-table>
           </v-card-text>
         </v-card>
+      </v-col>
+
+      <v-col cols="12">
+        <VenueDisplaysCard
+          :tournament-id="tournamentId"
+          :screens="displayScreens"
+        />
       </v-col>
 
       <v-col cols="12">

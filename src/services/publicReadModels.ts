@@ -97,8 +97,12 @@ export const fetchPublicStandings = (slug: string, categoryId: string, levelId?:
   }), etag);
 
 /** Creates a public live ticket for the WebSocket (only when PUBLIC_WS_ENABLED; ADR-001 section 9 O4). */
-export const createPublicLiveTicket = async (slug: string): Promise<Schema<'LiveTicket'>> => {
-  const { data, error, response } = await publicApi.POST('/public/tournaments/{slug}/live-tickets', { params: { path: { slug } } });
+/** A live ticket for the tournament; a venue display sends its `displayKey` (spec 01 section 3a). */
+export const createPublicLiveTicket = async (slug: string, displayKey?: string): Promise<Schema<'LiveTicket'>> => {
+  const { data, error, response } = await publicApi.POST('/public/tournaments/{slug}/live-tickets', {
+    params: { path: { slug } },
+    ...(displayKey ? { body: { displayKey } } : {}),
+  });
   if (!response.ok || !data) throw toApiError(response.status, error);
   return data;
 };

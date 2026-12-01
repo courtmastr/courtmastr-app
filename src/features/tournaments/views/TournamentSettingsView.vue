@@ -36,6 +36,7 @@ import {
 } from '@courtmastr/domain';
 import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
 import { logger } from '@/utils/logger';
+import { listVenueDisplays } from '@/services/venueDisplays';
 
 const route = useRoute();
 const router = useRouter();
@@ -724,7 +725,20 @@ const brandingDirty = computed(() => (
   || getBrandingSponsorsSignature(brandingDraft.value.sponsors) !== getBrandingSponsorsSignature(brandingSponsors.value)
 ));
 
+/** Live push to phones and web: the display list answers no free limit exactly when live scores are on. Read only. */
+const liveScoresPlan = ref<'Premium' | 'Standard' | null>(null);
+
+const loadLiveScoresPlan = async (): Promise<void> => {
+  try {
+    const displays = await listVenueDisplays(tournamentId.value, { toast: false });
+    liveScoresPlan.value = displays.freeLimit === null ? 'Premium' : 'Standard';
+  } catch (err) {
+    logger.warn('Could not load the live scores plan', err);
+  }
+};
+
 onMounted(async () => {
+  void loadLiveScoresPlan();
   await tournamentStore.fetchTournament(tournamentId.value);
   if (canManageOrganizers.value) {
     await tournamentStore.fetchVolunteerAccess(tournamentId.value).catch((error: unknown) => {
@@ -1252,6 +1266,23 @@ async function confirmDelete() {
                 />
               </v-col>
             </v-row>
+            <div
+              v-if="liveScoresPlan"
+              class="d-flex align-center ga-2 text-body-2"
+              data-testid="live-scores-plan"
+            >
+              <span class="text-medium-emphasis">Live scores:</span>
+              <v-chip
+                size="small"
+                label
+                :color="liveScoresPlan === 'Premium' ? 'success' : undefined"
+              >
+                {{ liveScoresPlan }}
+              </v-chip>
+              <span class="text-caption text-medium-emphasis">
+                {{ liveScoresPlan === 'Premium' ? 'Phones and web pages update instantly.' : 'Phones and web pages refresh every few seconds; venue displays update instantly.' }}
+              </span>
+            </div>
           </v-card-text>
           <v-card-actions class="px-4 pb-4">
             <v-spacer />

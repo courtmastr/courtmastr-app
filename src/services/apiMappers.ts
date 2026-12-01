@@ -210,6 +210,7 @@ export const mapOrganization = (o: ApiOrganization): Organization => ({
   suspended: o.suspended,
   suspendedAt: toDate(o.suspendedAt),
   suspendedBy: o.suspendedBy,
+  entitlements: o.entitlements,
   createdAt: toDate(o.createdAt) ?? new Date(),
   updatedAt: toDate(o.updatedAt) ?? new Date(),
 });
