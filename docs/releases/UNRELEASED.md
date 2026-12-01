@@ -26,6 +26,7 @@ This draft captures the known work that exists after the latest recorded product
 - Schedule planner (spec 03): organizers plan one venue day on a new Planner page (linked from Match Control). Preview draws the plan on the grid as ghosts with what could not be planned and why; Apply saves it as a draft. The grid shows each match where the venue calendar has it, a lock per match, published and draft styling, other groups' court time hatched with their name, time outside the tournament's own court windows greyed, and a marker on matches where a player is booked twice.
 - Match Control no longer has its own schedule view (All Matches, per-match schedule, publish-now, drag to move). Draft times live on the Planner page, which now also exports the day to Excel; the categories page's "View draft schedule" opens the Planner.
 - Planner moves: each match on the planner grid has a Move button, and unplanned matches can be placed by clicking them. A refused move says which rule it breaks, who or which court, and the slot in the way; organizers can move anyway over a rest-time refusal only, with a reason that is recorded.
+- Planner publish bar: for each category on the day, Publish and Unpublish buttons with the number of draft changes since the last publish.
 
 ## API changes (competition core slice 2a)
 
