@@ -11,7 +11,7 @@ import { transaction } from '../data/transaction';
 import { json, withIdempotency } from '../handler-support';
 import type { ApiResponse } from '../http/types';
 import { TransactionConflictError } from '../data/transaction';
-import type { TournamentRecord } from '../data/repositories';
+import type { CourtCurrentMatch, CourtRecord, TournamentRecord } from '../data/repositories';
 import { ApiError } from '../http/problem';
 import { repairAttendance } from '../workspace/attendance';
 import { repairBibs } from '../workspace/bibs';
@@ -20,7 +20,7 @@ import { clearClaim, Floor, loadClaims } from './floor';
 import { personsOfRegistrations } from '../workspace/persons';
 import { fromMatchStateItem, isFinal, type MatchStateRecord } from './match-state';
 import { commandAudit, loadTournament } from './support';
-import { venueOf } from '../workspace/venues';
+import { holderOf, venueOf } from '../workspace/venues';
 
 type Issue = Schema<'ConsistencyReport'>['issues'][number];
 
@@ -95,8 +95,10 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
   const byId = new Map(states.map((ms) => [ms.apiMatchId, ms]));
   const courts = await ctx.deps.repos.courts.list(await venueOf(ctx, tournament));
   const stale: { courtId: string; field: 'current' | 'onDeck'; issue: Issue }[] = [];
+  // At a shared venue another tournament's hold is not ours to judge or repair (spec 03).
+  const own = <R extends CourtCurrentMatch>(court: CourtRecord, ref: R | undefined): R | undefined => (ref && (holderOf(ref, court) ?? tournamentId) === tournamentId ? ref : undefined);
   for (const court of courts) {
-    const claim = court.currentMatch;
+    const claim = own(court, court.currentMatch);
     if (claim) {
       const ms = byId.get(claim.matchId);
       if (!ms || isFinal(ms.status) || ms.courtId !== court.id) {
@@ -106,7 +108,7 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
         stale.push({ courtId: court.id, field: 'current', issue });
       }
     }
-    const deck = court.onDeck;
+    const deck = own(court, court.onDeck);
     if (deck) {
       const ms = byId.get(deck.matchId);
       if (!ms || isFinal(ms.status) || ms.calledCourtId !== court.id) {

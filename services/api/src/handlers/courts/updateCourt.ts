@@ -8,11 +8,11 @@ import { errors } from '../../http/problem';
 import { courtToApi } from '../../matches/courts';
 import { etag } from '../../middleware/conditional';
 import { allowListed, mutateItem } from '../../workspace/common';
-import { venueOf } from '../../workspace/venues';
+import { soleVenueOf } from '../../workspace/venues';
 
 export default defineHandler('updateCourt', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
-  const venueId = await venueOf(ctx, tournamentId);
+  const venueId = await soleVenueOf(ctx, tournamentId);
   const changes = allowListed(body<Schema<'CourtUpdate'>>(ctx), ['name', 'number'] as const);
   if (changes.number !== undefined) {
     const clash = (await ctx.deps.repos.courts.list(venueId)).find((c) => c.id !== courtId && c.number === changes.number);
@@ -22,7 +22,7 @@ export default defineHandler('updateCourt', async (ctx) => {
     key: keys.court(venueId, courtId),
     load: () => ctx.deps.repos.courts.get(venueId, courtId),
     notFound: () => errors.notFound('COURT_NOT_FOUND', 'Court not found.'),
-    build: () => ({ changes, respond: (next) => json(200, courtToApi(next), { etag: etag(next.ver) }) }),
+    build: () => ({ changes, respond: (next) => json(200, courtToApi(next, tournamentId), { etag: etag(next.ver) }) }),
   });
   return response;
 });

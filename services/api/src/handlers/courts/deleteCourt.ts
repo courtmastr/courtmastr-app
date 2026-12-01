@@ -5,11 +5,11 @@ import { keys } from '../../data/keys';
 import { transaction } from '../../data/transaction';
 import { json } from '../../handler-support';
 import { errors } from '../../http/problem';
-import { venueOf } from '../../workspace/venues';
+import { soleVenueOf } from '../../workspace/venues';
 
 export default defineHandler('deleteCourt', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
-  const venueId = await venueOf(ctx, tournamentId);
+  const venueId = await soleVenueOf(ctx, tournamentId);
   const court = await ctx.deps.repos.courts.get(venueId, courtId);
   if (!court) throw errors.notFound('COURT_NOT_FOUND', 'Court not found.');
   const inUse = (): Error => errors.conflict('COURT_IN_USE', 'A match is assigned to this court; release it first.');

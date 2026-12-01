@@ -81,7 +81,7 @@ describe('transition 3a', () => {
   it('new courts are created under the venue', async () => {
     const t = (await h.tournament(owner, orgId)).id;
     const courtId = await createCourt(h, owner, t, 1);
-    expect(await h.runtime.deps.table.get(keys.court(t, courtId), { consistent: true })).toMatchObject({ venueId: t, tournamentId: t });
+    expect(await h.runtime.deps.table.get(keys.court(t, courtId), { consistent: true })).toMatchObject({ venueId: t });
     expect(await h.runtime.deps.table.get(keys.legacyCourt(t, courtId), { consistent: true })).toBeUndefined();
   });
 

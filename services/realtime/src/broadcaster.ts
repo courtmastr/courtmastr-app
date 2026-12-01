@@ -13,6 +13,7 @@ import {
   computeStandings,
   courtToApi,
   fromMatchStateItem,
+  heldElsewhere,
   LiveAccessCache,
   publicLiveAllowed,
   VenueRepository,
@@ -222,13 +223,14 @@ export class Broadcaster {
       const { PK: _pk, SK: _sk, type: _t, ...rest } = image;
       const court = rest as unknown as CourtRecord;
       const currentOf = async (): Promise<Schema<'PublicMatch'> | null> => {
-        if (!court.currentMatch) return null;
+        // Another event's match on a shared venue court is never sent: the court shows in_use with heldBy instead.
+        if (!court.currentMatch || heldElsewhere(court, tournamentId) === court.currentMatch) return null;
         const index = await publicIndex(tournamentId, true);
         const ms = index?.source.matches.find((m) => m.apiMatchId === court.currentMatch?.matchId);
         return index && ms ? toPublicMatch(index, ms) : null;
       };
       const current = await currentOf();
-      const body = { tournamentId, courtId: court.id, court: courtToApi(court), currentMatch: current };
+      const body = { tournamentId, courtId: court.id, court: courtToApi(court, tournamentId), currentMatch: current };
       // Partner IDs (INT-03) are staff data: public-ticket connections get the court without them.
       const { externalRefs: _refs, ...publicCourt } = body.court;
       outgoing.push({ tournamentId, channels: [tournamentChannel(tournamentId)], type: 'courtUpdated', staff: body, publicBody: async () => ({ ...body, court: publicCourt }) });
