@@ -1614,6 +1614,16 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
           <span class="hidden-sm-and-down">All Matches</span>
         </v-btn>
       </v-btn-toggle>
+      <v-btn
+        :to="{ name: 'schedule-planner', params: { tournamentId } }"
+        variant="tonal"
+        density="compact"
+        prepend-icon="mdi-calendar-edit"
+        aria-label="Open the schedule planner"
+        data-testid="open-schedule-planner"
+      >
+        <span class="hidden-sm-and-down">Planner</span>
+      </v-btn>
     </div>
 
     <!-- Progress strip -->

@@ -6,6 +6,7 @@
 // Results: `<out>/result.json` and `<out>/result.md` list every step, its expectation, what was observed, pass, fail
 // or gap, and the time it took. A gap names something the rehearsal cannot exercise yet (a route not built); it is
 // reported, never counted as a pass.
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -195,11 +196,23 @@ export const race = async ({ runs, setup, requests, classify }) => {
 
 const escapeCell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
+/** The commit under test: REHEARSAL_COMMIT, then GITHUB_SHA, then the checkout's HEAD; null when none is known. */
+export const currentCommit = (env = process.env) => {
+  const given = env.REHEARSAL_COMMIT || env.GITHUB_SHA;
+  if (given) return given;
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+  } catch {
+    return null;
+  }
+};
+
 export const writeResults = async (out, meta, rows) => {
   await mkdir(out, { recursive: true });
   const totals = { pass: 0, fail: 0, gap: 0, warn: 0 };
   for (const r of rows) totals[r.outcome] = (totals[r.outcome] ?? 0) + 1;
-  const result = { ...meta, finishedAt: new Date().toISOString(), totals, rows };
+  // The acceptance report refuses results from different commits (spec 07 section 7).
+  const result = { commit: currentCommit(), ...meta, finishedAt: new Date().toISOString(), totals, rows };
   await writeFile(path.join(out, 'result.json'), `${JSON.stringify(result, null, 2)}\n`);
   const md = [
     `# ${meta.rehearsal} (${meta.seed})`,

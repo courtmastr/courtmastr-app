@@ -1,0 +1,152 @@
+// Planner page (spec 03 PR 3c): it loads the tournament's start day, follows scheduleUpdated, previews and applies
+// one request built from the form, lists what could not be planned, and shows the store's banner.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, reactive } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
+
+const deps = vi.hoisted(() => ({
+  store: null as null | Record<string, unknown>,
+  showToast: vi.fn(),
+  unwatch: vi.fn(),
+  matchStore: {
+    matches: [] as Array<Record<string, unknown>>,
+    fetchMatches: vi.fn().mockResolvedValue(undefined),
+    subscribeAllMatches: vi.fn(),
+    unsubscribeAll: vi.fn(),
+  },
+}));
+
+vi.mock('vue-router', () => ({ useRoute: () => ({ params: { tournamentId: 't1' } }) }));
+vi.mock('@/stores/schedule', () => ({ useMatchScheduleStore: () => deps.store }));
+vi.mock('@/stores/matches', () => ({ useMatchStore: () => deps.matchStore }));
+vi.mock('@/stores/registrations', () => ({
+  useRegistrationStore: () => ({ subscribeRegistrations: vi.fn(), subscribePlayers: vi.fn(), unsubscribeAll: vi.fn() }),
+}));
+vi.mock('@/composables/useParticipantResolver', () => ({ useParticipantResolver: () => ({ getParticipantName: (id?: string) => id ?? 'TBD' }) }));
+vi.mock('@/stores/notifications', () => ({ useNotificationStore: () => ({ showToast: deps.showToast }) }));
+vi.mock('@/stores/tournaments', () => ({
+  useTournamentStore: () => ({
+    fetchTournament: vi.fn().mockResolvedValue(undefined),
+    currentTournament: { id: 't1', startDate: new Date(2026, 11, 5, 10) },
+    categories: [{ id: 'ms', name: "Men's Singles" }, { id: 'ws', name: "Women's Singles" }],
+    courts: [{ id: 'c2', name: 'Court 2', number: 2 }, { id: 'c1', name: 'Court 1', number: 1 }],
+  }),
+}));
+
+const { default: PlannerView } = await import('@/features/tournaments/views/PlannerView.vue');
+
+const venueDay = (version: number) => ({ venueId: 'v1', day: '2026-12-05', version, windows: [], slots: [], busy: [], unscheduled: [], planConflicts: [] });
+
+const Pass = defineComponent({ inheritAttrs: false, template: '<div v-bind="$attrs"><slot name="prepend" /><slot /><slot name="append" /></div>' });
+const Btn = defineComponent({ inheritAttrs: false, emits: ['click'], template: '<button v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>' });
+const Grid = defineComponent({
+  name: 'ScheduleGridView',
+  props: { matches: { type: Array, default: () => [] }, ghostIds: { type: Set, default: () => new Set() } },
+  emits: ['toggle-lock'],
+  template: '<div data-testid="grid-stub" />',
+});
+const Item = defineComponent({ props: { title: { type: String, default: '' }, subtitle: { type: String, default: '' } }, template: '<div class="item">{{ title }}|{{ subtitle }}<slot name="append" /></div>' });
+
+const mountView = () =>
+  mount(PlannerView, {
+    global: {
+      stubs: {
+        'v-container': Pass, 'v-row': Pass, 'v-col': Pass, 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-card-actions': Pass,
+        'v-list': Pass, 'v-list-item': Item, 'v-alert': Pass, 'v-chip': Pass, 'v-btn': Btn, 'v-btn-toggle': Pass,
+        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid,
+      },
+    },
+  });
+
+describe('PlannerView', () => {
+  beforeEach(() => {
+    deps.showToast.mockReset();
+    deps.store = reactive({
+      venueDay: venueDay(2),
+      version: 2,
+      notice: null as null | { kind: string; text: string },
+      showNotice: vi.fn(),
+      loadVenueDay: vi.fn().mockResolvedValue(venueDay(2)),
+      watchVenueDay: vi.fn(() => deps.unwatch),
+      previewDay: vi.fn().mockResolvedValue({
+        basedOnVersion: 2,
+        assignments: [{ matchId: 'm1', categoryId: 'ms', courtId: 'c1', startAt: '2026-12-05T15:00:00.000Z', endAt: '2026-12-05T15:30:00.000Z' }],
+        unscheduled: [{ matchId: 'm9', categoryId: 'ws', reason: 'NO_COURT_TIME' }],
+        recommendations: [{ type: 'borrow_idle_courts', message: 'Let the singles borrow idle courts', affectedCategoryIds: ['ws'], affectedMatchIds: ['m9'], confidence: 'high' }],
+      }),
+      generateDay: vi.fn().mockResolvedValue({ venueDay: venueDay(3), unscheduled: [] }),
+      setLocks: vi.fn().mockResolvedValue(venueDay(3)),
+    });
+    deps.matchStore.matches = [
+      { id: 'm1', categoryId: 'ms', courtId: 'c2', plannedStartAt: new Date('2026-12-05T14:00:00.000Z') },
+      { id: 'm2', categoryId: 'ms' },
+    ];
+  });
+
+  it('opens on the tournament start day, follows the channel, and stops following on leave', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const store = deps.store as { loadVenueDay: ReturnType<typeof vi.fn>; watchVenueDay: ReturnType<typeof vi.fn> };
+    expect(store.loadVenueDay).toHaveBeenCalledWith('t1', '2026-12-05');
+    expect(store.watchVenueDay).toHaveBeenCalledWith('t1');
+    expect(deps.matchStore.subscribeAllMatches).toHaveBeenCalledWith('t1');
+    wrapper.unmount();
+    expect(deps.unwatch).toHaveBeenCalled();
+    expect(deps.matchStore.unsubscribeAll).toHaveBeenCalled();
+  });
+
+  it('previews every category in order and lists what could not be planned, with the reason', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-testid="planner-preview"]').trigger('click');
+    await flushPromises();
+    const previewDay = (deps.store as { previewDay: ReturnType<typeof vi.fn> }).previewDay;
+    expect(previewDay).toHaveBeenCalledWith('t1', '2026-12-05', expect.objectContaining({ categoryIds: ['ms', 'ws'], mode: 'sequential', matchDurationMinutes: 30, minRestMinutes: 15 }));
+    const result = wrapper.get('[data-testid="planner-result"]').text();
+    expect(result).toContain('1 matches would be planned.');
+    expect(result).toContain("No court time left in the window|Women's Singles");
+    expect(result).toContain('borrow idle courts');
+  });
+
+  it('applies the plan and says so', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-testid="planner-apply"]').trigger('click');
+    await flushPromises();
+    expect((deps.store as { generateDay: ReturnType<typeof vi.fn> }).generateDay).toHaveBeenCalledOnce();
+    expect(deps.showToast).toHaveBeenCalledWith('success', 'Schedule applied for 2026-12-05.');
+    expect(wrapper.get('[data-testid="planner-result"]').text()).toContain('version 3');
+  });
+
+  it('shows the re-check banner from the store and no second toast when a raced apply is refused', async () => {
+    const store = deps.store as Record<string, unknown>;
+    store.generateDay = vi.fn().mockImplementation(async () => {
+      store.notice = { kind: 'refused', text: 'Someone else changed the schedule. Your change was re-checked and refused: Court 1 is taken' };
+      throw new Error('Court 1 is taken');
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-testid="planner-apply"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="planner-notice"]').text()).toContain('re-checked and refused');
+    expect(deps.showToast).not.toHaveBeenCalled();
+  });
+
+  it('draws the day from the ledger, puts preview ghosts on the grid, and toggles a lock', async () => {
+    const store = deps.store as Record<string, unknown> & { setLocks: ReturnType<typeof vi.fn> };
+    store.venueDay = { ...venueDay(2), slots: [{ matchId: 'm1', categoryId: 'ms', courtId: 'c1', startAt: '2026-12-05T15:00:00.000Z', endAt: '2026-12-05T15:30:00.000Z', locked: false, published: false, people: [] }], unscheduled: ['m2'] };
+    const wrapper = mountView();
+    await flushPromises();
+    const grid = () => wrapper.getComponent(Grid);
+    expect((grid().props('matches') as Array<{ id: string; courtId?: string }>).map((m) => [m.id, m.courtId])).toEqual([['m1', 'c1'], ['m2', undefined]]);
+
+    await wrapper.get('[data-testid="planner-preview"]').trigger('click');
+    await flushPromises();
+    expect([...(grid().props('ghostIds') as Set<string>)]).toEqual(['m1']);
+    expect((grid().props('matches') as Array<{ id: string }>).map((m) => m.id)).toEqual(['m2', 'm1']);
+
+    grid().vm.$emit('toggle-lock', 'm1', true);
+    await flushPromises();
+    expect(store.setLocks).toHaveBeenCalledWith('t1', '2026-12-05', ['m1'], true);
+  });
+});

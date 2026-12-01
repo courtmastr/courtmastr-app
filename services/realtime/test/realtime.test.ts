@@ -18,6 +18,7 @@ import { acceptKey, decodeFrame, encodeFrame, ProtocolError } from '../../api/de
 import { StreamPump } from '../../api/dev/stream-pump';
 import {
   ApiGatewayPoster,
+  THROTTLE_RETRY_BUDGET_MS,
   authenticateConnection,
   authorizeChannel,
   Broadcaster,
@@ -466,6 +467,40 @@ describe('ApiGatewayPoster', () => {
     await expect(gone.close('c1')).resolves.toBeUndefined();
     const broken = new ApiGatewayPoster('https://x', { send: () => Promise.reject(Object.assign(new Error('boom'), { $metadata: { httpStatusCode: 500 } })) });
     await expect(broken.post('c1', '{}')).rejects.toThrow('boom');
+  });
+
+  const throttled = (): Error => Object.assign(new Error('Too Many Requests'), { name: 'TooManyRequestsException', $metadata: { httpStatusCode: 429 } });
+  const fakeTiming = () => {
+    let clock = 0;
+    const waits: number[] = [];
+    return { waits, timing: { now: () => clock, random: () => 0.5, sleep: async (ms: number) => { waits.push(ms); clock += ms; } } };
+  };
+
+  it('retries a throttled post with jittered, growing waits and then delivers it', async () => {
+    let calls = 0;
+    const { waits, timing } = fakeTiming();
+    const poster = new ApiGatewayPoster('https://x', { send: () => (++calls < 4 ? Promise.reject(throttled()) : Promise.resolve({})) }, timing);
+    await expect(poster.post('c1', '{}')).resolves.toBeUndefined();
+    expect(calls).toBe(4);
+    expect(waits).toEqual([25, 50, 100]);
+  });
+
+  it('gives up on a throttled post once the retry budget is spent', async () => {
+    let calls = 0;
+    const { waits, timing } = fakeTiming();
+    const poster = new ApiGatewayPoster('https://x', { send: () => { calls += 1; return Promise.reject(throttled()); } }, timing);
+    await expect(poster.post('c1', '{}')).rejects.toThrow('Too Many Requests');
+    expect(waits.reduce((a, b) => a + b, 0)).toBeLessThan(THROTTLE_RETRY_BUDGET_MS);
+    expect(calls).toBe(waits.length + 1);
+  });
+
+  it('does not retry an error that is not a throttle', async () => {
+    let calls = 0;
+    const { waits, timing } = fakeTiming();
+    const poster = new ApiGatewayPoster('https://x', { send: () => { calls += 1; return Promise.reject(Object.assign(new Error('boom'), { $metadata: { httpStatusCode: 500 } })); } }, timing);
+    await expect(poster.post('c1', '{}')).rejects.toThrow('boom');
+    expect(calls).toBe(1);
+    expect(waits).toEqual([]);
   });
 });
 

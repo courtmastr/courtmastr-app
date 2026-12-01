@@ -255,6 +255,21 @@ describe('router auth guards', () => {
     expect(adminResult.name).toBe('super-users');
   }, ROUTER_GUARD_TEST_TIMEOUT_MS);
 
+  it('keeps the legacy public schedule link public and puts the planner behind sign-in (spec 03 3c)', async () => {
+    const legacy = await runGuard('/tournaments/t1/schedule', { isAuthenticated: false });
+    expect(legacy.fullPath).toBe('/t/spring-open');
+    const display = await runGuard('/tournaments/t1/schedule?view=display', { isAuthenticated: false });
+    expect(display.name).toBe('public-schedule');
+
+    const signedOut = await runGuard('/tournaments/t1/planner', { isAuthenticated: false });
+    expect(signedOut.name).toBe('login');
+    expect(signedOut.fullPath).toContain('redirect=/tournaments/t1/planner');
+
+    const organizer = await runGuard('/tournaments/t1/planner', { isAuthenticated: true, role: 'admin', isAdmin: true });
+    expect(organizer.type).toBe('allow');
+    expect(organizer.name).toBe('schedule-planner');
+  }, ROUTER_GUARD_TEST_TIMEOUT_MS);
+
   it('redirects unauthenticated users to login for protected routes', async () => {
     const result = await runGuard('/tournaments/t1/checkin', { isAuthenticated: false });
 

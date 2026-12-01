@@ -1,0 +1,523 @@
+<script setup lang="ts">
+// Planner page (spec 03 PR 3c): plan one venue day for chosen categories. Preview writes nothing; Apply runs the same
+// plan on the ledger. Another organizer's change, or a raced command, shows in the banner from the schedule store.
+// The grid draws the day from the ledger, with preview ghosts on top.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { useMatchStore } from '@/stores/matches';
+import { useRegistrationStore } from '@/stores/registrations';
+import { useMatchScheduleStore } from '@/stores/schedule';
+import { useNotificationStore } from '@/stores/notifications';
+import { useTournamentStore } from '@/stores/tournaments';
+import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { isApiError, type Schema } from '@/services/api';
+import { localDayKey } from '@/utils/dateTime';
+import { logger } from '@/utils/logger';
+import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
+import { moveInOrder, PLANNER_MODES, plannerRequest, reasonText, type PlannerMode } from '@/features/tournaments/utils/plannerRequest';
+import { ghostMatches, ledgerMatches } from '@/features/tournaments/utils/venueDayGrid';
+
+const route = useRoute();
+const scheduleStore = useMatchScheduleStore();
+const tournamentStore = useTournamentStore();
+const notificationStore = useNotificationStore();
+const matchStore = useMatchStore();
+const registrationStore = useRegistrationStore();
+const { getParticipantName } = useParticipantResolver();
+
+const tournamentId = computed(() => route.params.tournamentId as string);
+const categories = computed(() => tournamentStore.categories);
+const courts = computed(() => [...tournamentStore.courts].sort((a, b) => a.number - b.number));
+const categoryName = (id: string): string => categories.value.find((c) => c.id === id)?.name ?? 'Category';
+
+const day = ref('');
+const categoryIds = ref<string[]>([]);
+const mode = ref<PlannerMode>('sequential');
+const startTime = ref('09:00');
+const endTime = ref('');
+const matchDurationMinutes = ref(30);
+const minRestMinutes = ref(15);
+const courtIds = ref<string[]>([]);
+
+const previewing = ref(false);
+const applying = ref(false);
+const formError = ref<string | null>(null);
+const preview = ref<Schema<'VenueDaySchedulePreview'> | null>(null);
+const applied = ref<Schema<'VenueDayGenerateResult'> | null>(null);
+
+const request = computed(() =>
+  plannerRequest({
+    day: day.value,
+    categoryIds: categoryIds.value,
+    mode: mode.value,
+    startTime: startTime.value,
+    endTime: endTime.value ?? '',
+    matchDurationMinutes: Number(matchDurationMinutes.value),
+    minRestMinutes: Number(minRestMinutes.value),
+    courtIds: courtIds.value,
+  }),
+);
+
+const unplaced = computed(() => applied.value?.unscheduled ?? preview.value?.unscheduled ?? []);
+const previewByCategory = computed(() => {
+  const counts = new Map<string, number>();
+  for (const a of preview.value?.assignments ?? []) counts.set(a.categoryId, (counts.get(a.categoryId) ?? 0) + 1);
+  return [...counts.entries()];
+});
+const stalePreview = computed(() => preview.value !== null && preview.value.basedOnVersion !== scheduleStore.version);
+const modeHint = computed(() => PLANNER_MODES.find((m) => m.value === mode.value)?.hint ?? '');
+const addable = computed(() => categories.value.filter((c) => !categoryIds.value.includes(c.id)));
+
+const ghostIds = computed(() => new Set(preview.value?.assignments.map((a) => a.matchId) ?? []));
+const gridMatches = computed(() => {
+  const venueDay = scheduleStore.venueDay;
+  if (!venueDay) return [];
+  const placed = ledgerMatches(matchStore.matches, venueDay);
+  if (!preview.value) return placed;
+  return [...placed.filter((m) => !ghostIds.value.has(m.id)), ...ghostMatches(matchStore.matches, preview.value.assignments)];
+});
+
+const failure = (err: unknown, fallback: string): string => (isApiError(err) ? err.userMessage : fallback);
+
+const validBody = (): Schema<'VenueDayScheduleRequest'> | null => {
+  const body = request.value;
+  formError.value = 'error' in body ? body.error : null;
+  return 'error' in body ? null : body;
+};
+
+const loadDay = async (): Promise<void> => {
+  if (!day.value) return;
+  try {
+    await scheduleStore.loadVenueDay(tournamentId.value, day.value);
+  } catch (err) {
+    logger.error('Error loading the venue day:', err);
+  }
+};
+
+const runPreview = async (): Promise<void> => {
+  const body = validBody();
+  if (!body) return;
+  previewing.value = true;
+  applied.value = null;
+  try {
+    preview.value = await scheduleStore.previewDay(tournamentId.value, day.value, body);
+  } catch (err) {
+    logger.error('Error previewing the schedule:', err);
+    notificationStore.showToast('error', failure(err, 'Could not preview the schedule'));
+  } finally {
+    previewing.value = false;
+  }
+};
+
+const runApply = async (): Promise<void> => {
+  const body = validBody();
+  if (!body) return;
+  applying.value = true;
+  scheduleStore.showNotice(null);
+  try {
+    applied.value = await scheduleStore.generateDay(tournamentId.value, day.value, body);
+    preview.value = null;
+    notificationStore.showToast('success', `Schedule applied for ${day.value}.`);
+  } catch (err) {
+    logger.error('Error applying the schedule:', err);
+    // A raced command already shows the re-check banner; a plain refusal gets a toast.
+    if (!scheduleStore.notice) notificationStore.showToast('error', failure(err, 'Could not apply the schedule'));
+  } finally {
+    applying.value = false;
+  }
+};
+
+const toggleLock = async (matchId: string, locked: boolean): Promise<void> => {
+  scheduleStore.showNotice(null);
+  try {
+    await scheduleStore.setLocks(tournamentId.value, day.value, [matchId], locked);
+  } catch (err) {
+    logger.error('Error changing the lock:', err);
+    if (!scheduleStore.notice) notificationStore.showToast('error', failure(err, 'Could not change the lock'));
+  }
+};
+
+const addCategory = (id: string | null): void => {
+  if (id) categoryIds.value = [...categoryIds.value, id];
+};
+
+let unwatch: (() => void) | null = null;
+
+onMounted(async () => {
+  try {
+    await tournamentStore.fetchTournament(tournamentId.value);
+  } catch (err) {
+    logger.error('Error loading the tournament for the planner:', err);
+  }
+  const start = tournamentStore.currentTournament?.startDate;
+  day.value = localDayKey(start ?? new Date());
+  categoryIds.value = categories.value.map((c) => c.id);
+  unwatch = scheduleStore.watchVenueDay(tournamentId.value);
+  try {
+    await matchStore.fetchMatches(tournamentId.value);
+  } catch (err) {
+    logger.error('Error loading matches for the planner:', err);
+  }
+  matchStore.subscribeAllMatches(tournamentId.value);
+  registrationStore.subscribeRegistrations(tournamentId.value);
+  registrationStore.subscribePlayers(tournamentId.value);
+});
+
+onBeforeUnmount(() => {
+  unwatch?.();
+  matchStore.unsubscribeAll();
+  registrationStore.unsubscribeAll();
+});
+
+watch(day, () => {
+  preview.value = null;
+  applied.value = null;
+  void loadDay();
+});
+</script>
+
+<template>
+  <v-container
+    fluid
+    class="pa-4"
+  >
+    <div class="d-flex align-center flex-wrap ga-2 mb-4">
+      <h1 class="text-h5">
+        Schedule planner
+      </h1>
+      <v-spacer />
+      <v-chip
+        v-if="scheduleStore.venueDay"
+        size="small"
+        variant="tonal"
+        prepend-icon="mdi-source-commit"
+      >
+        Plan version {{ scheduleStore.version }}
+      </v-chip>
+    </div>
+
+    <v-alert
+      v-if="scheduleStore.notice"
+      class="mb-4"
+      :type="scheduleStore.notice.kind === 'refused' ? 'warning' : 'info'"
+      variant="tonal"
+      closable
+      role="status"
+      data-testid="planner-notice"
+      @click:close="scheduleStore.showNotice(null)"
+    >
+      {{ scheduleStore.notice.text }}
+    </v-alert>
+
+    <v-row>
+      <v-col
+        cols="12"
+        md="5"
+      >
+        <v-card variant="outlined">
+          <v-card-title class="text-subtitle-1">
+            Plan a day
+          </v-card-title>
+          <v-card-text>
+            <v-text-field
+              v-model="day"
+              type="date"
+              label="Day"
+              density="comfortable"
+              class="mb-2"
+            />
+
+            <div class="text-body-2 mb-1">
+              Categories, in priority order
+            </div>
+            <v-list
+              density="compact"
+              class="mb-3 border rounded"
+              data-testid="planner-categories"
+            >
+              <v-list-item
+                v-if="categoryIds.length === 0"
+                title="No categories picked"
+              />
+              <v-list-item
+                v-for="(id, index) in categoryIds"
+                :key="id"
+                :title="categoryName(id)"
+              >
+                <template #prepend>
+                  <span class="text-medium-emphasis mr-3">{{ index + 1 }}</span>
+                </template>
+                <template #append>
+                  <v-btn
+                    icon="mdi-arrow-up"
+                    variant="text"
+                    size="small"
+                    :disabled="index === 0"
+                    :aria-label="`Move ${categoryName(id)} up`"
+                    @click="categoryIds = moveInOrder(categoryIds, id, -1)"
+                  />
+                  <v-btn
+                    icon="mdi-arrow-down"
+                    variant="text"
+                    size="small"
+                    :disabled="index === categoryIds.length - 1"
+                    :aria-label="`Move ${categoryName(id)} down`"
+                    @click="categoryIds = moveInOrder(categoryIds, id, 1)"
+                  />
+                  <v-btn
+                    icon="mdi-close"
+                    variant="text"
+                    size="small"
+                    :aria-label="`Leave ${categoryName(id)} out`"
+                    @click="categoryIds = categoryIds.filter((c) => c !== id)"
+                  />
+                </template>
+              </v-list-item>
+            </v-list>
+            <v-select
+              v-if="addable.length > 0"
+              :items="addable"
+              item-title="name"
+              item-value="id"
+              label="Add a category"
+              density="comfortable"
+              :model-value="null"
+              @update:model-value="addCategory"
+            />
+
+            <div class="text-body-2 mb-1">
+              Court use
+            </div>
+            <v-btn-toggle
+              v-model="mode"
+              mandatory
+              divided
+              color="primary"
+              class="mb-1 flex-wrap"
+              density="comfortable"
+            >
+              <v-btn
+                v-for="m in PLANNER_MODES"
+                :key="m.value"
+                :value="m.value"
+              >
+                {{ m.title }}
+              </v-btn>
+            </v-btn-toggle>
+            <div class="text-caption text-medium-emphasis mb-3">
+              {{ modeHint }}
+            </div>
+
+            <v-row dense>
+              <v-col cols="6">
+                <v-text-field
+                  v-model="startTime"
+                  type="time"
+                  label="Start"
+                  density="comfortable"
+                />
+              </v-col>
+              <v-col cols="6">
+                <v-text-field
+                  v-model="endTime"
+                  type="time"
+                  label="End (optional)"
+                  hint="Empty: end of the day"
+                  persistent-hint
+                  clearable
+                  density="comfortable"
+                />
+              </v-col>
+              <v-col cols="6">
+                <v-text-field
+                  v-model.number="matchDurationMinutes"
+                  type="number"
+                  min="1"
+                  max="600"
+                  label="Match length"
+                  suffix="min"
+                  density="comfortable"
+                />
+              </v-col>
+              <v-col cols="6">
+                <v-text-field
+                  v-model.number="minRestMinutes"
+                  type="number"
+                  min="0"
+                  max="600"
+                  label="Rest between matches"
+                  suffix="min"
+                  density="comfortable"
+                />
+              </v-col>
+            </v-row>
+
+            <v-select
+              v-model="courtIds"
+              :items="courts"
+              item-title="name"
+              item-value="id"
+              label="Courts"
+              hint="In priority order. Empty: every court the tournament may use"
+              persistent-hint
+              multiple
+              chips
+              closable-chips
+              density="comfortable"
+              class="mt-2"
+            />
+
+            <v-alert
+              v-if="formError"
+              type="error"
+              variant="tonal"
+              density="compact"
+              class="mt-3"
+              role="alert"
+            >
+              {{ formError }}
+            </v-alert>
+          </v-card-text>
+          <v-card-actions class="px-4 pb-4">
+            <v-btn
+              variant="outlined"
+              prepend-icon="mdi-eye-outline"
+              :loading="previewing"
+              :disabled="applying || !day"
+              min-height="44"
+              data-testid="planner-preview"
+              @click="runPreview"
+            >
+              Preview
+            </v-btn>
+            <v-spacer />
+            <v-btn
+              color="primary"
+              variant="flat"
+              prepend-icon="mdi-calendar-check"
+              :loading="applying"
+              :disabled="previewing || !day"
+              min-height="44"
+              data-testid="planner-apply"
+              @click="runApply"
+            >
+              Apply
+            </v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-col>
+
+      <v-col
+        cols="12"
+        md="7"
+      >
+        <v-card
+          variant="outlined"
+          class="mb-4"
+          data-testid="planner-result"
+        >
+          <v-card-title class="text-subtitle-1">
+            {{ applied ? 'Applied' : preview ? 'Preview' : 'Result' }}
+          </v-card-title>
+          <v-card-text>
+            <div
+              v-if="!preview && !applied"
+              class="text-medium-emphasis"
+            >
+              Preview shows what the plan would do without changing anything. Apply writes it as a draft; publish it per category when it looks right.
+            </div>
+
+            <template v-if="preview">
+              <v-alert
+                v-if="stalePreview"
+                type="info"
+                variant="tonal"
+                density="compact"
+                class="mb-3"
+              >
+                The schedule changed since this preview. Preview again before you apply.
+              </v-alert>
+              <div class="text-body-1 mb-2">
+                {{ preview.assignments.length }} matches would be planned.
+              </div>
+              <v-chip
+                v-for="[id, count] in previewByCategory"
+                :key="id"
+                size="small"
+                class="mr-2 mb-2"
+              >
+                {{ categoryName(id) }}: {{ count }}
+              </v-chip>
+            </template>
+
+            <div
+              v-if="applied"
+              class="text-body-1 mb-2"
+            >
+              The day's plan is now version {{ applied.venueDay.version }}.
+            </div>
+
+            <template v-if="unplaced.length > 0">
+              <div class="text-subtitle-2 mt-3 mb-1">
+                Not planned ({{ unplaced.length }})
+              </div>
+              <v-list
+                density="compact"
+                class="border rounded"
+                data-testid="planner-unplaced"
+              >
+                <v-list-item
+                  v-for="u in unplaced"
+                  :key="u.matchId"
+                  :title="reasonText(u.reason)"
+                  :subtitle="categoryName(u.categoryId)"
+                  prepend-icon="mdi-alert-circle-outline"
+                />
+              </v-list>
+            </template>
+
+            <template v-if="preview && preview.recommendations.length > 0">
+              <div class="text-subtitle-2 mt-3 mb-1">
+                Suggestions
+              </div>
+              <v-list
+                density="compact"
+                class="border rounded"
+              >
+                <v-list-item
+                  v-for="(r, i) in preview.recommendations"
+                  :key="i"
+                  :title="r.message"
+                  prepend-icon="mdi-lightbulb-outline"
+                />
+              </v-list>
+            </template>
+          </v-card-text>
+        </v-card>
+      </v-col>
+    </v-row>
+
+    <v-card
+      v-if="scheduleStore.venueDay"
+      variant="outlined"
+      class="mt-4"
+      data-testid="planner-grid"
+    >
+      <v-card-title class="text-subtitle-1">
+        {{ preview ? 'Preview' : 'Plan' }} for {{ scheduleStore.venueDay.day }}
+      </v-card-title>
+      <v-card-text class="pa-0 overflow-auto">
+        <ScheduleGridView
+          :matches="gridMatches"
+          :all-matches="matchStore.matches"
+          :courts="courts"
+          :venue-day="scheduleStore.venueDay"
+          :ghost-ids="ghostIds"
+          :get-category-name="categoryName"
+          :get-participant-name="getParticipantName"
+          @toggle-lock="toggleLock"
+        />
+      </v-card-text>
+    </v-card>
+  </v-container>
+</template>

@@ -16,6 +16,10 @@ beforeAll(async () => {
     <T>(method: string, path: string, body?: unknown) => h.call<T>(method, path, { token: admin.token, body, headers: { 'idempotency-key': uuid() } }),
     { label: 'test' },
   );
+  // The partner limit is a fixed 60 s window on the clock. Start the partner calls just inside a fresh window so a
+  // minute boundary can't reset the counter mid-test (it made the quota assertion flaky).
+  const intoWindowMs = h.clock.now().getTime() % 60_000;
+  h.clock.advance((60_000 - intoWindowMs + 100) / 1000);
 });
 
 afterAll(async () => {
