@@ -30,11 +30,12 @@ import { publicMatchUpdated, staffMatchUpdated, type MatchReason } from './event
 import { matchChannel, tournamentChannel } from './auth';
 import type { ConnectionStore, Subscriber } from './connections';
 import { envelope, errorEnvelope, type EnvelopeType } from './envelope';
-import { GoneConnection, type PostToConnection } from './post';
+import { GoneConnection, POST_MAX_SOCKETS, type PostToConnection } from './post';
 
 /** Item types the broadcaster reacts to (the Lambda event filter uses the same list). */
 export const BROADCAST_TYPES: ReadonlySet<string> = new Set(['MatchState', 'Court']);
-const POST_CONCURRENCY = 50;
+/** Posts in flight at once: one per kept-alive socket, so a fan-out is one round, not waves (spec 01, 2 s gate). */
+export const POST_CONCURRENCY = POST_MAX_SOCKETS;
 /** Default public subscribers per event and channel (spec x-websocket limits.maxPublicFanoutPerEvent). */
 export const PUBLIC_FANOUT_CAP = 1500;
 /** How old a cached projection index a point event may use. */
@@ -103,6 +104,8 @@ export interface BroadcastResult {
   readonly gone: string[];
   /** Connections closed with 4401 because their credential expired. */
   readonly expired: string[];
+  /** Posts that failed for another reason than a gone connection (logged one by one). */
+  readonly postFailures: number;
   /** Changes that could not be turned into events (the stream handler reports them as batch item failures). */
   readonly failed: TableChange[];
 }
@@ -186,6 +189,10 @@ export class Broadcaster {
     this.options.logger?.info('broadcast batch', {
       events: result.events,
       sent: result.sent,
+      // Every planned post is sent, gone, expired or failed: a gap in `sent` is accounted for here.
+      gone: result.gone.length,
+      expired: result.expired.length,
+      postFailures: result.postFailures,
       buildMs,
       postMs: Date.now() - startedMs - buildMs,
       ...(created.length > 0 ? { oldestRecordAgeMs: now.getTime() - Math.min(...created) } : {}),
@@ -333,20 +340,27 @@ export class Broadcaster {
     const postedOn = new Map<string, Set<string>>();
     for (const { connectionId, channel } of posts) postedOn.set(connectionId, (postedOn.get(connectionId) ?? new Set<string>()).add(channel));
     let sent = 0;
-    for (let i = 0; i < posts.length; i += POST_CONCURRENCY) {
-      await Promise.all(
-        posts.slice(i, i + POST_CONCURRENCY).map(async ({ connectionId, data }) => {
-          if (gone.has(connectionId)) return;
-          try {
-            await this.options.poster.post(connectionId, data);
-            sent += 1;
-          } catch (err) {
-            if (err instanceof GoneConnection) gone.set(connectionId, postedOn.get(connectionId) ?? new Set<string>());
-            else this.options.logger?.error('PostToConnection failed', { connectionId, error: (err as Error).message });
+    let failedPosts = 0;
+    // A pool, not waves: a slow post holds one slot, never the whole next wave.
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < posts.length) {
+        const { connectionId, data } = posts[next];
+        next += 1;
+        if (gone.has(connectionId)) continue;
+        try {
+          await this.options.poster.post(connectionId, data);
+          sent += 1;
+        } catch (err) {
+          if (err instanceof GoneConnection) gone.set(connectionId, postedOn.get(connectionId) ?? new Set<string>());
+          else {
+            failedPosts += 1;
+            this.options.logger?.error('PostToConnection failed', { connectionId, error: (err as Error).message });
           }
-        }),
-      );
-    }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(POST_CONCURRENCY, posts.length) }, worker));
     for (const [connectionId, channels] of expired) {
       try {
         await this.options.poster.post(connectionId, JSON.stringify(errorEnvelope('TOKEN_EXPIRED', 'The token expired; reconnect with a fresh one.', now)));
@@ -357,6 +371,6 @@ export class Broadcaster {
       await this.options.store.remove(connectionId, [...channels]);
     }
     for (const [connectionId, channels] of gone) await this.options.store.remove(connectionId, [...channels]);
-    return { events: outgoing.length, sent, gone: [...gone.keys()], expired: [...expired.keys()] };
+    return { events: outgoing.length, sent, gone: [...gone.keys()], expired: [...expired.keys()], postFailures: failedPosts };
   }
 }

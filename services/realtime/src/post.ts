@@ -1,6 +1,14 @@
 // PostToConnection behind an interface: API Gateway's Management API in AWS, the dev runner's WebSocket server
 // locally, a recorder in tests. A connection that no longer exists throws GoneConnection (HTTP 410 GoneException).
+import { Agent } from 'node:https';
 import { ApiGatewayManagementApiClient, DeleteConnectionCommand, PostToConnectionCommand } from '@aws-sdk/client-apigatewaymanagementapi';
+
+/**
+ * Sockets the Management API client may hold open. The SDK default (50) queued a 200-viewer fan-out behind four
+ * rounds of TLS handshakes (3-10 s per score on staging); kept-alive sockets let one broadcast post to every
+ * subscriber at once and reuse the connections across warm invocations.
+ */
+export const POST_MAX_SOCKETS = 256;
 
 export class GoneConnection extends Error {
   constructor(readonly connectionId: string) {
@@ -30,7 +38,12 @@ export class ApiGatewayPoster implements PostToConnection {
 
   /** @param endpoint `https://{api-id}.execute-api.{region}.amazonaws.com/{stage}` */
   constructor(endpoint: string, client?: ManagementApiSender) {
-    this.client = client ?? (new ApiGatewayManagementApiClient({ endpoint }) as unknown as ManagementApiSender);
+    this.client =
+      client ??
+      (new ApiGatewayManagementApiClient({
+        endpoint,
+        requestHandler: { httpsAgent: new Agent({ keepAlive: true, maxSockets: POST_MAX_SOCKETS }), connectionTimeout: 2_000, requestTimeout: 5_000 },
+      }) as unknown as ManagementApiSender);
   }
 
   async post(connectionId: string, data: string): Promise<void> {
