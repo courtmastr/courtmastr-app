@@ -302,7 +302,7 @@ describe('broadcaster', () => {
     await new Broadcaster({ deps: h.runtime.deps, store, poster }).handle([{ keys: { ...keys.court(tournamentId, 'c-held') }, newImage: image }]);
     const sent = poster.sent.find((s) => s.connectionId === 'h-a')?.message as { type: string; data: { court: Record<string, unknown>; currentMatch: unknown } };
     expect(sent.type).toBe('courtUpdated');
-    expect(sent.data.court).toMatchObject({ status: 'in_use', heldBy: { holderName: 'Fall Classic' } });
+    expect(sent.data.court).toMatchObject({ status: 'in_use', heldBy: { holderName: 'In use' } });
     expect(sent.data.court.currentMatch).toBeUndefined();
     expect(sent.data.currentMatch).toBeNull();
     await h.runtime.deps.table.delete({ Key: keys.venueUse(tournamentId, other) });

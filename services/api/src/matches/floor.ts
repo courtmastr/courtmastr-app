@@ -575,9 +575,16 @@ export class Floor {
       personName,
       courtId: realCourt,
       courtName,
-      conflictingMatchId: c.conflictingMatchId?.startsWith('live:') ? c.conflictingMatchId.slice(5) : c.conflictingMatchId,
+      conflictingMatchId: this.visibleMatchId(c.conflictingMatchId?.startsWith('live:') ? c.conflictingMatchId.slice(5) : c.conflictingMatchId),
       nextFreeAt: code === 'REST_TIME' ? iso(c.nextFreeAt) : null,
     };
+  }
+
+  /** Null for a match another event holds on a shared venue court (an ON_DECK_TAKEN or COURT_BUSY on its court). */
+  private visibleMatchId(matchId: string | null): string | null {
+    const t = this.tournament.id;
+    const foreign = [...this.courts.values()].some((court) => [court.currentMatch, court.onDeck].some((r) => r?.matchId === matchId && (holderOf(r, court) ?? t) !== t));
+    return matchId && foreign ? null : matchId;
   }
 
   conflictError(conflicts: readonly FloorConflict[]): ApiError {
@@ -751,6 +758,7 @@ export class Floor {
     const ms = this.records.get(matchId);
     if (!ms) throw new Error(`floor: match ${matchId} was not loaded`);
     // The holder lets the other tournaments at a shared venue show the court as held (spec 03), not read the match.
+    // tournamentId is required: holderOf reads a bare ref on an org or shared venue as another event's.
     return { scope: ms.scope, matchId, bracketMatchId: ms.bracketMatchId, tournamentId: this.tournament.id, holderName: this.tournament.name };
   }
 }

@@ -7,7 +7,7 @@ import { body, json } from '../../handler-support';
 import { errors } from '../../http/problem';
 import { venueCourtToApi } from '../../matches/courts';
 import { etag } from '../../middleware/conditional';
-import { allowListed, mutateItem } from '../../workspace/common';
+import { allowListed, mutateItem, orgAudit } from '../../workspace/common';
 import { loadOrgVenue } from '../../workspace/venues';
 
 export default defineHandler('updateVenueCourt', async (ctx) => {
@@ -22,7 +22,12 @@ export default defineHandler('updateVenueCourt', async (ctx) => {
     key: keys.court(venueId, courtId),
     load: () => ctx.deps.repos.courts.get(venueId, courtId),
     notFound: () => errors.notFound('COURT_NOT_FOUND', 'Court not found.'),
-    build: () => ({ changes, respond: (next) => json(200, venueCourtToApi(next), { etag: etag(next.ver) }) }),
+    build: () => ({
+      changes,
+      // Org organizers may edit any idle venue court by design; the audit entry keeps who changed it.
+      decorate: (tx, next) => tx.put(orgAudit(ctx, orgId, { action: 'venue_court_update', entityType: 'court', entityId: courtId, description: `Updated ${next.name} at venue ${venueId}`, metadata: { venueId, changes } })),
+      respond: (next) => json(200, venueCourtToApi(next), { etag: etag(next.ver) }),
+    }),
   });
   return response;
 });

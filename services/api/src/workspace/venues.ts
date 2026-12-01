@@ -9,6 +9,7 @@ import type { Item } from '../data/table';
 import { transaction, TransactionConflictError } from '../data/transaction';
 import { errors } from '../http/problem';
 import { loadTournament } from '../matches/support';
+import { isPubliclyVisible } from '../realtime/visibility';
 
 
 /** Courts moved per transaction: two items each, plus venue, listing, use, marker and the tournament update (limit 100). */
@@ -94,12 +95,49 @@ export const venueOf = async (ctx: RequestContext, tournamentOrId: TournamentRec
   throw errors.conflict('STALE_WRITE', 'The courts changed while moving to their venue. Try again.');
 };
 
-/** The tournament holding a court ref. Refs written before slice 3 name none; their court is the venue of that tournament (venue id = tournament id). */
+/**
+ * The tournament holding a court ref. Refs written before slice 3 name none; their court is the venue of that tournament (venue id = tournament id).
+ * Every ref written now must carry tournamentId: a bare ref on an org or shared venue reads as another event's.
+ */
 export const holderOf = (ref: CourtCurrentMatch, court: CourtRecord): string | null => ref.tournamentId ?? (court.venueId as string | undefined) ?? null;
 
 /** The ref of another tournament on this court (current match first), or null when the court is free or ours. */
 export const heldElsewhere = (court: CourtRecord, tournamentId: string): CourtCurrentMatch | null =>
   [court.currentMatch, court.onDeck].find((r): r is CourtCurrentMatch => r !== undefined && (holderOf(r, court) ?? tournamentId) !== tournamentId) ?? null;
+
+/** Names another event may be shown by on a shared court: publicly visible tournaments of the same org. */
+export const visibleHolderNames = (orgTournaments: readonly TournamentRecord[]): ReadonlyMap<string, string> =>
+  new Map(orgTournaments.filter(isPubliclyVisible).map((t) => [t.id, t.name]));
+
+/** The holder name shown for another event's ref: resolved now from `names`, otherwise just "In use". */
+export const holderNameOf = (ref: CourtCurrentMatch, court: CourtRecord, names?: ReadonlyMap<string, string>): string => names?.get(holderOf(ref, court) ?? '') ?? 'In use';
+
+/** For staff reads: the visible names of the other events holding any of `courts` (none loaded when no court is shared). */
+export const holderNamesFor = async (ctx: RequestContext, tournament: Pick<TournamentRecord, 'id' | 'orgId'>, courts: readonly CourtRecord[]): Promise<ReadonlyMap<string, string>> => {
+  const ids = [...new Set(courts.map((c) => heldElsewhere(c, tournament.id)).map((ref, i) => (ref ? holderOf(ref, courts[i]!) : null)).filter((t): t is string => t !== null))];
+  if (ids.length === 0 || !tournament.orgId) return new Map();
+  return visibleHolderNames((await ctx.deps.repos.tournaments.getMany(ids)).filter((t) => t.orgId === tournament.orgId));
+};
+
+/** Consistency repair: the USE# item of a tournament with a venue, missing after an older migration. Schedule writes need it. */
+export const repairVenueUse = async (ctx: RequestContext, tournament: TournamentRecord, repair: boolean): Promise<Schema<'ConsistencyReport'>['issues']> => {
+  const venueId = tournament.venueId;
+  if (!venueId || (await ctx.deps.table.get(keys.venueUse(venueId, tournament.id), { consistent: true }))) return [];
+  const issue = { code: 'MISSING_VENUE_USE', detail: `The tournament plays at venue ${venueId} but is not listed as using it.`, fixed: false };
+  if (!repair) return [issue];
+  try {
+    await transaction(ctx.deps.table)
+      .put({ ...keys.venueUse(venueId, tournament.id), type: 'VenueUse', venueId, tournamentId: tournament.id, holderName: tournament.name, status: 'active' }, { condition: 'attribute_not_exists(PK)' })
+      // A venue switch racing the repair: never recreate the use item of the venue the tournament just left.
+      .conditionCheck(keys.tournament(tournament.id), { condition: 'venueId = :venue', values: { ':venue': venueId } })
+      .commit();
+  } catch (err) {
+    if (!(err instanceof TransactionConflictError)) throw err;
+    // Index 0: a racing write created the item, which exists either way. Index 1: the tournament moved; nothing to fix here.
+    if (err.failedIndex !== 0) return [issue];
+  }
+  return [{ ...issue, fixed: true }];
+};
 
 export const venueToApi = (venue: VenueRecord): Schema<'Venue'> => ({
   id: venue.id,
@@ -124,6 +162,9 @@ export const loadOrgVenue = async (ctx: RequestContext, orgId: string, venueId: 
  * itself: its transition venue (id = tournament id) with no other tournament using it. Courts of an org venue, or of
  * a venue shared with another event, are managed through /orgs/{orgId}/venues.
  */
+// shortcut: check-then-act. Another tournament can join the venue between this read and the caller's court write, so a
+// rename or maintenance change can land at the moment the venue becomes shared; a delete still refuses a court in use.
+// Closing it needs a join counter on the venue item that every court write conditions on; do that if venues get busy.
 export const soleVenueOf = async (ctx: RequestContext, tournamentOrId: TournamentRecord | string): Promise<string> => {
   const tournament = typeof tournamentOrId === 'string' ? await loadTournament(ctx, tournamentOrId) : tournamentOrId;
   const venueId = await venueOf(ctx, tournament);

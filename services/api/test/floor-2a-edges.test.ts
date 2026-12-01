@@ -271,6 +271,17 @@ describe('other competitions (R6)', () => {
     expect(hidden?.detail).toMatch(/busy in another competition/);
     expect(blocker(await assign(t2, m2, c2), 'PLAYER_BUSY')).toMatchObject({ conflictingMatchId: m1 });
   });
+
+  it('names no match id of another event holding a shared venue court', async () => {
+    const [t1, t2] = [await newTournament(), await newTournament()];
+    const venue = expectStatus(await h.call<{ id: string }>('POST', `/v1/orgs/${orgId}/venues`, { token: owner.token, body: { name: 'Shared Hall' }, headers: cmd() }), 201).body.id;
+    const c = expectStatus(await h.call<{ id: string }>('POST', `/v1/orgs/${orgId}/venues/${venue}/courts`, { token: owner.token, body: { name: 'Court 1', number: 1 }, headers: cmd() }), 201).body.id;
+    for (const t of [t1, t2]) expectStatus(await h.call('PUT', `${base(t)}/venue`, { token: owner.token, body: { venueId: venue }, headers: cmd() }), 200);
+    const [theirs] = await sharedPair(t1);
+    const [ours] = await sharedPair(t2);
+    expectStatus(await assign(t1, theirs.id, c), 200);
+    expect(blocker(await assign(t2, ours.id, c), 'COURT_BUSY')).toMatchObject({ courtId: c, conflictingMatchId: null });
+  });
 });
 
 describe('attendance and bibs', () => {

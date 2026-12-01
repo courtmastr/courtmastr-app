@@ -3,7 +3,7 @@
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
 import { formatResultLine } from '@courtmastr/domain';
-import { computeStandings, heldElsewhere, holderOf, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
+import { computeStandings, heldElsewhere, holderNameOf, holderOf, visibleHolderNames, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
 type PublicMatch = Schema<'PublicMatch'>;
@@ -245,6 +245,7 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
   const matches = visibleMatches(index.source);
   const byApiId = new Map(matches.map((ms) => [ms.apiMatchId, ms]));
   const tournamentId = index.source.tournament.id;
+  const holderNames = visibleHolderNames(index.source.orgTournaments);
   return {
     courts: [...index.source.courts]
       .sort((a, b) => a.number - b.number || a.name.localeCompare(b.name))
@@ -261,12 +262,13 @@ export const toCourtBoard = (index: ProjectionIndex, updatedAt: string): Schema<
           id: court.id,
           name: court.name,
           number: court.number,
-          status: court.status,
+          // Same rule as courtToApi: a court another event holds reads in_use, whatever its stored status.
+          status: foreign && court.status !== 'maintenance' ? 'in_use' : court.status,
           currentMatch: current ? toPublicMatch(index, current) : null,
           nextMatch: next ? toPublicMatch(index, next) : null,
           onDeckMatch: onDeck ? toPublicMatch(index, onDeck) : null,
           calledAt: onDeck ? (court.onDeck?.calledAt ?? null) : null,
-          ...(foreign ? { heldBy: { holderName: foreign.holderName ?? 'Another event' } } : {}),
+          ...(foreign ? { heldBy: { holderName: holderNameOf(foreign, court, holderNames) } } : {}),
         };
       }),
     updatedAt,

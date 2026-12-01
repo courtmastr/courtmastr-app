@@ -15,6 +15,7 @@ import type { CourtCurrentMatch, CourtRecord, TournamentRecord } from '../data/r
 import { ApiError } from '../http/problem';
 import { repairAttendance } from '../workspace/attendance';
 import { repairBibs } from '../workspace/bibs';
+import { repairVenueUse } from '../workspace/venues';
 import { putMatchState } from './courts';
 import { clearClaim, Floor, loadClaims } from './floor';
 import { personsOfRegistrations } from '../workspace/persons';
@@ -145,7 +146,7 @@ export const checkMatchConsistency = async (ctx: RequestContext, tournamentId: s
     for (const issue of result) if (issue.fixed) fixedSet.add(issue);
   }
   issues.push(...(await repairStaleClaims(ctx, tournament, states, repair)));
-  issues.push(...(await repairAttendance(ctx, tournament, repair)), ...(await repairBibs(ctx, tournament, repair)));
+  issues.push(...(await repairAttendance(ctx, tournament, repair)), ...(await repairBibs(ctx, tournament, repair)), ...(await repairVenueUse(ctx, tournament, repair)));
   for (const issue of issues) if (issue.fixed) fixedSet.add(issue);
   const fixedIssues = [...fixedSet].map((i) => ({ ...i, fixed: true }));
   const tx = transaction(ctx.deps.table);
