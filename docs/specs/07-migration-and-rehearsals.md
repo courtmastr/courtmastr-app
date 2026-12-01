@@ -71,6 +71,10 @@ Done when the acceptance report of section 7 exists with every line green or wit
 - `services/migrate/cli/seed-legacy.ts`: add the Rehearsal A setup in the legacy shape (the pool of three pairs, the four-player knockout, the courts, the planned times).
 - Both scripts run against the local API in CI at `--races 3` as one job. They replace no existing test.
 - Reuse `scripts/testing/live-latency.mjs` and `calendar-checkpoint.mjs` helpers for sign-in and timing.
+- Rulings from the first Rehearsal B run (2026-12-01):
+  - **Holder name on a refusal.** A tournament refused by a league window must see the league's name. `holderNamer` in `services/api/src/schedule/venue-day.ts` names a window by its stored holder first (the org named it when booking, as `holderNames` in `org-venue-day.ts` does), then a publicly visible tournament or league of the same org by token (`t:` and `l:`), else "In use". Slots of an unpublished competition stay "In use".
+  - **Transition venues are not shared.** The org window routes refusing a tournament's own transition venue is intended. On migrated data the script first moves the migrated tournament to an org venue with `setTournamentVenue`, then books league windows.
+  - **Races.** Allowed loser outcomes for two racing bookings: `409 COURT_WINDOW_CONFLICT`, or `409 STALE_WRITE` followed on one retry by `COURT_WINDOW_CONFLICT` (or success when the two do not overlap). Report how often each was seen.
 
 ### 7c. Delete what nothing uses
 
