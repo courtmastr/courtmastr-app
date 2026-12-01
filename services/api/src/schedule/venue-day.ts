@@ -14,7 +14,10 @@ import { isValidTimeZone } from '../workspace/common';
 import { getOrgProfile } from '../workspace/orgs';
 import { personsOfRegistrations } from '../workspace/persons';
 import { venueOf } from '../workspace/venues';
-import { minutesToIso, tournamentOfToken, tournamentToken, venueDayStart } from './ledger-store';
+import { holderToken, minutesToIso, tournamentOfToken, tournamentToken, venueDayStart, type WindowHolder } from './ledger-store';
+
+/** The competition id of a tournament (`t:`) or league (`l:`) token; null for an external holder or no owner. */
+const competitionOfToken = (token: string | undefined): string | null => (token && /^[tl]:/.test(token) ? token.slice(2) : null);
 
 /** One venue-local day on the clock: ledger minutes count from its midnight. */
 export interface DayClock {
@@ -77,14 +80,35 @@ export const timeRange = (day: DayClock, startAt: string, endAt: string): { star
 const OTHER = 'In use';
 
 /** Names other holders by their token: only a publicly visible tournament of the same org, resolved now; else "In use". */
-export const holderNamer = async (ctx: RequestContext, tournament: TournamentRecord, tokens: readonly (string | undefined)[]): Promise<(token: string | undefined) => string> => {
-  const otherIds = [...new Set(tokens.map((token) => tournamentOfToken(token)).filter((t): t is string => t !== null && t !== tournament.id))];
+/**
+ * Names holders by their token (spec 03, planner ruling 2026-12-01): a league window by its stored holder (the org booked
+ * it under that name), then a publicly visible tournament or league of the same org, else "In use". A slot or window
+ * of an unpublished tournament, an outside group, or anything of another org never shows a name.
+ */
+export const holderNamer = async (
+  ctx: RequestContext,
+  tournament: TournamentRecord,
+  tokens: readonly (string | undefined)[],
+  holders: Readonly<Record<string, WindowHolder>> = {},
+): Promise<(token: string | undefined) => string> => {
+  const stored = new Map(Object.values(holders).filter((h) => h.kind === 'league').map((h) => [holderToken(h), h.name]));
+  const otherIds = [...new Set(tokens.filter((t) => t !== undefined && !stored.has(t)).map(competitionOfToken).filter((t): t is string => t !== null && t !== tournament.id))];
   const others = otherIds.length > 0 ? await ctx.deps.repos.tournaments.getMany(otherIds) : [];
   const names = new Map(others.filter((t) => t.orgId !== undefined && t.orgId === tournament.orgId && isPubliclyVisible(t)).map((t) => [t.id, t.name]));
-  return (token) => (tournamentOfToken(token) === tournament.id ? tournament.name : (names.get(tournamentOfToken(token) ?? '') ?? OTHER));
+  return (token) => {
+    if (token === undefined) return OTHER;
+    if (tournamentOfToken(token) === tournament.id) return tournament.name;
+    return stored.get(token) ?? names.get(competitionOfToken(token) ?? '') ?? OTHER;
+  };
 };
 
-export const venueDayView = async (ctx: RequestContext, day: VenueDayContext, ledger: VenueDayLedger, loaded?: readonly MatchStateRecord[]): Promise<Schema<'VenueDay'>> => {
+export const venueDayView = async (
+  ctx: RequestContext,
+  day: VenueDayContext,
+  ledger: VenueDayLedger,
+  loaded?: readonly MatchStateRecord[],
+  holders: Readonly<Record<string, WindowHolder>> = {},
+): Promise<Schema<'VenueDay'>> => {
   const { tournament, venueId, dayStart } = day;
   const tournamentId = tournament.id;
   const own = tournamentToken(tournamentId);
@@ -103,7 +127,7 @@ export const venueDayView = async (ctx: RequestContext, day: VenueDayContext, le
     return [...new Map(people.map((p) => [p.personId, { personId: p.personId, name: p.name }])).values()];
   };
 
-  const nameOfOwner = await holderNamer(ctx, tournament, [...Object.values(ledger.slots).map((s) => s.owner), ...ledger.windows.map((w) => w.holder)]);
+  const nameOfOwner = await holderNamer(ctx, tournament, [...Object.values(ledger.slots).map((s) => s.owner), ...ledger.windows.map((w) => w.holder)], holders);
 
   const currentPeople = Object.fromEntries(ownSlots.map(([id]) => [id, peopleOf(id).map((p) => p.personId)]));
   const personNames = new Map(ownSlots.flatMap(([id]) => peopleOf(id).map((p) => [p.personId, p.name] as const)));

@@ -8,6 +8,6 @@ import { venueDayContext, venueDayView } from '../../schedule/venue-day';
 export default defineHandler('getTournamentVenueDay', async (ctx) => {
   const { tournamentId, day } = ctx.request.pathParams;
   const context = await venueDayContext(ctx, tournamentId, day);
-  const { ledger } = await loadLedger(ctx.deps.table, context.venueId, day);
-  return json(200, await venueDayView(ctx, context, ledger), { etag: etag(ledger.version) });
+  const { ledger, holders } = await loadLedger(ctx.deps.table, context.venueId, day);
+  return json(200, await venueDayView(ctx, context, ledger, undefined, holders), { etag: etag(ledger.version) });
 });
