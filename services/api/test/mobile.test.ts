@@ -101,9 +101,16 @@ describe('GET /me/matches', () => {
     expect(Date.parse(row.estimatedStartAt as string) - now).toBeLessThan(51 * 60_000);
 
     // Four free courts: every queued match can start now.
-    for (let i = 1; i <= 4; i += 1) await createCourt(h, owner, t, i);
+    const courtIds: string[] = [];
+    for (let i = 1; i <= 4; i += 1) courtIds.push(await createCourt(h, owner, t, i));
     const [withCourts] = await myMatches(player, `?tournamentId=${t}`);
     expect(Math.abs(Date.parse(withCourts.estimatedStartAt as string) - h.clock.now().getTime())).toBeLessThan(5_000);
+
+    // Called to Court 2 (on deck, spec 02): the player's row names the court to report to.
+    const held = await getMatch(h, owner, t, mine.id);
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/courts/${courtIds[1]}/call`, { token: owner.token, body: { matchId: mine.id }, headers: cmd(held.version) }), 200);
+    const [called] = await myMatches(player, `?tournamentId=${t}`);
+    expect(called.match).toMatchObject({ calledCourtId: courtIds[1], calledCourtName: 'Court 2' });
 
     // Other users see nothing; other tournaments filter it out.
     expect(await myMatches(stranger)).toHaveLength(0);

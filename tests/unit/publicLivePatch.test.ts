@@ -7,6 +7,7 @@ import {
   newer,
   patchAll,
   patchBracket,
+  patchCourtEvent,
   patchCourts,
   patchLive,
   patchMatchMap,
@@ -26,6 +27,17 @@ describe('publicLivePatch', () => {
     expect(newer(m(2), m(1))).toBe(true);
     expect(newer(m(1), m(1))).toBe(false);
     expect(newer(m(0), undefined)).toBe(true);
+  });
+
+  it('spec 02: applies a courtUpdated with the called match, and asks for a refetch when it cannot', () => {
+    const courts = [{ id: 'c1', name: 'Court 1', status: 'available' as const, currentMatch: null, onDeckMatch: null, calledAt: null }];
+    const called = m(3, { id: 'm9' });
+    const patched = patchCourtEvent(courts, { courtId: 'c1', court: { status: 'available' }, currentMatch: null, onDeckMatch: called, calledAt: '2026-12-01T10:00:00Z' });
+    expect(patched?.[0]).toMatchObject({ onDeckMatch: called, calledAt: '2026-12-01T10:00:00Z', currentMatch: null });
+    expect(patchCourtEvent(courts, { courtId: 'c1', court: {} })).toBeNull(); // older server: no on-deck fields
+    expect(patchCourtEvent(courts, { courtId: 'c2', court: {}, currentMatch: null, onDeckMatch: null })).toBeNull();
+    const cleared = patchCourtEvent(patched ?? [], { courtId: 'c1', court: { status: 'in_use' }, currentMatch: called, onDeckMatch: null, calledAt: null });
+    expect(cleared?.[0]).toMatchObject({ status: 'in_use', currentMatch: called, onDeckMatch: null, calledAt: null });
   });
 
   it('replaces by id when newer and keeps the same reference otherwise', () => {

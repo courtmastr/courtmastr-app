@@ -18,10 +18,10 @@ import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
-import { api, call, isApiError, newIdempotencyKey, toDate, type Schema } from '@/services/api';
-import { authHeadersFor, ifMatch, isStaleVersion, VolunteerSessionExpiredError } from '@/stores/matchApiSupport';
+import { api, call, isApiError, newIdempotencyKey, type Schema } from '@/services/api';
+import { authHeadersFor, ifMatch, isStaleVersion, StaleMatchError, VolunteerSessionExpiredError } from '@/stores/matchApiSupport';
 import type { GameScore, Match } from '@/types';
-import type { ScoreCorrectionRecord } from '@/types/scoring';
+import { outcomeOfError, type CorrectionChoice, type CorrectionOutcome, type ResultRevision } from '@/features/scoring/correctionOutcome';
 import { getPendingGameCompletion, resolveMatchScoringConfig, type ScoringConfig } from '@courtmastr/domain';
 import { logger } from '@/utils/logger';
 
@@ -46,7 +46,6 @@ export const currentGameOf = (match: Pick<Match, 'scores'>): GameScore | undefin
 
 export const useScoringStore = defineStore('scoring', () => {
   const matchStore = useMatchStore();
-  const correctionHistory = ref<ScoreCorrectionRecord[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
   // Set when the API refuses the volunteer session (PIN rotated, expired). The scoring views watch this and
@@ -234,12 +233,14 @@ export const useScoringStore = defineStore('scoring', () => {
 
   /**
    * Runs an If-Match command with the held version. A 412 (someone else changed the match) refetches once and
-   * retries with the new version; the server re-validates the command against the fresh state.
+   * retries with the new version; the server re-validates the command against the fresh state. A finalising
+   * command (`retry: false`, spec 04) never resubmits: it refetches and throws StaleMatchError with the current match.
    */
   const versioned = async <T extends { match: ApiMatch } | ApiMatch>(
     tournamentId: string,
     matchId: string,
     run: (version: number, headers: Record<string, string>) => Promise<T>,
+    { retry = true }: { retry?: boolean } = {},
   ): Promise<T> => {
     const headers = guardVolunteer(tournamentId);
     commandsInFlight.value = { ...commandsInFlight.value, [matchId]: true };
@@ -253,6 +254,7 @@ export const useScoringStore = defineStore('scoring', () => {
         // C-10: past the service worker's cache, or the retry would take the same stale version again.
         await matchStore.fetchMatch(tournamentId, matchId, undefined, undefined, { fresh: true });
         const fresh = matchStore.serverMatch(matchId);
+        if (!retry) throw new StaleMatchError(fresh);
         if (!fresh || typeof fresh.version !== 'number') throw err;
         result = await run(fresh.version, headers);
       }
@@ -375,7 +377,7 @@ export const useScoringStore = defineStore('scoring', () => {
         }),
         { toast: false },
       ),
-    );
+    { retry: false });
   }
 
   // C-06: the server answer of a walkover or manual score supersedes the queued taps, so they are dropped only
@@ -409,7 +411,7 @@ export const useScoringStore = defineStore('scoring', () => {
         }),
         { toast: false },
       ),
-    );
+    { retry: false });
     await discardSuperseded(matchId);
   }
 
@@ -424,94 +426,81 @@ export const useScoringStore = defineStore('scoring', () => {
         }),
         { toast: false },
       ),
-    );
+    { retry: false });
     await discardSuperseded(matchId);
   }
 
   // --- Corrections ---
 
-  async function correctMatchScore(
+  /**
+   * Sends a result correction (spec 04). If-Match is the result revision the organizer saw. A refusal becomes the
+   * dialog's next state (confirm the started matches, choose for a used draw, or someone else changed it); a 412
+   * is never resubmitted here, and the organizer's input stays in the dialog.
+   */
+  async function correctResult(
     tournamentId: string,
     matchId: string,
     correction: {
-      originalScores: GameScore[];
-      newScores: GameScore[];
-      originalWinnerId?: string;
-      newWinnerId?: string;
+      scores: GameScore[];
       reason: string;
-      correctionType: 'manual' | 'correction';
-      choice?: Schema<'CorrectionChoice'>;
-      confirmedAffected?: string[];
+      expectedRevision: number;
+      choice?: CorrectionChoice;
+      confirmedAffected?: readonly string[];
     },
-    _categoryId?: string,
-    _levelId?: string,
-  ): Promise<void> {
+    previous?: CorrectionOutcome,
+  ): Promise<CorrectionOutcome> {
     loading.value = true;
     error.value = null;
     try {
-      // If-Match is the result revision, and a 412 is never retried here: someone else changed the result, and the
-      // organizer must see the current one before saving again (spec 04).
       const headers = guardVolunteer(tournamentId);
-      const match = await ensureMatch(tournamentId, matchId);
       const result = await call(
         api.POST('/tournaments/{tournamentId}/matches/{matchId}/corrections', {
-          params: { path: { tournamentId, matchId }, header: commandHeader(match.resultRevision ?? 1) },
+          params: { path: { tournamentId, matchId }, header: commandHeader(correction.expectedRevision) },
           headers,
           body: {
-            scores: toGameInputs(correction.newScores),
+            scores: toGameInputs(correction.scores),
             reason: correction.reason,
             ...(correction.choice ? { choice: correction.choice } : {}),
-            ...(correction.confirmedAffected ? { confirmedAffected: correction.confirmedAffected } : {}),
+            ...(correction.confirmedAffected ? { confirmedAffected: [...correction.confirmedAffected] } : {}),
           },
         }),
         { toast: false },
       );
       matchStore.applyServerMatch(result.match);
+      return { kind: 'saved', redrawIds: result.redrawIds };
     } catch (err) {
-      logger.error('Error correcting match score:', err);
-      error.value = 'Failed to correct match score';
-      throw err;
+      const outcome = outcomeOfError(err, previous);
+      if (outcome.kind === 'stale') {
+        // Past the service worker's cache, so the dialog starts again from the result that is current now.
+        await matchStore.fetchMatch(tournamentId, matchId, undefined, undefined, { fresh: true }).catch((e: unknown) => logger.error('Error reloading match:', e));
+      }
+      if (outcome.kind === 'failed') {
+        logger.error('Error correcting match result:', err);
+        error.value = outcome.message;
+      }
+      return outcome;
     } finally {
       loading.value = false;
     }
   }
 
-  async function fetchCorrectionHistory(tournamentId: string, matchId: string, _categoryId?: string, _levelId?: string): Promise<void> {
+  /** The match's result revisions, newest first. */
+  async function listRevisions(tournamentId: string, matchId: string): Promise<ResultRevision[]> {
     try {
       const list = await call(
         api.GET('/tournaments/{tournamentId}/matches/{matchId}/revisions', { params: { path: { tournamentId, matchId } } }),
-        { toast: 'Failed to load correction history' },
+        { toast: false },
       );
-      // Newest first; each revision after the first replaced the one before it.
-      const byNumber = new Map(list.items.map((r) => [r.number, r]));
-      correctionHistory.value = list.items
-        .filter((r) => r.replaces !== null)
-        .map((r): ScoreCorrectionRecord => {
-          const previous = r.replaces === null ? undefined : byNumber.get(r.replaces);
-          return {
-            id: `${matchId}-${r.number}`,
-            matchId,
-            originalScores: (previous?.games ?? []) as GameScore[],
-            newScores: (r.games ?? []) as GameScore[],
-            originalWinnerId: previous?.winnerId ?? undefined,
-            newWinnerId: r.winnerId ?? undefined,
-            reason: r.reason ?? '',
-            correctionType: 'correction',
-            correctedBy: r.recordedBy,
-            correctedByName: r.recordedBy,
-            correctedAt: toDate(r.recordedAt) ?? new Date(),
-          };
-        });
+      return list.items;
     } catch (err) {
-      logger.error('Error fetching correction history:', err);
-      correctionHistory.value = [];
+      logger.error('Error fetching result revisions:', err);
+      return [];
     }
   }
 
   const isCommandInFlight = (matchId: string): boolean => Boolean(commandsInFlight.value[matchId]);
 
   return {
-    correctionHistory,
     loading,
     error,
     sessionExpiredSignal,
@@ -530,7 +519,7 @@ export const useScoringStore = defineStore('scoring', () => {
     completeMatch,
     recordWalkover,
     submitManualScores,
-    correctMatchScore,
-    fetchCorrectionHistory,
+    correctResult,
+    listRevisions,
   };
 });

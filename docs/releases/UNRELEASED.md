@@ -48,6 +48,16 @@ This draft captures the known work that exists after the latest recorded product
 - Resetting a final match takes the result revision as `If-Match`, writes a void revision, and resets started downstream matches after confirmation instead of refusing.
 - Scoring rules are pinned at first play; a correction is judged by the rules the match was played under.
 
+## Official results, spec 04 clients
+
+- The correction dialog shows the result revision and its history. It lists started matches to confirm, offers "Reopen and redraw" or "Record and keep the draw" for a used draw, and on someone else's save shows the current result without resubmitting.
+- Completing a match, recording a walkover and saving manual scores no longer retry after a 412, on the web and in the mobile scorer: they reload and say "This match changed. Check the score."
+
+## API additions (floor screens follow-ups, spec 02)
+
+- `courtUpdated` realtime events carry `onDeckMatch` and `calledAt`; public pages patch the called match in place instead of refetching the courts.
+- `Match.calledCourtName` names the court a match is called to where names are resolved (`GET /me/matches`). The mobile card reads "On deck, Court 2".
+
 ## Verification
 
 - Repo state inspected on 2026-03-28:

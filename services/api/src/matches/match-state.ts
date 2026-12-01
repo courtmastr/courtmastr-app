@@ -302,5 +302,6 @@ export const matchToApi = (ms: MatchStateRecord, options: MatchViewOptions = {})
     view.participant2Name = ms.participant2Id ? (options.names.get(ms.participant2Id) ?? null) : null;
   }
   if (options.courtNames && ms.courtId) view.courtName = options.courtNames.get(ms.courtId) ?? null;
+  if (options.courtNames && ms.calledCourtId) view.calledCourtName = options.courtNames.get(ms.calledCourtId) ?? null;
   return view as unknown as Match;
 };
