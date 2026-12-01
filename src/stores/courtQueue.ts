@@ -180,9 +180,9 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
     );
   }
 
-  /** Loads the court board into `board`. A load already in flight for the same tournament is joined. Never throws. */
-  function loadBoard(tournamentId: string): Promise<Schema<'CourtBoard'> | null> {
-    if (boardInFlight?.tournamentId === tournamentId) return boardInFlight.promise;
+  let boardQueued: { tournamentId: string; promise: Promise<Schema<'CourtBoard'> | null> } | null = null;
+
+  const startBoardLoad = (tournamentId: string): Promise<Schema<'CourtBoard'> | null> => {
     if (boardTournamentId.value !== tournamentId) board.value = null;
     boardTournamentId.value = tournamentId;
     boardLoading.value = true;
@@ -201,10 +201,31 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
       })
       .finally(() => {
         if (boardInFlight?.promise === promise) boardInFlight = null;
-        boardLoading.value = false;
+        if (!boardInFlight) boardLoading.value = false;
       });
     boardInFlight = { tournamentId, promise };
     return promise;
+  };
+
+  /**
+   * Loads the court board into `board`. Never throws. A load already in flight for the same tournament is joined,
+   * unless `fresh` is set: after a write the board must be read after it, so a fresh load waits for the one in
+   * flight and then sends a new request (fresh loads asked for meanwhile share that one queued request).
+   */
+  function loadBoard(tournamentId: string, options: { fresh?: boolean } = {}): Promise<Schema<'CourtBoard'> | null> {
+    const inFlight = boardInFlight?.tournamentId === tournamentId ? boardInFlight : null;
+    if (!inFlight) return startBoardLoad(tournamentId);
+    if (!options.fresh) return inFlight.promise;
+    if (boardQueued?.tournamentId === tournamentId) return boardQueued.promise;
+    const queued = {
+      tournamentId,
+      promise: inFlight.promise.then(() => {
+        if (boardQueued === queued) boardQueued = null;
+        return startBoardLoad(tournamentId);
+      }),
+    };
+    boardQueued = queued;
+    return queued.promise;
   }
 
   /** The match version to send in If-Match: the newest the board or the match store holds, else a fresh read. */
@@ -240,14 +261,14 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
         result = await send({ 'If-Match': ifMatch(version), 'Idempotency-Key': newIdempotencyKey() }, headers);
       } catch (err) {
         if (isStaleVersion(err)) {
-          await loadBoard(tournamentId);
+          await loadBoard(tournamentId, { fresh: true });
           throw new CourtChangedError();
         }
         throw err;
       }
       applyCourt(result.court);
       matchStore.applyServerMatch(result.match);
-      await loadBoard(tournamentId);
+      await loadBoard(tournamentId, { fresh: true });
       return result;
     });
 
@@ -295,7 +316,7 @@ export const useCourtQueueStore = defineStore('courtQueue', () => {
   /** Starts a called match on its court (the server runs the blockers again), then reloads the board. */
   async function startCalled(tournamentId: string, matchId: string, courtId: string): Promise<void> {
     await track(matchId, () => useScoringStore().startMatch(tournamentId, matchId, undefined, undefined, courtId));
-    await loadBoard(tournamentId);
+    await loadBoard(tournamentId, { fresh: true });
   }
 
   /** Server-side repair of courts held by finished matches and other drift (COR-06). */

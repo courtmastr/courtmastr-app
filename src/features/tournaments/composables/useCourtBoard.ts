@@ -74,26 +74,56 @@ export const mapBoard = (board: Schema<'CourtBoard'> | null, live: LiveMatch = (
   };
 };
 
+/** What the board cares about in a match: where it is and whether it waits. */
+export interface MatchPlacement {
+  status: string;
+  courtId: string | null;
+  calledCourtId: string | null;
+}
+
+const placementOf = (m: Schema<'Match'>): MatchPlacement => ({ status: m.status, courtId: m.courtId ?? null, calledCourtId: m.calledCourtId ?? null });
+const samePlacement = (a: MatchPlacement, b: MatchPlacement): boolean => a.status === b.status && a.courtId === b.courtId && a.calledCourtId === b.calledCourtId;
+const QUEUED = new Set(['ready', 'scheduled']);
+
 /**
- * True when realtime events change what the board shows: any court change, or a match whose status, court or call
- * differs from the board (a new match, a start, a finish). A point on a live match does not reload.
+ * True when realtime events change what the board shows. Any court change reloads. A match on the board reloads when
+ * its status, court or call changes. A match not on the board reloads only when it enters scope: it starts waiting
+ * (status turns ready or scheduled), or gains a court or a call. Score-only updates never reload. `seen` holds the
+ * last placement of matches the board does not show, so repeated points on them compare with the previous copy;
+ * it is updated in place.
  */
-export const eventsChangeBoard = (events: readonly RealtimeEvent[], board: Schema<'CourtBoard'> | null): boolean => {
-  if (!board) return events.length > 0;
-  const shown = new Map<string, Schema<'Match'>>();
-  for (const c of board.courts) {
-    if (c.currentMatch) shown.set(c.currentMatch.id, c.currentMatch);
-    if (c.onDeckMatch) shown.set(c.onDeckMatch.id, c.onDeckMatch);
+export const eventsChangeBoard = (
+  events: readonly RealtimeEvent[],
+  board: Schema<'CourtBoard'> | null,
+  seen: Map<string, MatchPlacement> = new Map(),
+): boolean => {
+  const shown = new Map<string, MatchPlacement>();
+  for (const c of board?.courts ?? []) {
+    if (c.currentMatch) shown.set(c.currentMatch.id, placementOf(c.currentMatch));
+    if (c.onDeckMatch) shown.set(c.onDeckMatch.id, placementOf(c.onDeckMatch));
   }
-  for (const w of board.waiting) shown.set(w.match.id, w.match);
-  return events.some((event) => {
-    if (event.type === 'courtUpdated') return true;
-    if (event.type !== 'matchUpdated') return false;
-    const before = shown.get(event.match.id);
-    const after = event.match;
-    if (!before) return after.status === 'ready' || after.status === 'scheduled' || after.status === 'in_progress';
-    return before.status !== after.status || (before.courtId ?? null) !== (after.courtId ?? null) || (before.calledCourtId ?? null) !== (after.calledCourtId ?? null);
-  });
+  for (const w of board?.waiting ?? []) shown.set(w.match.id, placementOf(w.match));
+  let changed = false;
+  for (const event of events) {
+    if (event.type === 'courtUpdated') {
+      changed = true;
+      continue;
+    }
+    if (event.type !== 'matchUpdated') continue;
+    const after = placementOf(event.match);
+    const onBoard = shown.get(event.match.id);
+    if (onBoard) {
+      if (!samePlacement(onBoard, after)) changed = true;
+      continue;
+    }
+    const before = seen.get(event.match.id);
+    seen.set(event.match.id, after);
+    const startsWaiting = QUEUED.has(after.status) && before?.status !== after.status;
+    const gainsCourt = after.courtId !== null && after.courtId !== (before?.courtId ?? null);
+    const gainsCall = after.calledCourtId !== null && after.calledCourtId !== (before?.calledCourtId ?? null);
+    if (startsWaiting || gainsCourt || gainsCall) changed = true;
+  }
+  return changed;
 };
 
 /** Readable text for a refused floor command: the blockers by name, the 412 and 403 cases, else the server message. */
@@ -141,6 +171,7 @@ export function useCourtBoard(tournamentId: Ref<string>, ready: Ref<boolean>, ti
   );
 
   let timer: ReturnType<typeof setTimeout> | null = null;
+  const seen = new Map<string, MatchPlacement>();
   let unsubscribe: (() => void) | null = null;
 
   const reload = async (): Promise<void> => {
@@ -160,7 +191,7 @@ export function useCourtBoard(tournamentId: Ref<string>, ready: Ref<boolean>, ti
     unsubscribe?.();
     unsubscribe = getRealtimeClient().subscribe(tournamentChannel(id), {
       onEvents: (events) => {
-        if (eventsChangeBoard(events, courtQueue.board)) reloadSoon();
+        if (eventsChangeBoard(events, courtQueue.board, seen)) reloadSoon();
       },
       onResync: reloadSoon,
       onError: (code, detail) => logger.warn('Court board channel refused', { code, detail }),

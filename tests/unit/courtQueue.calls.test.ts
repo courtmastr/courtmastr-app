@@ -54,6 +54,39 @@ describe('courtQueue Call to Court', () => {
     expect(store.board?.waiting).toHaveLength(1);
   });
 
+  it('a fresh load waits for the one in flight and reads again; fresh loads asked meanwhile share it', async () => {
+    const store = useCourtQueueStore();
+    let release: (v: unknown) => void = () => undefined;
+    api.GET.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    api.GET.mockResolvedValue(apiOk({ ...board, waiting: [] }));
+    const first = store.loadBoard('t1');
+    const fresh = store.loadBoard('t1', { fresh: true });
+    const fresh2 = store.loadBoard('t1', { fresh: true });
+    expect(api.GET).toHaveBeenCalledTimes(1);
+    release(apiOk(board));
+    await first;
+    const [after] = await Promise.all([fresh, fresh2]);
+    expect(api.GET).toHaveBeenCalledTimes(2); // one queued request serves both fresh loads
+    expect(after?.waiting).toEqual([]);
+    expect(store.board?.waiting).toEqual([]);
+  });
+
+  it('a call issued while a board load is in flight shows the board read after the write', async () => {
+    const store = useCourtQueueStore();
+    let release: (v: unknown) => void = () => undefined;
+    api.GET.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    api.GET.mockResolvedValue(apiOk({ ...board, waiting: [] }));
+    void store.loadBoard('t1');
+    deps.versions.set('m1', 4);
+    api.POST.mockResolvedValue(apiOk({ match: match('m1', 5), court }));
+    const done = store.callToCourt('t1', 'c1', 'm1');
+    await Promise.resolve();
+    release(apiOk(board));
+    await done;
+    expect(api.GET).toHaveBeenCalledTimes(2);
+    expect(store.board?.waiting).toEqual([]);
+  });
+
   it('loadBoard records an error and does not throw', async () => {
     api.GET.mockResolvedValue(apiFail(500));
     const store = useCourtQueueStore();

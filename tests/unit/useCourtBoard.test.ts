@@ -110,6 +110,31 @@ describe('eventsChangeBoard', () => {
     for (const event of [finish, start, called, fresh]) expect(eventsChangeBoard([event as never], board())).toBe(true);
   });
 
+  it('never reloads for points on a courtless live match the board does not show', () => {
+    const seen = new Map();
+    for (let v = 3; v < 8; v += 1) {
+      const point = { type: 'matchUpdated', matchId: 'other', match: apiMatch('other', { status: 'in_progress', courtId: null, version: v }) };
+      expect(eventsChangeBoard([point as never], board(), seen)).toBe(false);
+    }
+  });
+
+  it('an unshown queued match reloads once when it enters scope, not on later score-only updates', () => {
+    const seen = new Map();
+    const queued = (v: number) => ({ type: 'matchUpdated', matchId: 'far', match: apiMatch('far', { status: 'scheduled', version: v }) });
+    expect(eventsChangeBoard([queued(1) as never], board(), seen)).toBe(true);
+    expect(eventsChangeBoard([queued(2) as never], board(), seen)).toBe(false);
+    expect(eventsChangeBoard([queued(3) as never], board(), seen)).toBe(false);
+  });
+
+  it('an unshown match reloads when it gains a court or a call', () => {
+    const seen = new Map([['far', { status: 'in_progress', courtId: null, calledCourtId: null }]]);
+    const onCourt = { type: 'matchUpdated', matchId: 'far', match: apiMatch('far', { status: 'in_progress', courtId: 'c2' }) };
+    expect(eventsChangeBoard([onCourt as never], board(), seen)).toBe(true);
+    expect(eventsChangeBoard([onCourt as never], board(), seen)).toBe(false);
+    const called = { type: 'matchUpdated', matchId: 'x', match: apiMatch('x', { status: 'completed', calledCourtId: 'c2' }) };
+    expect(eventsChangeBoard([called as never], board(), seen)).toBe(true);
+  });
+
   it('ignores standings', () => {
     expect(eventsChangeBoard([{ type: 'standingsUpdated' } as never], board())).toBe(false);
   });
