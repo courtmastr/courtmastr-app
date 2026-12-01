@@ -34,7 +34,10 @@ test('platform admin: super console, enter an org, manage its tournament', async
   // Entering the org shows its tournaments, including the seeded one.
   await orgRow.getByRole('button', { name: /enter/i }).click();
   await expect(page).toHaveURL(/\/tournaments$/);
-  await expect(page.getByText('Seed Tournament - Levels Ready').first()).toBeVisible();
+  // Read the seeded tournament's current name: the feature-tournament-admin settings spec renames it when both
+  // run against one API stack (a local `playwright test` of every project).
+  const seeded = (await request('GET', `/v1/tournaments/${tournamentId}`, await tokenFor('admin'))).body as { name: string };
+  await expect(page.getByText(seeded.name).first()).toBeVisible();
 
   // The platform admin manages any tournament: settings and its organizer controls.
   await page.goto(`/tournaments/${tournamentId}/settings`);

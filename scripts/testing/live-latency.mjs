@@ -13,6 +13,8 @@
 // Modes: --taps (default, 50 taps per screen, one every 3 s), --drop (30 s offline, 3 points and a completion
 // while offline, caught up within 5 s), --viewers N (N/2 tickets, 2 sockets each, opened over 60 s).
 // Exit code 1 when a gate misses: p95 under 2 s and max under 5 s per screen; drop caught up within 5 s.
+// Known limit (RamC, 2026-12-01): the first point after the stack sat idle can take ~5 s (Lambda cold start with $0
+// idle, no provisioned concurrency). The 200-viewer run passed at p50 642 ms, p95 1724 ms with one such tap.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
