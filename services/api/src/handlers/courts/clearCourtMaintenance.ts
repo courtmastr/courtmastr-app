@@ -7,11 +7,11 @@ import { errors } from '../../http/problem';
 import { courtToApi } from '../../matches/courts';
 import { etag } from '../../middleware/conditional';
 import { mutateItem, tournamentAudit } from '../../workspace/common';
-import { venueOf } from '../../workspace/venues';
+import { soleVenueOf } from '../../workspace/venues';
 
 export default defineHandler('clearCourtMaintenance', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
-  const venueId = await venueOf(ctx, tournamentId);
+  const venueId = await soleVenueOf(ctx, tournamentId);
   const current = await ctx.deps.repos.courts.get(venueId, courtId);
   if (current && current.status !== 'maintenance') return json(200, courtToApi(current, tournamentId), { etag: etag(current.ver) });
   const { response } = await mutateItem<CourtRecord>(ctx, {

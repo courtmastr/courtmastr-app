@@ -8,11 +8,11 @@ import { errors } from '../../http/problem';
 import { courtToApi } from '../../matches/courts';
 import { etag } from '../../middleware/conditional';
 import { allowListed, mutateItem } from '../../workspace/common';
-import { venueOf } from '../../workspace/venues';
+import { soleVenueOf } from '../../workspace/venues';
 
 export default defineHandler('updateCourt', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
-  const venueId = await venueOf(ctx, tournamentId);
+  const venueId = await soleVenueOf(ctx, tournamentId);
   const changes = allowListed(body<Schema<'CourtUpdate'>>(ctx), ['name', 'number'] as const);
   if (changes.number !== undefined) {
     const clash = (await ctx.deps.repos.courts.list(venueId)).find((c) => c.id !== courtId && c.number === changes.number);

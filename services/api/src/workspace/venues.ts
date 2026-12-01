@@ -118,3 +118,18 @@ export const loadOrgVenue = async (ctx: RequestContext, orgId: string, venueId: 
   if (!venue || venue.orgId !== orgId) throw errors.notFound('VENUE_NOT_FOUND', 'Venue not found.');
   return venue;
 };
+
+/**
+ * The venue of a tournament for the tournament court routes, which may only change courts the tournament has to
+ * itself: its transition venue (id = tournament id) with no other tournament using it. Courts of an org venue, or of
+ * a venue shared with another event, are managed through /orgs/{orgId}/venues.
+ */
+export const soleVenueOf = async (ctx: RequestContext, tournamentOrId: TournamentRecord | string): Promise<string> => {
+  const tournament = typeof tournamentOrId === 'string' ? await loadTournament(ctx, tournamentOrId) : tournamentOrId;
+  const venueId = await venueOf(ctx, tournament);
+  const users = venueId === tournament.id ? await ctx.deps.repos.venues.tournamentIds(venueId) : [];
+  if (venueId !== tournament.id || users.some((t) => t !== tournament.id)) {
+    throw errors.conflict('VENUE_SHARED', `This tournament plays at an org venue; change its courts with /orgs/{orgId}/venues/${venueId}/courts.`);
+  }
+  return venueId;
+};

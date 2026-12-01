@@ -3910,7 +3910,7 @@ paths:
         anyOf:
         - platform:admin
         - org:admin
-        - tournament:organizer
+        - org:organizer
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'

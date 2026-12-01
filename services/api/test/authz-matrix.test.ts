@@ -450,7 +450,13 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     const { venueId, courtId } = await matrixVenue(f, h);
     return { method: 'DELETE', path: `/v1/orgs/${f.orgId}/venues/${venueId}/courts/${courtId}` };
   },
-  setTournamentVenue: async (f, h) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/venue`, body: { venueId: (await matrixVenue(f, h)).venueId } }),
+  setTournamentVenue: async (f, h) => {
+    // A tournament of its own with T's organizer (who must be refused), so moving it leaves T's venue and courts alone.
+    const t = await h.tournament(f.users.orgAdmin, f.orgId);
+    const owner = await h.addMember(f.users.orgAdmin, t.id, f.users.tournamentOwner, 'organizer');
+    if (owner.status !== 201) throw new Error(`fixture venue tournament owner: ${owner.status}`);
+    return { method: 'PUT', path: `/v1/tournaments/${t.id}/venue`, body: { venueId: (await matrixVenue(f, h)).venueId } };
+  },
   listOrgPlayers: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/players` }),
   getOrgDashboard: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/dashboard` }),
   // ---- E5: merge requests (self-scoped list and create; the create body names one player twice, so every allowed

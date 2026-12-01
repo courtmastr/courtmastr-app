@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { keys } from '../src/data/keys';
 import { startHarness, type Harness, type TestUser } from './support/harness';
-import { cmd, createCourt, expectStatus } from './support/workspace';
+import { cmd, createCourt, expectStatus, generate, playable, workspace } from './support/workspace';
 
 let h: Harness;
 let owner: TestUser;
@@ -94,6 +94,55 @@ describe('setTournamentVenue', () => {
     const venue = await createVenue('East Hall');
     const res = expectStatus(await setVenue(t, venue.id), 409);
     expect(res.body).toMatchObject({ code: 'VENUE_IN_USE' });
+  });
+});
+
+describe('setTournamentVenue with a plan', () => {
+  it('refuses while an open match is planned on a court of the current venue', async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    const courtId = await createCourt(h, owner, t, 1);
+    const [match] = playable(await generate(h, owner, await workspace(h, owner, t, 2)));
+    const { version } = expectStatus(await h.call<{ version: number }>('GET', `/v1/tournaments/${t}/matches/${match.id}`, { token: owner.token }), 200).body;
+    expectStatus(await h.call('PATCH', `/v1/tournaments/${t}/matches/${match.id}/schedule`, { token: owner.token, body: { plannedStartAt: '2026-12-10T10:00:00Z', plannedCourtId: courtId }, headers: cmd(version) }), 200);
+    const res = expectStatus(await setVenue(t, (await createVenue('Plan Hall')).id), 409);
+    expect(res.body).toMatchObject({ code: 'VENUE_HAS_PLAN' });
+  });
+});
+
+describe('tournament court routes on a venue the tournament does not have to itself', () => {
+  it('refuses court changes at an org venue and points to the venue routes', async () => {
+    const venue = await createVenue('Org Hall');
+    const courtId = await addCourt(venue.id, 1);
+    const t = (await h.tournament(owner, orgId)).id;
+    expectStatus(await setVenue(t, venue.id), 200);
+    const calls: [string, string, Record<string, unknown>?][] = [
+      ['POST', `/v1/tournaments/${t}/courts`, { name: 'Court 2', number: 2 }],
+      ['PATCH', `/v1/tournaments/${t}/courts/${courtId}`, { name: 'Renamed' }],
+      ['PUT', `/v1/tournaments/${t}/courts/${courtId}/maintenance`, { reason: 'leak' }],
+      ['DELETE', `/v1/tournaments/${t}/courts/${courtId}/maintenance`],
+      ['DELETE', `/v1/tournaments/${t}/courts/${courtId}`],
+    ];
+    for (const [method, path, body] of calls) {
+      const res = expectStatus(await h.call(method, path, { token: owner.token, ...(body ? { body } : {}), headers: cmd() }), 409);
+      expect(res.body).toMatchObject({ code: 'VENUE_SHARED' });
+    }
+    // The event's own organizer (not in the org) and the org's partner key are refused the same way.
+    const organizer = await h.user(`venue-routes-organizer-${t}`);
+    expectStatus(await h.addMember(owner, t, organizer, 'organizer'), 201);
+    const partner = (await h.partnerKey(owner, orgId, 'manage')).token;
+    for (const token of [organizer.token, partner]) {
+      const res = expectStatus(await h.call('PATCH', `/v1/tournaments/${t}/courts/${courtId}`, { token, body: { name: 'Hijacked' }, headers: cmd() }), 409);
+      expect(res.body).toMatchObject({ code: 'VENUE_SHARED' });
+    }
+    expect(await h.runtime.deps.repos.courts.list(venue.id)).toEqual([expect.objectContaining({ id: courtId, name: 'Court 1' })]);
+  });
+
+  it('refuses court changes when another tournament also uses its own venue', async () => {
+    const t = (await h.tournament(owner, orgId)).id;
+    await createCourt(h, owner, t, 1);
+    await h.runtime.deps.table.put({ Item: { ...keys.venueUse(t, 'OTHER02'), type: 'VenueUse', venueId: t, tournamentId: 'OTHER02', holderName: 'Guest Cup', status: 'active' } });
+    const res = expectStatus(await h.call('POST', `/v1/tournaments/${t}/courts`, { token: owner.token, body: { name: 'Court 2', number: 2 }, headers: cmd() }), 409);
+    expect(res.body).toMatchObject({ code: 'VENUE_SHARED' });
   });
 });
 
