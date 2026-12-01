@@ -23,11 +23,11 @@ const notificationStore = useNotificationStore();
 const registrationStore = useRegistrationStore();
 const authStore = useAuthStore();
 const tournamentStore = useTournamentStore();
-const { getParticipantName } = useParticipantResolver();
+const { getParticipantName, getPlayerName: rosterPlayerName } = useParticipantResolver();
 
 const getPlayerName = (playerId: string): string => {
-  const player = registrationStore.players.find((p) => p.id === playerId);
-  if (player) return `${player.firstName} ${player.lastName}`;
+  const name = rosterPlayerName(playerId);
+  if (name) return name;
   // Volunteer desk rows are keyed by registration and carry the kiosk display name.
   return registrationStore.registrations.find((r) => r.playerId === playerId)?.teamName ?? 'Unknown';
 };

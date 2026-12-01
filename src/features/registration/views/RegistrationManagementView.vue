@@ -24,6 +24,7 @@ import {
   type ImportPreviewRow,
 } from '@/features/registration/utils/csvParser';
 import { logger } from '@/utils/logger';
+import { registrationName } from '@/utils/participantNames';
 import { registrationStatusLabel } from '@/constants/statusLabels';
 
 const route = useRoute();
@@ -403,14 +404,7 @@ function getPlayerName(playerId: string | undefined): string {
 }
 
 function getParticipantDisplay(registration: any): string {
-  if (registration.teamName) {
-    return registration.teamName;
-  }
-  const playerName = getPlayerName(registration.playerId);
-  if (registration.partnerPlayerId) {
-    return `${playerName} / ${getPlayerName(registration.partnerPlayerId)}`;
-  }
-  return playerName;
+  return registrationName(registration, getPlayerName, { fallback: 'Unknown', pair: true });
 }
 
 function getCategoryName(categoryId: string): string {

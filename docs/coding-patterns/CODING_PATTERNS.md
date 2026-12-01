@@ -1031,29 +1031,21 @@ const display = getParticipantDisplay(match.participant1Id);  // Returns: { name
 - 15+ components had duplicate implementations with subtle bugs
 - Centralized composable ensures consistency and handles all edge cases
 
+**Shared rule (issue 195, 2026-12-01):** the name rule itself lives in `src/utils/participantNames.ts` (`registrationName`, `playerFullName`). The composable delegates to it. Screens that hold their own player lookup, such as Registration Management (doubles shown as "A / B"), call `registrationName` with their own fallback instead of rebuilding the rule.
+
 **Detection:**
 ```bash
 # Find duplicate implementations (should only exist in composable)
-grep -rn "function getParticipantName" src/features/ --include="*.vue" --include="*.ts" | grep -v "useParticipantResolver"
+grep -rn "function getParticipantName\|const getParticipantName = (" src/ --include="*.vue" --include="*.ts" | grep -v "useParticipantResolver"
 
 # Find inline participant lookups that should use composable
 grep -rn "registrations.value.find.*playerId" src/features/ --include="*.vue"
+
+# Inline "First Last" from a registration's player (player-only labels such as search and aria text are fine)
+grep -rn 'firstName} ${' src/ --include="*.vue" --include="*.ts" | grep -v "participantNames.ts"
 ```
 
-**Files Already Refactored:**
-- ✅ `MatchListView.vue` — now uses composable
-- ✅ `TournamentDashboardView.vue` — now uses composable
-- ✅ `MatchControlView.vue` — now uses composable
-
-**Files Still Needing Refactor:**
-- ⚠️ `RoundRobinStandings.vue` — has local implementation
-- ⚠️ `BracketView.vue` — has local implementation with extra `match` parameter
-- ⚠️ `DoubleEliminationBracket.vue` — has local implementation
-- ⚠️ `PublicLiveScoresView.vue` — has local implementation
-- ⚠️ `PublicScoringView.vue` — has local implementation
-- ⚠️ `ScoringInterfaceView.vue` — has local implementation
-- ⚠️ `CourtManagement.vue` — has local implementation
-- ⚠️ `WalkoverDialog.vue` — has local implementation
+**Status (2026-12-01):** no local `getParticipantName` copies remain; the files listed here before (RoundRobinStandings, BracketView, DoubleEliminationBracket, PublicScoringView, ScoringInterfaceView, CourtManagement, WalkoverDialog) no longer define one, and PublicLiveScoresView was removed. Issue 195 moved Registration Management, front desk check-in and check-in history onto the shared rule. Left to their owners: the planner grid (ScheduleGridView), Match Control and the Courts screen.
 
 ---
 
