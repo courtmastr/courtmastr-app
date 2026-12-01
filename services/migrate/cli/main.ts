@@ -13,7 +13,7 @@ import { validate } from '../src/validate';
 import { buildReport, renderMarkdown } from '../src/report';
 import type { Item } from '@courtmastr/services-api';
 import { runLoad, runImportFiles } from './load-command';
-import { runCognitoExport } from './cognito-command';
+import { runCognitoExport, runCognitoSplitCheck } from './cognito-command';
 import { runStorageCopy } from './storage-command';
 import { runParity } from './parity-command';
 import { runReverseDelta } from './reverse-delta-command';
@@ -29,6 +29,8 @@ const USAGE = `courtmastr-migrate <command> [flags]
   load             --items FILE --table NAME [--endpoint URL] [--checkpoint FILE] [--execute]
   import-files     --items FILE --out DIR                (DynamoDB ImportTable gzip NDJSON parts)
   cognito-export   --snapshot DIR --out DIR [--approved-admins FILE] [--include-password-users]
+  cognito split-check --user-pool-id ID --table NAME --out DIR [--region R] [--endpoint URL]
+                   [--apply --env staging | --apply --confirm-env NAME]   (read-only unless --apply; issue 322)
   storage-plan     --snapshot DIR --out DIR
   storage-copy     --manifest FILE --bucket NAME [--source-host URL --token REF] [--dest-dir DIR] [--execute]
   parity           --snapshot DIR --api URL [--dev-token]  (or --table NAME --endpoint URL for in-process)
@@ -149,6 +151,10 @@ const main = async (): Promise<number> => {
       return runImportFiles(args);
     case 'cognito-export':
       return runCognitoExport(args);
+    case 'cognito':
+      if (args.positional[0] === 'split-check') return runCognitoSplitCheck(args);
+      console.log(USAGE);
+      return 1;
     case 'storage-plan':
       await storagePlan(args);
       return 0;

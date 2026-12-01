@@ -46,7 +46,17 @@ export interface StandingsUpdated {
   readonly standings: unknown;
 }
 
-export type RealtimeEvent = MatchUpdated | CourtUpdated | StandingsUpdated;
+/** A venue day's plan changed (staff only): refetch that day's ledger when `version` is newer than the one held. */
+export interface ScheduleUpdated {
+  readonly type: 'scheduleUpdated';
+  readonly channel: string;
+  readonly tournamentId: string;
+  readonly venueId: string;
+  readonly day: string;
+  readonly version: number;
+}
+
+export type RealtimeEvent = MatchUpdated | CourtUpdated | StandingsUpdated | ScheduleUpdated;
 
 export type RealtimeStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed';
 
@@ -109,6 +119,7 @@ const keyOf = (event: RealtimeEvent): string => {
   switch (event.type) {
     case 'matchUpdated': return `m:${event.matchId}`;
     case 'courtUpdated': return `c:${event.courtId}`;
+    case 'scheduleUpdated': return `d:${event.venueId}:${event.day}`;
     default: return `s:${event.categoryId}:${event.levelId ?? ''}`;
   }
 };
@@ -143,6 +154,9 @@ const toEvent = (type: string, channel: string, data: unknown, sentAt?: string):
       ...('onDeckMatch' in data ? { onDeckMatch: data.onDeckMatch } : {}),
       ...('calledAt' in data ? { calledAt: typeof data.calledAt === 'string' ? data.calledAt : null } : {}),
     };
+  }
+  if (type === 'scheduleUpdated' && typeof data.venueId === 'string' && typeof data.day === 'string' && typeof data.version === 'number') {
+    return { type, channel, tournamentId: data.tournamentId, venueId: data.venueId, day: data.day, version: data.version };
   }
   if (type === 'standingsUpdated' && typeof data.categoryId === 'string') {
     return { type, channel, tournamentId: data.tournamentId, categoryId: data.categoryId, levelId: typeof data.levelId === 'string' ? data.levelId : null, standings: data.standings };
