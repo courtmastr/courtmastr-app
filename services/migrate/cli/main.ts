@@ -34,7 +34,7 @@ const USAGE = `courtmastr-migrate <command> [flags]
   parity           --snapshot DIR --api URL [--dev-token]  (or --table NAME --endpoint URL for in-process)
   reverse-delta    --items FILE|--table NAME --cutover ISO --out DIR [--firestore-host URL --project ID --token REF] [--execute]
 
-  seed-legacy      --pin-secret REF                      (local emulators only: legacy shapes for rehearsals)
+  seed-legacy      --pin-secret REF [--rehearsal-a] [--day YYYY-MM-DD]  (local emulators only: legacy shapes for rehearsals)
 
 Defaults point at the local emulators (Firestore 127.0.0.1:8080, Auth 9099, Storage 9199, project demo-courtmaster).`;
 

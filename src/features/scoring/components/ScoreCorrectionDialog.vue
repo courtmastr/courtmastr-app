@@ -28,6 +28,8 @@ const tournamentStore = useTournamentStore();
 const { getParticipantName } = useParticipantResolver();
 
 const editedScores = ref<GameScore[]>([]);
+// The scores a correction must differ from: the match's result, or the current revision's after "Start again".
+const baselineScores = ref<GameScore[]>([]);
 const selectedWinnerId = ref<string | undefined>(undefined);
 const correctionReason = ref('');
 /** A quick-reason chip, kept apart from the typed note and joined to it on send. */
@@ -96,7 +98,7 @@ const hasWarnings = computed(() => validationWarnings.value.length > 0);
 const fullReason = computed(() => [quickReason.value, correctionReason.value.trim()].filter(Boolean).join(': '));
 // The winner follows the scores (the API decides it from them), so a correction must change a game score.
 const scoresChanged = computed(() => {
-  const before = props.match?.scores ?? [];
+  const before = baselineScores.value;
   const after = editedScores.value;
   return after.length !== before.length || after.some((g, i) => g.score1 !== before[i].score1 || g.score2 !== before[i].score2);
 });
@@ -112,6 +114,7 @@ const canSubmit = computed(() => {
 watch(() => props.match, (newMatch) => {
   if (newMatch) {
     editedScores.value = JSON.parse(JSON.stringify(newMatch.scores || []));
+    baselineScores.value = JSON.parse(JSON.stringify(newMatch.scores || []));
     selectedWinnerId.value = newMatch.winnerId;
     correctionReason.value = '';
     quickReason.value = null;
@@ -267,6 +270,7 @@ function startAgainFromCurrent() {
   }
   const games = current.current?.games ?? props.match?.scores ?? [];
   editedScores.value = JSON.parse(JSON.stringify(games));
+  baselineScores.value = JSON.parse(JSON.stringify(games));
   expectedRevision.value = current.currentRevision ?? props.match?.resultRevision ?? expectedRevision.value;
   outcome.value = undefined;
   choice.value = null;

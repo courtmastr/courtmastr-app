@@ -54,7 +54,6 @@ Pure CourtMastr business rules, extracted from the SPA under ADR-001 epic E4
 | `UnscheduledMatch` | `src/composables/useMatchScheduler.ts` | `src/scheduling/timeScheduler.ts` |
 | `formatCheckInDateKey`, which gains an optional `timeZone` parameter (default `DEFAULT_CHECKIN_TIMEZONE` = `America/Chicago`) | `src/features/checkin/utils/checkInDateKey.ts` (deleted) | `src/checkin/dayKey.ts` |
 | `formatDateKey`, `getTodayKey`, `getTodayWindowUTC`, `computeResetTargets`, `MatchForReset` (copy) | `functions/src/dailyCheckIn.ts` | `src/checkin/dayKey.ts` |
-| `computeCheckIn`, `CheckInResult` (copy) | `functions/src/checkInHelpers.ts` | `src/checkin/presence.ts` |
 
 ## Known gaps
 
@@ -64,7 +63,7 @@ Pure CourtMastr business rules, extracted from the SPA under ADR-001 epic E4
    `rootDir`, so the `lib/` output layout would change, and the deploy would
    fail to resolve the package. These files are duplicated on purpose until
    the Lambda services replace them (E6, E8, E11):
-   - `functions/src/checkInHelpers.ts`, copied to `src/checkin/presence.ts`
+   - `functions/src/checkInHelpers.ts` (no copy here: the API computes presence per person, spec 02)
    - `functions/src/dailyCheckIn.ts`, copied to `src/checkin/dayKey.ts`
    - `functions/src/bracketHelpers.ts`, which holds its own seeding and
      status helpers (compare `src/brackets/seeding.ts`)

@@ -200,12 +200,11 @@ export const keys = {
   resultRevisionPrefix: (matchId: string): string => `RESULT#${id(matchId)}#`,
   /** Every result revision of a tournament (the consistency check reads them in one Query). */
   resultRevisionsPrefix: 'RESULT#',
-  /** Immutable score correction (SEC-15: organizer-only read). `scope` is a bracket scope token. */
+  /** Legacy score correction, written only by the migration (audit history; no API route reads it). `scope` is a bracket scope token. */
   correction: (t: string, scope: string, matchId: string, at: string, correctionId: string): TableKey => ({
     PK: `TOURN#${id(t)}#LOG`,
     SK: `CORR#${scopeToken(scope)}#${id(matchId)}#${time(at)}#${id(correctionId)}`,
   }),
-  correctionPrefix: (scope: string, matchId: string): string => `CORR#${scopeToken(scope)}#${id(matchId)}#`,
 
   // ---- global players (GPLAYER#p partition, DDB section 1)
   globalPlayer: (p: string): TableKey => ({ PK: `GPLAYER#${id(p)}`, SK: 'PROFILE' }),

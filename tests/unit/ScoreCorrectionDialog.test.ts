@@ -47,6 +47,7 @@ interface DialogVm {
   editedScores: Array<{ score1: number; score2: number }>;
   submitCorrection: () => Promise<void>;
   startAgainFromCurrent: () => void;
+  unchangedCorrection: boolean;
 }
 
 const mountDialog = () => {
@@ -146,6 +147,12 @@ describe('ScoreCorrectionDialog (spec 04)', () => {
     expect(vm.editedScores[0]).toMatchObject({ score1: 19, score2: 21 });
     expect(vm.correctionReason).toBe('Score flip');
     expect(deps.correctResult).toHaveBeenCalledTimes(1);
+
+    // "Unchanged" now means unchanged from revision 3, not from the result the dialog opened with.
+    expect(vm.unchangedCorrection).toBe(true);
+    vm.editedScores = match.scores.map((g) => ({ ...g }));
+    await wrapper.vm.$nextTick();
+    expect(vm.unchangedCorrection).toBe(false);
   });
 });
 
