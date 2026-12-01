@@ -106,6 +106,7 @@ export default defineConfig({
         /checkin-history-tab\.spec\.ts$/,
         /p0-search-and-filter\.spec\.ts$/,
         /p0-import-email-validation\.spec\.ts$/,
+        /a11y-staff-screens\.spec\.ts$/,
       ],
     },
     {
