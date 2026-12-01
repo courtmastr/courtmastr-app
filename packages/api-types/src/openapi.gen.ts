@@ -3574,6 +3574,8 @@ export interface components {
         LeaguePerson: {
             personId: components["schemas"]["Id"];
             name: string;
+            /** @description Standby only: checked in after this session's lineup was locked (derived on read, never stored). */
+            late?: boolean;
         };
         LeagueFixture: {
             fixtureKey: string;

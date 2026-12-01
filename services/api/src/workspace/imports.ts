@@ -174,7 +174,7 @@ export const importRows = async (
       }
     }
     const category: CategoryRecord | undefined = row.categoryId ? byId.get(row.categoryId) : row.categoryName ? byName.get(searchText(row.categoryName)) : undefined;
-    if (!category) {
+    if (!category || category.format === 'league_session') {
       fail('CATEGORY_NOT_FOUND', `No category ${row.categoryId ?? row.categoryName ?? ''}.`);
       continue;
     }

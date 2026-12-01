@@ -64,7 +64,9 @@ This draft captures the known work that exists after the latest recorded product
 - New routes under the tournament: `listLeagueSessions`, `createLeagueSession`, `getLeagueSession`, `lockLeagueLineup` (If-Match), `closeLeagueSession` (`expectedCounter`), `reopenLeagueSession` (reason), `getLeagueStandings` (one session or the season). Writes are organizer level; reads add scorekeeper and check-in.
 - Each session owns a hidden `league_session` category. The bracket and level routes refuse it with 409 `LEAGUE_CATEGORY`; it is left out of category lists, the summary report and public pages. Fixture-side registrations (`source: 'league_fixture'`) are left out of registration lists and counts.
 - A league fixture's finalise, correction or reset bumps its session counter and is refused once the session is closed (409 `SESSION_CLOSED`).
-- Attendance recorded as present after a session's lineup is locked, for someone not in it, is stored as `late`.
+- Late is derived on read, never stored: someone checked in after a session's lineup was locked, and not in it, shows under standby with `late: true`. A `late` or `standby` set by staff still blocks a lock.
+- Close is refused with 409 `FIXTURES_IN_PLAY` (`matchIds`) while a fixture is called, on court or in progress; unstarted fixtures do not block. After close, assign, call and start on the session's fixtures answer 409 `SESSION_CLOSED`.
+- The category, registration and import routes refuse a league session's category and fixture sides (409 `LEAGUE_CATEGORY`). Public read models leave out session categories, fixtures and fixture sides. A lineup holds at most 90 people.
 - `Match` gains `fixtureKey` and `group`.
 
 ## Verification

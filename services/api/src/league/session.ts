@@ -18,7 +18,9 @@ import type { CategoryRecord } from '../data/repositories';
 import type { TournamentRecord } from '../data/repositories/tournaments';
 import { transaction, type Transaction } from '../data/transaction';
 import { ApiError, errors } from '../http/problem';
-import { scoringConfigFor } from '../matches/support';
+import { bracketKeys, parseScope } from '../data/bracket/scope';
+import { resolveMatchRef, scoringConfigFor } from '../matches/support';
+import { isFinal, type MatchStateRecord } from '../matches/match-state';
 import { tournamentAudit, withoutKeys } from '../workspace/common';
 
 export interface LeagueSessionRecord extends LeagueSession {
@@ -108,11 +110,25 @@ export const sessionError = (result: Extract<SessionResult, { ok: false }>): Api
 
 const domainOf = (s: LeagueSessionRecord): LeagueSession => ({ id: s.id, state: s.state, lineup: s.lineup ? [...s.lineup] : null, counter: s.counter, snapshots: s.snapshots, reopenReasons: [...s.reopenReasons] });
 
-/** True when a session of `day` is locked or closed without this person in its lineup (decision 12). */
-export const arrivesLate = async (ctx: RequestContext, tournament: TournamentRecord, day: string, personId: string): Promise<boolean> => {
-  if (!isLeague(tournament)) return false;
-  const sessions = (await listSessions(ctx, tournament.id)).filter((s) => s.day === day && s.state !== 'open');
-  return sessions.length > 0 && sessions.every((s) => !(s.lineup ?? []).includes(personId));
+/**
+ * Decision 12: late is derived on read, never stored. A person is late for a session when they are present, not in
+ * its lineup, and their attendance was recorded after the lineup was locked.
+ */
+export const isLateFor = (session: Pick<LeagueSessionRecord, 'lineup' | 'lockedAt'>, personId: string, attendance: { disposition: string; updatedAt?: string } | undefined): boolean =>
+  attendance?.disposition === 'present' && Boolean(session.lockedAt) && !(session.lineup ?? []).includes(personId) && (attendance.updatedAt ?? '') > (session.lockedAt as string);
+
+/**
+ * After close, the floor commands (assign, call, start) on the session's fixtures answer SESSION_CLOSED (decision 12a).
+ * A guard read before the command: a fixture of an open or locked session, or any other match, passes.
+ */
+export const assertFixtureOpen = async (ctx: RequestContext, tournamentId: string, matchId: string): Promise<void> => {
+  const ref = await resolveMatchRef(ctx.deps.table, tournamentId, matchId);
+  const { categoryId, levelId } = parseScope(ref.scope);
+  if (levelId !== null) return;
+  const category = await ctx.deps.repos.categories.get(tournamentId, categoryId);
+  if (category?.format !== 'league_session' || !category.leagueSessionId) return;
+  const session = await getSession(ctx, tournamentId, category.leagueSessionId);
+  if (session?.state === 'closed') throw sessionError({ ok: false, code: 'SESSION_CLOSED' });
 };
 
 // ------------------------------------------------------------------ create
@@ -203,6 +219,12 @@ export const lockLineup = async (
 
 // ------------------------------------------------------------------ close and reopen
 
+/** Called, on a court or being played: such a fixture blocks a close. An unstarted one does not. */
+export const isInPlay = (m: Pick<MatchStateRecord, 'status' | 'courtId' | 'calledAt'>): boolean => !isFinal(m.status) && (m.status === 'in_progress' || Boolean(m.courtId) || Boolean(m.calledAt));
+
+const fixturesInPlay = (matchIds: string[]): ApiError =>
+  new ApiError(409, 'FIXTURES_IN_PLAY', { detail: 'A fixture is called, on court or in progress. Finish or undo it before closing.', extensions: { matchIds } });
+
 /**
  * Closes with the standings computed for the counter read. The write holds `counter = :read AND state = locked`, so a
  * result that lands in between refuses the close (STALE_COUNTER) instead of storing a snapshot that disagrees.
@@ -213,22 +235,33 @@ export const closeSession = async (
   expectedCounter: number,
   standings: StandingsRow[],
   respond: (session: LeagueSessionRecord) => (tx: Transaction) => void,
+  /** The session's fixtures as read with the standings (decision 12a). */
+  fixtures: readonly MatchStateRecord[] = [],
 ): Promise<LeagueSessionRecord> => {
   const now = ctx.now.toISOString();
   const decision = decideClose(domainOf(current), expectedCounter, standings);
   if (!decision.ok) throw sessionError(decision);
+  const inPlay = fixtures.filter(isInPlay).map((m) => m.apiMatchId);
+  if (inPlay.length > 0) throw fixturesInPlay(inPlay);
   const next: LeagueSessionRecord = { ...current, ...decision.session, closedAt: now, ver: current.ver + 1, updatedAt: now };
   const tx = transaction(ctx.deps.table);
   tx.update(
     keys.leagueSession(current.tournamentId, current.id),
     'SET #state = :closed, snapshots = :snapshots, closedAt = :now, updatedAt = :now, #ver = :next',
     {
-      condition: '#counter = :read AND #state = :locked',
+      // The version too: a close read before another close and reopen would otherwise replace the snapshots it never saw.
+      condition: '#counter = :read AND #state = :locked AND #ver = :ver',
       names: { ...NAMES },
-      values: { ':closed': 'closed', ':locked': 'locked', ':snapshots': next.snapshots, ':now': now, ':read': expectedCounter, ':next': next.ver },
+      values: { ':closed': 'closed', ':locked': 'locked', ':snapshots': next.snapshots, ':now': now, ':read': expectedCounter, ':ver': current.ver, ':next': next.ver },
     },
     () => new ApiError(409, 'STALE_COUNTER', { detail: 'A result just changed. Check the table and close again.' }),
   );
+  // A fixture that is called or started after the read fails its version check, so the close never lands on one in play.
+  for (const m of fixtures.filter((f) => !isFinal(f.status))) {
+    tx.conditionCheck(bracketKeys.matchState(current.tournamentId, m.scope, m.bracketMatchId), { condition: '#ver = :ver', names: { '#ver': 'ver' }, values: { ':ver': m.ver } }, () =>
+      fixturesInPlay([m.apiMatchId]),
+    );
+  }
   tx.put(tournamentAudit(ctx, current.tournamentId, { action: 'league.session_closed', entityType: 'league_session', entityId: current.id, description: `Session closed (snapshot ${next.snapshots.length}).`, metadata: { counter: expectedCounter } }));
   respond(next)(tx);
   await tx.commit();

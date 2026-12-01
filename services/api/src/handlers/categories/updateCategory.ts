@@ -10,6 +10,7 @@ import { etag } from '../../middleware/conditional';
 import { categoryToApi } from '../../views/workspace';
 import { BRACKET_SHAPE_FIELDS, CATEGORY_UPDATE_FIELDS, categoryNotFound, hasBracket } from '../../workspace/categories';
 import { allowListed, mutateItem } from '../../workspace/common';
+import { assertNotLeagueCategory } from '../../workspace/registrations';
 
 export default defineHandler('updateCategory', async (ctx) => {
   const { tournamentId, categoryId } = ctx.request.pathParams;
@@ -19,6 +20,7 @@ export default defineHandler('updateCategory', async (ctx) => {
     load: () => ctx.deps.repos.categories.get(tournamentId, categoryId),
     notFound: categoryNotFound,
     build: (current) => {
+      assertNotLeagueCategory(current);
       if (hasBracket(current)) {
         const frozen = Object.keys(changes).filter((f) => BRACKET_SHAPE_FIELDS.has(f) && (changes as Record<string, unknown>)[f] !== current[f]);
         if (frozen.length > 0) throw errors.conflict('BRACKET_EXISTS', `Delete the bracket before changing ${frozen.join(', ')}.`);

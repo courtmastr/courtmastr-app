@@ -7,11 +7,13 @@ import { json, withIdempotency } from '../../handler-support';
 import { deleteCategoryBracket } from '../../matches/bracket-service';
 import { categoryNotFound, hasBracket, purgeCategoryItems } from '../../workspace/categories';
 import { tournamentAudit } from '../../workspace/common';
+import { assertNotLeagueCategory } from '../../workspace/registrations';
 
 export default defineHandler('deleteCategory', async (ctx) => {
   const { tournamentId, categoryId } = ctx.request.pathParams;
   const category = await ctx.deps.repos.categories.get(tournamentId, categoryId);
   if (!category) throw categoryNotFound();
+  assertNotLeagueCategory(category);
   if (hasBracket(category)) await deleteCategoryBracket(ctx, { tournamentId, categoryId, force: false, respond: () => undefined });
   const response = json(204, undefined);
   const tx = transaction(ctx.deps.table)

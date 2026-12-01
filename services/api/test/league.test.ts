@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RequestContext } from '../src/context';
 import { keys } from '../src/data/keys';
 import { createSessionFixtures } from '../src/league/fixtures';
-import { loadSession } from '../src/league/session';
+import { closeSession, loadSession } from '../src/league/session';
 import { loadRoster } from '../src/league/standings';
 import { startHarness, type Harness, type TestUser } from './support/harness';
 import { cmd, createPlayer, expectStatus, getMatch } from './support/workspace';
@@ -126,10 +126,12 @@ describe('league sessions (spec 05, 5a-1)', () => {
     const category = await h.runtime.deps.table.get(keys.category(leagueId, session.categoryId), { consistent: true });
     expect(category).toMatchObject({ format: 'league_session', scoringOverrideEnabled: true, scoringConfig: { pointsToWin: 21 } });
 
-    // Eve arrives after the lock and is not in the lineup: late, and she shows as standby.
-    expect((await attend('eve')).disposition).toBe('late');
-    const detail = expectStatus(await h.call<{ standby: { personId: string }[]; lineup: { name: string }[] }>('GET', `${base()}/league-sessions/${session.id}`, { token: owner.token }), 200).body;
-    expect(detail.standby.map((p) => p.personId)).toEqual([people.eve.personId]);
+    // Eve arrives after the lock and is not in the lineup: the desk stores present, the session shows her as late
+    // standby (decision 12, derived on read).
+    h.clock.advance(60);
+    expect((await attend('eve')).disposition).toBe('present');
+    const detail = expectStatus(await h.call<{ standby: { personId: string; late?: boolean }[]; lineup: { name: string }[] }>('GET', `${base()}/league-sessions/${session.id}`, { token: owner.token }), 200).body;
+    expect(detail.standby).toMatchObject([{ personId: people.eve.personId, late: true }]);
     expect(detail.lineup.map((p) => p.name.split(' ')[0])).toEqual(['Ana', 'Ben', 'Cal', 'Dee']);
   });
 
@@ -179,8 +181,43 @@ describe('league sessions (spec 05, 5a-1)', () => {
     const stored = await loadSession(ctxFor(), leagueId, session.id);
     expect(stored.snapshots).toHaveLength(2);
     expect(stored.snapshots[0].find((r) => r.personId === people.ana.personId)).toMatchObject({ won: 3, pointsDifference: 11 });
+    // A close read before the last close and reopen is refused: it cannot replace snapshots it never saw (/hunt).
+    expectStatus(await reopen(session.id, 'one more look'), 200);
+    const stale = await loadSession(ctxFor(), leagueId, session.id); // locked, counter 5
+    expectStatus(await close(session.id, 5), 200);
+    expectStatus(await reopen(session.id, 'and again'), 200); // locked, counter 5 again: only the version differs
+    await expect(closeSession(ctxFor(), stale, 5, [], () => () => undefined)).rejects.toMatchObject({ code: 'STALE_COUNTER' });
+    const kept = await loadSession(ctxFor(), leagueId, session.id);
+    expect(kept.snapshots).toHaveLength(3);
+    expect(kept.ver).toBeGreaterThan(stale.ver);
+    expectStatus(await close(session.id, 5), 200);
     const season = await standings();
     expect(season.rows[0]).toMatchObject({ personId: people.ana.personId, won: 3, pointsDifference: 17 });
+  });
+
+  it('the category and registration routes refuse league data (LEAGUE_CATEGORY)', async () => {
+    const hidden = await h.runtime.deps.table.get(keys.category(leagueId, session.categoryId), { consistent: true });
+    const patch = await h.call<Problem>('PATCH', `${base()}/categories/${session.categoryId}`, { token: owner.token, body: { name: 'Renamed' }, headers: cmd(Number(hidden?.ver)) });
+    expect(expectStatus(patch, 409).body.code).toBe('LEAGUE_CATEGORY');
+    expect(expectStatus(await h.call<Problem>('DELETE', `${base()}/categories/${session.categoryId}`, { token: owner.token, headers: cmd() }), 409).body.code).toBe('LEAGUE_CATEGORY');
+    const register = await h.call<Problem>('POST', `${base()}/registrations`, { token: owner.token, body: { categoryId: session.categoryId, participantType: 'player', playerId: people.eve.playerId, status: 'approved' } });
+    expect(expectStatus(register, 409).body.code).toBe('LEAGUE_CATEGORY');
+    const sideId = `fx-${session.id}-G1-R1-A`;
+    const swap = await h.call<Problem>('PATCH', `${base()}/registrations/${sideId}`, { token: owner.token, body: { playerId: people.eve.playerId }, headers: cmd(1) });
+    expect(expectStatus(swap, 409).body.code).toBe('LEAGUE_CATEGORY');
+  });
+
+  it('after close, assign, call and start on a fixture answer SESSION_CLOSED', async () => {
+    const created = expectStatus(await h.call<{ id: string; version: number }>('POST', `${base()}/courts`, { token: owner.token, body: { name: 'Court 9', number: 9 } }), 201).body;
+    const court = created.id;
+    const id = matchIds.get('R1') as string;
+    const m = await getMatch(h, owner, leagueId, id);
+    const assign = await h.call<Problem>('PUT', `${base()}/matches/${id}/court-assignment`, { token: owner.token, body: { courtId: court }, headers: cmd(m.version) });
+    expect(expectStatus(assign, 409).body.code).toBe('SESSION_CLOSED');
+    const start = await h.call<Problem>('POST', `${base()}/matches/${id}/start`, { token: owner.token, body: { courtId: court }, headers: cmd(m.version) });
+    expect(expectStatus(start, 409).body.code).toBe('SESSION_CLOSED');
+    const call = await h.call<Problem>('POST', `${base()}/courts/${court}/call`, { token: owner.token, body: { matchId: id }, headers: cmd(created.version) });
+    expect(expectStatus(call, 409).body.code).toBe('SESSION_CLOSED');
   });
 
   it('fixture sides and the session category stay out of lists and the summary; bracket routes refuse it', async () => {

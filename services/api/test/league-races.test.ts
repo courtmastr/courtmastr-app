@@ -79,13 +79,13 @@ const lock = (leagueId: string, s: Session, personIds: string[]) => h.call<{ cod
 const close = (leagueId: string, sessionId: string, expectedCounter: number) =>
   h.call<{ code?: string }>('POST', `/v1/tournaments/${leagueId}/league-sessions/${sessionId}/close`, { token: owner.token, body: { expectedCounter }, headers: cmd() });
 
-/** A locked session with its three fixtures, all played (counter 3). */
-const played = async (): Promise<{ leagueId: string; sessionId: string; matchIds: string[] }> => {
+/** A locked session with its three fixtures, the first `count` played (counter = count). */
+const played = async (count = 3): Promise<{ leagueId: string; sessionId: string; matchIds: string[] }> => {
   const { leagueId, session, persons } = await fresh(4);
   expectStatus(await lock(leagueId, session, persons), 200);
   const created = await createSessionFixtures(ctxFor(), await loadSession(ctxFor(), leagueId, session.id), await loadRoster(ctxFor(), leagueId));
   const matchIds = [...created.matchIds.values()];
-  for (const id of matchIds) {
+  for (const id of matchIds.slice(0, count)) {
     const m = await getMatch(h, owner, leagueId, id);
     expectStatus(await h.call('POST', `/v1/tournaments/${leagueId}/matches/${id}/complete`, { token: owner.token, body: { scores: [{ gameNumber: 1, score1: 21, score2: 15 }, { gameNumber: 2, score1: 21, score2: 15 }] }, headers: cmd(m.version) }), 200);
   }
@@ -127,6 +127,53 @@ describe('league races (spec 05)', () => {
       check(run, 'correct vs close', correctionWon || closeWon, () => `correction ${corrected.status} ${corrected.body.code ?? ''}, close ${closed.status} ${closed.body.code ?? ''}, session ${after.state} counter ${after.counter}`);
     }
     expect(violations).toEqual([]);
+  }, RACE_TIMEOUT);
+
+  it('finalise with close: the result lands and the close is refused, or the close lands and the result is refused', async () => {
+    for (let run = 0; run < RUNS; run += 1) {
+      const { leagueId, sessionId, matchIds } = await played(2);
+      const m = await getMatch(h, owner, leagueId, matchIds[2]);
+      const [finished, closed] = await Promise.all([
+        h.call<{ code?: string }>('POST', `/v1/tournaments/${leagueId}/matches/${matchIds[2]}/complete`, { token: owner.token, body: { scores: [{ gameNumber: 1, score1: 21, score2: 10 }, { gameNumber: 2, score1: 21, score2: 10 }] }, headers: cmd(m.version) }),
+        close(leagueId, sessionId, 2),
+      ]);
+      const after = await loadSession(ctxFor(), leagueId, sessionId);
+      const truth = liveStandings(after, await sessionFixtures(ctxFor(), after, await loadRoster(ctxFor(), leagueId)));
+      const resultWon = finished.status === 200 && closed.status === 409 && after.state === 'locked' && after.counter === 3;
+      const closeWon = closed.status === 200 && finished.status === 409 && finished.body.code === 'SESSION_CLOSED' && after.state === 'closed' && JSON.stringify(after.snapshots.at(-1)) === JSON.stringify(truth);
+      check(run, 'finalise vs close', resultWon || closeWon, () => `finalise ${finished.status} ${finished.body.code ?? ''}, close ${closed.status} ${closed.body.code ?? ''}, session ${after.state} counter ${after.counter}`);
+    }
+    expect(violations).toEqual([]);
+  }, RACE_TIMEOUT);
+
+  it('reset with close: never a snapshot that counts a withdrawn result', async () => {
+    for (let run = 0; run < RUNS; run += 1) {
+      const { leagueId, sessionId, matchIds } = await played();
+      const m = await getMatch(h, owner, leagueId, matchIds[0]);
+      const [reset, closed] = await Promise.all([
+        h.call<{ code?: string }>('POST', `/v1/tournaments/${leagueId}/matches/${matchIds[0]}/reset`, { token: owner.token, body: { reason: 'replay' }, headers: cmd(m.resultRevision ?? undefined) }),
+        close(leagueId, sessionId, 3),
+      ]);
+      const after = await loadSession(ctxFor(), leagueId, sessionId);
+      const truth = liveStandings(after, await sessionFixtures(ctxFor(), after, await loadRoster(ctxFor(), leagueId)));
+      const resetWon = reset.status === 200 && closed.status === 409 && after.state === 'locked' && after.counter === 4;
+      const closeWon = closed.status === 200 && reset.status === 409 && reset.body.code === 'SESSION_CLOSED' && after.state === 'closed' && JSON.stringify(after.snapshots.at(-1)) === JSON.stringify(truth);
+      check(run, 'reset vs close', resetWon || closeWon, () => `reset ${reset.status} ${reset.body.code ?? ''}, close ${closed.status} ${closed.body.code ?? ''}, session ${after.state} counter ${after.counter}`);
+    }
+    expect(violations).toEqual([]);
+  }, RACE_TIMEOUT);
+
+  it('a fixture on court or in progress refuses the close (FIXTURES_IN_PLAY); an unstarted one does not', async () => {
+    const { leagueId, sessionId, matchIds } = await played(1);
+    const court = expectStatus(await h.call<{ id: string }>('POST', `/v1/tournaments/${leagueId}/courts`, { token: owner.token, body: { name: 'Court 1', number: 1 } }), 201).body.id;
+    const m = await getMatch(h, owner, leagueId, matchIds[1]);
+    expectStatus(await h.call('POST', `/v1/tournaments/${leagueId}/matches/${matchIds[1]}/start`, { token: owner.token, body: { courtId: court }, headers: cmd(m.version) }), 200);
+    const refused = expectStatus(await close(leagueId, sessionId, 1), 409).body as { code?: string; matchIds?: string[] };
+    expect(refused).toMatchObject({ code: 'FIXTURES_IN_PLAY', matchIds: [matchIds[1]] });
+    const started = await getMatch(h, owner, leagueId, matchIds[1]);
+    expectStatus(await h.call('POST', `/v1/tournaments/${leagueId}/matches/${matchIds[1]}/reset`, { token: owner.token, body: { reason: 'not today' }, headers: cmd(started.version) }), 200);
+    // Two unstarted fixtures left: the close goes through.
+    expectStatus(await close(leagueId, sessionId, 1), 200);
   }, RACE_TIMEOUT);
 
   it('two closes: exactly one snapshot', async () => {

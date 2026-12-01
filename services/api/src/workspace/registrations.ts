@@ -54,6 +54,16 @@ export const getCheckIn = async (ctx: RequestContext, tournamentId: string, day:
 /** Spec 05 decision 7: league fixture sides are not entries; every list, count and report leaves them out. */
 export const isListedRegistration = (r: Pick<RegistrationRecord, 'source'>): boolean => r.source !== 'league_fixture';
 
+/**
+ * Spec 05: a league session's category and its fixture sides change through the league routes only; the category and
+ * registration routes answer 409 LEAGUE_CATEGORY.
+ */
+export const assertNotLeagueCategory = (category: Pick<CategoryRecord, 'format'> | null | undefined, registration?: Pick<RegistrationRecord, 'source'> | null): void => {
+  if (category?.format === 'league_session' || registration?.source === 'league_fixture') {
+    throw errors.conflict('LEAGUE_CATEGORY', 'This belongs to a league session; use the league routes.');
+  }
+};
+
 /** A league session's hidden category is not a division in lists and reports (spec 05). */
 export const isListedCategory = (c: Pick<CategoryRecord, 'format'>): boolean => c.format !== 'league_session';
 

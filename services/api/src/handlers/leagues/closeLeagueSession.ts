@@ -1,5 +1,5 @@
 // POST .../league-sessions/{s}/close: close with the counter the caller read; the standings snapshot is stored in the
-// same write (spec 05). 409 STALE_COUNTER {counter}, 409 ALREADY_CLOSED.
+// same write (spec 05). 409 STALE_COUNTER {counter}, 409 ALREADY_CLOSED, 409 FIXTURES_IN_PLAY {matchIds}.
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { body } from '../../handler-support';
@@ -13,8 +13,8 @@ export default defineHandler('closeLeagueSession', async (ctx) => {
   const session = await loadSession(ctx, tournamentId, sessionId);
   // The fixtures are read after the session: a result that lands in between moves the counter, and the close's
   // condition (counter = expected) then refuses it.
-  const standings = session.state === 'locked' && session.counter === expectedCounter ? liveStandings(session, await sessionFixtures(ctx, session, await loadRoster(ctx, tournamentId))) : [];
+  const fixtures = session.state === 'locked' && session.counter === expectedCounter ? await sessionFixtures(ctx, session, await loadRoster(ctx, tournamentId)) : [];
   const responder = sessionResponder(ctx);
-  await closeSession(ctx, session, expectedCounter, standings, responder.respond);
+  await closeSession(ctx, session, expectedCounter, liveStandings(session, fixtures), responder.respond, fixtures.map((f) => f.match));
   return responder.response();
 });

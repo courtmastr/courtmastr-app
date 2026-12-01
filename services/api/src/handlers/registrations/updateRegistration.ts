@@ -13,7 +13,7 @@ import { hasBracket } from '../../workspace/categories';
 import { allowListed, mutateItem } from '../../workspace/common';
 import { bibsOfRegistrations, changePersonBib, releasePersonBib } from '../../workspace/bibs';
 import { personOfPlayer } from '../../workspace/persons';
-import { registrationNotFound, registrationView, relink } from '../../workspace/registrations';
+import { assertNotLeagueCategory, registrationNotFound, registrationView, relink } from '../../workspace/registrations';
 
 export default defineHandler('updateRegistration', async (ctx) => {
   const { tournamentId, registrationId } = ctx.request.pathParams;
@@ -25,6 +25,7 @@ export default defineHandler('updateRegistration', async (ctx) => {
   }
   if (input.playerId && input.playerId === input.partnerPlayerId) throw errors.unprocessable('SAME_PLAYER', 'A player cannot partner themselves.');
   const before = await ctx.deps.repos.registrations.get(tournamentId, registrationId);
+  assertNotLeagueCategory(null, before);
   const swapsPlayers = (input.playerId !== undefined && input.playerId !== before?.playerId) || (input.partnerPlayerId !== undefined && input.partnerPlayerId !== before?.partnerPlayerId);
   if (before && swapsPlayers) await assertEntryOffFloor(ctx, tournament, registrationId);
   if (changes.seed !== undefined) {
