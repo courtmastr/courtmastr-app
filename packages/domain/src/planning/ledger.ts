@@ -13,6 +13,7 @@ import {
   type PlacementConflict,
   type PlacementOverride,
   type PlacementRules,
+  type ScheduleInterval,
 } from './placement';
 
 export interface LedgerSlot {
@@ -269,6 +270,30 @@ export function plannerObstacles(
   return Object.entries(ledger.slots)
     .filter(([id, s]) => !categoryIds.includes(s.categoryId) || isFixedFlag(s.flags) || liveMatchIds.includes(id))
     .map(([id, s]) => ({ matchId: id, courtId: s.courtId, participantIds: s.personIds, plannedStartAt: at(s.start), plannedEndAt: at(s.end) }));
+}
+
+/**
+ * The planner's court windows for one competition, in minutes clipped to [from, until]: a court with windows that day
+ * is usable only inside the competition's own windows; a court with none is free. Every court gets an entry, so the
+ * clip applies to free courts too.
+ */
+export function plannerCourtWindows(
+  ledger: VenueDayLedger,
+  courtIds: readonly string[],
+  competitionId: string,
+  dayStart: Date,
+  from: number,
+  until: number,
+): Record<string, ScheduleInterval[]> {
+  const at = (minutes: number): Date => new Date(dayStart.getTime() + minutes * 60_000);
+  return Object.fromEntries(
+    courtIds.map((courtId) => {
+      const onCourt = ledger.windows.filter((w) => w.courtId === courtId);
+      const usable = onCourt.length === 0 ? [{ start: from, end: until }] : onCourt.filter((w) => w.holder === competitionId);
+      const clipped = usable.map((w) => ({ start: Math.max(w.start, from), end: Math.min(w.end, until) })).filter((w) => w.end > w.start);
+      return [courtId, clipped.map((w) => ({ start: at(w.start), end: at(w.end) }))];
+    }),
+  );
 }
 
 /** Planner assignments as ledger slots (people come from the caller's matches). */

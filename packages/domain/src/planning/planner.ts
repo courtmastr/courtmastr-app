@@ -29,6 +29,12 @@ export interface SchedulePlannerMatch {
   createdAt: Date;
   /** Overrides the input's matchDurationMinutes for this match. */
   durationMinutes?: number;
+  /**
+   * Feeder matches still to be decided (a knockout match whose players come from them). The match starts no earlier than
+   * the last feeder's end plus playerBreakMinutes, so it can be planned before its players are known. A feeder that is
+   * neither planned (in this run or already) nor in `feederEndTimes` leaves it unscheduled (WAITING_FOR_FEEDERS).
+   */
+  feederIds?: string[];
 }
 
 export interface SchedulePlannerAssignment {
@@ -83,6 +89,8 @@ export interface SchedulePlannerInput {
   existingAssignments: ExistingSchedulePlacement[];
   /** Windows in which each court may be used. A court with no entry is unrestricted. */
   courtWindows?: Record<string, ScheduleInterval[]>;
+  /** When a feeder that is not planned ends (one on court now). */
+  feederEndTimes?: Record<string, Date>;
 }
 
 interface InternalAssignment {
@@ -148,6 +156,11 @@ export function planSchedulePreview(raw: SchedulePlannerInput): SchedulePlannerR
       assignments,
       unscheduled,
     );
+  }
+
+  for (const entry of unscheduled) {
+    const match = input.matches.find((m) => m.id === entry.matchId);
+    if (match && feederReadyAt(input, match, assignments) === undefined) entry.reason = 'WAITING_FOR_FEEDERS';
   }
 
   const publicAssignments = assignments.sort(compareInternalAssignments).map((assignment) => ({
@@ -311,34 +324,76 @@ function planMatchesForCategory(
     assignments,
     input.courtBreakMinutes,
   );
-  for (const match of matches) {
-    const placement = findBestPlacement(
-      input,
-      match,
-      allowedCourtIds,
-      maxDate(earliestStartAt, input.startAt),
-      assignments,
-      courtAvailability,
-      scheduledPlayersBySlot,
-    );
-    if (!placement) continue;
-    const borrowedCourt =
-      canBorrow && !allowedCourtIds.slice(0, category.minCourts).includes(placement.courtId);
-    assignments.push({ ...placement, borrowedCourt });
-    courtAvailability.set(
-      placement.courtId,
-      new Date(placement.plannedEndAt.getTime() + input.courtBreakMinutes * 60_000),
-    );
-    updateScheduledPlayersBySlot(
-      scheduledPlayersBySlot,
-      placement.participantIds,
-      slotIndexAt(
-        placement.plannedStartAt,
-        input.startAt,
-        input.matchDurationMinutes + input.courtBreakMinutes,
-      ),
-    );
+  // A match waiting for feeders not placed yet is retried after the others (a losers-bracket round has the same
+  // round number as the winners round that feeds it).
+  let pending = matches;
+  while (pending.length > 0) {
+    const deferred: SchedulePlannerMatch[] = [];
+    for (const match of pending) {
+      const ready = feederReadyAt(input, match, assignments);
+      if (ready === undefined) {
+        deferred.push(match);
+        continue;
+      }
+      placeMatch(input, category, match, allowedCourtIds, maxDate(maxDate(earliestStartAt, input.startAt), ready ?? input.startAt), assignments, canBorrow, courtAvailability, scheduledPlayersBySlot);
+    }
+    if (deferred.length === pending.length) break;
+    pending = deferred;
   }
+}
+
+/** When the match's feeders allow it to start: null without feeders, undefined while one of them has no end. */
+function feederReadyAt(input: SchedulePlannerInput, match: SchedulePlannerMatch, assignments: InternalAssignment[]): Date | null | undefined {
+  if (!match.feederIds || match.feederIds.length === 0) return null;
+  let ready = new Date(0);
+  for (const feederId of match.feederIds) {
+    const end =
+      assignments.find((a) => a.matchId === feederId)?.plannedEndAt ??
+      input.existingAssignments.find((a) => a.matchId === feederId)?.plannedEndAt ??
+      input.feederEndTimes?.[feederId];
+    if (!end) return undefined;
+    ready = maxDate(ready, new Date(end.getTime() + input.playerBreakMinutes * 60_000));
+  }
+  return ready;
+}
+
+function placeMatch(
+  input: SchedulePlannerInput,
+  category: SchedulePlannerCategory,
+  match: SchedulePlannerMatch,
+  allowedCourtIds: string[],
+  earliestStartAt: Date,
+  assignments: InternalAssignment[],
+  canBorrow: boolean,
+  courtAvailability: Map<string, Date>,
+  scheduledPlayersBySlot: Map<number, Set<string>>,
+): void {
+  const placement = findBestPlacement(
+    input,
+    match,
+    allowedCourtIds,
+    earliestStartAt,
+    assignments,
+    courtAvailability,
+    scheduledPlayersBySlot,
+  );
+  if (!placement) return;
+  const borrowedCourt =
+    canBorrow && !allowedCourtIds.slice(0, category.minCourts).includes(placement.courtId);
+  assignments.push({ ...placement, borrowedCourt });
+  courtAvailability.set(
+    placement.courtId,
+    new Date(placement.plannedEndAt.getTime() + input.courtBreakMinutes * 60_000),
+  );
+  updateScheduledPlayersBySlot(
+    scheduledPlayersBySlot,
+    placement.participantIds,
+    slotIndexAt(
+      placement.plannedStartAt,
+      input.startAt,
+      input.matchDurationMinutes + input.courtBreakMinutes,
+    ),
+  );
 }
 
 function findBestPlacement(
@@ -548,7 +603,7 @@ function groupMatchesByCategory(
 ): Map<string, SchedulePlannerMatch[]> {
   const grouped = new Map<string, SchedulePlannerMatch[]>();
   for (const match of matches.filter(
-    (candidate) => candidate.status === 'pending' && candidate.participantIds.length > 0,
+    (candidate) => candidate.status === 'pending' && (candidate.participantIds.length > 0 || (candidate.feederIds?.length ?? 0) > 0),
   )) {
     const current = grouped.get(match.categoryId) ?? [];
     current.push(match);
@@ -565,7 +620,7 @@ function recordPlaceholderMatches(
   unscheduled: SchedulePlannerUnscheduledMatch[],
 ): void {
   for (const match of matches) {
-    if (match.status !== 'pending' || match.participantIds.length > 0) continue;
+    if (match.status !== 'pending' || match.participantIds.length > 0 || (match.feederIds?.length ?? 0) > 0) continue;
     unscheduled.push({
       matchId: match.id,
       categoryId: match.categoryId,

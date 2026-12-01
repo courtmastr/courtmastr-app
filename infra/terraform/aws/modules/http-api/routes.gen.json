@@ -118,7 +118,7 @@
     },
     "scheduling": {
       "tag": "Scheduling",
-      "operations": 21,
+      "operations": 23,
       "volunteerSession": false
     },
     "standings": {
@@ -1437,8 +1437,20 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/generate": {
+      "operationId": "generateVenueDaySchedule",
+      "function": "scheduling",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/locks": {
       "operationId": "setScheduleLocks",
+      "function": "scheduling",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/preview": {
+      "operationId": "previewVenueDaySchedule",
       "function": "scheduling",
       "authorizer": "jwt",
       "publicWrite": false

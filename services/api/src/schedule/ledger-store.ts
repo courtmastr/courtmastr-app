@@ -36,7 +36,20 @@ export const tournamentOfToken = (token: string | undefined): string | null => (
 
 export const loadLedger = async (table: Table, venueId: string, day: string): Promise<StoredLedger> => {
   const item = await table.get(keys.ledger(venueId, day), { consistent: true });
-  if (!item) return { ledger: createLedger(venueId, day), holders: {}, exists: false };
+  return item ? fromLedgerItem(venueId, day, item) : { ledger: createLedger(venueId, day), holders: {}, exists: false };
+};
+
+/** Every ledger day of the venue that has an item, in day order. */
+export const loadVenueLedgers = async (table: Table, venueId: string): Promise<StoredLedger[]> => {
+  const items = await table.queryAll({
+    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+    ExpressionAttributeValues: { ':pk': keys.venue(venueId).PK, ':prefix': keys.ledgerPrefix },
+    ConsistentRead: true,
+  });
+  return items.map((item) => fromLedgerItem(venueId, String(item.day), item)).sort((a, b) => a.ledger.day.localeCompare(b.ledger.day));
+};
+
+const fromLedgerItem = (venueId: string, day: string, item: Item): StoredLedger => {
   const stored = (item.windows as { id: string; courtId: string; holder: WindowHolder; start: number; end: number }[] | undefined) ?? [];
   const windows: CourtWindow[] = stored.map((w) => ({ id: w.id, courtId: w.courtId, holder: holderToken(w.holder), start: Number(w.start), end: Number(w.end) }));
   const slots = Object.fromEntries(Object.entries((item.slots as Record<string, string> | undefined) ?? {}).map(([id, v]) => [id, decodeLedgerSlot(v)]));
@@ -54,12 +67,26 @@ export const MAX_LEDGER_SLOTS = 1000;
 const MAX_LEDGER_BYTES = 350_000;
 
 /**
- * The plan claim on a MatchState: the venue day whose ledger plans the match, set and cleared in the same transaction as
- * that ledger's save. It makes "one venue day per match" atomic (two days cannot both claim it) and orders plan copies
+ * The plan claim on a MatchState: the venue day whose ledger plans the match, set in the same transaction as that
+ * ledger's save (a place) or just before it at the version the save will write (a generate, whose matches do not fit
+ * one transaction). It makes "one venue day per match" atomic (two days cannot both claim it) and orders plan copies
  * across days (a copy from a day that no longer holds the claim is refused). Like `bulkLease` it is not part of
- * MatchStateRecord, so read-modify-write paths never copy it back.
+ * MatchStateRecord; a bracket session carries it over from the item it loaded.
  */
 export const PLAN_CLAIM_ATTRIBUTE = 'planClaim';
+
+/**
+ * A claim's value is `<day>@<version>`: the day, and the version of that day's ledger that took it. A claim is never
+ * released: once that day's ledger has reached the version without a slot for the match, the claim is stale and another
+ * day may replace exactly that value (commands.ts). Values without a version (`<day>`, PR 348) count as version 0.
+ */
+export const claimValue = (day: string, version: number): string => `${day}@${version}`;
+
+export const parseClaim = (value: unknown): { day: string; version: number } | null => {
+  if (typeof value !== 'string' || value.length < 10) return null;
+  const [day, version] = value.split('@');
+  return { day, version: Number(version ?? 0) || 0 };
+};
 
 const ledgerItem = (ledger: VenueDayLedger, holders: Readonly<Record<string, WindowHolder>>, now: string): Item => ({
   ...keys.ledger(ledger.venueId, ledger.day),
@@ -101,18 +128,8 @@ export const saveLedger = (tx: Transaction, read: StoredLedger, next: VenueDayLe
 };
 
 /** Match ids of every slot `owner` has in any ledger day of the venue (setTournamentVenue refuses while one is open). */
-export const ownedSlotIds = async (table: Table, venueId: string, owner: string): Promise<string[]> => {
-  const items = await table.queryAll({
-    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-    ExpressionAttributeValues: { ':pk': keys.venue(venueId).PK, ':prefix': keys.ledgerPrefix },
-    ConsistentRead: true,
-  });
-  return items.flatMap((item) =>
-    Object.entries((item.slots as Record<string, string> | undefined) ?? {})
-      .filter(([, v]) => decodeLedgerSlot(v).owner === owner)
-      .map(([id]) => id),
-  );
-};
+export const ownedSlotIds = async (table: Table, venueId: string, owner: string): Promise<string[]> =>
+  (await loadVenueLedgers(table, venueId)).flatMap((stored) => Object.keys(stored.ledger.slots).filter((id) => stored.ledger.slots[id].owner === owner));
 
 // ------------------------------------------------------------------ venue-local time
 
@@ -141,7 +158,7 @@ export const minutesToIso = (dayStart: Date, minutes: number): string => new Dat
 // ------------------------------------------------------------------ plan copies
 
 /** The plan fields a slot puts on its match (null clears them). */
-const planFields = (slot: LedgerSlot | undefined, dayStart: Date): Record<string, unknown> => {
+export const planFields = (slot: LedgerSlot | undefined, dayStart: Date): Record<string, unknown> => {
   // A removed slot takes its published copy with it: the match is no longer planned anywhere the public can see.
   if (!slot) return { plannedStartAt: null, plannedEndAt: null, plannedCourtId: null, lockedTime: null, scheduleStatus: null, publishedStartAt: null, publishedEndAt: null, publishedCourtId: null };
   const published = slot.flags.includes('P');
@@ -193,7 +210,7 @@ const writePlanCopy = async (table: Table, tournamentId: string, matchId: string
       // since left cannot overwrite the newer day's copy.
       ConditionExpression: fields.plannedStartAt === null
         ? 'attribute_exists(PK) AND planDay = :day AND planVer < :v'
-        : 'attribute_exists(PK) AND (attribute_not_exists(#claim) OR #claim = :day) AND (attribute_not_exists(planDay) OR planDay <> :day OR planVer < :v)',
+        : 'attribute_exists(PK) AND (attribute_not_exists(#claim) OR begins_with(#claim, :day)) AND (attribute_not_exists(planDay) OR planDay <> :day OR planVer < :v)',
       ExpressionAttributeNames: { ...names, ...(fields.plannedStartAt === null ? {} : { '#claim': PLAN_CLAIM_ATTRIBUTE }) },
       ExpressionAttributeValues: values,
     });
