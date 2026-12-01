@@ -205,6 +205,19 @@ describe('league sessions (spec 05, 5a-1)', () => {
     const sideId = `fx-${session.id}-G1-R1-A`;
     const swap = await h.call<Problem>('PATCH', `${base()}/registrations/${sideId}`, { token: owner.token, body: { playerId: people.eve.playerId }, headers: cmd(1) });
     expect(expectStatus(swap, 409).body.code).toBe('LEAGUE_CATEGORY');
+    // Status changes, check-in, seeds and the check-in window refuse league data too.
+    for (const [method, path, body] of [
+      ['POST', `registrations/${sideId}/withdraw`, {}],
+      ['POST', `registrations/${sideId}/approve`, undefined],
+      ['PUT', `registrations/${sideId}/no-show`, undefined],
+      ['PUT', `registrations/${sideId}/check-in`, {}],
+      ['PUT', `categories/${session.categoryId}/seeds`, { seeds: [{ registrationId: sideId, seed: 1 }] }],
+      ['PUT', `categories/${session.categoryId}/check-in-window`, { open: true }],
+    ] as const) {
+      const ver = path.startsWith('categories') ? Number(hidden?.ver) : 1;
+      const res = await h.call<Problem>(method, `${base()}/${path}`, { token: owner.token, body, headers: cmd(ver) });
+      expect(expectStatus(res, 409).body.code, path).toBe('LEAGUE_CATEGORY');
+    }
   });
 
   it('after close, assign, call and start on a fixture answer SESSION_CLOSED', async () => {
@@ -218,6 +231,8 @@ describe('league sessions (spec 05, 5a-1)', () => {
     expect(expectStatus(start, 409).body.code).toBe('SESSION_CLOSED');
     const call = await h.call<Problem>('POST', `${base()}/courts/${court}/call`, { token: owner.token, body: { matchId: id }, headers: cmd(created.version) });
     expect(expectStatus(call, 409).body.code).toBe('SESSION_CLOSED');
+    const replace = await h.call<Problem>('PUT', `${base()}/courts/${court}/call`, { token: owner.token, body: { matchId: id }, headers: cmd(created.version) });
+    expect(expectStatus(replace, 409).body.code).toBe('SESSION_CLOSED');
   });
 
   it('fixture sides and the session category stay out of lists and the summary; bracket routes refuse it', async () => {

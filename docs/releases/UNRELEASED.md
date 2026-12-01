@@ -68,6 +68,8 @@ This draft captures the known work that exists after the latest recorded product
 - Close is refused with 409 `FIXTURES_IN_PLAY` (`matchIds`) while a fixture is called, on court or in progress; unstarted fixtures do not block. After close, assign, call and start on the session's fixtures answer 409 `SESSION_CLOSED`.
 - The category, registration and import routes refuse a league session's category and fixture sides (409 `LEAGUE_CATEGORY`). Public read models leave out session categories, fixtures and fixture sides. A lineup holds at most 90 people.
 - `Match` gains `fixtureKey` and `group`.
+- Status changes (approve, reject, withdraw, reinstate, no-show), check-in, seeds and the check-in window also refuse league data (409 `LEAGUE_CATEGORY`). Realtime never sends a league fixture, its court card match or its standings to a public ticket, and replay skips them. Player history and stats leave out fixture sides.
+- Known gaps for 5a-2: the closed-session check on assign, call, replace call and start is a read before the write, not a condition in the same transaction, so a close that lands between them can let one floor write through (the result hook stays conditioned). A close that loses a fixture version check reports `FIXTURES_IN_PLAY` for that fixture, even when the concurrent write was not a call or start (retrying the close is then correct). `late` compares the attendance `updatedAt` with `lockedAt`, so re-recording an early arrival after the lock shows them as late.
 
 ## Verification
 

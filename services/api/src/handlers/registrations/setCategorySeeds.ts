@@ -11,6 +11,7 @@ import { loadCategory } from '../../matches/support';
 import { registrationToApi } from '../../views/workspace';
 import { hasBracket } from '../../workspace/categories';
 import { applyChanges, versionedUpdate } from '../../workspace/common';
+import { assertNotLeagueCategory } from '../../workspace/registrations';
 
 const CHUNK = 90;
 
@@ -18,6 +19,7 @@ export default defineHandler('setCategorySeeds', async (ctx) => {
   const { tournamentId, categoryId } = ctx.request.pathParams;
   const { seeds } = body<Schema<'SeedAssignments'>>(ctx);
   const category = await loadCategory(ctx, tournamentId, categoryId);
+  assertNotLeagueCategory(category);
   if (hasBracket(category)) throw errors.conflict('BRACKET_EXISTS', 'Seeds cannot change once the bracket exists.');
   const registrations = await ctx.deps.repos.registrations.listByCategory(tournamentId, categoryId);
   const byId = new Map(registrations.map((r) => [r.id, r]));

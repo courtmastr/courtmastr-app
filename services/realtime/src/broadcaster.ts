@@ -23,7 +23,7 @@ import {
   type CourtRecord,
   type MatchStateRecord,
 } from '@courtmastr/services-api';
-import { indexSource, loadTournamentSource, toPublicMatch, toPublicStandings, type ProjectionIndex, type TableChange } from '@courtmastr/services-projector';
+import { indexSource, loadTournamentSource, toPublicMatch, toPublicStandings, withoutLeagueSessions, type ProjectionIndex, type TableChange } from '@courtmastr/services-projector';
 import { publicMatchUpdated, staffMatchUpdated, type MatchReason } from './events';
 import { matchChannel, tournamentChannel } from './auth';
 import type { ConnectionStore, Subscriber } from './connections';
@@ -158,7 +158,8 @@ export class Broadcaster {
       let promise = loaded.get(tournamentId);
       if (!promise) {
         promise = loadTournamentSource(this.options.deps.table, tournamentId).then((s) => {
-          const index = s ? indexSource(s) : null;
+          // League session fixtures are staff-only (spec 05): the public index never holds them.
+          const index = s ? indexSource(withoutLeagueSessions(s)) : null;
           if (index) cache?.set(tournamentId, { index, loadedAtMs: now.getTime() });
           return index;
         });
@@ -215,7 +216,7 @@ export class Broadcaster {
         staff: staffMatchUpdated(tournamentId, ms, reason),
         publicBody: async () => {
           const index = await publicIndex(tournamentId, false);
-          return index ? publicMatchUpdated(index, tournamentId, ms, reason) : null;
+          return index?.categories.has(ms.categoryId) ? publicMatchUpdated(index, tournamentId, ms, reason) : null;
         },
       });
       if (isFinalStatus(ms.status) && !isFinalStatus(before?.status)) outgoing.push(await this.standingsEvent(tournamentId, ms, publicIndex));

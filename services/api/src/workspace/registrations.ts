@@ -119,6 +119,7 @@ export const transitionRegistration = async (
 ): Promise<ApiResponse> =>
   withVersionRetry(ctx, async () => {
     const current = await loadRegistration(ctx, tournament.id, registrationId);
+    assertNotLeagueCategory(null, current);
     assertVersion(ctx.ifMatch, current.ver);
     if (current.status === spec.to && !spec.from.includes(current.status)) {
       return json200(await viewWithToday(ctx, tournament, current), current.ver);
@@ -177,6 +178,8 @@ export const writePresence = async (
 };
 
 export const assertCheckInable = (reg: RegistrationRecord): void => {
+  // League attendance is per person (recordPlayerAttendance), never per fixture side.
+  assertNotLeagueCategory(null, reg);
   if (reg.status !== 'approved') throw errors.conflict('REGISTRATION_NOT_APPROVED', `A ${reg.status} registration cannot be checked in.`);
 };
 
