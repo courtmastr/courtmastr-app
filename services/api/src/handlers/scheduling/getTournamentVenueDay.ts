@@ -8,12 +8,13 @@ import { listMatchStates } from '../../matches/match-list';
 import { isFinal } from '../../matches/match-state';
 import { loadTournament } from '../../matches/support';
 import { etag } from '../../middleware/conditional';
-import { holderToken, loadLedger, minutesToIso, tournamentOfToken, tournamentToken, venueDayStart } from '../../schedule/ledger-store';
+import { loadLedger, minutesToIso, tournamentOfToken, tournamentToken, venueDayStart } from '../../schedule/ledger-store';
 import { isValidTimeZone, tournamentTimeZone } from '../../workspace/common';
+import { isPubliclyVisible } from '../../realtime/visibility';
 import { personsOfRegistrations } from '../../workspace/persons';
 import { venueOf } from '../../workspace/venues';
 
-const OTHER = 'Another event';
+const OTHER = 'In use';
 
 export default defineHandler('getTournamentVenueDay', async (ctx) => {
   const { tournamentId, day } = ctx.request.pathParams;
@@ -22,7 +23,7 @@ export default defineHandler('getTournamentVenueDay', async (ctx) => {
   const venue = await ctx.deps.repos.venues.get(venueId);
   const timeZone = venue?.timezone && isValidTimeZone(venue.timezone) ? venue.timezone : await tournamentTimeZone(ctx, tournament);
   const dayStart = venueDayStart(day, timeZone);
-  const { ledger, holders } = await loadLedger(ctx.deps.table, venueId, day);
+  const { ledger } = await loadLedger(ctx.deps.table, venueId, day);
   const own = tournamentToken(tournamentId);
   const at = (minutes: number): string => minutesToIso(dayStart, minutes);
 
@@ -40,14 +41,18 @@ export default defineHandler('getTournamentVenueDay', async (ctx) => {
     return [...new Map(people.map((p) => [p.personId, { personId: p.personId, name: p.name }])).values()];
   };
 
-  // Other tournaments' names are resolved now, not stored with the slot, so a rename shows at once.
-  const otherIds = [...new Set(Object.values(ledger.slots).map((s) => tournamentOfToken(s.owner)).filter((t): t is string => t !== null && t !== tournamentId))];
-  const names = new Map((otherIds.length > 0 ? await ctx.deps.repos.tournaments.getMany(otherIds) : []).map((t) => [t.id, t.name]));
-  const holderNames = new Map(Object.values(holders).map((h) => [holderToken(h), h.name]));
-  const nameOfOwner = (owner: string | undefined): string => {
-    const t = tournamentOfToken(owner);
-    return (t ? names.get(t) : owner ? holderNames.get(owner) : undefined) ?? OTHER;
-  };
+  // Another holder is named only when it is a published tournament of the same org, resolved now (not stored) so a
+  // rename shows at once; anyone else is just "In use".
+  const otherIds = [
+    ...new Set(
+      [...Object.values(ledger.slots).map((s) => s.owner), ...ledger.windows.map((w) => w.holder)]
+        .map((token) => tournamentOfToken(token))
+        .filter((t): t is string => t !== null && t !== tournamentId),
+    ),
+  ];
+  const others = otherIds.length > 0 ? await ctx.deps.repos.tournaments.getMany(otherIds) : [];
+  const names = new Map(others.filter((t) => t.orgId !== undefined && t.orgId === tournament.orgId && isPubliclyVisible(t)).map((t) => [t.id, t.name]));
+  const nameOfOwner = (token: string | undefined): string => names.get(tournamentOfToken(token) ?? '') ?? OTHER;
 
   const currentPeople = Object.fromEntries(ownSlots.map(([id]) => [id, peopleOf(id).map((p) => p.personId)]));
   const personNames = new Map(ownSlots.flatMap(([id]) => peopleOf(id).map((p) => [p.personId, p.name] as const)));
@@ -58,7 +63,7 @@ export default defineHandler('getTournamentVenueDay', async (ctx) => {
     windows: ledger.windows.map((w) => ({
       id: w.id ?? '',
       courtId: w.courtId,
-      holderName: (w.id ? holders[w.id]?.name : undefined) ?? OTHER,
+      holderName: w.holder === own ? tournament.name : nameOfOwner(w.holder),
       own: w.holder === own,
       startAt: at(w.start),
       endAt: at(w.end),

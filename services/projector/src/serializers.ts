@@ -82,11 +82,11 @@ const BRACKET_ORDER: Record<MatchStateRecord['bracket'], number> = { winners: 0,
 const roundLabel = (ms: MatchStateRecord): string => (ms.bracket === 'losers' ? `Losers round ${ms.round}` : ms.bracket === 'finals' ? 'Grand final' : `Round ${ms.round}`);
 
 /** Only a published planned time is public; a draft schedule stays private until publishSchedule. */
-// The ledger keeps a separate published copy (spec 03), so re-planning a draft never moves what the public saw; matches
-// planned before the ledger only have the planned fields.
+// A published plan is public as planned (ledger and legacy writers alike). A draft re-plan of a ledger slot keeps the
+// separate published copy (spec 03), so it never moves what the public already saw.
 const publishedSlot = (ms: MatchStateRecord): { start?: string; end?: string; courtId?: string } => {
-  if (ms.publishedStartAt) return { start: ms.publishedStartAt, end: ms.publishedEndAt, courtId: ms.publishedCourtId };
-  return ms.scheduleStatus === 'published' ? { start: ms.plannedStartAt, end: ms.plannedEndAt, courtId: ms.plannedCourtId } : {};
+  if (ms.scheduleStatus === 'published') return { start: ms.plannedStartAt, end: ms.plannedEndAt, courtId: ms.plannedCourtId };
+  return ms.publishedStartAt ? { start: ms.publishedStartAt, end: ms.publishedEndAt, courtId: ms.publishedCourtId } : {};
 };
 
 export const toPublicMatch = (index: ProjectionIndex, ms: MatchStateRecord): PublicMatch => {

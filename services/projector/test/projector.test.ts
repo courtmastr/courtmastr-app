@@ -714,6 +714,13 @@ describe('ordering and consistency', () => {
     const bodies = JSON.stringify([...store.objects.values()].map((o) => o.body));
     expect(bodies).toContain('2026-12-05T09:00:00.000Z');
     expect(bodies).not.toContain('2026-12-05T12:00:00.000Z');
+
+    // A legacy publish of the newer plan (before 3b moves those writers) is not hidden behind the older ledger copy.
+    const state = (await h.scanTable()).find((i) => i.type === 'MatchState' && i.apiMatchId === match!.id)!;
+    await h.runtime.deps.table.update({ Key: { PK: state.PK, SK: state.SK }, UpdateExpression: 'SET scheduleStatus = :p', ExpressionAttributeValues: { ':p': 'published' } });
+    const again = new MemoryPublicStore();
+    await new Projector({ table: h.runtime.deps.table, store: again }).handleBatch([{ keys: { PK: `TOURN#${t}`, SK: 'META' }, newImage: { type: 'Tournament' } }]);
+    expect(JSON.stringify([...again.objects.values()].map((o) => o.body))).toContain('2026-12-05T12:00:00.000Z');
   });
 });
 
