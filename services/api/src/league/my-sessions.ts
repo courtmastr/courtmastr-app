@@ -45,7 +45,7 @@ export const listMyLeagueSessions = async (ctx: RequestContext, userId: string):
       const record = byPerson.get(person);
       out.push({
         tournament: view,
-        session: { id: session.id, name: session.name, day: session.day, state: session.state },
+        session: { id: session.id, name: session.name, day: session.day, state: session.state, categoryId: session.categoryId },
         inLineup,
         standby: !inLineup && STANDBY.has(record?.disposition ?? ''),
         late: !inLineup && (record?.disposition === 'late' || isLateFor(session, person, record)),

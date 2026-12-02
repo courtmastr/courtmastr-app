@@ -122,8 +122,9 @@ export const isLateFor = (session: Pick<LeagueSessionRecord, 'lineup' | 'lockedA
   attendance?.disposition === 'present' && Boolean(session.lockedAt) && !(session.lineup ?? []).includes(personId) && (attendance.updatedAt ?? '') > (session.lockedAt as string);
 
 /**
- * After close, the floor commands (assign, call, start) on the session's fixtures answer SESSION_CLOSED (decision 12a).
- * A guard read before the command: a fixture of an open or locked session, or any other match, passes.
+ * The floor commands (assign, call, start) on the session's fixtures answer SESSION_CLOSED after close (decision 12a)
+ * and LINEUP_NOT_LOCKED while the lineup is unlocked (5a-2c). A guard read that names the refusal; the floor write
+ * itself holds the session locked (Floor.load guardSession), so a close or unlock that lands in between still wins.
  */
 export const assertFixtureOpen = async (ctx: RequestContext, tournamentId: string, matchId: string): Promise<void> => {
   const ref = await resolveMatchRef(ctx.deps.table, tournamentId, matchId);
@@ -134,6 +135,8 @@ export const assertFixtureOpen = async (ctx: RequestContext, tournamentId: strin
   const session = await getSession(ctx, tournamentId, category.leagueSessionId);
   if (session?.state === 'closed') throw sessionError({ ok: false, code: 'SESSION_CLOSED' });
   if (!session) return;
+  // 5a-2c: an unlocked lineup may still change, so its fixtures stay off court until it is locked again.
+  if (session.state === 'open') throw sessionError({ ok: false, code: 'LINEUP_NOT_LOCKED' });
   // 5c: a fixture someone withdrew from (or is absent for) that day cannot be put on court; no override.
   const item = await ctx.deps.table.get(bracketKeys.matchState(tournamentId, ref.scope, ref.bracketMatchId), { consistent: true });
   if (!item) return;

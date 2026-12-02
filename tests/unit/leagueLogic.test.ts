@@ -1,7 +1,7 @@
 // Spec 05 5b: lineup grouping and leftover, and the text of a refused lock or close.
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/services/api';
-import { closeReadiness, fixtureGrid, leagueErrorMessage, lineupGroups, movePerson, unplayedWarning } from '@/features/league/leagueLogic';
+import { closeReadiness, fixtureGrid, leagueErrorMessage, lineupGroups, movePerson, publishSummary, unplayedWarning } from '@/features/league/leagueLogic';
 
 describe('league lineup', () => {
   it('cuts the ordered lineup into groups of four with a leftover', () => {
@@ -63,5 +63,14 @@ describe('league 5c refusals', () => {
   it('words a re-lock that changes a started fixture and an incomplete fixture with names', () => {
     expect(leagueErrorMessage(problem(409, 'FIXTURE_STARTED', { fixtureKeys: ['s-G1-R2'] }))).toContain('already started');
     expect(leagueErrorMessage(problem(409, 'FIXTURE_INCOMPLETE', { personIds: ['p4'] }), (id) => (id === 'p4' ? 'Dee Test' : id))).toBe('Not playable: Dee Test withdrew or is absent today.');
+  });
+});
+
+describe('league fixtures publish (spec 05 5a-2b)', () => {
+  it('says how many fixtures went onto courts and how many did not fit', () => {
+    expect(publishSummary(3, 0)).toBe('3 fixtures are on the courts.');
+    expect(publishSummary(1, 0)).toBe('1 fixture is on the courts.');
+    expect(publishSummary(6, 2)).toBe("4 of 6 fixtures are on the courts. 2 did not fit in the league's court time.");
+    expect(publishSummary(0, 0)).toBe('No fixtures: the lineup needs four people.');
   });
 });

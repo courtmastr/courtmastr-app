@@ -30,7 +30,7 @@ import {
 } from '@courtmastr/domain';
 import type { Schema } from '@courtmastr/api-types';
 import type { RequestContext } from '../context';
-import { bracketKeys } from '../data/bracket/scope';
+import { bracketKeys, parseScope } from '../data/bracket/scope';
 import { keys, type TableKey } from '../data/keys';
 import type { CourtCurrentMatch, CourtRecord, TournamentRecord } from '../data/repositories';
 import type { Item } from '../data/table';
@@ -43,7 +43,7 @@ import { withScopeRetry } from './bracket-session';
 import { andNotBulkLeased, fromMatchStateItem, isFinal, refreshQueue, writeMatchState, type MatchStateRecord } from './match-state';
 import { isOrganizerLevel, loadTournament } from './support';
 import { holderOf, venueOf } from '../workspace/venues';
-import { loadLedger, tournamentToken, venueDayStart } from '../schedule/ledger-store';
+import { competitionToken, loadLedger, venueDayStart } from '../schedule/ledger-store';
 import { dayOfInstant, holderNamer, UNNAMED_HOLDER, venueTimeZone } from '../schedule/venue-day';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
@@ -173,6 +173,11 @@ export interface FloorLoadInput {
   readonly courtIds?: readonly string[];
   /** Matches being placed (assign, call, start onto a court): their people are resolved and checked. */
   readonly place?: readonly string[];
+  /**
+   * League fixtures being placed hold their session locked in the same write (5a-2c), so a close or an unlock that
+   * lands first refuses the placement. Off for completion and the repair, which place without putting on court.
+   */
+  readonly guardSession?: boolean;
 }
 
 /** Today's court windows of the venue (spec 03), in epoch ms, and the ledger item the floor write is conditioned on. */
@@ -197,8 +202,17 @@ const todaysWindows = async (ctx: RequestContext, tournament: TournamentRecord, 
   };
 };
 
+/** The league sessions of matches that are league fixtures (their hidden category names the session). */
+const sessionsOf = async (ctx: RequestContext, t: string, matches: readonly MatchStateRecord[]): Promise<string[]> => {
+  const categoryIds = [...new Set(matches.map((ms) => parseScope(ms.scope)).filter((s) => s.levelId === null).map((s) => s.categoryId))];
+  const categories = await Promise.all(categoryIds.map((c) => ctx.deps.repos.categories.get(t, c)));
+  return [...new Set(categories.flatMap((c) => (c?.format === 'league_session' && c.leagueSessionId ? [c.leagueSessionId] : [])))];
+};
+
 export class Floor {
   private conditions: FloorCondition[] = [];
+  /** League sessions of the fixtures being placed: each must still be locked when the write lands. */
+  private sessions: string[] = [];
   /** Rest and attendance blockers an organizer override lifted (recorded in the audit). */
   readonly overridden: FloorConflict[] = [];
   state: FloorState;
@@ -340,8 +354,10 @@ export class Floor {
     // Spec 03: a placement needs the tournament to hold the court now, where the court has windows today.
     const windows = placing.length > 0 ? await todaysWindows(ctx, tournament, venueId) : null;
     const state: FloorState = { courts: floorCourts, matches, persons, attendance, ...(windows ? { windows: windows.windows, windowsVersion: windows.version } : {}) };
-    const rules: FloorRules = { restMinutes: minutes(tournament, 'minRestTimeMinutes') * 60_000, ...(windows ? { competitionId: tournamentToken(t) } : {}) };
-    return new Floor(ctx, tournament, venueId, claimPk, day, enforceAttendance, state, courts, records, resolved, names, claimCourtNames, rules, hiddenMatches, windows);
+    const rules: FloorRules = { restMinutes: minutes(tournament, 'minRestTimeMinutes') * 60_000, ...(windows ? { competitionId: competitionToken(tournament) } : {}) };
+    const floor = new Floor(ctx, tournament, venueId, claimPk, day, enforceAttendance, state, courts, records, resolved, names, claimCourtNames, rules, hiddenMatches, windows);
+    if (tournament.kind === 'league' && input.guardSession !== false) floor.sessions = await sessionsOf(ctx, t, placing);
+    return floor;
   }
 
   private get now(): number {
@@ -773,6 +789,11 @@ export class Floor {
       }
       const update = `SET ${sets.join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`;
       tx.update(key, update, { condition, names: e.names, values: e.values });
+    }
+
+    // An unlock or close since the read retries; the retry's guard read then names why (SESSION_CLOSED, LINEUP_NOT_LOCKED).
+    for (const sessionId of this.sessions) {
+      tx.conditionCheck(keys.leagueSession(t, sessionId), { condition: '#state = :locked', names: { '#state': 'state' }, values: { ':locked': 'locked' } });
     }
 
     // The windows the decision read are unchanged: a booking or release since then retries on fresh windows.

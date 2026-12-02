@@ -29,7 +29,7 @@ import { andNotBulkLeased, isFinal, type MatchStateRecord } from '../matches/mat
 import { commandAudit, loadCategory, type AuditDetails } from '../matches/support';
 import { assertVersion, etag } from '../middleware/conditional';
 import { personsOfRegistrations } from '../workspace/persons';
-import { claimValue, loadLedger, minutesToIso, parseClaim, PLAN_CLAIM_ATTRIBUTE, reconcilePlanCopies, saveLedger, tournamentToken, writePlanCopies, type StoredLedger, type WindowHolder } from './ledger-store';
+import { claimValue, loadLedger, minutesToIso, parseClaim, PLAN_CLAIM_ATTRIBUTE, reconcilePlanCopies, saveLedger, competitionToken, writePlanCopies, type StoredLedger, type WindowHolder } from './ledger-store';
 import { holderNamer, restMinutes, timeRange, venueDayContext, venueDayView, type VenueDayContext } from './venue-day';
 
 export interface CommandInput {
@@ -95,7 +95,7 @@ const runOnce = async (ctx: RequestContext, decide: (input: CommandInput) => Pro
   if (!options.fresh) assertVersion(ctx.ifMatch, read.ledger.version);
   const states = await listMatchStates(ctx, tournamentId, {});
   await reconcilePlanCopies(ctx.deps.table, read.ledger, tournamentId, day.dayStart, new Map(states.map((ms) => [ms.apiMatchId, ms])), now);
-  const own = tournamentToken(tournamentId);
+  const own = competitionToken(day.tournament);
   const rules: LedgerContext = {
     restMinutes: restMinutes(day.tournament.settings as Record<string, unknown> | undefined),
     competitionId: own,
@@ -242,7 +242,7 @@ export const bookWindow = (ctx: RequestContext): Promise<ApiResponse> =>
     return {
       next: result.ledger,
       changed: [],
-      holders: { ...input.read.holders, [id]: { kind: 'tournament', id: tournament.id, name: tournament.name } },
+      holders: { ...input.read.holders, [id]: { kind: tournament.kind === 'league' ? 'league' : 'tournament', id: tournament.id, name: tournament.name } },
       audit: { action: 'schedule.window_booked', entityId: id, description: `Court ${request.courtId} booked ${request.startAt} to ${request.endAt}.`, metadata: { windowId: id, courtId: request.courtId } },
     };
   });

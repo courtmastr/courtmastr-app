@@ -31,9 +31,12 @@ const KIND_PREFIX: Record<WindowHolder['kind'], string> = { tournament: 't', lea
 
 /** The competition token of a tournament (spec 03 section 4.1): slot owner and window holder in the domain. */
 export const tournamentToken = (tournamentId: string): string => `t:${tournamentId}`;
+/** A league is a tournament record of kind league: its slots and windows share the `l:` token (spec 05 5a-2). */
+export const competitionToken = (competition: { readonly id: string; readonly kind?: string }): string =>
+  competition.kind === 'league' ? `l:${competition.id}` : tournamentToken(competition.id);
 export const holderToken = (holder: WindowHolder): string => `${KIND_PREFIX[holder.kind]}:${holder.id}`;
-/** The tournament id of a `t:` token, or null for a league, an external holder or no owner. */
-export const tournamentOfToken = (token: string | undefined): string | null => (token?.startsWith('t:') ? token.slice(2) : null);
+/** The competition id of a tournament (`t:`) or league (`l:`) token; null for an external holder or no owner. */
+export const competitionOfToken = (token: string | undefined): string | null => (token && /^[tl]:/.test(token) ? token.slice(2) : null);
 
 export const loadLedger = async (table: Table, venueId: string, day: string): Promise<StoredLedger> => {
   const item = await table.get(keys.ledger(venueId, day), { consistent: true });
@@ -233,13 +236,13 @@ const inChunks = async (jobs: readonly (() => Promise<void>)[]): Promise<void> =
 
 /**
  * After a ledger commit: copy the plan of each changed match to its owner's MatchState. `before` gives the owner of a
- * removed slot. Slots of a league or external owner (and unowned ones) have no MatchState and are skipped.
+ * removed slot. Slots of an external owner (and unowned ones) have no MatchState and are skipped.
  */
 export const writePlanCopies = async (table: Table, before: VenueDayLedger, next: VenueDayLedger, changed: readonly string[], dayStart: Date, now: string): Promise<void> => {
   const jobs = changed
     .map((matchId) => {
       const slot = next.slots[matchId];
-      const tournamentId = tournamentOfToken((slot ?? before.slots[matchId])?.owner);
+      const tournamentId = competitionOfToken((slot ?? before.slots[matchId])?.owner);
       return tournamentId ? () => writePlanCopy(table, tournamentId, matchId, planFields(slot, dayStart), next.version, next.day, now) : null;
     })
     .filter((job): job is () => Promise<void> => job !== null);
@@ -270,10 +273,9 @@ export const reconcilePlanCopies = async (
   copies: ReadonlyMap<string, PlanCopy>,
   now: string,
 ): Promise<string[]> => {
-  const own = tournamentToken(tournamentId);
   const stale = Object.entries(ledger.slots)
     .filter(([matchId, slot]) => {
-      if (slot.owner !== own) return false;
+      if (competitionOfToken(slot.owner) !== tournamentId) return false;
       const copy = copies.get(matchId);
       if (!copy || (copy.planDay === ledger.day && (copy.planVer ?? 0) >= ledger.version)) return false;
       // A copy planned on another day belongs to that day's ledger (a match is planned on one day only).

@@ -33,7 +33,7 @@ vi.mock('@/services/api', async (importOriginal) => {
     if (refusal) return { data: undefined, error: { status: refusal.status, code: refusal.code, detail: refusal.detail, title: 'x', type: 'about:blank' }, response: { ok: false, status: refusal.status } };
     deps.serverVersion += 1;
     const after = day(deps.serverVersion);
-    return { data: path.endsWith('/generate') ? { venueDay: after, unscheduled: [] } : after, error: undefined, response: { ok: true, status: 200 } };
+    return { data: path.endsWith('/generate') ? { venueDay: after, unscheduled: [] } : path.endsWith('/fixtures') ? { venueDay: after, unscheduled: [], fixtures: [{ key: 's1-G1-R1', matchId: 'm1' }], incomplete: [] } : after, error: undefined, response: { ok: true, status: 200 } };
   };
   return {
     ...actual,
@@ -122,6 +122,16 @@ describe('schedule store, venue day', () => {
     const store = useMatchScheduleStore();
     const result = await store.generateDay('t1', D, { categoryIds: ['cat1'], mode: 'sequential', startAt: `${D}T09:00:00.000Z` });
     expect(result.unscheduled).toEqual([]);
+    expect(store.version).toBe(4);
+  });
+
+  it('publishes league fixtures on the session day with the ledger version and keeps the day it returns (spec 05 5a-2b)', async () => {
+    const store = useMatchScheduleStore();
+    const result = await store.publishLeagueFixtures('l1', D, 's1');
+    const [sent] = writes();
+    expect(sent.path).toBe('/tournaments/{tournamentId}/league-sessions/{sessionId}/fixtures');
+    expect(sent.header?.['If-Match']).toBe('"3"');
+    expect(result.fixtures).toEqual([{ key: 's1-G1-R1', matchId: 'm1' }]);
     expect(store.version).toBe(4);
   });
 

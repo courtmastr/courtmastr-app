@@ -135,6 +135,10 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
   const generateDay = (tournamentId: string, day: string, body: Schema<'VenueDayScheduleRequest'>): Promise<Schema<'VenueDayGenerateResult'>> =>
     ledgerCommand(tournamentId, day, (header) => call(api.POST('/tournaments/{tournamentId}/venue-days/{day}/schedule/generate', { params: { path: path(tournamentId, day), header }, body }), { toast: false }), (result) => result.venueDay);
 
+  /** Creates a locked league session's fixtures and plans them on the session day (spec 05 5a-2). */
+  const publishLeagueFixtures = (tournamentId: string, day: string, sessionId: string, body: Schema<'LeagueFixturesRequest'> = {}): Promise<Schema<'LeagueFixturesResult'>> =>
+    ledgerCommand(tournamentId, day, (header) => call(api.POST('/tournaments/{tournamentId}/league-sessions/{sessionId}/fixtures', { params: { path: { tournamentId, sessionId }, header }, body }), { toast: false }), (result) => result.venueDay);
+
   /** A planner run that writes nothing (ghost slots on the grid); no version needed. */
   const previewDay = (tournamentId: string, day: string, body: Schema<'VenueDayScheduleRequest'>): Promise<Schema<'VenueDaySchedulePreview'>> =>
     call(api.POST('/tournaments/{tournamentId}/venue-days/{day}/schedule/preview', { params: { path: path(tournamentId, day) }, body }), { toast: false });
@@ -281,6 +285,7 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
     bookWindow,
     releaseWindow,
     generateDay,
+    publishLeagueFixtures,
     previewDay,
     watchVenueDay,
     generateSchedule,

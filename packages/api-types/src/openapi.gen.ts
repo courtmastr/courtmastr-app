@@ -3832,6 +3832,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tournaments/{tournamentId}/league-sessions/{sessionId}/fixtures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish the fixtures of a league session onto the courts
+         * @description Creates the rotating-doubles fixtures of a locked session (a retry finds the same ones) and plans them on the courts of the session day at the league's venue, through the venue-day ledger, from `startAt` (default the session start) to `endAt` (default the session end). Courts with league windows that day are used only inside those windows. Fixtures that do not fit come back in `unscheduled`; people left over by the rotation in `incomplete`. 409 LINEUP_NOT_LOCKED, 409 SESSION_CLOSED, 409 NOT_A_LEAGUE. Ledger version of the session day in If-Match.
+         */
+        post: operations["publishLeagueFixtures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tournaments/{tournamentId}/league-standings": {
         parameters: {
             query?: never;
@@ -3895,6 +3915,29 @@ export interface components {
         };
         LeagueCloseRequest: {
             expectedCounter: number;
+        };
+        LeagueFixturesRequest: {
+            /**
+             * Format: date-time
+             * @description First start on the session day. Default the session start.
+             */
+            startAt?: string;
+            /**
+             * Format: date-time
+             * @description Latest end on the session day. Default the session end.
+             */
+            endAt?: string;
+        };
+        LeaguePublishedFixture: {
+            key: components["schemas"]["Id"];
+            matchId: components["schemas"]["Id"];
+        };
+        LeagueFixturesResult: {
+            fixtures: components["schemas"]["LeaguePublishedFixture"][];
+            /** @description People of the lineup the rotation left without a fixture. */
+            incomplete: components["schemas"]["Id"][];
+            unscheduled: components["schemas"]["VenueDayUnscheduled"][];
+            venueDay: components["schemas"]["VenueDay"];
         };
         LeagueReopenRequest: {
             reason: string;
@@ -5521,6 +5564,8 @@ export interface components {
                 name: string;
                 day: components["schemas"]["DateKey"];
                 state: components["schemas"]["LeagueSessionState"];
+                /** @description The session's hidden league category, which its fixtures' matches carry. */
+                categoryId: components["schemas"]["Id"];
             };
             inLineup: boolean;
             /** @description Present that day and not in the lineup (no fixtures this session). */
@@ -16396,6 +16441,49 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    publishLeagueFixtures: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Strong ETag of the venue-day ledger ("<version>", 0 before the first write) as last read. Missing returns 428; stale returns 412. */
+                "If-Match": components["parameters"]["LedgerIfMatch"];
+            };
+            path: {
+                tournamentId: components["parameters"]["TournamentId"];
+                sessionId: components["parameters"]["LeagueSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeagueFixturesRequest"];
+            };
+        };
+        responses: {
+            /** @description The fixtures, the venue day after the change and the fixtures left unplanned. ETag is the new ledger version. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueFixturesResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["UnprocessableContent"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };

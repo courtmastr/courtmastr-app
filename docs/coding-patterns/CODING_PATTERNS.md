@@ -7770,3 +7770,35 @@ onMounted(async () => {
 ```bash
 npx vitest run tests/unit/RegistrationManagementView.test.ts tests/unit/sharedPatterns.test.ts
 ```
+
+### CP-193: A Guard Read Names the Refusal; the Write Holds the Condition
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-01 |
+| **Source Bug** | Spec 05 5a-2c: `assertFixtureOpen` read the league session before assign, call and start, but the floor write did not condition on it, so a close landing between the read and the write let a fixture start in a closed session; and an unlocked (open) session passed the guard, so a fixture could be called with pairs the re-lock was about to change |
+| **Severity** | High (a closed session with a fixture in progress; stale pairs on court) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+await assertFixtureOpen(ctx, t, matchId);    // read: session not closed
+const floor = await Floor.load(ctx, tournament, { matches: [ms], place: [id] });
+floor.start(id, courtId); floor.write(tx);   // nothing in tx about the session
+```
+
+**Correct Pattern (✅):**
+```typescript
+await assertFixtureOpen(ctx, t, matchId);    // read: names SESSION_CLOSED / LINEUP_NOT_LOCKED
+const floor = await Floor.load(ctx, tournament, { matches: [ms], place: [id] }); // league: collects the fixture's session
+floor.write(tx, skip);                       // adds ConditionCheck LEAGUE_SESSION #state = locked; a lost race retries and the read refuses
+```
+
+**Rule:** A precondition another command can change must be a condition in the same transaction; the read before it only picks the error message. When the same transaction already updates that item (completion's session counter), leave the ConditionCheck out (`guardSession: false`), since DynamoDB refuses two operations on one item.
+
+**Detection:**
+```bash
+RACE_RUNS=10 npx vitest run services/api/test/league-races.test.ts
+```
+
+---

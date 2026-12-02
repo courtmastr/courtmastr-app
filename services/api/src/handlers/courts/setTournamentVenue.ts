@@ -12,7 +12,7 @@ import { errors } from '../../http/problem';
 import { listMatchStates } from '../../matches/match-list';
 import { loadTournament } from '../../matches/support';
 import { etag } from '../../middleware/conditional';
-import { ownedSlotIds, tournamentToken } from '../../schedule/ledger-store';
+import { competitionToken, ownedSlotIds } from '../../schedule/ledger-store';
 import { holderOf, loadOrgVenue, venueOf, venueToApi } from '../../workspace/venues';
 
 /** Courts the switch can condition on: 100 transaction items less tournament, use delete, use put, venue check, idempotency. */
@@ -40,7 +40,7 @@ export default defineHandler('setTournamentVenue', async (ctx) => {
   const open = new Set(states.filter((ms) => !DONE.has(ms.status)).map((ms) => ms.apiMatchId));
   const planned =
     states.some((ms) => open.has(ms.apiMatchId) && ms.plannedCourtId !== undefined && courtIds.has(ms.plannedCourtId)) ||
-    (await ownedSlotIds(ctx.deps.table, current, tournamentToken(tournamentId))).some((id) => open.has(id));
+    (await ownedSlotIds(ctx.deps.table, current, competitionToken(tournament))).some((id) => open.has(id));
   if (planned) throw errors.conflict('VENUE_HAS_PLAN', 'Matches are still planned on courts of the current venue. Unschedule them before changing venue.');
   // shortcut: a venue with more courts than one transaction can guard cannot be left; split the switch if that ever happens.
   if (courts.length > MAX_GUARDED_COURTS) throw errors.conflict('VENUE_TOO_LARGE', 'This venue has too many courts to switch away from safely.');

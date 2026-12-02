@@ -12259,6 +12259,63 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/league-sessions/{sessionId}/fixtures:
+    post:
+      operationId: publishLeagueFixtures
+      summary: Publish the fixtures of a league session onto the courts
+      tags:
+      - Leagues
+      description: 'Creates the rotating-doubles fixtures of a locked session (a retry finds the same ones) and plans them on the courts of the session day at the league''s venue, through the venue-day ledger, from `startAt` (default the session start) to `endAt` (default the session end). Courts with league windows that day are used only inside those windows. Fixtures that do not fit come back in `unscheduled`; people left over by the rotation in `incomplete`. 409 LINEUP_NOT_LOCKED, 409 SESSION_CLOSED, 409 NOT_A_LEAGUE. Ledger version of the session day in If-Match.'
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+        audit: true
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      - $ref: '#/components/parameters/LeagueSessionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/LedgerIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeagueFixturesRequest'
+      responses:
+        '200':
+          description: The fixtures, the venue day after the change and the fixtures left unplanned. ETag is the new ledger version.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeagueFixturesResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /tournaments/{tournamentId}/league-standings:
     get:
       operationId: getLeagueStandings
@@ -12831,6 +12888,53 @@ components:
         expectedCounter:
           type: integer
           minimum: 0
+      additionalProperties: false
+    LeagueFixturesRequest:
+      type: object
+      properties:
+        startAt:
+          type: string
+          format: date-time
+          description: First start on the session day. Default the session start.
+        endAt:
+          type: string
+          format: date-time
+          description: Latest end on the session day. Default the session end.
+      additionalProperties: false
+    LeaguePublishedFixture:
+      type: object
+      required:
+      - key
+      - matchId
+      properties:
+        key:
+          $ref: '#/components/schemas/Id'
+        matchId:
+          $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    LeagueFixturesResult:
+      type: object
+      required:
+      - fixtures
+      - incomplete
+      - unscheduled
+      - venueDay
+      properties:
+        fixtures:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaguePublishedFixture'
+        incomplete:
+          type: array
+          description: People of the lineup the rotation left without a fixture.
+          items:
+            $ref: '#/components/schemas/Id'
+        unscheduled:
+          type: array
+          items:
+            $ref: '#/components/schemas/VenueDayUnscheduled'
+        venueDay:
+          $ref: '#/components/schemas/VenueDay'
       additionalProperties: false
     LeagueReopenRequest:
       type: object
@@ -17199,6 +17303,7 @@ components:
           - name
           - day
           - state
+          - categoryId
           properties:
             id:
               $ref: '#/components/schemas/Id'
@@ -17208,6 +17313,9 @@ components:
               $ref: '#/components/schemas/DateKey'
             state:
               $ref: '#/components/schemas/LeagueSessionState'
+            categoryId:
+              description: The session's hidden league category, which its fixtures' matches carry.
+              $ref: '#/components/schemas/Id'
           additionalProperties: false
         inLineup:
           type: boolean

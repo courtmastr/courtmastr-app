@@ -251,7 +251,7 @@ const completeInScope = async (
     const held = [ms, ...sync.releasedCourts].filter(holdsFloor);
     const floor =
       held.length > 0 || unplaced
-        ? await Floor.load(ctx, scoring.tournament, { matches: unplaced ? [ms, ...held] : held, ...(unplaced ? { place: [ms.apiMatchId] } : {}) })
+        ? await Floor.load(ctx, scoring.tournament, { matches: unplaced ? [ms, ...held] : held, ...(unplaced ? { place: [ms.apiMatchId], guardSession: false } : {}) })
         : null;
     let promoted = false;
     if (floor) {

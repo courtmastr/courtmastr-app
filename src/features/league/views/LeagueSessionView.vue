@@ -6,15 +6,17 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useLeagueStore, type LeagueSession } from '@/stores/league';
 import { useNotificationStore } from '@/stores/notifications';
+import { useMatchScheduleStore } from '@/stores/schedule';
 import { useTournamentStore } from '@/stores/tournaments';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import LeagueTable from '@/features/league/components/LeagueTable.vue';
-import { closeReadiness, fixtureGrid, leagueErrorMessage, lineupGroups, movePerson, unplayedWarning } from '@/features/league/leagueLogic';
+import { closeReadiness, fixtureGrid, leagueErrorMessage, lineupGroups, movePerson, publishSummary, unplayedWarning } from '@/features/league/leagueLogic';
 import type { Schema } from '@/services/api';
 
 const route = useRoute();
 const leagueStore = useLeagueStore();
 const notificationStore = useNotificationStore();
+const scheduleStore = useMatchScheduleStore();
 const tournamentStore = useTournamentStore();
 
 const tournamentId = computed(() => String(route.params.tournamentId));
@@ -139,6 +141,26 @@ const STATUS_LABELS: Record<string, string> = {
   completed: 'Done',
   walkover: 'Walkover',
   cancelled: 'Cancelled',
+};
+// Publishing creates the fixtures (once) and plans them on the session day; a retry plans only what is left.
+const canPublish = computed(() => session.value?.state === 'locked' && (detail.value?.fixtures.length === 0 || detail.value?.fixtures.some((f) => !f.plannedStartAt)));
+const publishing = ref(false);
+const publishNote = ref('');
+const publish = async (): Promise<void> => {
+  if (!session.value) return;
+  publishing.value = true;
+  publishNote.value = '';
+  try {
+    const result = await scheduleStore.publishLeagueFixtures(tournamentId.value, session.value.day, session.value.id);
+    publishNote.value = publishSummary(result.fixtures.length, result.unscheduled.length);
+    notificationStore.showToast(result.unscheduled.length > 0 ? 'warning' : 'success', publishNote.value);
+  } catch (err) {
+    console.error('Error publishing league fixtures:', err);
+    notificationStore.showToast('error', leagueErrorMessage(err, nameOf));
+  } finally {
+    publishing.value = false;
+    await load();
+  }
 };
 const pairLabel = (side: readonly Schema<'LeaguePerson'>[]): string => side.map((p) => p.name).join(' & ');
 const timeLabel = (iso?: string): string => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
@@ -502,8 +524,25 @@ onMounted(async () => {
           v-else
           class="text-medium-emphasis"
         >
-          {{ isOpen ? 'Fixtures are drawn once the lineup is locked.' : 'No fixtures yet. Publishing onto courts comes next.' }}
+          {{ isOpen ? 'Fixtures are drawn once the lineup is locked.' : 'No fixtures yet.' }}
         </v-card-text>
+        <v-card-actions v-if="canPublish">
+          <span
+            v-if="publishNote"
+            class="text-body-2 text-medium-emphasis"
+            data-testid="publish-note"
+          >{{ publishNote }}</span>
+          <v-spacer />
+          <v-btn
+            color="primary"
+            variant="flat"
+            :loading="publishing"
+            data-testid="publish-fixtures"
+            @click="publish"
+          >
+            Publish onto courts
+          </v-btn>
+        </v-card-actions>
       </v-card>
 
       <!-- 4. Results and close -->

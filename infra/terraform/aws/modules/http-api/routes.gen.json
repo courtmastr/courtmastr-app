@@ -38,7 +38,7 @@
     },
     "leagues": {
       "tag": "Leagues",
-      "operations": 8,
+      "operations": 9,
       "volunteerSession": false
     },
     "levels": {
@@ -1247,6 +1247,12 @@
     },
     "POST /tournaments/{tournamentId}/league-sessions/{sessionId}/close": {
       "operationId": "closeLeagueSession",
+      "function": "leagues",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
+    "POST /tournaments/{tournamentId}/league-sessions/{sessionId}/fixtures": {
+      "operationId": "publishLeagueFixtures",
       "function": "leagues",
       "authorizer": "jwt",
       "publicWrite": false

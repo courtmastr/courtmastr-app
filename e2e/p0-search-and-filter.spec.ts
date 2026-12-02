@@ -32,7 +32,8 @@ test.describe('P0 - Search and Filter', () => {
       const searchInput = page.getByPlaceholder('Search participant name');
       await expect(searchInput).toBeVisible();
 
-      const firstRow = page.locator('tbody tr').first();
+      // The table shows a "Loading items" row until the first load ends (CP-192); read a real registration row.
+      const firstRow = page.locator('tbody tr:not(.v-data-table-rows-loading):not(.v-data-table-rows-no-data)').first();
       await expect(firstRow).toBeVisible();
       const firstRowText = (await firstRow.innerText()).trim();
       const firstToken = firstRowText.split(/\s+/).find((token) => token.length >= 3) || 'a';

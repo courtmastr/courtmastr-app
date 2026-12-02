@@ -1,6 +1,6 @@
 // @vitest-environment node
 // League races (spec 05, 5a-1), RACE_RUNS runs per scenario (default 10), each on a fresh session: attendance with
-// lock, correction with close, two closes. Publish and booking races come with 5a-2. Same harness as
+// lock, correction with close, two closes, start with close (5a-2c). Same harness as
 // result-races.test.ts: the fake's transactWrite waits a moment so the concurrent request reads first.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RequestContext } from '../src/context';
@@ -33,7 +33,7 @@ const canonical = (v: unknown): unknown =>
 const sameRows = (a: unknown, b: unknown): boolean => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 beforeAll(async () => {
-  const unlimited = ['correctMatchResult', 'closeLeagueSession', 'lockLeagueLineup', 'recordPlayerAttendance', 'getMatch', 'completeMatch', 'createLeagueSession'] as const;
+  const unlimited = ['correctMatchResult', 'closeLeagueSession', 'lockLeagueLineup', 'recordPlayerAttendance', 'getMatch', 'completeMatch', 'createLeagueSession', 'startMatch'] as const;
   h = await startHarness({ rateLimitOverrides: Object.fromEntries(unlimited.map((op) => [op, null])) });
   owner = await h.user('league-race-owner');
   const table = h.runtime.deps.table;
@@ -179,6 +179,38 @@ describe('league races (spec 05)', () => {
     // Two unstarted fixtures left: the close goes through.
     expectStatus(await close(leagueId, sessionId, 1), 200);
   }, RACE_TIMEOUT);
+
+  it('start with close: never a fixture in progress in a closed session (5a-2c)', async () => {
+    for (let run = 0; run < RUNS; run += 1) {
+      const { leagueId, sessionId, matchIds } = await played(1);
+      const court = expectStatus(await h.call<{ id: string }>('POST', `/v1/tournaments/${leagueId}/courts`, { token: owner.token, body: { name: 'Court 1', number: 1 } }), 201).body.id;
+      const m = await getMatch(h, owner, leagueId, matchIds[1]);
+      const [started, closed] = await Promise.all([
+        h.call<{ code?: string }>('POST', `/v1/tournaments/${leagueId}/matches/${matchIds[1]}/start`, { token: owner.token, body: { courtId: court }, headers: cmd(m.version) }),
+        close(leagueId, sessionId, 1),
+      ]);
+      const after = await loadSession(ctxFor(), leagueId, sessionId);
+      const match = await getMatch(h, owner, leagueId, matchIds[1]);
+      const startWon = started.status === 200 && closed.status === 409 && after.state === 'locked';
+      const closeWon = closed.status === 200 && started.status === 409 && after.state === 'closed' && match.status !== 'in_progress';
+      check(run, 'start vs close', startWon || closeWon, () => `start ${started.status} ${started.body.code ?? ''}, close ${closed.status} ${closed.body.code ?? ''}, session ${after.state}, match ${match.status}`);
+    }
+    expect(violations).toEqual([]);
+  }, RACE_TIMEOUT);
+
+  it('an unlocked lineup refuses court commands on its fixtures (5a-2c)', async () => {
+    const { leagueId, sessionId, matchIds } = await played(0);
+    const court = expectStatus(await h.call<{ id: string }>('POST', `/v1/tournaments/${leagueId}/courts`, { token: owner.token, body: { name: 'Court 1', number: 1 } }), 201).body.id;
+    const locked = await loadSession(ctxFor(), leagueId, sessionId);
+    expectStatus(await h.call('DELETE', `/v1/tournaments/${leagueId}/league-sessions/${sessionId}/lineup`, { token: owner.token, headers: cmd(locked.ver) }), 200);
+    const m = await getMatch(h, owner, leagueId, matchIds[0]);
+    const start = await h.call<{ code?: string }>('POST', `/v1/tournaments/${leagueId}/matches/${matchIds[0]}/start`, { token: owner.token, body: { courtId: court }, headers: cmd(m.version) });
+    expect(expectStatus(start, 409).body.code).toBe('LINEUP_NOT_LOCKED');
+    const call = await h.call<{ code?: string }>('POST', `/v1/tournaments/${leagueId}/courts/${court}/call`, { token: owner.token, body: { matchId: matchIds[0] }, headers: cmd(m.version) });
+    expect(expectStatus(call, 409).body.code).toBe('LINEUP_NOT_LOCKED');
+    const assign = await h.call<{ code?: string }>('PUT', `/v1/tournaments/${leagueId}/matches/${matchIds[0]}/court-assignment`, { token: owner.token, body: { courtId: court }, headers: cmd(m.version) });
+    expect(expectStatus(assign, 409).body.code).toBe('LINEUP_NOT_LOCKED');
+  });
 
   it('two closes: exactly one snapshot', async () => {
     for (let run = 0; run < RUNS; run += 1) {
