@@ -7,7 +7,7 @@ import type { RequestContext } from '../src/context';
 import { loadRoster } from '../src/league/standings';
 import { loadLedger } from '../src/schedule/ledger-store';
 import { startHarness, type Harness, type TestUser } from './support/harness';
-import { cmd, createPlayer, expectStatus } from './support/workspace';
+import { cmd, createPlayer, expectStatus, getMatch } from './support/workspace';
 
 interface Session {
   id: string;
@@ -113,5 +113,24 @@ describe('publishLeagueFixtures (spec 05, 5a-2a)', () => {
   it('copies the plan onto each fixture match', async () => {
     const match = expectStatus(await h.call<{ plannedStartAt?: string; plannedCourtId?: string }>('GET', `${base()}/matches/${published.fixtures[0]!.matchId}`, { token: owner.token }), 200).body;
     expect(match).toMatchObject({ plannedStartAt: at('18:00'), plannedCourtId: courts[0] });
+  });
+
+  it('after a re-lock that reorders the lineup, publishing again gives the unstarted fixtures their new pairs', async () => {
+    const [r1, r2, r3] = published.fixtures.map((f) => f.matchId);
+    const m1 = await getMatch(h, owner, leagueId, r1!);
+    expectStatus(await h.call('POST', `${base()}/matches/${r1}/complete`, { token: owner.token, body: { scores: [{ gameNumber: 1, score1: 21, score2: 15 }, { gameNumber: 2, score1: 21, score2: 15 }] }, headers: cmd(m1.version) }), 200);
+    const read = async () =>
+      expectStatus(await h.call<{ session: Session; fixtures: { matchId: string; sideA: { personId: string }[]; sideB: { personId: string }[] }[] }>('GET', `${base()}/league-sessions/${session.id}`, { token: owner.token }), 200).body;
+    const opened = expectStatus(await h.call<Session>('DELETE', `${base()}/league-sessions/${session.id}/lineup`, { token: owner.token, headers: cmd((await read()).session.version) }), 200).body;
+    const [ana, ben, cal, dee] = personIds;
+    // Ana, Ben, Dee, Cal: round 1 stays AB v DC; round 2 becomes AD v BC and round 3 AC v BD.
+    expectStatus(await h.call('POST', `${base()}/league-sessions/${session.id}/lineup`, { token: owner.token, body: { personIds: [ana, ben, dee, cal] }, headers: cmd(opened.version) }), 200);
+    const again = expectStatus(await publish(session.id, await ledgerVersion()), 200).body;
+    expect(again.fixtures.map((f) => f.matchId)).toEqual([r1, r2, r3]);
+    const pairs = (await read()).fixtures.map((f) => [f.sideA.map((p) => p.personId).sort(), f.sideB.map((p) => p.personId).sort()]);
+    expect(pairs[1]).toEqual([[ana, dee].sort(), [ben, cal].sort()]);
+    expect(pairs[2]).toEqual([[ana, cal].sort(), [ben, dee].sort()]);
+    // Round 1 is final and keeps its sides (the same two pairs either way).
+    expect(pairs[0]!.flat().sort()).toEqual([ana, ben, cal, dee].sort());
   });
 });
