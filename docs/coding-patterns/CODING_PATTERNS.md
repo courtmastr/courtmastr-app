@@ -7803,32 +7803,32 @@ RACE_RUNS=10 npx vitest run services/api/test/league-races.test.ts
 
 ---
 
-### CP-194: A Global Read Model Rebuilds When Any Source It Reads Changes
+### CP-194: A link to "this org's page" names the org in the URL
 
 | Field | Value |
 |-------|-------|
 | **Added** | 2026-12-02 |
-| **Source Bug** | Issue 261 follow-up: `public/open-tournaments.json` reads each tournament's org (slug, name, `suspended`), but only a Tournament change in the registration status asked for it, so a suspended org's open tournaments stayed public (and a renamed org kept its old name) until some other tournament changed |
-| **Severity** | Medium (a suspended org stays listed on the public open-for-registration list) |
+| **Source Bug** | Staging: Super admin > All Organizations > Profile loaded the clicked org into the store, then pushed `/org/profile`; the view picked `currentUser.activeOrgId` first, so every row opened Lakeside |
+| **Severity** | Medium (wrong org's profile shown and editable) |
 | **Status** | ✅ Active |
 
 **Anti-Pattern (❌):**
 ```typescript
-// projectionRequestOf: only the tournament side triggers the list
-const openList = type === 'Tournament' && [newImage?.status, oldImage?.status].includes('registration');
+await orgStore.fetchOrgById(org.id);   // side effect the next view may ignore
+router.push('/org/profile');           // view resolves activeOrgId ?? currentOrg
 ```
 
 **Correct Pattern (✅):**
 ```typescript
-// expandedRequests: an Org change also carries openList on one request of the batch (the list is global)
-if (changes.some((c) => orgIdOf(c) !== null) && !all.some((r) => r.openList)) carrier[0] = { ...carrier[0], openList: true };
+router.push({ path: '/org/profile', query: { orgId: org.id } });
+// view: const viewingOrgId = ref(typeof route.query.orgId === 'string' ? route.query.orgId : null);
 ```
 
-**Rule:** A read model joins data from several item types; list every type it reads and make a change to each one trigger it. A global file (one per environment) can ride on any rebuild in the batch.
+**Rule:** When a screen opens another screen for a chosen entity, the URL carries the entity id. Store state set before `router.push` is not a parameter.
 
 **Detection:**
 ```bash
-npx vitest run services/projector/test -t "org profile change"
+grep -rn "fetchOrgById" -A2 src/features | grep "router.push('/org"
 ```
 
 ---

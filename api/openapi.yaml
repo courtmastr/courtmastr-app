@@ -16590,6 +16590,10 @@ components:
           $ref: '#/components/schemas/PlayerIdentityStatus'
         isVerified:
           type: boolean
+        tournamentsEntered:
+          type: integer
+          minimum: 0
+          description: How many of the org's tournaments the player entered (listOrgPlayers only). Contact data stays off lists (SEC-09).
       additionalProperties: false
     GlobalPlayerCreate:
       type: object

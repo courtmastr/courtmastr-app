@@ -167,6 +167,9 @@ export const usePlayersStore = defineStore('players', () => {
       for (const roster of rosters) {
         for (const item of roster.items) {
           const player = mapPlayerSummary(item);
+          const seen = byId.get(player.id)?.stats?.overall;
+          // Entries add up across orgs: each roster counts that org's tournaments only.
+          if (seen && player.stats?.overall) player.stats.overall.tournamentsPlayed += seen.tournamentsPlayed;
           byId.set(player.id, player);
           orgsById[player.id] = [...(orgsById[player.id] ?? []), roster.orgId];
         }

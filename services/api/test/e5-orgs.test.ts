@@ -177,9 +177,14 @@ describe('suspension and lists', () => {
     const c2 = await createCategory(h, orgAdmin, t2.id);
     const pendingPlayer = await createPlayer(h, orgAdmin, t2.id, 'Pending');
     expectStatus(await h.call('POST', `/v1/tournaments/${t2.id}/registrations`, { token: orgAdmin.token, body: { categoryId: c2, participantType: 'player', playerId: pendingPlayer } }), 201);
+    // The same person (same email, so the same global identity) enters the second tournament too.
+    const again = await h.call<{ id: string }>('POST', `/v1/tournaments/${t2.id}/players`, { token: orgAdmin.token, body: { firstName: 'Mail', lastName: 'Holder', email: 'mail.holder@example.test' } });
+    await register(h, orgAdmin, t2.id, c2, expectStatus(again, 201).body.id);
     const players = await h.call<{ items: Record<string, unknown>[] }>('GET', `/v1/orgs/${org.id}/players`, { token: organizer.token });
     const items = expectStatus(players, 200).body.items;
     expect(items.map((p) => p.lastName).sort()).toEqual(['Holder', 'Test']);
+    // Entries count the org's tournaments each person entered.
+    expect(Object.fromEntries(items.map((p) => [p.lastName, p.tournamentsEntered]))).toEqual({ Holder: 2, Test: 1 });
     expect(JSON.stringify(items)).not.toContain('example.test');
     expect(items.find((p) => p.lastName === 'Holder')).toMatchObject({ identityStatus: expect.any(String) });
     const dashboard = await h.call<{ pendingRegistrations: number; activeTournaments: number; recentActivities: unknown[] }>('GET', `/v1/orgs/${org.id}/dashboard`, { token: organizer.token });
