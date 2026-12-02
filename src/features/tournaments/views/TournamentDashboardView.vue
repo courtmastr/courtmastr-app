@@ -11,6 +11,7 @@ import { useMatchScheduleStore } from '@/stores/schedule';
 import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useTournamentBranding } from '@/composables/useTournamentBranding';
+import { useStartTournament } from '@/composables/useStartTournament';
 import { exportTournamentMatchesToCSV } from '../utils/export';
 import { buildDisplayCodeMap, buildGlobalMatchKey } from '../utils/matchDisplayIdentity';
 import { downloadTournamentBackup } from '../utils/tournamentBackupExport';
@@ -28,6 +29,8 @@ import { matchProgress } from '../dialogs/stateChangeCopy';
 
 const route = useRoute();
 const router = useRouter();
+// QA-02: Manage, Start Tournament walks Match Control's confirmed steps (useStartTournament).
+const { startTournament } = useStartTournament();
 const tournamentStore = useTournamentStore();
 const scheduleStore = useMatchScheduleStore();
 const scoringStore = useScoringStore();
@@ -461,7 +464,8 @@ function handleBackupExport() {
             <v-list-item
               v-if="tournament.status === 'registration'"
               title="Start Tournament"
-              @click="updateStatus('active')"
+              data-testid="manage-start-tournament"
+              @click="startTournament(tournamentId)"
             >
               <template #prepend>
                 <v-icon
