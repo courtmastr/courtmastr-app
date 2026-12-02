@@ -15,8 +15,6 @@ const props = defineProps<{
 const tournamentStore = useTournamentStore();
 const notificationStore = useNotificationStore();
 
-const categories = computed(() => tournamentStore.categories);
-
 const { dialogs, open, close } = useDialogManager(['category', 'deleteCategory']);
 const editingCategory = ref<Category | null>(null);
 const loading = ref(false);
