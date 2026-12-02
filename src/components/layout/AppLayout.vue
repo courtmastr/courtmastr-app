@@ -293,9 +293,9 @@ async function submitBugReport() {
       class="skip-link"
     >Skip to main content</a>
 
-    <!-- Main Navigation (Drawer) -->
+    <!-- Main Navigation (Drawer). The public tournament page is full-bleed for every viewer, staff included. -->
     <AppNavigation
-      v-if="isAuthenticated && !route.meta.overlayPage && !route.meta.obsOverlay && !route.meta.volunteerLayout"
+      v-if="isAuthenticated && !isPublicViewPage && !route.meta.overlayPage && !route.meta.obsOverlay && !route.meta.volunteerLayout"
       v-model:drawer="drawer"
       :temporary="isSmallScreen"
       :permanent="!isSmallScreen"
