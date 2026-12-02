@@ -168,7 +168,10 @@ vi.mock('@/stores/activities', () => ({
   }),
 }));
 
-const authState = vi.hoisted(() => ({ isAdmin: false, isScorekeeper: false, isOrganizer: false, isAuthenticated: false }));
+const authState = vi.hoisted(() => {
+  const state = { isAdmin: false, isScorekeeper: false, isOrganizer: false, isAuthenticated: false, canManageTournament: (): boolean => state.isOrganizer };
+  return state;
+});
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => authState,
@@ -324,6 +327,23 @@ describe('ScoringInterfaceView volunteer mode', () => {
       params: { tournamentId: 't1' },
     });
     expect(mockDeps.routerBack).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an organizer or org admin', true, 'match-control'],
+    ['a signed-in scorekeeper', false, 'match-list'],
+  ])('returns %s to their own screen, not browser history (redesign PR 5b)', (_who, organizer, name) => {
+    routeState.meta = { requiresAuth: true, requiresScorekeeper: true };
+    mockDeps.hasValidSession.mockReturnValue(false);
+    authState.isOrganizer = organizer;
+    mockDeps.routerPush.mockClear();
+
+    const vm = mountView().vm as unknown as ScoringVm;
+    vm.goBack();
+
+    expect(mockDeps.routerPush).toHaveBeenCalledWith({ name, params: { tournamentId: 't1' } });
+    expect(mockDeps.routerBack).not.toHaveBeenCalled();
+    authState.isOrganizer = false;
   });
 
   it('#301: a shared PIN cannot correct completed matches; an organizer can', () => {

@@ -138,6 +138,7 @@ vi.mock('@/stores/activities', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     isAdmin: runtimeState.isAdmin,
+    canManageTournament: () => runtimeState.isAdmin,
     currentUser: {
       id: runtimeState.isAdmin ? 'admin-1' : 'scorekeeper-1',
       role: runtimeState.isAdmin ? 'admin' : 'scorekeeper',
@@ -182,6 +183,7 @@ vi.mock('@/composables/useTournamentStateAdvance', () => ({
 interface MatchControlAssignmentsVm {
   openAssignCourtDialog: (match: Match, options?: { ignoreCheckInGate?: boolean }) => void;
   openScoreDialog: (match: Match) => void;
+  openManualScoreDialog: (match: Match) => void;
   getQueueBlockedReason: (match: Match) => string;
   selectedMatch: Match | null;
   selectedCategory: string;
@@ -317,7 +319,17 @@ describe('MatchControlView assignment actions', () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as MatchControlAssignmentsVm;
 
+    // Score on a match in play opens the rally pad with its own category (CP-012, redesign PR 5b).
     vm.openScoreDialog(womensMatch);
+    expect(mockDeps.routerPush).toHaveBeenCalledWith({
+      name: 'scoring-interface',
+      params: { tournamentId: 't1', matchId: 'm-dup' },
+      query: { category: 'cat-womens' },
+    });
+    expect(mockDeps.openDialog).not.toHaveBeenCalled();
+
+    // "Enter final score" keeps the dialog, on the exact match.
+    vm.openManualScoreDialog(womensMatch);
 
     expect(vm.selectedMatch).toMatchObject({
       id: 'm-dup',

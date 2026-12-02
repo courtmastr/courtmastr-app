@@ -436,7 +436,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/matches/:matchId/score',
     name: 'scoring-interface',
     component: ScoringInterface,
-    meta: { requiresAuth: true, requiresScorekeeper: true },
+    meta: { requiresAuth: true, requiresScorekeeper: true, scoringPad: true },
   },
 
   // Audit log route (admin only)

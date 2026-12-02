@@ -13,7 +13,7 @@ test.describe('P0 - Match Control and Scoring', () => {
 
     await expect(page.getByText(scenario.participantOneTeamName).first()).toBeVisible({ timeout: 30000 });
     await page.getByText(scenario.participantOneTeamName).first().click();
-    await expect(page.getByText('Enter Match Scores')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Enter final score')).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: /Save Scores/i })).toBeVisible();
     await expect(page.getByText(scenario.courtName)).toBeVisible({ timeout: 30000 });
   });
@@ -27,7 +27,7 @@ test.describe('P0 - Match Control and Scoring', () => {
     await expect(page.getByText(scenario.participantOneTeamName).first()).toBeVisible({ timeout: 30000 });
     await page.getByText(scenario.participantOneTeamName).first().click();
 
-    await expect(page.getByText('Enter Match Scores')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Enter final score')).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: /^End match early$/i })).toBeVisible();
 
     await page.getByRole('button', { name: /^End match early$/i }).click();

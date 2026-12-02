@@ -157,6 +157,7 @@ vi.mock('@/stores/activities', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     isAdmin: true,
+    canManageTournament: () => true,
     currentUser: {
       id: 'admin-1',
       role: 'admin',

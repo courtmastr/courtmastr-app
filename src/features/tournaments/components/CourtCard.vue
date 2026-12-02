@@ -20,6 +20,8 @@ interface Props {
   callEnabled?: boolean;
   /** A command for this court is running: its buttons wait. */
   busy?: boolean;
+  /** Staff may type the final score of a match in play ("Enter final score"); Score itself opens the rally pad. */
+  canEnterFinalScore?: boolean;
   /** Why no waiting match can be called (same text as the queue and Alerts); Call next is not offered while set. */
   callBlockedReason?: string;
 }
@@ -35,6 +37,7 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   assign: [courtId: string];
   score: [match: Match];
+  'enter-final-score': [match: Match];
   release: [courtId: string];
   call: [courtId: string];
   'undo-call': [courtId: string, match: Match];
@@ -288,6 +291,16 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
             @click="emit('score', match!)"
           >
             Score
+          </v-btn>
+          <v-btn
+            v-if="canEnterFinalScore && match?.status === 'in_progress'"
+            variant="text"
+            size="small"
+            prepend-icon="mdi-pencil-outline"
+            data-testid="court-enter-final-score"
+            @click="emit('enter-final-score', match!)"
+          >
+            Enter final score
           </v-btn>
           <v-btn
             variant="text"

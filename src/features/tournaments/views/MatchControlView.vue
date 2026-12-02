@@ -18,6 +18,7 @@ import { matchProgress } from '@/features/tournaments/dialogs/stateChangeCopy';
 import { isApiError } from '@/services/api';
 import AssignCourtDialog from '@/features/tournaments/dialogs/AssignCourtDialog.vue';
 import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatchForCourtDialog.vue';
+import { opensRallyPad, rallyPadRoute } from '@/features/scoring/utils/scoreEntry';
 import { callGate } from '@/features/tournaments/utils/callGate';
 import CallMatchDialog from '@/features/tournaments/dialogs/CallMatchDialog.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
@@ -651,7 +652,12 @@ function openAssignCourtDialogFromQueue(ref: QueueMatchRef): void {
 
 
 
+/** Score: a match in play opens the rally pad; one not yet started keeps the manual start flow (redesign PR 5b). */
 function openScoreDialog(match: Match): void {
+  if (opensRallyPad(match)) {
+    void router.push(rallyPadRoute(tournamentId.value, match));
+    return;
+  }
   openManualScoreDialog(match);
 }
 
@@ -996,8 +1002,10 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                 :board="boardLoaded ? boardCourts : null"
                 :is-busy="isBoardBusy"
                 :call-blocked-reason="callBlockedReason"
+                :can-enter-final-score="canOverrideBlockers"
                 @assign="openAssignCourtDialogForCourt"
                 @score="openScoreDialog"
+                @enter-final-score="openManualScoreDialog"
                 @release="releaseCourt"
                 @call="(courtId) => openCallPicker(courtId, 'call')"
                 @undo-call="(courtId, match) => undoCall(courtId, match)"

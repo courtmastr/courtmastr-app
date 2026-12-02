@@ -215,6 +215,16 @@ describe('ManualScoreDialog', () => {
     expect(saveButton(wrapper)?.attributes('disabled')).toBeDefined();
   });
 
+  it('shows no error for a game still in play until Save is pressed (redesign PR 5b)', async () => {
+    const wrapper = await open({ status: 'in_progress', scores: [{ gameNumber: 1, score1: 11, score2: 9, isComplete: false }] } as Partial<Match>);
+    expect(wrapper.find('[data-testid="manual-row-1"]').text()).not.toMatch(/not finished/);
+    expect(saveButton(wrapper)?.attributes('disabled')).toBeUndefined();
+    await saveButton(wrapper)?.trigger('click');
+    expect(wrapper.find('[data-testid="manual-row-1"]').text()).toMatch(/Game 1 is not finished/);
+    expect(saveButton(wrapper)?.attributes('disabled')).toBeDefined();
+    expect(mockDeps.submitManualScores).not.toHaveBeenCalled();
+  });
+
   it('accepts real scores and saves only the games played', async () => {
     mockDeps.submitManualScores.mockResolvedValue(undefined);
     const wrapper = await open();

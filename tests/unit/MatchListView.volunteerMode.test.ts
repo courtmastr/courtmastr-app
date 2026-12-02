@@ -159,6 +159,7 @@ interface MatchListVm {
     gamesPerMatch: number;
   };
   openScoreDialog: (match: Match) => void;
+  openFinalScoreDialog: (match: Match) => void;
 }
 
 const mountView = () => shallowMount(MatchListView, {
@@ -250,6 +251,19 @@ describe('MatchListView volunteer scoring mode', () => {
     vm.openScoreDialog(sampleMatch);
 
     expect(mockDeps.routerPush).not.toHaveBeenCalled();
+    expect(vm.showManualScoreDialog).toBe(true);
+  });
+
+  it('opens the rally pad for a signed-in scorer on a match in play; Enter final score keeps the dialog (PR 5b)', () => {
+    mockDeps.routerPush.mockClear();
+    const vm = mountView().vm as unknown as MatchListVm;
+    const live = { ...sampleMatch, status: 'in_progress' as const };
+
+    vm.openScoreDialog(live);
+    expect(mockDeps.routerPush).toHaveBeenCalledWith({ name: 'scoring-interface', params: { tournamentId: 't1', matchId: 'm1' }, query: { category: 'cat-1' } });
+    expect(vm.showManualScoreDialog).toBe(false);
+
+    vm.openFinalScoreDialog(live);
     expect(vm.showManualScoreDialog).toBe(true);
   });
 

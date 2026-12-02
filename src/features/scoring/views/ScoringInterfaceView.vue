@@ -37,6 +37,7 @@ import ScoreCorrectionDialog from '../components/ScoreCorrectionDialog.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
 import WalkoverDialog from '@/features/tournaments/components/WalkoverDialog.vue';
 import { matchStatusLabel } from '@/constants/statusLabels';
+import { scoringReturnRoute } from '@/features/scoring/utils/scoreEntry';
 
 const route = useRoute();
 const router = useRouter();
@@ -623,20 +624,11 @@ function onScoreCorrected() {
 }
 
 const returnToMatchList = (): void => {
-  if (isVolunteerScorekeeperMode.value) {
-    router.push({
-      name: 'volunteer-scoring-kiosk',
-      params: { tournamentId: tournamentId.value },
-    });
-    return;
-  }
-
-  if (window.history.length > 1) {
-    router.back();
-    return;
-  }
-
-  router.push(`/tournaments/${tournamentId.value}/match-control`);
+  void router.push(scoringReturnRoute({
+    tournamentId: tournamentId.value,
+    pinVolunteer: isVolunteerScorekeeperMode.value,
+    canManage: authStore.canManageTournament(tournamentId.value, tournament.value?.orgId),
+  }));
 };
 
 const goBack = (): void => {

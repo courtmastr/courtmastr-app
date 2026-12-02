@@ -306,13 +306,14 @@ export interface ScoringScenario {
   readonly participantOneTeamName: string;
   readonly participantTwoTeamName: string;
   readonly participantOneRegistrationId: string;
-  readonly status: 'ready' | 'completed';
+  readonly status: 'ready' | 'in_progress' | 'completed';
 }
 
 /**
- * One two-team match on Court 1: `ready` (assigned to the court), or `completed` 21-15 for the first team.
+ * One two-team match on Court 1: `ready` (assigned to the court), `in_progress` (started, no points), or
+ * `completed` 21-15 for the first team.
  */
-export const seedScoringScenario = async (status: 'ready' | 'completed' = 'ready'): Promise<ScoringScenario> => {
+export const seedScoringScenario = async (status: 'ready' | 'in_progress' | 'completed' = 'ready'): Promise<ScoringScenario> => {
   const t = await createTournament({
     label: `Workflow Scoring ${status}`,
     teams: [
@@ -323,8 +324,8 @@ export const seedScoringScenario = async (status: 'ready' | 'completed' = 'ready
   const [match] = await generateBracket(t);
   if (!match) throw new Error('bracket produced no match');
   await t.client.command('PUT', match.id, '/court-assignment', { courtId: t.courtIds[0], force: true, overrideReason: 'E2E fixture setup' });
+  if (status !== 'ready') await t.client.command('POST', match.id, '/start', {});
   if (status === 'completed') {
-    await t.client.command('POST', match.id, '/start', {});
     const home = match.participant1Id === t.registrationIds[0] ? 'participant1' : 'participant2';
     await t.client.command('PUT', match.id, '/scores', {
       scores: [{ gameNumber: 1, score1: home === 'participant1' ? 21 : 15, score2: home === 'participant1' ? 15 : 21 }],

@@ -126,6 +126,7 @@ export default defineConfig({
       testMatch: [
         /scorekeeper-flow\.spec\.ts$/,
         /p0-match-control-scoring\.spec\.ts$/,
+        /p0-score-entry-routing\.spec\.ts$/,
         /p0-score-correction\.spec\.ts$/,
         /concurrent-five-scorers\.spec\.ts$/,
         /same-match-concurrency\.spec\.ts$/,

@@ -17,6 +17,8 @@ interface Props {
   board?: CourtBoardEntry[] | null;
   /** True while a command for this match runs (the court's buttons wait). */
   isBusy?: (matchId: string) => boolean;
+  /** Pass-through to CourtCard: staff may type the final score of a match in play. */
+  canEnterFinalScore?: boolean;
   /** Why no waiting match can be called; passed to every card so Call next and the queue agree. */
   callBlockedReason?: string;
 }
@@ -32,6 +34,7 @@ const { xs } = useDisplay();
 const emit = defineEmits<{
   assign: [courtId: string];
   score: [match: Match];
+  'enter-final-score': [match: Match];
   release: [courtId: string];
   call: [courtId: string];
   'undo-call': [courtId: string, match: Match];
@@ -98,11 +101,13 @@ const freeCourtRows = computed(() =>
         :call-enabled="usesBoard"
         :busy="courtBusy(court.id)"
         :call-blocked-reason="callBlockedReason"
+        :can-enter-final-score="canEnterFinalScore"
         :category-name="getCategoryName(getMatchForCourt(court.id)?.categoryId || '')"
         :match-duration="matchDurations?.get(getMatchForCourt(court.id)?.id || '')"
         :read-only="readOnly"
         @assign="emit('assign', $event)"
         @score="emit('score', $event)"
+        @enter-final-score="emit('enter-final-score', $event)"
         @release="emit('release', $event)"
         @call="emit('call', $event)"
         @undo-call="(courtId, match) => emit('undo-call', courtId, match)"
