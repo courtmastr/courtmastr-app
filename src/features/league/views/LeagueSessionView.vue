@@ -9,6 +9,8 @@ import { useNotificationStore } from '@/stores/notifications';
 import { useMatchScheduleStore } from '@/stores/schedule';
 import { useTournamentStore } from '@/stores/tournaments';
 import BaseDialog from '@/components/common/BaseDialog.vue';
+import PageHeader from '@/components/common/PageHeader.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
 import LeagueTable from '@/features/league/components/LeagueTable.vue';
 import { closeReadiness, fixtureGrid, leagueErrorMessage, lineupGroups, movePerson, publishSummary, unplayedWarning } from '@/features/league/leagueLogic';
 import type { Schema } from '@/services/api';
@@ -222,25 +224,20 @@ onMounted(async () => {
 
 <template>
   <v-container class="league-session">
-    <div class="d-flex align-center flex-wrap ga-2 mb-4">
-      <v-btn
-        variant="text"
-        prepend-icon="mdi-arrow-left"
-        :to="`/tournaments/${tournamentId}/league`"
-      >
-        League
-      </v-btn>
-      <h1 class="text-h5 flex-grow-1">
-        {{ session?.name ?? 'Session' }}
-      </h1>
-      <v-chip
-        v-if="session"
-        variant="tonal"
-        :color="isClosed ? 'success' : isOpen ? 'info' : 'warning'"
-      >
-        {{ isClosed ? 'Closed' : isOpen ? 'Open' : 'Lineup locked' }}
-      </v-chip>
-    </div>
+    <PageHeader
+      :title="session?.name ?? 'Session'"
+      :context="tournamentStore.currentTournament?.name"
+      :back-to="`/tournaments/${tournamentId}/league`"
+      back-label="Back to league"
+    >
+      <template #status>
+        <StatusChip
+          v-if="session"
+          :tone="isClosed ? 'neutral' : isOpen ? 'live' : 'ready'"
+          :label="isClosed ? 'Closed' : isOpen ? 'Open' : 'Lineup locked'"
+        />
+      </template>
+    </PageHeader>
 
     <v-progress-linear
       v-if="leagueStore.loading && !detail"

@@ -30,6 +30,7 @@ test.describe('P0 - User Management Access', () => {
   test('shows organizer-management controls for admin in settings', async ({ page }) => {
     await login(page, 'admin@courtmastr.com', 'admin123');
     await page.goto(`/tournaments/${tournamentId}/settings`);
+    await page.getByRole('tab', { name: 'Access' }).click();
 
     await expect(page.getByText('Co-Organizers')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Add organizer' })).toBeVisible();

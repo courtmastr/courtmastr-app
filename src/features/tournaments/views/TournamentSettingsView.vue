@@ -26,6 +26,7 @@ import {
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
 import TournamentBrandingCard from '@/features/tournaments/components/TournamentBrandingCard.vue';
+import PageHeader from '@/components/common/PageHeader.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useUserStore } from '@/stores/users';
 import {
@@ -34,7 +35,6 @@ import {
   RANKING_PRESETS,
   sanitizeScoringConfig,
 } from '@courtmastr/domain';
-import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
 import { logger } from '@/utils/logger';
 import { listVenueDisplays } from '@/services/venueDisplays';
 
@@ -726,6 +726,47 @@ const brandingDirty = computed(() => (
   || getBrandingSponsorsSignature(brandingDraft.value.sponsors) !== getBrandingSponsorsSignature(brandingSponsors.value)
 ));
 
+type SettingsTab = 'general' | 'scoring' | 'registration' | 'public' | 'access';
+
+/** Settings tabs (redesign PR 8). Every tab stays mounted, so unsaved edits survive a tab switch. */
+const SETTINGS_TABS: readonly { value: SettingsTab; label: string }[] = [
+  { value: 'general', label: 'General' },
+  { value: 'scoring', label: 'Scoring' },
+  { value: 'registration', label: 'Registration' },
+  { value: 'public', label: 'Public page' },
+  { value: 'access', label: 'Access' },
+];
+const activeTab = ref<SettingsTab>('general');
+
+interface DirtySection {
+  label: string;
+  save: () => Promise<void>;
+}
+
+/** The sections with unsaved edits, in page order; the one save bar saves each of them. */
+const dirtySections = computed((): DirtySection[] => [
+  { label: 'Basic information', dirty: basicInfoDirty.value, save: saveBasicInfoSection },
+  { label: 'Scheduling', dirty: schedulingDirty.value, save: saveSchedulingSection },
+  { label: 'Scoring', dirty: scoringDirty.value, save: saveScoringSection },
+  { label: 'Leaderboard ranking', dirty: rankingDirty.value, save: saveRankingSection },
+  { label: 'Registration', dirty: registrationDirty.value, save: saveRegistrationSection },
+  { label: 'Branding', dirty: brandingDirty.value, save: saveBrandingSection },
+].filter((section) => section.dirty).map(({ label, save }) => ({ label, save })));
+
+const savingAll = ref(false);
+
+/** Saves the dirty sections one after another; each section keeps its own toast and error handling. */
+const saveAllSections = async (): Promise<void> => {
+  savingAll.value = true;
+  try {
+    for (const section of dirtySections.value) {
+      await section.save();
+    }
+  } finally {
+    savingAll.value = false;
+  }
+};
+
 /** Live push to phones and web: the display list answers no free limit exactly when live scores are on. Read only. */
 const liveScoresPlan = ref<'Premium' | 'Standard' | null>(null);
 
@@ -1174,27 +1215,12 @@ async function confirmDelete() {
         cols="12"
         lg="8"
       >
-        <!-- Header -->
-        <div class="d-flex align-center mb-6">
-          <v-btn
-            icon="mdi-arrow-left"
-            variant="text"
-            aria-label="Go back"
-            @click="router.back()"
-          />
-          <div class="ml-2">
-            <h1 class="text-h5 font-weight-bold d-flex align-center ga-2">
-              <v-icon
-                :icon="NAVIGATION_ICONS.settings"
-                size="22"
-              />
-              Tournament Settings
-            </h1>
-            <p class="text-body-2 text-grey">
-              {{ tournament.name }}
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          title="Settings"
+          :context="tournament.name"
+          back-label="Go back"
+          :back-to="`/tournaments/${tournamentId}`"
+        />
 
         <!-- State Banner -->
         <StateBanner
@@ -1209,989 +1235,983 @@ async function confirmDelete() {
           @revert="transitionTo('LIVE')"
         />
 
-        <!-- Basic Info -->
-        <v-card class="mb-4">
-          <v-card-title>Basic Information</v-card-title>
-          <v-card-text>
-            <v-text-field
-              v-model="name"
-              label="Tournament Name"
-              data-testid="tournament-name"
-              required
-            />
-            <v-textarea
-              v-model="description"
-              label="Description"
-              data-testid="tournament-description"
-              rows="3"
-            />
-            <v-text-field
-              v-model="location"
-              label="Location"
-              data-testid="tournament-location"
-              prepend-inner-icon="mdi-map-marker"
-            />
-            <v-row>
-              <v-col
-                cols="12"
-                md="4"
-              >
+        <v-tabs
+          v-model="activeTab"
+          class="settings-tabs mb-4"
+          show-arrows
+          aria-label="Settings sections"
+        >
+          <v-tab
+            v-for="tab in SETTINGS_TABS"
+            :key="tab.value"
+            :value="tab.value"
+            :data-testid="`settings-tab-${tab.value}`"
+          >
+            {{ tab.label }}
+          </v-tab>
+        </v-tabs>
+
+        <v-window v-model="activeTab">
+          <v-window-item
+            value="general"
+            eager
+          >
+            <!-- Basic Info -->
+            <v-card class="mb-4">
+              <v-card-title>Basic Information</v-card-title>
+              <v-card-text>
                 <v-text-field
-                  v-model="startDate"
-                  label="Start Date"
-                  data-testid="tournament-start-date"
-                  type="date"
+                  v-model="name"
+                  label="Tournament Name"
+                  data-testid="tournament-name"
                   required
                 />
-              </v-col>
-              <v-col
-                cols="12"
-                md="4"
-              >
+                <v-textarea
+                  v-model="description"
+                  label="Description"
+                  data-testid="tournament-description"
+                  rows="3"
+                />
                 <v-text-field
-                  v-model="endDate"
-                  label="End Date"
-                  data-testid="tournament-end-date"
-                  type="date"
-                  required
+                  v-model="location"
+                  label="Location"
+                  data-testid="tournament-location"
+                  prepend-inner-icon="mdi-map-marker"
                 />
-              </v-col>
-              <v-col
-                cols="12"
-                md="4"
-              >
-                <v-text-field
-                  v-model="registrationDeadline"
-                  label="Registration Deadline"
-                  type="date"
-                />
-              </v-col>
-            </v-row>
-            <div
-              v-if="liveScoresPlan"
-              class="d-flex align-center ga-2 text-body-2"
-              data-testid="live-scores-plan"
-            >
-              <span class="text-medium-emphasis">Live scores:</span>
-              <v-chip
-                size="small"
-                label
-                :color="liveScoresPlan === 'Premium' ? 'success' : undefined"
-              >
-                {{ liveScoresPlan }}
-              </v-chip>
-              <span class="text-caption text-medium-emphasis">
-                {{ liveScoresPlan === 'Premium' ? 'Phones and web pages update instantly.' : 'Phones and web pages refresh every few seconds; venue displays update instantly.' }}
-              </span>
-            </div>
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-spacer />
-            <v-btn
-              color="primary"
-              :disabled="!basicInfoDirty"
-              :loading="sectionSaving.basicInfo"
-              @click="saveBasicInfoSection"
-            >
-              Save Basic Information
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-
-        <!-- Scheduling Settings -->
-        <v-card class="mb-4">
-          <v-card-title>Scheduling Settings</v-card-title>
-          <v-card-text>
-            <v-row>
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <v-text-field
-                  v-model.number="settings.minRestTimeMinutes"
-                  label="Minimum Rest Time (minutes)"
-                  type="number"
-                  min="5"
-                  max="60"
-                  hint="Time between matches for the same player"
-                  persistent-hint
-                />
-              </v-col>
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <v-text-field
-                  v-model.number="settings.matchDurationMinutes"
-                  label="Estimated Match Duration (minutes)"
-                  type="number"
-                  min="15"
-                  max="90"
-                  hint="Used for scheduling"
-                  persistent-hint
-                />
-              </v-col>
-            </v-row>
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-spacer />
-            <v-btn
-              color="primary"
-              :disabled="!schedulingDirty"
-              :loading="sectionSaving.scheduling"
-              @click="saveSchedulingSection"
-            >
-              Save Scheduling
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-
-        <!-- Scoring Settings -->
-        <v-card class="mb-4">
-          <v-card-title>
-            <v-icon start>
-              mdi-scoreboard
-            </v-icon>
-            Scoring Settings
-          </v-card-title>
-          <v-card-text>
-            <v-alert
-              type="info"
-              variant="tonal"
-              density="compact"
-              class="mb-4"
-            >
-              These settings apply to all matches in this tournament.
-            </v-alert>
-            <v-alert
-              v-if="scoringLocked"
-              type="warning"
-              variant="tonal"
-              density="compact"
-              class="mb-4"
-            >
-              Scoring format is locked while tournament state is <strong>{{ scoringLockLabel }}</strong>.
-            </v-alert>
-
-            <v-select
-              v-model="selectedPreset"
-              :items="scoringPresets"
-              item-title="title"
-              item-value="value"
-              label="Scoring Preset"
-              variant="outlined"
-              :disabled="scoringLocked"
-              @update:model-value="applyPreset"
-            />
-
-            <v-divider class="my-4" />
-
-            <v-row>
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <v-select
-                  v-model="settings.gamesPerMatch"
-                  :items="gamesOptions"
-                  item-title="title"
-                  item-value="value"
-                  label="Games Per Match"
-                  variant="outlined"
-                  :disabled="scoringLocked"
-                  @update:model-value="selectedPreset = 'custom'"
-                />
-              </v-col>
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <v-text-field
-                  v-model.number="settings.pointsToWin"
-                  label="Points to Win Game"
-                  type="number"
-                  min="5"
-                  max="30"
-                  variant="outlined"
-                  hint="e.g., 21 for badminton, 11 for pickleball"
-                  persistent-hint
-                  :disabled="scoringLocked"
-                  @update:model-value="selectedPreset = 'custom'"
-                />
-              </v-col>
-            </v-row>
-
-            <v-row>
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <v-text-field
-                  v-model.number="settings.mustWinBy"
-                  label="Win By Margin"
-                  type="number"
-                  min="1"
-                  max="5"
-                  variant="outlined"
-                  hint="Must win by this many points (typically 2)"
-                  persistent-hint
-                  :disabled="scoringLocked"
-                  @update:model-value="selectedPreset = 'custom'"
-                />
-              </v-col>
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <v-text-field
-                  v-model="maxPointsInput"
-                  label="Max Points Cap"
-                  type="number"
-                  max="50"
-                  variant="outlined"
-                  hint="Optional. Leave blank to disable cap."
-                  persistent-hint
-                  clearable
-                  :disabled="scoringLocked"
-                />
-              </v-col>
-            </v-row>
-
-            <!-- Preview -->
-            <v-card
-              variant="outlined"
-              class="mt-4 pa-3 bg-grey-lighten-5"
-            >
-              <div class="text-subtitle-2 mb-2">
-                Match Format Preview
-              </div>
-              <div class="text-body-2">
-                <v-icon
-                  size="small"
-                  class="mr-1"
+                <v-row>
+                  <v-col
+                    cols="12"
+                    md="4"
+                  >
+                    <v-text-field
+                      v-model="startDate"
+                      label="Start Date"
+                      data-testid="tournament-start-date"
+                      type="date"
+                      required
+                    />
+                  </v-col>
+                  <v-col
+                    cols="12"
+                    md="4"
+                  >
+                    <v-text-field
+                      v-model="endDate"
+                      label="End Date"
+                      data-testid="tournament-end-date"
+                      type="date"
+                      required
+                    />
+                  </v-col>
+                  <v-col
+                    cols="12"
+                    md="4"
+                  >
+                    <v-text-field
+                      v-model="registrationDeadline"
+                      label="Registration Deadline"
+                      type="date"
+                    />
+                  </v-col>
+                </v-row>
+                <div
+                  v-if="liveScoresPlan"
+                  class="d-flex align-center ga-2 text-body-2"
+                  data-testid="live-scores-plan"
                 >
-                  mdi-information
-                </v-icon>
-                {{ settings.gamesPerMatch === 1 ? 'Single game' : `Best of ${settings.gamesPerMatch} games` }},
-                first to <strong>{{ settings.pointsToWin }}</strong> points,
-                win by <strong>{{ settings.mustWinBy }}</strong>,
-                <template v-if="settings.maxPoints == null">
-                  with <strong>no points cap</strong>.
-                </template>
-                <template v-else>
-                  max <strong>{{ settings.maxPoints }}</strong> points.
-                </template>
-              </div>
-              <div class="text-caption text-grey mt-1">
-                Example: At {{ settings.pointsToWin - 1 }}-{{ settings.pointsToWin - 1 }},
-                <template v-if="settings.maxPoints == null">
-                  play continues until someone leads by {{ settings.mustWinBy }}.
-                </template>
-                <template v-else>
-                  play continues until someone leads by {{ settings.mustWinBy }} or reaches {{ settings.maxPoints }}.
-                </template>
-              </div>
+                  <span class="text-medium-emphasis">Live scores:</span>
+                  <v-chip
+                    size="small"
+                    label
+                    :color="liveScoresPlan === 'Premium' ? 'success' : undefined"
+                  >
+                    {{ liveScoresPlan }}
+                  </v-chip>
+                  <span class="text-caption text-medium-emphasis">
+                    {{ liveScoresPlan === 'Premium' ? 'Phones and web pages update instantly.' : 'Phones and web pages refresh every few seconds; venue displays update instantly.' }}
+                  </span>
+                </div>
+              </v-card-text>
             </v-card>
 
-            <v-divider class="my-4" />
-
-            <div class="d-flex align-center justify-space-between mb-3">
-              <div class="text-subtitle-2">
-                Category Overrides (Optional)
-              </div>
-              <v-chip
-                size="small"
-                color="info"
-                variant="tonal"
-              >
-                Uses tournament defaults when disabled
-              </v-chip>
-            </div>
-
-            <v-alert
-              v-if="!hasCategories"
-              type="info"
-              variant="tonal"
-              density="compact"
-            >
-              No categories found for this tournament.
-            </v-alert>
-
-            <v-expansion-panels
-              v-else
-              variant="accordion"
-            >
-              <v-expansion-panel
-                v-for="category in categories"
-                :key="category.id"
-              >
-                <v-expansion-panel-title>
-                  <div class="d-flex align-center w-100">
-                    <span>{{ category.name }}</span>
-                    <v-chip
-                      class="ml-3"
-                      size="x-small"
-                      :color="categoryScoringOverrides[category.id]?.enabled ? 'info' : 'grey'"
-                      variant="tonal"
-                    >
-                      {{ categoryScoringOverrides[category.id]?.enabled ? 'Override enabled' : 'Tournament default' }}
-                    </v-chip>
-                  </div>
-                </v-expansion-panel-title>
-                <v-expansion-panel-text v-if="categoryScoringOverrides[category.id]">
-                  <v-switch
-                    v-model="categoryScoringOverrides[category.id].enabled"
-                    label="Use category-specific scoring"
-                    color="primary"
-                  />
-
-                  <template v-if="categoryScoringOverrides[category.id].enabled">
-                    <v-select
-                      v-model="categoryScoringOverrides[category.id].preset"
-                      :items="scoringPresets"
-                      item-title="title"
-                      item-value="value"
-                      label="Category Scoring Preset"
-                      variant="outlined"
-                      density="compact"
-                      @update:model-value="applyCategoryPreset(category.id, String($event))"
-                    />
-
-                    <v-row>
-                      <v-col
-                        cols="12"
-                        md="6"
-                      >
-                        <v-select
-                          v-model="categoryScoringOverrides[category.id].config.gamesPerMatch"
-                          :items="gamesOptions"
-                          item-title="title"
-                          item-value="value"
-                          label="Games Per Match"
-                          variant="outlined"
-                          density="compact"
-                          @update:model-value="categoryScoringOverrides[category.id].preset = 'custom'"
-                        />
-                      </v-col>
-                      <v-col
-                        cols="12"
-                        md="6"
-                      >
-                        <v-text-field
-                          v-model.number="categoryScoringOverrides[category.id].config.pointsToWin"
-                          label="Points to Win"
-                          type="number"
-                          min="1"
-                          variant="outlined"
-                          density="compact"
-                          @update:model-value="categoryScoringOverrides[category.id].preset = 'custom'"
-                        />
-                      </v-col>
-                    </v-row>
-
-                    <v-row>
-                      <v-col
-                        cols="12"
-                        md="6"
-                      >
-                        <v-text-field
-                          v-model.number="categoryScoringOverrides[category.id].config.mustWinBy"
-                          label="Win By"
-                          type="number"
-                          min="1"
-                          variant="outlined"
-                          density="compact"
-                          @update:model-value="categoryScoringOverrides[category.id].preset = 'custom'"
-                        />
-                      </v-col>
-                      <v-col
-                        cols="12"
-                        md="6"
-                      >
-                        <v-text-field
-                          :model-value="categoryScoringOverrides[category.id].config.maxPoints ?? ''"
-                          label="Max Points Cap"
-                          type="number"
-                          variant="outlined"
-                          density="compact"
-                          clearable
-                          @update:model-value="updateCategoryMaxPoints(category.id, $event)"
-                        />
-                      </v-col>
-                    </v-row>
-                  </template>
-
-                  <template v-if="category.format === 'pool_to_elimination' && categoryEliminationScoringOverrides[category.id]">
-                    <v-divider class="my-4" />
-
-                    <div class="d-flex align-center mb-2">
-                      <span class="text-body-2 font-weight-medium">Elimination / Playoff Scoring</span>
-                      <v-chip
-                        class="ml-2"
-                        size="x-small"
-                        color="success"
-                        variant="tonal"
-                      >
-                        Always editable
-                      </v-chip>
-                    </div>
-
-                    <v-switch
-                      v-model="categoryEliminationScoringOverrides[category.id].enabled"
-                      label="Use different scoring for elimination matches"
-                      color="primary"
-                    />
-
-                    <template v-if="categoryEliminationScoringOverrides[category.id].enabled">
-                      <v-select
-                        v-model="categoryEliminationScoringOverrides[category.id].preset"
-                        :items="scoringPresets"
-                        item-title="title"
-                        item-value="value"
-                        label="Elimination Scoring Preset"
-                        variant="outlined"
-                        density="compact"
-                        @update:model-value="applyCategoryEliminationPreset(category.id, String($event))"
-                      />
-
-                      <v-row>
-                        <v-col
-                          cols="12"
-                          md="6"
-                        >
-                          <v-select
-                            v-model="categoryEliminationScoringOverrides[category.id].config.gamesPerMatch"
-                            :items="gamesOptions"
-                            item-title="title"
-                            item-value="value"
-                            label="Games Per Match"
-                            variant="outlined"
-                            density="compact"
-                            @update:model-value="categoryEliminationScoringOverrides[category.id].preset = 'custom'"
-                          />
-                        </v-col>
-                        <v-col
-                          cols="12"
-                          md="6"
-                        >
-                          <v-text-field
-                            v-model.number="categoryEliminationScoringOverrides[category.id].config.pointsToWin"
-                            label="Points to Win"
-                            type="number"
-                            min="1"
-                            variant="outlined"
-                            density="compact"
-                            @update:model-value="categoryEliminationScoringOverrides[category.id].preset = 'custom'"
-                          />
-                        </v-col>
-                      </v-row>
-
-                      <v-row>
-                        <v-col
-                          cols="12"
-                          md="6"
-                        >
-                          <v-text-field
-                            v-model.number="categoryEliminationScoringOverrides[category.id].config.mustWinBy"
-                            label="Win By"
-                            type="number"
-                            min="1"
-                            variant="outlined"
-                            density="compact"
-                            @update:model-value="categoryEliminationScoringOverrides[category.id].preset = 'custom'"
-                          />
-                        </v-col>
-                        <v-col
-                          cols="12"
-                          md="6"
-                        >
-                          <v-text-field
-                            :model-value="categoryEliminationScoringOverrides[category.id].config.maxPoints ?? ''"
-                            label="Max Points Cap"
-                            type="number"
-                            variant="outlined"
-                            density="compact"
-                            clearable
-                            @update:model-value="updateCategoryEliminationMaxPoints(category.id, $event)"
-                          />
-                        </v-col>
-                      </v-row>
-                    </template>
-                  </template>
-                </v-expansion-panel-text>
-              </v-expansion-panel>
-            </v-expansion-panels>
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-spacer />
-            <v-btn
-              color="primary"
-              :disabled="!scoringDirty"
-              :loading="sectionSaving.scoring"
-              @click="saveScoringSection"
-            >
-              Save Scoring
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-
-        <!-- Leaderboard Ranking Settings -->
-        <v-card class="mb-4">
-          <v-card-title>
-            <v-icon start>
-              mdi-trophy-outline
-            </v-icon>
-            Leaderboard Ranking Settings
-          </v-card-title>
-          <v-card-text>
-            <v-alert
-              type="info"
-              variant="tonal"
-              density="compact"
-              class="mb-4"
-            >
-              Tournament defaults apply to all categories unless a category override is enabled.
-            </v-alert>
-
-            <v-row>
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <v-select
-                  v-model="settings.rankingPresetDefault"
-                  :items="rankingPresetOptions"
-                  item-title="title"
-                  item-value="value"
-                  label="Default Ranking Preset"
-                  variant="outlined"
-                />
-              </v-col>
-              <v-col
-                cols="12"
-                md="6"
-              >
-                <v-select
-                  v-model="settings.progressionModeDefault"
-                  :items="progressionModeOptions"
-                  item-title="title"
-                  item-value="value"
-                  label="Default Progression Mode"
-                  variant="outlined"
-                />
-              </v-col>
-            </v-row>
-
-            <v-divider class="my-4" />
-
-            <div class="d-flex align-center justify-space-between mb-3">
-              <div class="text-subtitle-2">
-                Category Ranking Overrides
-              </div>
-              <v-chip
-                size="small"
-                color="info"
-                variant="tonal"
-              >
-                Saved as history per category
-              </v-chip>
-            </div>
-
-            <v-alert
-              v-if="!hasCategories"
-              type="info"
-              variant="tonal"
-              density="compact"
-            >
-              No categories found for this tournament.
-            </v-alert>
-
-            <v-expansion-panels
-              v-else
-              variant="accordion"
-            >
-              <v-expansion-panel
-                v-for="category in categories"
-                :key="`ranking-${category.id}`"
-              >
-                <v-expansion-panel-title>
-                  <div class="d-flex align-center w-100">
-                    <span>{{ category.name }}</span>
-                    <v-chip
-                      class="ml-3"
-                      size="x-small"
-                      :color="categoryRankingOverrides[category.id]?.enabled ? 'info' : 'grey'"
-                      variant="tonal"
-                    >
-                      {{ categoryRankingOverrides[category.id]?.enabled ? 'Override enabled' : 'Tournament default' }}
-                    </v-chip>
-                  </div>
-                </v-expansion-panel-title>
-                <v-expansion-panel-text v-if="categoryRankingOverrides[category.id]">
-                  <v-switch
-                    v-model="categoryRankingOverrides[category.id].enabled"
-                    label="Use category-specific ranking"
-                    color="primary"
-                  />
-
-                  <template v-if="categoryRankingOverrides[category.id].enabled">
-                    <v-row>
-                      <v-col
-                        cols="12"
-                        md="6"
-                      >
-                        <v-select
-                          v-model="categoryRankingOverrides[category.id].rankingPreset"
-                          :items="rankingPresetOptions"
-                          item-title="title"
-                          item-value="value"
-                          label="Category Ranking Preset"
-                          variant="outlined"
-                          density="compact"
-                        />
-                      </v-col>
-                      <v-col
-                        cols="12"
-                        md="6"
-                      >
-                        <v-select
-                          v-model="categoryRankingOverrides[category.id].progressionMode"
-                          :items="progressionModeOptions"
-                          item-title="title"
-                          item-value="value"
-                          label="Category Progression Mode"
-                          variant="outlined"
-                          density="compact"
-                        />
-                      </v-col>
-                    </v-row>
-                  </template>
-                </v-expansion-panel-text>
-              </v-expansion-panel>
-            </v-expansion-panels>
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-spacer />
-            <v-btn
-              color="primary"
-              :disabled="!rankingDirty"
-              :loading="sectionSaving.ranking"
-              @click="saveRankingSection"
-            >
-              Save Leaderboard Ranking
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-
-        <!-- Registration Settings -->
-        <v-card class="mb-4">
-          <v-card-title>Registration and Check-in</v-card-title>
-          <v-card-text>
-            <v-switch
-              v-model="settings.allowSelfRegistration"
-              label="Allow Self-Registration"
-              hint="Players can register themselves for the tournament"
-              persistent-hint
-              color="primary"
-            />
-            <v-switch
-              v-model="settings.requireApproval"
-              label="Require Admin Approval"
-              hint="Registrations must be approved before being confirmed"
-              persistent-hint
-              color="primary"
-              :disabled="!settings.allowSelfRegistration"
-            />
-            <v-switch
-              v-model="settings.allowSelfCheckIn"
-              label="Players can check themselves in"
-              hint="Players signed in to their account check in from their own phone when check-in is open. Turn off to check everyone in at the desk."
-              persistent-hint
-              color="primary"
-              data-testid="allow-self-check-in-switch"
-            />
-            <v-switch
-              v-model="settings.requireCheckIn"
-              label="Require check-in before a match"
-              hint="Players must be checked in today before they are called or put on a court. An organizer can still override with a reason."
-              persistent-hint
-              color="primary"
-              data-testid="require-check-in-switch"
-            />
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-spacer />
-            <v-btn
-              color="primary"
-              :disabled="!registrationDirty"
-              :loading="sectionSaving.registration"
-              @click="saveRegistrationSection"
-            >
-              Save Registration
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-        <TournamentBrandingCard
-          :tournament-id="tournamentId"
-          :sponsors="brandingSponsors"
-          :tournament-logo="brandingTournamentLogo"
-          @update-branding="handleBrandingUpdate"
-        />
-        <div class="d-flex justify-end mb-4">
-          <v-btn
-            color="primary"
-            :disabled="!brandingDirty"
-            :loading="sectionSaving.branding"
-            @click="saveBrandingSection"
-          >
-            Save Branding
-          </v-btn>
-        </div>
-
-        <v-card class="mb-4">
-          <v-card-title>
-            <v-icon start>
-              mdi-lock-outline
-            </v-icon>
-            Volunteer Access
-          </v-card-title>
-          <v-card-text>
-            <v-alert
-              type="info"
-              variant="tonal"
-              density="compact"
-              class="mb-4"
-            >
-              Create restricted PIN access for front-desk check-in and scorekeeper stations. These links open volunteer mode without the full staff navigation.
-            </v-alert>
-
-            <div
-              v-if="tournamentJoinCode"
-              class="d-flex flex-wrap align-center ga-3 mb-4"
-              data-testid="tournament-join-code"
-            >
-              <div>
-                <div class="text-caption text-medium-emphasis">
-                  Tournament code
-                </div>
-                <div class="volunteer-join-code">
-                  {{ tournamentJoinCode }}
-                </div>
-                <div class="text-caption text-medium-emphasis">
-                  Volunteers type this code and the scorer PIN in the CourtMastr app.
-                </div>
-              </div>
-              <v-btn
-                variant="tonal"
-                prepend-icon="mdi-content-copy"
-                @click="copyVolunteerAccessValue(tournamentJoinCode, 'Tournament code copied')"
-              >
-                Copy code
-              </v-btn>
-            </div>
-
-            <v-row>
-              <v-col
-                v-for="role in volunteerRoles"
-                :key="role"
-                cols="12"
-                md="6"
-              >
-                <v-card
-                  variant="outlined"
-                  class="h-100"
-                >
-                  <v-card-title class="text-subtitle-1">
-                    {{ volunteerRoleLabels[role] }}
-                  </v-card-title>
-                  <v-card-text>
-                    <v-switch
-                      v-model="volunteerAccessForms[role].enabled"
-                      :label="`Enable ${volunteerRoleLabels[role]} access`"
-                      color="primary"
-                    />
-
+            <!-- Scheduling Settings -->
+            <v-card class="mb-4">
+              <v-card-title>Scheduling Settings</v-card-title>
+              <v-card-text>
+                <v-row>
+                  <v-col
+                    cols="12"
+                    md="6"
+                  >
                     <v-text-field
-                      :model-value="getVolunteerDisplayPin(role)"
-                      label="Current PIN"
-                      readonly
-                      variant="outlined"
-                      density="compact"
-                    />
-
-                    <div class="text-caption text-medium-emphasis mb-3">
-                      Revision {{ volunteerAccessForms[role].pinRevision || 0 }}
-                    </div>
-
-                    <v-text-field
-                      v-model="volunteerAccessForms[role].pin"
-                      label="Set or Reset PIN"
-                      type="password"
-                      variant="outlined"
-                      density="compact"
-                      hint="Use a 6 to 8 digit PIN"
+                      v-model.number="settings.minRestTimeMinutes"
+                      label="Minimum Rest Time (minutes)"
+                      type="number"
+                      min="5"
+                      max="60"
+                      hint="Time between matches for the same player"
                       persistent-hint
                     />
-
+                  </v-col>
+                  <v-col
+                    cols="12"
+                    md="6"
+                  >
                     <v-text-field
-                      :model-value="getVolunteerAccessUrl(role)"
-                      label="Direct Access Link"
-                      readonly
-                      variant="outlined"
-                      density="compact"
-                      class="mt-3"
+                      v-model.number="settings.matchDurationMinutes"
+                      label="Estimated Match Duration (minutes)"
+                      type="number"
+                      min="15"
+                      max="90"
+                      hint="Used for scheduling"
+                      persistent-hint
                     />
+                  </v-col>
+                </v-row>
+              </v-card-text>
+            </v-card>
 
-                    <div class="d-flex flex-wrap gap-2 mt-3">
-                      <v-btn
-                        variant="tonal"
-                        @click="copyVolunteerAccessValue(getVolunteerAccessUrl(role), `${volunteerRoleLabels[role]} access link copied`)"
-                      >
-                        Copy Link
-                      </v-btn>
-                      <v-btn
-                        variant="tonal"
-                        :disabled="!volunteerAccessForms[role].showRevealedPin"
-                        @click="copyVolunteerAccessValue(getVolunteerDisplayPin(role), `${volunteerRoleLabels[role]} PIN copied`)"
-                      >
-                        Copy PIN
-                      </v-btn>
-                      <v-btn
-                        variant="tonal"
-                        :loading="volunteerAccessForms[role].revealing"
-                        @click="generateVolunteerPin(role)"
-                      >
-                        Generate PIN
-                      </v-btn>
-                      <v-btn
-                        color="primary"
-                        :loading="volunteerAccessForms[role].saving"
-                        @click="saveVolunteerPin(role)"
-                      >
-                        Save PIN
-                      </v-btn>
-                    </div>
-                  </v-card-text>
-                </v-card>
-              </v-col>
-            </v-row>
-          </v-card-text>
-        </v-card>
-
-
-        <!-- Co-Organizers -->
-        <v-card
-          v-if="canManageOrganizers"
-          class="mt-6"
-          variant="outlined"
-        >
-          <v-card-title class="d-flex align-center pa-4 pb-2">
-            <v-icon
-              start
-              icon="mdi-account-multiple"
-            />
-            Co-Organizers
-          </v-card-title>
-          <v-card-text>
-            <!-- Current organizers list -->
-            <v-list
-              v-if="organizerUsers.length > 0"
-              lines="one"
-              class="mb-4"
-            >
-              <v-list-item
-                v-for="user in organizerUsers"
-                :key="user.id"
-                :title="user.displayName"
-                :subtitle="user.email"
-                prepend-icon="mdi-account"
-              >
-                <template #append>
-                  <v-btn
-                    icon="mdi-close"
-                    variant="text"
-                    size="small"
-                    color="error"
-                    :disabled="organizerLoading || organizerUsers.length <= 1"
-                    :title="organizerUsers.length <= 1 ? 'Cannot remove the last organizer' : 'Remove organizer'"
-                    :aria-label="`Remove organizer ${user.displayName}`"
-                    @click="removeOrganizerFromTournament(user.id)"
-                  />
-                </template>
-              </v-list-item>
-            </v-list>
-            <p
-              v-else
-              class="text-medium-emphasis text-body-2 mb-4"
-            >
-              No organizers assigned yet.
-            </p>
-
-            <!-- Add organizer -->
-            <div class="d-flex align-center gap-2">
-              <v-combobox
-                v-model="selectedOrganizerToAdd"
-                :items="addableOrganizers"
-                item-title="displayName"
-                item-value="id"
-                label="Add organizer"
-                placeholder="Search by name or enter an email..."
-                variant="outlined"
-                density="compact"
-                clearable
-                hide-details
-                :item-props="organizerAutocompleteItemProps"
-              />
-              <v-btn
-                color="primary"
-                variant="elevated"
-                :disabled="!selectedOrganizerToAdd || organizerLoading"
-                :loading="organizerLoading"
-                @click="addOrganizerToTournament"
-              >
-                Add
-              </v-btn>
-            </div>
-          </v-card-text>
-        </v-card>
-
-        <!-- Danger Zone -->
-        <v-card
-          class="mt-6"
-          variant="outlined"
-          color="error"
-        >
-          <v-card-title class="d-flex align-center text-error pa-4 pb-2">
-            <v-icon
-              start
-              icon="mdi-alert"
+            <!-- Danger Zone -->
+            <v-card
+              class="mt-6"
+              variant="outlined"
               color="error"
+            >
+              <v-card-title class="d-flex align-center text-error pa-4 pb-2">
+                <v-icon
+                  start
+                  icon="mdi-alert"
+                  color="error"
+                />
+                Danger Zone
+              </v-card-title>
+              <v-card-text>
+                <div class="d-flex flex-column flex-sm-row align-sm-center justify-space-between gap-3">
+                  <div>
+                    <div class="text-subtitle-2 font-weight-medium">
+                      Delete this tournament
+                    </div>
+                    <div class="text-body-2 text-medium-emphasis">
+                      Permanently remove this tournament and all its data. This cannot be undone.
+                    </div>
+                  </div>
+                  <v-btn
+                    color="error"
+                    variant="elevated"
+                    prepend-icon="mdi-delete"
+                    data-testid="delete-tournament-btn"
+                    :loading="deletingTournament"
+                    @click="deleteTournament"
+                  >
+                    Delete Tournament
+                  </v-btn>
+                </div>
+              </v-card-text>
+            </v-card>
+          </v-window-item>
+          <v-window-item
+            value="scoring"
+            eager
+          >
+            <!-- Scoring Settings -->
+            <v-card class="mb-4">
+              <v-card-title>
+                <v-icon start>
+                  mdi-scoreboard
+                </v-icon>
+                Scoring Settings
+              </v-card-title>
+              <v-card-text>
+                <v-alert
+                  type="info"
+                  variant="tonal"
+                  density="compact"
+                  class="mb-4"
+                >
+                  These settings apply to all matches in this tournament.
+                </v-alert>
+                <v-alert
+                  v-if="scoringLocked"
+                  type="warning"
+                  variant="tonal"
+                  density="compact"
+                  class="mb-4"
+                >
+                  Scoring format is locked while tournament state is <strong>{{ scoringLockLabel }}</strong>.
+                </v-alert>
+
+                <v-select
+                  v-model="selectedPreset"
+                  :items="scoringPresets"
+                  item-title="title"
+                  item-value="value"
+                  label="Scoring Preset"
+                  variant="outlined"
+                  :disabled="scoringLocked"
+                  @update:model-value="applyPreset"
+                />
+
+                <v-divider class="my-4" />
+
+                <v-row>
+                  <v-col
+                    cols="12"
+                    md="6"
+                  >
+                    <v-select
+                      v-model="settings.gamesPerMatch"
+                      :items="gamesOptions"
+                      item-title="title"
+                      item-value="value"
+                      label="Games Per Match"
+                      variant="outlined"
+                      :disabled="scoringLocked"
+                      @update:model-value="selectedPreset = 'custom'"
+                    />
+                  </v-col>
+                  <v-col
+                    cols="12"
+                    md="6"
+                  >
+                    <v-text-field
+                      v-model.number="settings.pointsToWin"
+                      label="Points to Win Game"
+                      type="number"
+                      min="5"
+                      max="30"
+                      variant="outlined"
+                      hint="e.g., 21 for badminton, 11 for pickleball"
+                      persistent-hint
+                      :disabled="scoringLocked"
+                      @update:model-value="selectedPreset = 'custom'"
+                    />
+                  </v-col>
+                </v-row>
+
+                <v-row>
+                  <v-col
+                    cols="12"
+                    md="6"
+                  >
+                    <v-text-field
+                      v-model.number="settings.mustWinBy"
+                      label="Win By Margin"
+                      type="number"
+                      min="1"
+                      max="5"
+                      variant="outlined"
+                      hint="Must win by this many points (typically 2)"
+                      persistent-hint
+                      :disabled="scoringLocked"
+                      @update:model-value="selectedPreset = 'custom'"
+                    />
+                  </v-col>
+                  <v-col
+                    cols="12"
+                    md="6"
+                  >
+                    <v-text-field
+                      v-model="maxPointsInput"
+                      label="Max Points Cap"
+                      type="number"
+                      max="50"
+                      variant="outlined"
+                      hint="Optional. Leave blank to disable cap."
+                      persistent-hint
+                      clearable
+                      :disabled="scoringLocked"
+                    />
+                  </v-col>
+                </v-row>
+
+                <!-- Preview -->
+                <v-card
+                  variant="outlined"
+                  class="mt-4 pa-3 bg-grey-lighten-5"
+                >
+                  <div class="text-subtitle-2 mb-2">
+                    Match Format Preview
+                  </div>
+                  <div class="text-body-2">
+                    <v-icon
+                      size="small"
+                      class="mr-1"
+                    >
+                      mdi-information
+                    </v-icon>
+                    {{ settings.gamesPerMatch === 1 ? 'Single game' : `Best of ${settings.gamesPerMatch} games` }},
+                    first to <strong>{{ settings.pointsToWin }}</strong> points,
+                    win by <strong>{{ settings.mustWinBy }}</strong>,
+                    <template v-if="settings.maxPoints == null">
+                      with <strong>no points cap</strong>.
+                    </template>
+                    <template v-else>
+                      max <strong>{{ settings.maxPoints }}</strong> points.
+                    </template>
+                  </div>
+                  <div class="text-caption text-grey mt-1">
+                    Example: At {{ settings.pointsToWin - 1 }}-{{ settings.pointsToWin - 1 }},
+                    <template v-if="settings.maxPoints == null">
+                      play continues until someone leads by {{ settings.mustWinBy }}.
+                    </template>
+                    <template v-else>
+                      play continues until someone leads by {{ settings.mustWinBy }} or reaches {{ settings.maxPoints }}.
+                    </template>
+                  </div>
+                </v-card>
+
+                <v-divider class="my-4" />
+
+                <div class="d-flex align-center justify-space-between mb-3">
+                  <div class="text-subtitle-2">
+                    Category Overrides (Optional)
+                  </div>
+                  <v-chip
+                    size="small"
+                    color="info"
+                    variant="tonal"
+                  >
+                    Uses tournament defaults when disabled
+                  </v-chip>
+                </div>
+
+                <v-alert
+                  v-if="!hasCategories"
+                  type="info"
+                  variant="tonal"
+                  density="compact"
+                >
+                  No categories found for this tournament.
+                </v-alert>
+
+                <v-expansion-panels
+                  v-else
+                  variant="accordion"
+                >
+                  <v-expansion-panel
+                    v-for="category in categories"
+                    :key="category.id"
+                  >
+                    <v-expansion-panel-title>
+                      <div class="d-flex align-center w-100">
+                        <span>{{ category.name }}</span>
+                        <v-chip
+                          class="ml-3"
+                          size="x-small"
+                          :color="categoryScoringOverrides[category.id]?.enabled ? 'info' : 'grey'"
+                          variant="tonal"
+                        >
+                          {{ categoryScoringOverrides[category.id]?.enabled ? 'Override enabled' : 'Tournament default' }}
+                        </v-chip>
+                      </div>
+                    </v-expansion-panel-title>
+                    <v-expansion-panel-text v-if="categoryScoringOverrides[category.id]">
+                      <v-switch
+                        v-model="categoryScoringOverrides[category.id].enabled"
+                        label="Use category-specific scoring"
+                        color="primary"
+                      />
+
+                      <template v-if="categoryScoringOverrides[category.id].enabled">
+                        <v-select
+                          v-model="categoryScoringOverrides[category.id].preset"
+                          :items="scoringPresets"
+                          item-title="title"
+                          item-value="value"
+                          label="Category Scoring Preset"
+                          variant="outlined"
+                          density="compact"
+                          @update:model-value="applyCategoryPreset(category.id, String($event))"
+                        />
+
+                        <v-row>
+                          <v-col
+                            cols="12"
+                            md="6"
+                          >
+                            <v-select
+                              v-model="categoryScoringOverrides[category.id].config.gamesPerMatch"
+                              :items="gamesOptions"
+                              item-title="title"
+                              item-value="value"
+                              label="Games Per Match"
+                              variant="outlined"
+                              density="compact"
+                              @update:model-value="categoryScoringOverrides[category.id].preset = 'custom'"
+                            />
+                          </v-col>
+                          <v-col
+                            cols="12"
+                            md="6"
+                          >
+                            <v-text-field
+                              v-model.number="categoryScoringOverrides[category.id].config.pointsToWin"
+                              label="Points to Win"
+                              type="number"
+                              min="1"
+                              variant="outlined"
+                              density="compact"
+                              @update:model-value="categoryScoringOverrides[category.id].preset = 'custom'"
+                            />
+                          </v-col>
+                        </v-row>
+
+                        <v-row>
+                          <v-col
+                            cols="12"
+                            md="6"
+                          >
+                            <v-text-field
+                              v-model.number="categoryScoringOverrides[category.id].config.mustWinBy"
+                              label="Win By"
+                              type="number"
+                              min="1"
+                              variant="outlined"
+                              density="compact"
+                              @update:model-value="categoryScoringOverrides[category.id].preset = 'custom'"
+                            />
+                          </v-col>
+                          <v-col
+                            cols="12"
+                            md="6"
+                          >
+                            <v-text-field
+                              :model-value="categoryScoringOverrides[category.id].config.maxPoints ?? ''"
+                              label="Max Points Cap"
+                              type="number"
+                              variant="outlined"
+                              density="compact"
+                              clearable
+                              @update:model-value="updateCategoryMaxPoints(category.id, $event)"
+                            />
+                          </v-col>
+                        </v-row>
+                      </template>
+
+                      <template v-if="category.format === 'pool_to_elimination' && categoryEliminationScoringOverrides[category.id]">
+                        <v-divider class="my-4" />
+
+                        <div class="d-flex align-center mb-2">
+                          <span class="text-body-2 font-weight-medium">Elimination / Playoff Scoring</span>
+                          <v-chip
+                            class="ml-2"
+                            size="x-small"
+                            color="success"
+                            variant="tonal"
+                          >
+                            Always editable
+                          </v-chip>
+                        </div>
+
+                        <v-switch
+                          v-model="categoryEliminationScoringOverrides[category.id].enabled"
+                          label="Use different scoring for elimination matches"
+                          color="primary"
+                        />
+
+                        <template v-if="categoryEliminationScoringOverrides[category.id].enabled">
+                          <v-select
+                            v-model="categoryEliminationScoringOverrides[category.id].preset"
+                            :items="scoringPresets"
+                            item-title="title"
+                            item-value="value"
+                            label="Elimination Scoring Preset"
+                            variant="outlined"
+                            density="compact"
+                            @update:model-value="applyCategoryEliminationPreset(category.id, String($event))"
+                          />
+
+                          <v-row>
+                            <v-col
+                              cols="12"
+                              md="6"
+                            >
+                              <v-select
+                                v-model="categoryEliminationScoringOverrides[category.id].config.gamesPerMatch"
+                                :items="gamesOptions"
+                                item-title="title"
+                                item-value="value"
+                                label="Games Per Match"
+                                variant="outlined"
+                                density="compact"
+                                @update:model-value="categoryEliminationScoringOverrides[category.id].preset = 'custom'"
+                              />
+                            </v-col>
+                            <v-col
+                              cols="12"
+                              md="6"
+                            >
+                              <v-text-field
+                                v-model.number="categoryEliminationScoringOverrides[category.id].config.pointsToWin"
+                                label="Points to Win"
+                                type="number"
+                                min="1"
+                                variant="outlined"
+                                density="compact"
+                                @update:model-value="categoryEliminationScoringOverrides[category.id].preset = 'custom'"
+                              />
+                            </v-col>
+                          </v-row>
+
+                          <v-row>
+                            <v-col
+                              cols="12"
+                              md="6"
+                            >
+                              <v-text-field
+                                v-model.number="categoryEliminationScoringOverrides[category.id].config.mustWinBy"
+                                label="Win By"
+                                type="number"
+                                min="1"
+                                variant="outlined"
+                                density="compact"
+                                @update:model-value="categoryEliminationScoringOverrides[category.id].preset = 'custom'"
+                              />
+                            </v-col>
+                            <v-col
+                              cols="12"
+                              md="6"
+                            >
+                              <v-text-field
+                                :model-value="categoryEliminationScoringOverrides[category.id].config.maxPoints ?? ''"
+                                label="Max Points Cap"
+                                type="number"
+                                variant="outlined"
+                                density="compact"
+                                clearable
+                                @update:model-value="updateCategoryEliminationMaxPoints(category.id, $event)"
+                              />
+                            </v-col>
+                          </v-row>
+                        </template>
+                      </template>
+                    </v-expansion-panel-text>
+                  </v-expansion-panel>
+                </v-expansion-panels>
+              </v-card-text>
+            </v-card>
+
+            <!-- Leaderboard Ranking Settings -->
+            <v-card class="mb-4">
+              <v-card-title>
+                <v-icon start>
+                  mdi-trophy-outline
+                </v-icon>
+                Leaderboard Ranking Settings
+              </v-card-title>
+              <v-card-text>
+                <v-alert
+                  type="info"
+                  variant="tonal"
+                  density="compact"
+                  class="mb-4"
+                >
+                  Tournament defaults apply to all categories unless a category override is enabled.
+                </v-alert>
+
+                <v-row>
+                  <v-col
+                    cols="12"
+                    md="6"
+                  >
+                    <v-select
+                      v-model="settings.rankingPresetDefault"
+                      :items="rankingPresetOptions"
+                      item-title="title"
+                      item-value="value"
+                      label="Default Ranking Preset"
+                      variant="outlined"
+                    />
+                  </v-col>
+                  <v-col
+                    cols="12"
+                    md="6"
+                  >
+                    <v-select
+                      v-model="settings.progressionModeDefault"
+                      :items="progressionModeOptions"
+                      item-title="title"
+                      item-value="value"
+                      label="Default Progression Mode"
+                      variant="outlined"
+                    />
+                  </v-col>
+                </v-row>
+
+                <v-divider class="my-4" />
+
+                <div class="d-flex align-center justify-space-between mb-3">
+                  <div class="text-subtitle-2">
+                    Category Ranking Overrides
+                  </div>
+                  <v-chip
+                    size="small"
+                    color="info"
+                    variant="tonal"
+                  >
+                    Saved as history per category
+                  </v-chip>
+                </div>
+
+                <v-alert
+                  v-if="!hasCategories"
+                  type="info"
+                  variant="tonal"
+                  density="compact"
+                >
+                  No categories found for this tournament.
+                </v-alert>
+
+                <v-expansion-panels
+                  v-else
+                  variant="accordion"
+                >
+                  <v-expansion-panel
+                    v-for="category in categories"
+                    :key="`ranking-${category.id}`"
+                  >
+                    <v-expansion-panel-title>
+                      <div class="d-flex align-center w-100">
+                        <span>{{ category.name }}</span>
+                        <v-chip
+                          class="ml-3"
+                          size="x-small"
+                          :color="categoryRankingOverrides[category.id]?.enabled ? 'info' : 'grey'"
+                          variant="tonal"
+                        >
+                          {{ categoryRankingOverrides[category.id]?.enabled ? 'Override enabled' : 'Tournament default' }}
+                        </v-chip>
+                      </div>
+                    </v-expansion-panel-title>
+                    <v-expansion-panel-text v-if="categoryRankingOverrides[category.id]">
+                      <v-switch
+                        v-model="categoryRankingOverrides[category.id].enabled"
+                        label="Use category-specific ranking"
+                        color="primary"
+                      />
+
+                      <template v-if="categoryRankingOverrides[category.id].enabled">
+                        <v-row>
+                          <v-col
+                            cols="12"
+                            md="6"
+                          >
+                            <v-select
+                              v-model="categoryRankingOverrides[category.id].rankingPreset"
+                              :items="rankingPresetOptions"
+                              item-title="title"
+                              item-value="value"
+                              label="Category Ranking Preset"
+                              variant="outlined"
+                              density="compact"
+                            />
+                          </v-col>
+                          <v-col
+                            cols="12"
+                            md="6"
+                          >
+                            <v-select
+                              v-model="categoryRankingOverrides[category.id].progressionMode"
+                              :items="progressionModeOptions"
+                              item-title="title"
+                              item-value="value"
+                              label="Category Progression Mode"
+                              variant="outlined"
+                              density="compact"
+                            />
+                          </v-col>
+                        </v-row>
+                      </template>
+                    </v-expansion-panel-text>
+                  </v-expansion-panel>
+                </v-expansion-panels>
+              </v-card-text>
+            </v-card>
+          </v-window-item>
+          <v-window-item
+            value="registration"
+            eager
+          >
+            <!-- Registration Settings -->
+            <v-card class="mb-4">
+              <v-card-title>Registration and Check-in</v-card-title>
+              <v-card-text>
+                <v-switch
+                  v-model="settings.allowSelfRegistration"
+                  label="Allow Self-Registration"
+                  hint="Players can register themselves for the tournament"
+                  persistent-hint
+                  color="primary"
+                />
+                <v-switch
+                  v-model="settings.requireApproval"
+                  label="Require Admin Approval"
+                  hint="Registrations must be approved before being confirmed"
+                  persistent-hint
+                  color="primary"
+                  :disabled="!settings.allowSelfRegistration"
+                />
+                <v-switch
+                  v-model="settings.allowSelfCheckIn"
+                  label="Players can check themselves in"
+                  hint="Players signed in to their account check in from their own phone when check-in is open. Turn off to check everyone in at the desk."
+                  persistent-hint
+                  color="primary"
+                  data-testid="allow-self-check-in-switch"
+                />
+                <v-switch
+                  v-model="settings.requireCheckIn"
+                  label="Require check-in before a match"
+                  hint="Players must be checked in today before they are called or put on a court. An organizer can still override with a reason."
+                  persistent-hint
+                  color="primary"
+                  data-testid="require-check-in-switch"
+                />
+              </v-card-text>
+            </v-card>
+          </v-window-item>
+          <v-window-item
+            value="public"
+            eager
+          >
+            <TournamentBrandingCard
+              :tournament-id="tournamentId"
+              :sponsors="brandingSponsors"
+              :tournament-logo="brandingTournamentLogo"
+              @update-branding="handleBrandingUpdate"
             />
-            Danger Zone
-          </v-card-title>
-          <v-card-text>
-            <div class="d-flex flex-column flex-sm-row align-sm-center justify-space-between gap-3">
-              <div>
-                <div class="text-subtitle-2 font-weight-medium">
-                  Delete this tournament
+          </v-window-item>
+          <v-window-item
+            value="access"
+            eager
+          >
+            <v-card class="mb-4">
+              <v-card-title>
+                <v-icon start>
+                  mdi-lock-outline
+                </v-icon>
+                Volunteer Access
+              </v-card-title>
+              <v-card-text>
+                <v-alert
+                  type="info"
+                  variant="tonal"
+                  density="compact"
+                  class="mb-4"
+                >
+                  Create restricted PIN access for front-desk check-in and scorekeeper stations. These links open volunteer mode without the full staff navigation.
+                </v-alert>
+
+                <div
+                  v-if="tournamentJoinCode"
+                  class="d-flex flex-wrap align-center ga-3 mb-4"
+                  data-testid="tournament-join-code"
+                >
+                  <div>
+                    <div class="text-caption text-medium-emphasis">
+                      Tournament code
+                    </div>
+                    <div class="volunteer-join-code">
+                      {{ tournamentJoinCode }}
+                    </div>
+                    <div class="text-caption text-medium-emphasis">
+                      Volunteers type this code and the scorer PIN in the CourtMastr app.
+                    </div>
+                  </div>
+                  <v-btn
+                    variant="tonal"
+                    prepend-icon="mdi-content-copy"
+                    @click="copyVolunteerAccessValue(tournamentJoinCode, 'Tournament code copied')"
+                  >
+                    Copy code
+                  </v-btn>
                 </div>
-                <div class="text-body-2 text-medium-emphasis">
-                  Permanently remove this tournament and all its data. This cannot be undone.
+
+                <v-row>
+                  <v-col
+                    v-for="role in volunteerRoles"
+                    :key="role"
+                    cols="12"
+                    md="6"
+                  >
+                    <v-card
+                      variant="outlined"
+                      class="h-100"
+                    >
+                      <v-card-title class="text-subtitle-1">
+                        {{ volunteerRoleLabels[role] }}
+                      </v-card-title>
+                      <v-card-text>
+                        <v-switch
+                          v-model="volunteerAccessForms[role].enabled"
+                          :label="`Enable ${volunteerRoleLabels[role]} access`"
+                          color="primary"
+                        />
+
+                        <v-text-field
+                          :model-value="getVolunteerDisplayPin(role)"
+                          label="Current PIN"
+                          readonly
+                          variant="outlined"
+                          density="compact"
+                        />
+
+                        <div class="text-caption text-medium-emphasis mb-3">
+                          Revision {{ volunteerAccessForms[role].pinRevision || 0 }}
+                        </div>
+
+                        <v-text-field
+                          v-model="volunteerAccessForms[role].pin"
+                          label="Set or Reset PIN"
+                          type="password"
+                          variant="outlined"
+                          density="compact"
+                          hint="Use a 6 to 8 digit PIN"
+                          persistent-hint
+                        />
+
+                        <v-text-field
+                          :model-value="getVolunteerAccessUrl(role)"
+                          label="Direct Access Link"
+                          readonly
+                          variant="outlined"
+                          density="compact"
+                          class="mt-3"
+                        />
+
+                        <div class="d-flex flex-wrap gap-2 mt-3">
+                          <v-btn
+                            variant="tonal"
+                            @click="copyVolunteerAccessValue(getVolunteerAccessUrl(role), `${volunteerRoleLabels[role]} access link copied`)"
+                          >
+                            Copy Link
+                          </v-btn>
+                          <v-btn
+                            variant="tonal"
+                            :disabled="!volunteerAccessForms[role].showRevealedPin"
+                            @click="copyVolunteerAccessValue(getVolunteerDisplayPin(role), `${volunteerRoleLabels[role]} PIN copied`)"
+                          >
+                            Copy PIN
+                          </v-btn>
+                          <v-btn
+                            variant="tonal"
+                            :loading="volunteerAccessForms[role].revealing"
+                            @click="generateVolunteerPin(role)"
+                          >
+                            Generate PIN
+                          </v-btn>
+                          <v-btn
+                            color="primary"
+                            :loading="volunteerAccessForms[role].saving"
+                            @click="saveVolunteerPin(role)"
+                          >
+                            Save PIN
+                          </v-btn>
+                        </div>
+                      </v-card-text>
+                    </v-card>
+                  </v-col>
+                </v-row>
+              </v-card-text>
+            </v-card>
+
+            <!-- Co-Organizers -->
+            <v-card
+              v-if="canManageOrganizers"
+              class="mt-6"
+              variant="outlined"
+            >
+              <v-card-title class="d-flex align-center pa-4 pb-2">
+                <v-icon
+                  start
+                  icon="mdi-account-multiple"
+                />
+                Co-Organizers
+              </v-card-title>
+              <v-card-text>
+                <!-- Current organizers list -->
+                <v-list
+                  v-if="organizerUsers.length > 0"
+                  lines="one"
+                  class="mb-4"
+                >
+                  <v-list-item
+                    v-for="user in organizerUsers"
+                    :key="user.id"
+                    :title="user.displayName"
+                    :subtitle="user.email"
+                    prepend-icon="mdi-account"
+                  >
+                    <template #append>
+                      <v-btn
+                        icon="mdi-close"
+                        variant="text"
+                        size="small"
+                        color="error"
+                        :disabled="organizerLoading || organizerUsers.length <= 1"
+                        :title="organizerUsers.length <= 1 ? 'Cannot remove the last organizer' : 'Remove organizer'"
+                        :aria-label="`Remove organizer ${user.displayName}`"
+                        @click="removeOrganizerFromTournament(user.id)"
+                      />
+                    </template>
+                  </v-list-item>
+                </v-list>
+                <p
+                  v-else
+                  class="text-medium-emphasis text-body-2 mb-4"
+                >
+                  No organizers assigned yet.
+                </p>
+
+                <!-- Add organizer -->
+                <div class="d-flex align-center gap-2">
+                  <v-combobox
+                    v-model="selectedOrganizerToAdd"
+                    :items="addableOrganizers"
+                    item-title="displayName"
+                    item-value="id"
+                    label="Add organizer"
+                    placeholder="Search by name or enter an email..."
+                    variant="outlined"
+                    density="compact"
+                    clearable
+                    hide-details
+                    :item-props="organizerAutocompleteItemProps"
+                  />
+                  <v-btn
+                    color="primary"
+                    variant="elevated"
+                    :disabled="!selectedOrganizerToAdd || organizerLoading"
+                    :loading="organizerLoading"
+                    @click="addOrganizerToTournament"
+                  >
+                    Add
+                  </v-btn>
                 </div>
-              </div>
-              <v-btn
-                color="error"
-                variant="elevated"
-                prepend-icon="mdi-delete"
-                data-testid="delete-tournament-btn"
-                :loading="deletingTournament"
-                @click="deleteTournament"
-              >
-                Delete Tournament
-              </v-btn>
-            </div>
-          </v-card-text>
-        </v-card>
+              </v-card-text>
+            </v-card>
+          </v-window-item>
+        </v-window>
+
+        <div
+          v-if="dirtySections.length > 0"
+          class="settings-save-bar"
+          role="region"
+          aria-label="Unsaved changes"
+          data-testid="settings-save-bar"
+        >
+          <span class="settings-save-bar__text">
+            Unsaved changes: {{ dirtySections.map((s) => s.label).join(', ') }}
+          </span>
+          <v-btn
+            color="primary"
+            :loading="savingAll"
+            data-testid="settings-save"
+            @click="saveAllSections"
+          >
+            Save changes
+          </v-btn>
+        </div>
       </v-col>
     </v-row>
 
@@ -2259,6 +2279,28 @@ async function confirmDelete() {
 </template>
 
 <style scoped>
+.settings-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cm-space-3);
+  margin-top: var(--cm-space-4);
+  padding: var(--cm-space-3) var(--cm-space-4);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
+  box-shadow: var(--cm-shadow-overlay);
+}
+
+.settings-save-bar__text {
+  flex: 1 1 200px;
+  color: var(--cm-ink);
+  font-size: var(--cm-text-ui);
+}
+
 .volunteer-join-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 28px;
