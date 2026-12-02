@@ -7895,3 +7895,33 @@ grep -rn "matches.value.length" src/features/tournaments/views/MatchControlView.
 ```
 
 ---
+
+### CP-198: A people count dedupes by player, not by entry
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Staging QA-06: front desk counted entries as people, so a player in singles and doubles showed twice in the counters and twice in bulk check-in, and bulk sent their registration twice |
+| **Severity** | Medium (the desk misreads how many people are in the building) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+const checkedIn = entries.value.filter((e) => e.status === 'checked_in').length; // one person, two entries
+```
+
+**Correct Pattern (✅):**
+```typescript
+// group entries by playerId first; a person is checked in if any entry is, no-show only if all are
+const checkedIn = people.value.filter((p) => p.status === 'checked_in').length;
+await bulkCheckIn([...new Set(registrationIds)]);
+```
+
+**Rule:** Any count or list labelled people, players or attendees groups entries by player id. Bulk commands dedupe ids before sending.
+
+**Detection:**
+```bash
+grep -n "entries.value.filter\|new Set(registrationIds)" src/features/checkin/composables/useFrontDeskCheckInWorkflow.ts
+```
+
+---
