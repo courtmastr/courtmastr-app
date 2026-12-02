@@ -192,6 +192,10 @@ describe('suspension and lists', () => {
     // Entries count the org's tournaments each person entered.
     expect(Object.fromEntries(items.map((p) => [p.lastName, p.tournamentsEntered]))).toEqual({ Holder: 2, Test: 1 });
     expect(JSON.stringify(items)).not.toContain('example.test');
+    // One large page (the Players screen asks for 2000) gives the same list; past the cap is refused.
+    const big = await h.call<{ items: Record<string, unknown>[] }>('GET', `/v1/orgs/${org.id}/players?limit=2000`, { token: organizer.token });
+    expect(expectStatus(big, 200).body.items).toEqual(items);
+    expectStatus(await h.call('GET', `/v1/orgs/${org.id}/players?limit=2001`, { token: organizer.token }), 400);
     expect(items.find((p) => p.lastName === 'Holder')).toMatchObject({ identityStatus: expect.any(String) });
     const dashboard = await h.call<{ pendingRegistrations: number; activeTournaments: number; recentActivities: unknown[] }>('GET', `/v1/orgs/${org.id}/dashboard`, { token: organizer.token });
     expect(expectStatus(dashboard, 200).body).toMatchObject({ orgId: org.id, pendingRegistrations: 1, activeTournaments: 0, recentActivities: [] });

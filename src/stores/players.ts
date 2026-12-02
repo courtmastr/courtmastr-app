@@ -15,6 +15,9 @@ const splitDisplayName = (displayName: string): Pick<GlobalPlayer, 'firstName' |
   return { firstName, lastName: rest.join(' ') };
 };
 
+/** GET /orgs/{orgId}/players page size: the list is rebuilt from every roster per request, so one large page beats many small ones. */
+export const ORG_PLAYERS_PAGE = 2000;
+
 export const usePlayersStore = defineStore('players', () => {
   const players = ref<GlobalPlayer[]>([]);
   /** Player id -> the org rosters it was loaded from (fetchPlayersOfOrgs only; empty otherwise). */
@@ -137,7 +140,7 @@ export const usePlayersStore = defineStore('players', () => {
     error.value = null;
     try {
       const items = await collectPages((cursor) =>
-        call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), { toast: false }),
+        call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: ORG_PLAYERS_PAGE } } }), { toast: false }),
       );
       players.value = sortByName(items.map(mapPlayerSummary));
       playerOrgIds.value = Object.fromEntries(players.value.map((p) => [p.id, [orgId]]));
@@ -158,7 +161,7 @@ export const usePlayersStore = defineStore('players', () => {
         orgIds.map(async (orgId) => ({
           orgId,
           items: await collectPages((cursor) =>
-            call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), { toast: false }),
+            call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: ORG_PLAYERS_PAGE } } }), { toast: false }),
           ),
         })),
       );
