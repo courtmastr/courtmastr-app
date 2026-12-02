@@ -10812,6 +10812,36 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /admin/org-players:
+    get:
+      operationId: listPlatformOrgPlayers
+      summary: Every org's players in one list (super admin players page)
+      description: The org player lists of every organization, merged in one response, each player tagged with the orgs
+        it plays in. The server reads the orgs in parallel from the org player index, so the page loads in one round
+        trip instead of one request per org. An org that cannot be read is listed in failedOrgIds and left out. Names
+        only, no contact data (SEC-09).
+      tags:
+      - Platform admin
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformOrgPlayerList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /public/health:
     get:
       operationId: healthCheck
@@ -16604,7 +16634,7 @@ components:
         tournamentsEntered:
           type: integer
           minimum: 0
-          description: How many of the org's tournaments the player entered (listOrgPlayers only). Contact data stays off lists (SEC-09).
+          description: How many of the org's tournaments the player entered (listOrgPlayers and listPlatformOrgPlayers only). Contact data stays off lists (SEC-09).
       additionalProperties: false
     GlobalPlayerCreate:
       type: object
@@ -21585,6 +21615,37 @@ components:
                 type:
                 - string
                 - 'null'
+    PlatformOrgPlayer:
+      type: object
+      description: One player of the platform-wide org player list, with the orgs whose tournaments it entered.
+      required:
+      - player
+      - orgIds
+      properties:
+        player:
+          $ref: '#/components/schemas/PlayerSummary'
+        orgIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+      additionalProperties: false
+    PlatformOrgPlayerList:
+      type: object
+      description: Every org's players, merged (listPlatformOrgPlayers). Not paged; tournamentsEntered sums across orgs.
+      required:
+      - items
+      - failedOrgIds
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlatformOrgPlayer'
+        failedOrgIds:
+          type: array
+          description: Orgs whose players could not be read this time; the client says how many are missing.
+          items:
+            $ref: '#/components/schemas/Id'
+      additionalProperties: false
     PlatformOverview:
       type: object
       properties:

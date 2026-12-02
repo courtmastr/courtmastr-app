@@ -3261,6 +3261,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/org-players": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every org's players in one list (super admin players page)
+         * @description The org player lists of every organization, merged in one response, each player tagged with the orgs it plays in. The server reads the orgs in parallel from the org player index, so the page loads in one round trip instead of one request per org. An org that cannot be read is listed in failedOrgIds and left out. Names only, no contact data (SEC-09).
+         */
+        get: operations["listPlatformOrgPlayers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/health": {
         parameters: {
             query?: never;
@@ -5296,7 +5316,7 @@ export interface components {
             lastName: string;
             identityStatus?: components["schemas"]["PlayerIdentityStatus"];
             isVerified?: boolean;
-            /** @description How many of the org's tournaments the player entered (listOrgPlayers only). Contact data stays off lists (SEC-09). */
+            /** @description How many of the org's tournaments the player entered (listOrgPlayers and listPlatformOrgPlayers only). Contact data stays off lists (SEC-09). */
             tournamentsEntered?: number;
         };
         GlobalPlayerCreate: {
@@ -7145,6 +7165,17 @@ export interface components {
                 matchesCompleted?: number;
                 champion?: string | null;
             }[];
+        };
+        /** @description One player of the platform-wide org player list, with the orgs whose tournaments it entered. */
+        PlatformOrgPlayer: {
+            player: components["schemas"]["PlayerSummary"];
+            orgIds: components["schemas"]["Id"][];
+        };
+        /** @description Every org's players, merged (listPlatformOrgPlayers). Not paged; tournamentsEntered sums across orgs. */
+        PlatformOrgPlayerList: {
+            items: components["schemas"]["PlatformOrgPlayer"][];
+            /** @description Orgs whose players could not be read this time; the client says how many are missing. */
+            failedOrgIds: components["schemas"]["Id"][];
         };
         PlatformOverview: {
             orgs?: number;
@@ -15452,6 +15483,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listPlatformOrgPlayers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformOrgPlayerList"];
                 };
             };
             401: components["responses"]["Unauthorized"];

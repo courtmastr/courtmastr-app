@@ -208,10 +208,6 @@ export class Projector {
       // A deleted tournament still drops out of the open list.
       if (openFiles.length === 0) return { written: [], unchanged: 0, stale: 0, failures: [], counters };
     }
-    // The org player index (GET /orgs/{orgId}/players) from the roster this pass already read.
-    if (source?.tournament.orgId) {
-      await writeOrgPlayerIndex(this.options.table, source.tournament.orgId, request.tournamentId, rosterEntries(source.players, source.registrations), this.now().toISOString());
-    }
     const files = [...(source ? buildReadModels(source, { now: this.now() }) : []), ...openFiles];
     const failures = validateReadModels(files);
     const invalid = new Set(failures.map((f) => f.key));
@@ -226,6 +222,15 @@ export class Projector {
       });
     const outcomes = await mapLimited(objects, WRITE_CONCURRENCY, (o) => this.options.store.put(o));
     const keysWith = (outcome: string): string[] => objects.filter((_, i) => outcomes[i] === outcome).map((o) => o.key);
+    // The org player index (GET /orgs/{orgId}/players) from the roster this pass already read, after the public files:
+    // an index failure is logged and never fails the rebuild (the API reads a missing tournament live).
+    if (source?.tournament.orgId) {
+      try {
+        await writeOrgPlayerIndex(this.options.table, source.tournament.orgId, request.tournamentId, rosterEntries(source.players, source.registrations), this.now().toISOString(), tournament.generation);
+      } catch (err) {
+        this.options.logger?.error('org player index write failed', { tournamentId: request.tournamentId, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     const staleKeys = keysWith('stale');
     if (staleKeys.length > 0) this.options.logger?.info('projector skipped stale writes', { tournamentId: request.tournamentId, generations: counters.map((c) => c.generation), stale: staleKeys.length, keys: staleKeys });
     return { written: keysWith('written'), unchanged: keysWith('unchanged').length, stale: staleKeys.length, failures, counters };

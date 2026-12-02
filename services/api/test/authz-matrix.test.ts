@@ -195,6 +195,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   updateUser: async (_f, h) => ({ method: 'PATCH', path: `/v1/users/${(await fresh(h)).id}`, body: { displayName: 'Renamed' } }),
   setUserPlatformRole: async (_f, h) => ({ method: 'PUT', path: `/v1/users/${(await fresh(h)).id}/platform-role`, body: { role: 'viewer' } }),
   getPlatformOverview: async () => ({ method: 'GET', path: '/v1/admin/overview' }),
+  listPlatformOrgPlayers: async () => ({ method: 'GET', path: '/v1/admin/org-players' }),
   listOrgMembers: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/members` }),
   addOrgMember: async (f, h) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/members`, body: { userId: (await fresh(h)).id, role: 'organizer' } }),
   updateOrgMember: async (f, h) => {

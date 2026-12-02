@@ -204,6 +204,48 @@ describe('suspension and lists', () => {
     expectStatus(await h.call('GET', `/v1/orgs/${org.id}/players`, { token: stranger.token }), 403);
   });
 
+  it('lists every org\'s players in one platform admin call, tagged with their orgs, and reports a failing org', async () => {
+    const orgA = await createOrg('All Players A');
+    const orgB = await createOrg('All Players B');
+    const orgC = await createOrg('All Players C');
+    const tA = await h.tournament(orgAdmin, orgA.id, { name: 'All A' });
+    const tB = await h.tournament(orgAdmin, orgB.id, { name: 'All B' });
+    const tC = await h.tournament(orgAdmin, orgC.id, { name: 'All C' });
+    const email = `${h.prefix}.shared@example.test`.toLowerCase();
+    for (const t of [tA, tB]) {
+      const categoryId = await createCategory(h, orgAdmin, t.id);
+      const shared = await h.call<{ id: string }>('POST', `/v1/tournaments/${t.id}/players`, { token: orgAdmin.token, body: { firstName: 'Both', lastName: 'Clubs', email } });
+      await register(h, orgAdmin, t.id, categoryId, expectStatus(shared, 201).body.id);
+    }
+    const cCategory = await createCategory(h, orgAdmin, tC.id);
+    await register(h, orgAdmin, tC.id, cCategory, await createPlayer(h, orgAdmin, tC.id, 'Lost'));
+
+    type Row = { player: { id: string; lastName: string; tournamentsEntered: number }; orgIds: string[] };
+    const mine = (rows: Row[]): Row[] => rows.filter((r) => r.orgIds.some((o) => [orgA.id, orgB.id, orgC.id].includes(o)));
+    const all = expectStatus(await h.call<{ items: Row[]; failedOrgIds: string[] }>('GET', '/v1/admin/org-players', { token: admin.token }), 200).body;
+    const both = mine(all.items).find((r) => r.player.lastName === 'Clubs');
+    // One row per global identity across orgs; entries add up; both orgs are named.
+    expect(both).toMatchObject({ player: { tournamentsEntered: 2 } });
+    expect(both?.orgIds.slice().sort()).toEqual([orgA.id, orgB.id].sort());
+    expect(mine(all.items).map((r) => r.player.lastName).sort()).toEqual(['Clubs', 'Test']);
+    expect(all.failedOrgIds).toEqual([]);
+    expect(JSON.stringify(all.items)).not.toContain('example.test');
+
+    // An org that cannot be read is reported and left out; the rest still list.
+    const repo = h.runtime.deps.repos.tournaments;
+    const listByOrg = repo.listByOrg.bind(repo);
+    repo.listByOrg = async (orgId: string) => (orgId === orgC.id ? Promise.reject(new Error('boom')) : listByOrg(orgId));
+    try {
+      const partial = expectStatus(await h.call<{ items: Row[]; failedOrgIds: string[] }>('GET', '/v1/admin/org-players', { token: admin.token }), 200).body;
+      expect(partial.failedOrgIds).toEqual([orgC.id]);
+      expect(mine(partial.items).map((r) => r.player.lastName)).toEqual(['Clubs']);
+    } finally {
+      repo.listByOrg = listByOrg;
+    }
+
+    expectStatus(await h.call('GET', '/v1/admin/org-players', { token: orgAdmin.token }), 403);
+  });
+
   it('reads the org player index: backfills a missing item, then serves projector writes from it', async () => {
     const org = await createOrg('Index Org');
     const t = await h.tournament(orgAdmin, org.id, { name: 'Index One' });
@@ -219,15 +261,20 @@ describe('suspension and lists', () => {
     expect((await table.get(indexKey, { consistent: true }))?.entries).toEqual([expect.objectContaining({ l: 'Test', e: 1 })]);
 
     // A projector rewrite is what the next read serves (no roster reads).
-    await writeOrgPlayerIndex(table, org.id, t.id, [{ k: 'T#x', id: 'x', f: 'From', l: 'Index', e: 0 }], new Date().toISOString());
+    expect(await writeOrgPlayerIndex(table, org.id, t.id, [{ k: 'T#x', id: 'x', f: 'From', l: 'Index', e: 0 }], new Date().toISOString(), 5)).toBe(true);
     const second = expectStatus(await h.call<{ items: { lastName: string }[] }>('GET', `/v1/orgs/${org.id}/players`, { token: orgAdmin.token }), 200).body.items;
     expect(second.map((p) => p.lastName)).toEqual(['Index']);
 
-    // Too large to store: the projector removes the item and the handler reads live again.
+    // An older rebuild (lower generation) never overwrites a newer roster.
+    expect(await writeOrgPlayerIndex(table, org.id, t.id, [{ k: 'T#y', id: 'y', f: 'Old', l: 'Pass', e: 0 }], new Date().toISOString(), 4)).toBe(false);
+    expect((await table.get(indexKey, { consistent: true }))?.entries).toEqual([expect.objectContaining({ l: 'Index' })]);
+
+    // Too large to store: an oversize marker, and the handler reads that tournament live (and does not backfill over it).
     const huge = Array.from({ length: 5000 }, (_, i) => ({ k: `T#p${i}`, id: `p${i}`, f: 'X'.repeat(40), l: 'Y'.repeat(40), e: 1 as const }));
-    await writeOrgPlayerIndex(table, org.id, t.id, huge, new Date().toISOString());
-    expect(await table.get(indexKey, { consistent: true })).toBeUndefined();
+    expect(await writeOrgPlayerIndex(table, org.id, t.id, huge, new Date().toISOString(), 6)).toBe(true);
+    expect(await table.get(indexKey, { consistent: true })).toMatchObject({ oversize: true, entries: [], generation: 6 });
     const third = expectStatus(await h.call<{ items: { lastName: string }[] }>('GET', `/v1/orgs/${org.id}/players`, { token: orgAdmin.token }), 200).body.items;
     expect(third.map((p) => p.lastName)).toEqual(['Test']);
+    expect(await table.get(indexKey, { consistent: true })).toMatchObject({ oversize: true });
   });
 });
