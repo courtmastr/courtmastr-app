@@ -268,7 +268,8 @@ export const runRehearsalB = async (options) => {
   const standings = async (copy, s) => must('standings', await v1('GET', `/tournaments/${copy.league.id}/league-standings?sessionId=${s.id}`, { token: organizer }));
   const tableOf = (rows) => (rows ?? []).map((r) => `${r.name.split(' ')[0]} ${r.won} ${r.pointsDifference >= 0 ? '+' : ''}${r.pointsDifference}`);
   const byRound = (fixtures) => Object.fromEntries((fixtures ?? []).map((f) => [f.key.split('-').pop(), f.matchId]));
-  const names = (side, ppl) => (side ?? []).map((x) => Object.keys(ppl).find((n) => ppl[n].personId === x.personId)).join('');
+  // A side is a pair, not an order: names sorted inside each side.
+  const names = (side, ppl) => (side ?? []).map((x) => Object.keys(ppl).find((n) => ppl[n].personId === x.personId)).sort().join('');
   // Results that give the proposal's table: AB beat CD by 6, AC beat BD by 3, BC beat AD by 2 (one game to 21).
   const RESULTS = { R1: [[21, 15]], R2: [[21, 18]], R3: [[19, 21]] };
   /** A fresh copy with a locked lineup of Ana, Ben, Cal, Dee, a C2 league window and published fixtures. */
@@ -325,7 +326,7 @@ export const runRehearsalB = async (options) => {
       const rotation = rotationOf(detail, c.people);
       const ids = (detail.fixtures ?? []).map((f) => f.matchId ?? f.id);
       const sameIds = JSON.stringify(ids) === JSON.stringify([c.rounds.R1, c.rounds.R2, c.rounds.R3]);
-      rec.check('3.4', 'locked; rotation AB-DC, AD-BC, AC-BD; fixture ids unchanged', { status: relock.status, code: relock.body.code, publish: [again.status, again.body.code], rotation, ids, sameIds }, ok(relock) && ok(again) && JSON.stringify(rotation) === JSON.stringify(['AnaBen-DeeCal', 'AnaDee-BenCal', 'AnaCal-BenDee']) && sameIds, relock.ms);
+      rec.check('3.4', 'locked; rotation AB-CD (kept), AD-BC, AC-BD; fixture ids unchanged', { status: relock.status, code: relock.body.code, publish: [again.status, again.body.code], rotation, ids, sameIds }, ok(relock) && ok(again) && JSON.stringify(rotation) === JSON.stringify(['AnaBen-CalDee', 'AnaDee-BenCal', 'AnaCal-BenDee']) && sameIds, relock.ms);
     });
   });
   await rec.step('3.5', 'Withdraw Dee after round 1 is final: rounds 2 and 3 incomplete, count for nobody', async () => {
