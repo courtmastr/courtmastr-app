@@ -208,8 +208,10 @@ export const importRows = async (
       fail('SAME_PLAYER', 'A player cannot partner themselves.');
       continue;
     }
+    // QA-03: the partner counts too, so a person never lands in two live entries of one category.
+    const entered = [playerId, partnerId].filter((p): p is string => typeof p === 'string');
     const duplicate = registrations.some(
-      (r) => r.categoryId === category.id && r.status !== 'withdrawn' && r.status !== 'rejected' && [r.playerId, r.partnerPlayerId].includes(playerId),
+      (r) => r.categoryId === category.id && r.status !== 'withdrawn' && r.status !== 'rejected' && [r.playerId, r.partnerPlayerId].some((p) => typeof p === 'string' && entered.includes(p)),
     );
     if (duplicate) {
       // A re-sync of a roster first imported without IDs: the ref attaches to the registration already there.

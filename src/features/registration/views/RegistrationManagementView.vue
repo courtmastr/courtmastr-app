@@ -913,7 +913,6 @@ async function executeImport() {
             participantType,
             playerId: playerId,
             partnerPlayerId: participantType === 'team' ? partnerPlayerId : undefined,
-            teamName: participantType === 'team' ? `${row.lastName} / ${row.partnerLastName}` : undefined,
             status: 'approved',
             registeredBy: authStore.currentUser?.id || '',
           });

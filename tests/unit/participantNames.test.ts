@@ -40,7 +40,7 @@ describe('useParticipantResolver uses the shared rule', () => {
     store.players = players as Player[];
   };
 
-  it('names a doubles team by its team name, and its first player when the team has none', () => {
+  it('names a doubles team by its team name, and both players when the team has none (QA-07)', () => {
     seed(
       [{ id: 'r1', teamName: 'Smash Bros', playerId: 'p1', partnerPlayerId: 'p2' }, { id: 'r2', playerId: 'p1', partnerPlayerId: 'p2' }],
       [{ id: 'p1', firstName: 'Asha', lastName: 'Rao' }, { id: 'p2', firstName: 'Lin', lastName: 'Wei' }],
@@ -48,7 +48,8 @@ describe('useParticipantResolver uses the shared rule', () => {
     const { getParticipantName, getParticipantDisplay } = useParticipantResolver();
     expect(getParticipantName('r1')).toBe('Smash Bros');
     expect(getParticipantDisplay('r1')).toEqual({ name: 'Smash Bros', isTeam: true, playerId: 'p1' });
-    expect(getParticipantName('r2')).toBe('Asha Rao');
+    expect(getParticipantName('r2')).toBe('Asha Rao / Lin Wei');
+    expect(getParticipantDisplay('r2').name).toBe('Asha Rao / Lin Wei');
   });
 
   it('answers TBD for a missing registration and Unknown for a missing player', () => {

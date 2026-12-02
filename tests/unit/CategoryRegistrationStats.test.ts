@@ -293,7 +293,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     expect(mockDeps.routerPush).toHaveBeenCalledWith({ name: 'match-control', params: { tournamentId: 't-1' } });
   });
 
-  it('shows setup CTA for single-elimination categories before bracket creation', () => {
+  it('shows the generate CTA for a ready single-elimination category before bracket creation (QA-08)', async () => {
     runtime.categories = [
       makeCategory({
         name: 'Singles',
@@ -306,7 +306,17 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Setup Category');
+    expect(actionButton.text()).toContain('Generate Bracket');
+    await actionButton.trigger('click');
+    expect(wrapper.emitted('generate-bracket')?.[0]).toEqual(['cat-1']);
+  });
+
+  it('keeps Setup Category while a category has fewer than two ready entries', () => {
+    runtime.categories = [makeCategory({ name: 'Singles', format: 'single_elimination', poolStageId: null })];
+    runtime.registrations = [makeRegistration('r1')];
+
+    const wrapper = mountComponent();
+    expect(getPrimaryActionButton(wrapper).text()).toContain('Setup Category');
   });
 
   it('shows publish CTA for single-elimination categories once elimination matches are scheduled', async () => {
@@ -333,7 +343,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     expect(wrapper.emitted('publish-schedule')?.[0]?.[0]).toMatchObject({ id: 'cat-1' });
   });
 
-  it('shows pool setup CTA before pool stage exists', () => {
+  it('shows the generate-pools CTA before the pool stage exists (QA-08)', async () => {
     runtime.categories = [
       makeCategory({
         name: 'Pool Setup',
@@ -346,7 +356,10 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     const wrapper = mountComponent();
     const actionButton = getPrimaryActionButton(wrapper);
 
-    expect(actionButton.text()).toContain('Setup & Generate Pools');
+    expect(actionButton.text()).toContain('Generate Pools');
+    expect(actionButton.text()).not.toContain('Setup');
+    await actionButton.trigger('click');
+    expect(wrapper.emitted('generate-bracket')?.[0]).toEqual(['cat-1']);
   });
 
   it('shows pool scheduling CTA when pool stage exists but matches are not generated yet', () => {

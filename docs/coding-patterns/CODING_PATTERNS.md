@@ -7925,3 +7925,110 @@ grep -n "entries.value.filter\|new Set(registrationIds)" src/features/checkin/co
 ```
 
 ---
+
+### CP-199: A multi-part create saves its parts once each and a retry resumes
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Staging QA-01: the create wizard fired category and court writes in parallel, unlocked the button on a 15 s timer, and a retry created a second tournament with duplicate parts |
+| **Severity** | High (duplicate tournaments and divisions) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+await Promise.all(categories.map((c) => createCategory(id, c))); // a retry re-creates everything
+```
+
+**Correct Pattern (✅):**
+```typescript
+const id = draftTournamentId.value ?? (draftTournamentId.value = await createTournament(input));
+for (const c of categories) await saveOnce(`category:${c.name}`, () => createCategory(id, c));
+```
+
+**Rule:** A wizard that writes several resources keeps the parent id and a set of saved part keys, writes parts one at a time, and never re-enables submit while a write is in flight.
+
+**Detection:**
+```bash
+grep -n "Promise.all\|saveOnce\|draftTournamentId" src/features/tournaments/views/TournamentCreateView.vue
+```
+
+---
+
+### CP-200: One person, one live entry per category, checked on every create path
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Staging QA-03: organizer create had no duplicate check and the import checked only the main player, so a player could hold two live entries in one category, once as a partner |
+| **Severity** | High (a player drawn twice in one bracket) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+registrations.some((r) => [r.playerId, r.partnerPlayerId].includes(playerId)); // partner never checked
+```
+
+**Correct Pattern (✅):**
+```typescript
+const people = new Set([playerId, partnerPlayerId].filter(Boolean));
+const taken = live.find((r) => [r.playerId, r.partnerPlayerId].some((p) => p && people.has(p)));
+if (taken) throw errors.conflict('PLAYER_ALREADY_ENTERED', '...');
+```
+
+**Rule:** Every path that creates a registration (organizer create, import, self-registration) checks both the player and the partner against live (not withdrawn or rejected) entries of the category.
+
+**Detection:**
+```bash
+grep -rn "PLAYER_ALREADY_ENTERED\|includes(playerId)" services/api/src
+```
+
+---
+
+### CP-201: A primary button does the step its label names
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Staging QA-08: "Setup & Generate Pools" only opened Edit Category, so saving returned to the same step; QA-13: the global qualifier count went to one with the draw silently disabled; QA-14: pool completion read "all matches complete" |
+| **Severity** | Medium (organizers stall at a step that looks done) |
+| **Status** | ✅ Active |
+
+**Rule:** A primary action label names exactly what the click does. When the next step is available, the primary button performs it. A control never offers a value that disables the action without saying why, and stage completion copy names the stage.
+
+**Detection:**
+```bash
+grep -rn "Setup & Generate\|all matches complete" src
+```
+
+---
+
+### CP-202: A doubles entry is named by both players, never by stored surnames
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Staging QA-07: the client CSV import saved teamName as "Last / PartnerLast" and the resolver named only the first player of a doubles entry, so different pairs read alike in Match Control and court calls |
+| **Severity** | Medium (wrong pair called to court) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+teamName: `${row.lastName} / ${row.partnerLastName}`, // invented name hides the full names
+registrationName(reg, nameOf, { fallback });            // doubles without a team name shows one player
+```
+
+**Correct Pattern (✅):**
+```typescript
+registrationName(reg, nameOf, { fallback, pair: true }); // "Asha Rao / Lin Wei", as the server names it
+```
+
+**Rule:** Store a team name only when a person typed one. A doubles entry without a team name shows both players' full names.
+
+**Detection:**
+```bash
+grep -rn 'lastName} / ' src
+grep -n "pair: true" src/composables/useParticipantResolver.ts
+```
+
+---

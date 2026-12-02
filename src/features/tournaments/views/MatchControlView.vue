@@ -924,9 +924,9 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
           mdi-trophy
         </v-icon>
         <div class="flex-grow-1">
-          <strong>{{ cat.categoryName }} — all matches complete!</strong>
+          <strong>{{ cat.categoryName }}: pool stage complete</strong>
           <div class="text-caption">
-            Go to Categories to create elimination levels.
+            The division is not finished. Advance its qualifiers to the next stage in Categories.
           </div>
         </div>
         <v-btn
@@ -936,7 +936,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
           prepend-icon="mdi-layers-triple"
           @click="router.push(`/tournaments/${tournamentId}/categories`)"
         >
-          Go to Categories
+          Advance in Categories
         </v-btn>
       </div>
     </v-alert>
