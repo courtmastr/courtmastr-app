@@ -47,11 +47,12 @@ describe('players store', () => {
         { player: { id: 'p1', firstName: 'Ann', lastName: 'Baker', tournamentsEntered: 3 }, orgIds: ['org-1', 'org-2'] },
       ],
       failedOrgIds: [],
+      nextCursor: null,
     }));
     const store = usePlayersStore();
     await store.fetchAllOrgPlayers();
     expect(api.GET).toHaveBeenCalledTimes(1);
-    expect(api.GET).toHaveBeenCalledWith('/admin/org-players');
+    expect(api.GET).toHaveBeenCalledWith('/admin/org-players', { params: { query: { cursor: undefined, limit: 5000 } } });
     expect(store.players.map((p) => p.id)).toEqual(['p1', 'p2']);
     expect(Object.fromEntries(store.players.map((p) => [p.id, p.stats?.overall.tournamentsPlayed]))).toEqual({ p1: 3, p2: 1 });
     expect(store.playerOrgIds.p1).toEqual(['org-1', 'org-2']);
@@ -59,7 +60,7 @@ describe('players store', () => {
   });
 
   it('keeps the listed players when some orgs could not be read, and says how many', async () => {
-    api.GET.mockResolvedValueOnce(apiOk({ items: [{ player: { id: 'p1', firstName: 'A', lastName: 'B' }, orgIds: ['org-1'] }], failedOrgIds: ['org-bad'] }));
+    api.GET.mockResolvedValueOnce(apiOk({ items: [{ player: { id: 'p1', firstName: 'A', lastName: 'B' }, orgIds: ['org-1'] }], failedOrgIds: ['org-bad'], nextCursor: null }));
     const store = usePlayersStore();
     await store.fetchAllOrgPlayers();
     expect(store.players.map((p) => p.id)).toEqual(['p1']);

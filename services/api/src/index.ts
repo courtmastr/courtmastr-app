@@ -54,4 +54,4 @@ export type { CheckInRecord } from './workspace/registrations';
 export { buildNotificationItem, usersOfRegistrations, type NotificationRecord } from './workspace/notifications';
 export { listDevices, loadPreferences, pushAllowed, DEVICE_TTL_DAYS, MAX_DEVICES, type DeviceRecord, type NotificationPreferencesRecord } from './workspace/devices';
 export type { OrgProfileRecord } from './workspace/orgs';
-export { rosterEntries, writeOrgPlayerIndex, type OrgPlayerIndexEntry } from './workspace/org-player-index';
+export { invalidateOrgPlayerIndex, rosterEntries, writeOrgPlayerIndex, type OrgPlayerIndexEntry } from './workspace/org-player-index';

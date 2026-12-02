@@ -91,6 +91,25 @@ export const writeOrgPlayerIndex = async (
   }
 };
 
+/**
+ * Projector path after a failed write: delete the tournament's item unless a newer rebuild already replaced it, so the
+ * API reads that tournament live (and backfills it) instead of serving a stale roster. Returns whether it deleted.
+ */
+export const invalidateOrgPlayerIndex = async (table: Table, orgId: string, tournamentId: string, generation: number): Promise<boolean> => {
+  try {
+    await table.delete({
+      Key: keys.orgPlayerIndex(orgId, tournamentId),
+      ConditionExpression: 'attribute_exists(PK) AND (attribute_not_exists(#g) OR #g < :g)',
+      ExpressionAttributeNames: { '#g': 'generation' },
+      ExpressionAttributeValues: { ':g': generation },
+    });
+    return true;
+  } catch (err) {
+    if (isConditionalCheckFailed(err)) return false;
+    throw err;
+  }
+};
+
 /** Handler path: backfill a missing item; never overwrites one the projector wrote meanwhile. */
 export const backfillOrgPlayerIndex = async (table: Table, orgId: string, tournamentId: string, entries: readonly OrgPlayerIndexEntry[], builtAt: string): Promise<void> => {
   const item = orgPlayerIndexItem(orgId, tournamentId, entries, builtAt);

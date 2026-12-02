@@ -263,9 +263,10 @@ module "projector" {
       conditions = [{ test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = ["ORG#*#EVT"] }]
     },
     # The org player index (GET /orgs/{orgId}/players): one item per tournament, only in ORG#<o>#PLAYERS partitions.
+    # DeleteItem drops an item whose rewrite failed, so the API reads that tournament live instead of a stale roster.
     {
       sid        = "OrgPlayerIndexWrite"
-      actions    = ["dynamodb:PutItem"]
+      actions    = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
       resources  = [module.table.arn]
       conditions = [{ test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = ["ORG#*#PLAYERS"] }]
     },

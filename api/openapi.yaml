@@ -10818,7 +10818,7 @@ paths:
       summary: Every org's players in one list (super admin players page)
       description: The org player lists of every organization, merged in one response, each player tagged with the orgs
         it plays in. The server reads the orgs in parallel from the org player index, so the page loads in one round
-        trip instead of one request per org. An org that cannot be read is listed in failedOrgIds and left out. Names
+        trip instead of one request per org. Paged (up to 5000 per page) and rate limited per caller. An org that cannot be read is listed in failedOrgIds and left out. Names
         only, no contact data (SEC-09).
       tags:
       - Platform admin
@@ -10827,6 +10827,13 @@ paths:
       x-courtmastr-authz:
         anyOf:
         - platform:admin
+      x-courtmastr-rate-limit:
+        key: sub
+        limit: 20
+        windowSeconds: 60
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/PlatformOrgPlayersLimit'
       responses:
         '200':
           description: OK
@@ -10834,6 +10841,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlatformOrgPlayerList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -12720,6 +12729,17 @@ components:
         minimum: 1
         maximum: 100
         default: 25
+    PlatformOrgPlayersLimit:
+      name: limit
+      in: query
+      required: false
+      description: Page size of the merged platform player list. The list is rebuilt from every org's index per request,
+        so the Players screen asks for one large page; the cap bounds the response size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 5000
+        default: 2000
     OrgPlayersLimit:
       name: limit
       in: query
@@ -21631,15 +21651,21 @@ components:
       additionalProperties: false
     PlatformOrgPlayerList:
       type: object
-      description: Every org's players, merged (listPlatformOrgPlayers). Not paged; tournamentsEntered sums across orgs.
+      description: Every org's players, merged (listPlatformOrgPlayers), a cursor page at a time; tournamentsEntered sums across orgs.
       required:
       - items
       - failedOrgIds
+      - nextCursor
       properties:
         items:
           type: array
           items:
             $ref: '#/components/schemas/PlatformOrgPlayer'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          description: Opaque cursor for the next page; null when there are no more items.
         failedOrgIds:
           type: array
           description: Orgs whose players could not be read this time; the client says how many are missing.

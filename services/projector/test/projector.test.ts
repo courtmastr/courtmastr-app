@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cmd, completeWith, createCourt, expectStatus, generate, playable, workspace } from '../../api/test/support/workspace';
 import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
 import { bracketKeys, scopeOf } from '../../api/src/data/bracket/scope';
+import { MemoryMetrics } from '../../api/src/metrics';
 import {
   assertPublicKey,
   batchItemFailures,
@@ -498,8 +499,10 @@ describe('Projector', () => {
     expect(JSON.stringify(item)).not.toContain(SECRET_PHONE);
   });
 
-  it('an org player index write failure is logged and does not fail the rebuild', async () => {
+  it('an org player index write failure is counted, drops the stale item and does not fail the rebuild', async () => {
     const real = h.runtime.deps.table;
+    const indexKey = { PK: `ORG#${orgId}#PLAYERS`, SK: `TOURN#${tournamentId}` };
+    expect(await real.get(indexKey, { consistent: true })).toBeDefined();
     const failing = Object.create(real) as typeof real;
     failing.put = async (input) => {
       if (String((input.Item as { PK?: string }).PK).endsWith('#PLAYERS')) throw new Error('index down');
@@ -507,11 +510,15 @@ describe('Projector', () => {
     };
     const errors: string[] = [];
     const logger = { info: () => undefined, warn: () => undefined, error: (msg: string) => { errors.push(msg); } };
-    const [result] = await new Projector({ table: failing, store: new MemoryPublicStore(), logger: logger as never }).handleBatch([
+    const metrics = new MemoryMetrics();
+    const [result] = await new Projector({ table: failing, store: new MemoryPublicStore(), logger: logger as never, metrics }).handleBatch([
       { keys: { PK: `TOURN#${tournamentId}`, SK: 'REG#x' }, newImage: { type: 'Registration' } },
     ]);
     expect(result.failures).toEqual([]);
     expect(errors).toContain('org player index write failed');
+    expect(metrics.entries).toEqual([{ counts: { OrgPlayerIndexWriteFailed: 1 }, dimensions: {} }]);
+    // The older item is gone, so the API reads this tournament live instead of serving a stale roster.
+    expect(await real.get(indexKey, { consistent: true })).toBeUndefined();
   });
 
   it('handleBatch rebuilds once per tournament in the batch', async () => {
