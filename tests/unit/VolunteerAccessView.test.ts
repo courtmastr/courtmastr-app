@@ -5,6 +5,11 @@ import VolunteerAccessView from '@/features/volunteer/views/VolunteerAccessView.
 const mockDeps = vi.hoisted(() => ({
   routerPush: vi.fn(),
   requestSession: vi.fn(),
+  width: { value: 1024 },
+}));
+
+vi.mock('vuetify', () => ({
+  useDisplay: () => ({ width: mockDeps.width }),
 }));
 
 vi.mock('vue-router', () => ({
@@ -32,6 +37,10 @@ vi.mock('@/stores/tournaments', () => ({
 interface VolunteerAccessVm {
   pin: string;
   submitPin: () => Promise<void>;
+  pressKey: (key: string) => void;
+  backspace: () => void;
+  clearPin: () => void;
+  showKeypad: boolean;
 }
 
 const mountView = () => shallowMount(VolunteerAccessView, {
@@ -57,6 +66,7 @@ describe('VolunteerAccessView', () => {
   beforeEach(() => {
     mockDeps.routerPush.mockReset();
     mockDeps.requestSession.mockReset().mockResolvedValue(undefined);
+    mockDeps.width.value = 1024;
   });
 
   it('submits the PIN and routes into check-in kiosk mode', async () => {
@@ -86,5 +96,33 @@ describe('VolunteerAccessView', () => {
 
     expect(mockDeps.requestSession).not.toHaveBeenCalled();
     expect(vm.error).toBe('PIN must be 6 to 8 digits');
+  });
+
+  it('builds the PIN from keypad presses and stops at 8 digits', () => {
+    const wrapper = mountView();
+    const vm = wrapper.vm as unknown as VolunteerAccessVm;
+
+    for (const key of '48291') vm.pressKey(key);
+    expect(vm.pin).toBe('48291');
+
+    vm.pressKey('3');
+
+    for (const key of '7777') vm.pressKey(key);
+    expect(vm.pin).toBe('48291377');
+
+    vm.backspace();
+    expect(vm.pin).toBe('4829137');
+
+    vm.clearPin();
+    expect(vm.pin).toBe('');
+  });
+
+  it('offers the on-screen keypad on a tablet and leaves a phone to its own keyboard', () => {
+    const tablet = mountView();
+    expect((tablet.vm as unknown as VolunteerAccessVm).showKeypad).toBe(true);
+
+    mockDeps.width.value = 390;
+    const phone = mountView();
+    expect((phone.vm as unknown as VolunteerAccessVm).showKeypad).toBe(false);
   });
 });

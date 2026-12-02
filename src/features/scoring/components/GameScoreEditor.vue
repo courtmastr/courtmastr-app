@@ -216,11 +216,12 @@ function canAddGame(): boolean {
 
 .game-row {
   padding: 8px;
-  border-radius: 4px;
-  background-color: rgba(0, 0, 0, 0.02);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-control);
+  background-color: var(--cm-surface);
 }
 
 .game-row:hover {
-  background-color: rgba(0, 0, 0, 0.04);
+  background-color: var(--cm-bg);
 }
 </style>

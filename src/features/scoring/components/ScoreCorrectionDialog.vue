@@ -393,7 +393,7 @@ function onGameComplete(game: GameScore) {
           </v-alert>
 
           <!-- Match Header -->
-          <div class="match-context-header mb-6 pa-4 rounded-xl d-flex align-center">
+          <div class="match-context-header mb-6 pa-4 rounded d-flex align-center">
             <div class="match-info">
               <div class="text-overline text-primary font-weight-bold mb-1">
                 {{ matchEyebrow }}
@@ -487,7 +487,7 @@ function onGameComplete(game: GameScore) {
               </v-icon>
               Adjust Game Scores
             </div>
-            <div class="glass-container pa-4 rounded-xl">
+            <div class="glass-container pa-4 rounded">
               <game-score-editor
                 v-model="editedScores"
                 :participant1-id="match.participant1Id"
@@ -703,40 +703,38 @@ function onGameComplete(game: GameScore) {
 
 <style scoped>
 .correction-dialog-card {
-  border-radius: 24px;
+  border-radius: var(--cm-radius-card);
   overflow: hidden;
-  background: rgb(var(--v-theme-surface));
+  background: var(--cm-surface);
 }
 
 .correction-dialog-toolbar {
-  background: rgb(var(--v-theme-surface)) !important;
-  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: var(--cm-surface) !important;
+  border-bottom: 1px solid var(--cm-line);
 }
 
 .match-context-header {
-  background: rgba(var(--v-theme-primary), 0.05);
-  border: 1px solid rgba(var(--v-theme-primary), 0.1);
+  background: var(--cm-bg);
+  border: 1px solid var(--cm-line);
 }
 
 .glass-container {
-  background: rgba(var(--v-theme-surface), 0.5);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
 }
 
 .correction-type-toggle {
   width: 100%;
-  border-radius: 12px;
+  border-radius: var(--cm-radius-control);
 }
 
 .quick-reason-chip {
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 150ms ease;
   font-weight: 500;
 }
 
 .quick-reason-chip:hover {
-  transform: translateY(-1px);
-  background: rgba(var(--v-theme-primary), 0.15) !important;
+  background: var(--cm-primary-tint) !important;
 }
 
 .text-h5 {
@@ -749,6 +747,6 @@ function onGameComplete(game: GameScore) {
 }
 
 :deep(.v-field--variant-outlined) {
-  border-radius: 12px;
+  border-radius: var(--cm-radius-control);
 }
 </style>

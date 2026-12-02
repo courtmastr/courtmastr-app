@@ -779,9 +779,8 @@ function clearFilters() {
   position: relative;
   min-height: 100vh;
   overflow: hidden;
-  background: rgb(var(--v-theme-background));
+  background: var(--cm-bg);
 }
-
 
 .scorer-match-list__content {
   position: relative;
@@ -790,44 +789,29 @@ function clearFilters() {
   margin: 0 auto;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 .scorer-match-list__filters {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: 18px;
-  background: rgba(var(--v-theme-surface), 0.92);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
 }
 
 .scorer-section {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 18px;
-  background: rgba(var(--v-theme-surface), 0.94);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
   overflow: hidden;
 }
 
 .scorer-section--in-progress {
-  border-color: rgba(var(--v-theme-success), 0.22);
+  border-color: var(--cm-live);
 }
 
 .scorer-section--ready {
-  border-color: rgba(var(--v-theme-warning), 0.24);
+  border-color: var(--cm-ready);
 }
 
 .scorer-section--scheduled {
-  border-color: rgba(var(--v-theme-info), 0.24);
+  border-color: var(--cm-line);
 }
 
 .scorer-section__list {
@@ -836,20 +820,19 @@ function clearFilters() {
 
 .match-item {
   margin: 4px 8px;
-  border-radius: 12px;
+  border-radius: var(--cm-radius-control);
   cursor: pointer;
-  transition: background-color 180ms ease, transform 180ms ease;
+  transition: background-color 150ms ease;
 }
 
 .match-item:hover {
-  background-color: rgba(var(--v-theme-primary), 0.06);
-  transform: translateX(2px);
+  background-color: var(--cm-primary-tint);
 }
 
 .scorer-match-list__empty {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 18px;
-  background: rgba(var(--v-theme-surface), 0.93);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
 }
 
 @media (max-width: 960px) {
@@ -859,12 +842,6 @@ function clearFilters() {
 }
 
 @media (max-width: 599px) {
-  .scorer-match-list__filters,
-  .scorer-section,
-  .scorer-match-list__empty {
-    border-radius: 14px;
-  }
-
   .match-item {
     margin: 4px;
   }
