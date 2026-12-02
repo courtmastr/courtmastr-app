@@ -425,7 +425,7 @@ function clearFilters() {
           <v-list-item
             v-for="match in filteredInProgressMatches"
             :key="match.id"
-            class="match-item"
+            class="match-item match-item--actions"
             @click="openScoreDialog(match)"
           >
             <template #prepend>
@@ -863,9 +863,24 @@ function clearFilters() {
   }
 }
 
+/* Names are never cut: they wrap, and on a phone the row's actions move under them. */
+.match-item :deep(.v-list-item-title) {
+  white-space: normal;
+}
+
 @media (max-width: 599px) {
   .match-item {
     margin: 4px;
+  }
+
+  .match-item--actions {
+    grid-template-areas: "prepend content" "prepend append";
+    grid-template-columns: max-content 1fr;
+  }
+
+  .match-item--actions :deep(.v-list-item__append) {
+    justify-self: start;
+    margin-top: var(--cm-space-2);
   }
 }
 </style>

@@ -513,6 +513,27 @@ function getBlockedReason(match: Match): string {
   opacity: 0.7;
 }
 
+/* Phone: category, reason and actions sit under the names so the names keep the full row width. */
+@media (max-width: 599px) {
+  .ready-queue__item {
+    grid-template-areas: "prepend content" "prepend append";
+    grid-template-columns: max-content 1fr;
+  }
+
+  .ready-queue__item :deep(.v-list-item__append) {
+    justify-self: start;
+  }
+
+  .ready-queue__item :deep(.v-list-item__append) > div {
+    align-items: flex-start !important;
+  }
+
+  .ready-queue__blocked-reason {
+    max-width: none;
+    text-align: left;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ready-queue__item {
     transition: none;

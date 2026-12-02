@@ -199,33 +199,13 @@ onUnmounted(() => {
 <template>
   <div class="audit-log-viewer">
     <v-card class="premium-card rounded-xl overflow-hidden elevation-2">
-      <v-card-title class="d-flex align-center py-6 px-6 glass-header">
-        <div class="header-icon-container mr-4">
-          <v-icon
-            size="28"
-            color="primary"
-          >
-            mdi-fingerprint
-          </v-icon>
-        </div>
-        <div>
-          <div class="text-h6 font-weight-black text-primary">
-            System Audit Trail
-          </div>
-          <div class="text-caption text-medium-emphasis">
-            Complete history of administrative operations
-          </div>
-        </div>
-        <v-spacer />
-        <v-chip
-          size="small"
-          variant="flat"
-          color="primary"
-          class="font-weight-bold"
-        >
-          {{ filteredLogs.length }} ENTRIES
-        </v-chip>
-      </v-card-title>
+      <!-- The page header names the screen; this line only carries the count. -->
+      <div
+        class="px-4 pt-3 text-body-2 text-medium-emphasis"
+        data-testid="audit-entry-count"
+      >
+        {{ filteredLogs.length }} entries
+      </div>
 
       <v-card-text class="pa-0">
         <div class="pa-4 glass-filter-bar">
@@ -418,21 +398,6 @@ onUnmounted(() => {
   background: rgba(var(--v-theme-surface), 0.7) !important;
   backdrop-filter: blur(20px);
   border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.glass-header {
-  background: rgba(var(--v-theme-primary), 0.05);
-  border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.05);
-}
-
-.header-icon-container {
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(var(--v-theme-primary), 0.1);
-  border-radius: 14px;
 }
 
 .glass-filter-bar {
