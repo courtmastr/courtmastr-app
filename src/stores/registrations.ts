@@ -8,6 +8,7 @@ import type { Registration, RegistrationStatus, Player } from '@/types';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
 import { logger } from '@/utils/logger';
+import { playerFullName } from '@/utils/participantNames';
 import { formatCheckInDateKey } from '@courtmastr/domain';
 
 type PaymentStatus = 'unpaid' | 'paid' | 'partial' | 'refunded';
@@ -19,7 +20,7 @@ export interface SelfRegistrationInput {
 }
 
 const teamNameOf = (main: Player | undefined, partner: Player | undefined): string | undefined =>
-  main && partner ? `${main.firstName} ${main.lastName} / ${partner.firstName} ${partner.lastName}` : undefined;
+  main && partner ? `${playerFullName(main)} / ${playerFullName(partner)}` : undefined;
 
 export const useRegistrationStore = defineStore('registrations', () => {
   // State

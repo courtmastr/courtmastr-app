@@ -2,6 +2,7 @@ import { computed } from 'vue';
 import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
 import type { Match, Registration, Player } from '@/types';
+import { playerFullName, registrationName } from '@/utils/participantNames';
 
 export function useParticipantResolver() {
   const registrationStore = useRegistrationStore();
@@ -28,17 +29,8 @@ export function useParticipantResolver() {
     const registration = registrations.value.find((r: Registration) => r.id === registrationId);
     if (!registration) return matchNames.value.get(registrationId) ?? 'TBD';
 
-    if (registration.teamName) {
-      return registration.teamName;
-    }
-
-    const player = players.value.find((p: Player) => p.id === registration.playerId);
-    if (player) {
-      return `${player.firstName} ${player.lastName}`;
-    }
-
     // Scorekeepers may list registrations but not players (#245): the match response carries the name.
-    return matchNames.value.get(registrationId) ?? 'Unknown';
+    return registrationName(registration, getPlayerName, { fallback: matchNames.value.get(registrationId) ?? 'Unknown' });
   }
 
   function getParticipantDisplay(registrationId: string | undefined): {
@@ -63,9 +55,8 @@ export function useParticipantResolver() {
       };
     }
 
-    const player = players.value.find((p: Player) => p.id === registration.playerId);
     return {
-      name: player ? `${player.firstName} ${player.lastName}` : matchNames.value.get(registrationId) ?? 'Unknown',
+      name: registrationName(registration, getPlayerName, { fallback: matchNames.value.get(registrationId) ?? 'Unknown' }),
       isTeam: false,
       playerId: registration.playerId,
     };
@@ -74,7 +65,7 @@ export function useParticipantResolver() {
   /** A player's name by player id (a registration's player or partner), for messages that name one person. */
   function getPlayerName(playerId: string | undefined): string | undefined {
     const player = playerId ? players.value.find((p: Player) => p.id === playerId) : undefined;
-    return player ? `${player.firstName} ${player.lastName}` : undefined;
+    return player ? playerFullName(player) : undefined;
   }
 
   interface MatchupParticipant {

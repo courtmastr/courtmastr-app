@@ -4,6 +4,7 @@ import { useRegistrationStore } from '@/stores/registrations';
 import { useTournamentStore } from '@/stores/tournaments';
 import { formatCheckInDateKey } from '@courtmastr/domain';
 import { isFullyCheckedInOn } from '@/features/checkin/composables/checkInTypes';
+import { playerFullName } from '@/utils/participantNames';
 
 export interface CheckInHistoryRow {
   registrationId: string;
@@ -90,7 +91,7 @@ export function useCheckInHistory(): UseCheckInHistoryReturn {
           result.push({
             registrationId: reg.id,
             playerId: reg.playerId ?? '',
-            displayName: player ? `${player.firstName} ${player.lastName}` : 'Unknown',
+            displayName: player ? playerFullName(player) : 'Unknown',
             categoryName,
             checkedInAt,
             source: daily.source,
@@ -110,13 +111,11 @@ export function useCheckInHistory(): UseCheckInHistoryReturn {
             // Who is this player waiting for?
             const partnerId = participantIds.find((id) => id !== pid);
             const partnerPlayer = partnerId ? playerList.find(p => p.id === partnerId) : undefined;
-            const partnerName = partnerPlayer
-              ? `${partnerPlayer.firstName} ${partnerPlayer.lastName}`
-              : undefined;
+            const partnerName = partnerPlayer ? playerFullName(partnerPlayer) : undefined;
             result.push({
               registrationId: reg.id,
               playerId: pid,
-              displayName: player ? `${player.firstName} ${player.lastName}` : 'Unknown',
+              displayName: player ? playerFullName(player) : 'Unknown',
               partnerName,
               categoryName,
               checkedInAt,
