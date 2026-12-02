@@ -73,9 +73,15 @@ const isPublicMarketingRoute = computed(() =>
 const isPublicViewPage = computed(() => route.meta.publicViewPage === true);
 // The rally pad shows no side nav and no global search for signed-in scorers, like the PIN kiosk (redesign PR 5b).
 const isScoringPad = computed(() => route.meta.scoringPad === true);
-// The side navigation. The public tournament page is full-bleed for every viewer, staff included.
+// The side navigation. Public tournament and marketing pages are full-bleed for every viewer, staff included.
 const showNavigation = computed(() =>
-  isAuthenticated.value && !isPublicViewPage.value && !route.meta.overlayPage && !route.meta.obsOverlay && !route.meta.volunteerLayout && !isScoringPad.value
+  isAuthenticated.value &&
+  !isPublicViewPage.value &&
+  !isPublicMarketingRoute.value &&
+  !route.meta.overlayPage &&
+  !route.meta.obsOverlay &&
+  !route.meta.volunteerLayout &&
+  !isScoringPad.value
 );
 // On desktop and tablet the side navigation is always on screen and carries the logo, so the app bar leaves it out.
 const showAppBarLogo = computed(() => !showNavigation.value || isSmallScreen.value);
@@ -99,7 +105,6 @@ const publicMarketingLinks = [
 ];
 
 const showPublicMarketingNav = computed(() =>
-  !isAuthenticated.value &&
   isPublicMarketingRoute.value &&
   !display.mdAndDown.value
 );
@@ -322,7 +327,7 @@ async function submitBugReport() {
       class="app-bar"
     >
       <v-app-bar-nav-icon
-        v-if="isAuthenticated && !isScoringPad"
+        v-if="showNavigation"
         :ripple="false"
         aria-label="Toggle navigation"
         @click="toggleNav"
