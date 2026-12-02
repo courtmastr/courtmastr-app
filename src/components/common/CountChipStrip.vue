@@ -10,6 +10,8 @@ export interface CountChip {
 const props = defineProps<{
   items: readonly CountChip[];
   modelValue: string | null;
+  /** While the list loads, counts show a spinner instead of 0. */
+  loading?: boolean;
 }>();
 
 const emit = defineEmits<{ 'update:modelValue': [value: string | null] }>();
@@ -36,7 +38,19 @@ const select = (value: string): void => {
       @click="select(item.value)"
     >
       {{ item.label }}
-      <span class="font-weight-bold ml-2">{{ item.count }}</span>
+      <v-progress-circular
+        v-if="loading"
+        class="ml-2"
+        indeterminate
+        size="14"
+        width="2"
+        :data-testid="`count-chip-loading-${item.value}`"
+        aria-label="Loading count"
+      />
+      <span
+        v-else
+        class="font-weight-bold ml-2"
+      >{{ item.count }}</span>
     </v-chip>
   </div>
 </template>

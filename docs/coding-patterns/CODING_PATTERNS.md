@@ -7729,3 +7729,44 @@ const tellApartLine = (p) => {
 ```bash
 npx vitest run tests/unit/PlayersListView.test.ts
 ```
+
+### CP-192: A list screen shows loading, not zero, until its first fetch ends
+
+| Field | Value |
+|-------|-------|
+| **Category** | UI |
+| **Added** | 2026-12-02 |
+| **Source Bug** | Registrations: the count chips read 0 and the table was empty for a moment after load. The view awaited the tournament first, and the store's `loading` flag was still false in that window. |
+| **Severity** | Low (staff briefly read "0 registrations") |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+onMounted(async () => {
+  await tournamentStore.fetchTournament(id);
+  registrationStore.subscribeRegistrations(id); // fire and forget; loading is false until this starts
+});
+// <CountChipStrip :items="statusChips" />  shows 0s
+```
+
+**Correct Pattern (✅):**
+```typescript
+const listLoaded = ref(false);
+const listLoading = computed(() => !listLoaded.value || registrationStore.loading);
+onMounted(async () => {
+  try {
+    await tournamentStore.fetchTournament(id);
+    await registrationStore.fetchRegistrations(id);
+  } finally {
+    listLoaded.value = true;
+  }
+});
+// <CountChipStrip :items="statusChips" :loading="listLoading" />  and  <v-data-table :loading="listLoading">
+```
+
+**Rule:** Counts and tables render a loading state from mount until the first load of the visit ends. A store flag that only turns on when the fetch starts is not enough.
+
+**Detection:**
+```bash
+npx vitest run tests/unit/RegistrationManagementView.test.ts tests/unit/sharedPatterns.test.ts
+```
