@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { gsap } from 'gsap';
+import MatchScoreRows from '@/features/public/components/snapshot/MatchScoreRows.vue';
+import { finalLabel, matchAriaLabel } from '@/features/public/utils/publicMatch';
 import { isInPlay, poolRows, rankRows } from '@/features/public/utils/standingsDisplay';
 import { formatMatchTime } from '@/utils/dateTime';
-import type { PlayerStanding, PoolSnapshot } from '@/types';
+import type { MatchSnapshot, PlayerStanding, PoolSnapshot } from '@/types';
 
 interface Props {
   pools: PoolSnapshot[];
@@ -36,27 +38,23 @@ onMounted(() => {
 
 onUnmounted(() => { ctx?.revert(); });
 
-// One accent colour per pool, cycling through a palette
-const POOL_COLORS = [
-  { accent: '#3b82f6', glow: 'rgba(59,130,246,0.15)', text: '#93c5fd' },   // blue
-  { accent: '#8b5cf6', glow: 'rgba(139,92,246,0.15)',  text: '#c4b5fd' },   // violet
-  { accent: '#10b981', glow: 'rgba(16,185,129,0.15)',  text: '#6ee7b7' },   // emerald
-  { accent: '#f59e0b', glow: 'rgba(245,158,11,0.15)',  text: '#fcd34d' },   // amber
-  { accent: '#ef4444', glow: 'rgba(239,68,68,0.15)',   text: '#fca5a5' },   // red
-  { accent: '#06b6d4', glow: 'rgba(6,182,212,0.15)',   text: '#67e8f9' },   // cyan
-];
+/** Newest first by finish time, then start time; matches with neither keep the snapshot's order. */
+const newestFirst = (a: MatchSnapshot, b: MatchSnapshot): number =>
+  (b.endTime ?? b.time ?? '').localeCompare(a.endTime ?? a.time ?? '');
 
 // The pool tables read the snapshot's ranked rows; this tab never sorts on its own (one ranking rule, #285).
 const poolsWithMeta = computed(() =>
-  props.pools.map((pool, i) => {
+  props.pools.map((pool) => {
     const inPlay = isInPlay(pool.matches);
     const ranked = rankRows(poolRows(props.standings, pool.label));
     return {
       ...pool,
-      color: POOL_COLORS[i % POOL_COLORS.length],
       standings: ranked,
       inPlay,
       topHighlight: !inPlay && ranked[0]?.rankLabel === '1',
+      // Finished and in-play pool matches with their game scores (QA-21): the same rows the Schedule tab shows.
+      live: pool.matches.filter((m) => m.status === 'in_progress'),
+      results: pool.matches.filter((m) => m.status === 'completed').sort(newestFirst),
       upcoming: pool.matches.filter((m) => m.status === 'upcoming'),
     };
   })
@@ -82,10 +80,9 @@ const poolsWithMeta = computed(() =>
     </div>
 
     <div
-      v-for="(pool, pi) in poolsWithMeta"
+      v-for="pool in poolsWithMeta"
       :key="pool.label"
       class="pool-card"
-      :style="{ '--accent': pool.color.accent, '--glow': pool.color.glow, '--text': pool.color.text, '--delay': `${pi * 60}ms` }"
     >
       <!-- Coloured top bar -->
       <div class="pool-card__bar" />
@@ -180,6 +177,35 @@ const poolsWithMeta = computed(() =>
         </tbody>
       </table>
 
+      <!-- Results: in play first, then finished matches newest first -->
+      <div
+        v-if="pool.live.length || pool.results.length"
+        class="pool-results"
+        data-testid="pool-results"
+      >
+        <div class="pool-upcoming__label">
+          Results
+        </div>
+        <article
+          v-for="m in [...pool.live, ...pool.results]"
+          :key="m.id"
+          class="pool-results__match"
+          :aria-label="matchAriaLabel(m)"
+          data-testid="pool-result"
+        >
+          <span
+            v-if="m.status === 'in_progress'"
+            class="pool-results__status pool-results__status--live"
+            data-testid="pool-result-live"
+          >Live</span>
+          <span
+            v-else
+            class="pool-results__status"
+          >{{ finalLabel(m.score) }}</span>
+          <MatchScoreRows :match="m" />
+        </article>
+      </div>
+
       <!-- Upcoming -->
       <div
         v-if="pool.upcoming.length"
@@ -234,10 +260,13 @@ const poolsWithMeta = computed(() =>
 
 /* ── Pool card ─────────────────────────── */
 .pool-card {
-  background: #1e293b;
-  border-radius: 12px;
+  --accent: var(--cm-dark-accent);
+  --glow: var(--cm-dark-bg);
+  --text: var(--cm-dark-ink);
+  background: var(--cm-dark-surface);
+  border-radius: var(--cm-radius-card);
   overflow: hidden;
-  border: 1px solid rgba(255,255,255,0.06);
+  border: 1px solid var(--cm-dark-line);
   transition: border-color 0.2s;
 }
 .pool-card:hover {
@@ -341,6 +370,31 @@ const poolsWithMeta = computed(() =>
 .col-s--l  { font-family: var(--cm-font-display); font-size: 15px; color: #fca5a5; font-weight: 700; text-align: right; }
 .col-s--pos { font-family: var(--cm-font-display); font-size: 15px; color: #4ade80; font-weight: 600; text-align: right; }
 .col-s--neg { font-family: var(--cm-font-display); font-size: 15px; color: #f87171; font-weight: 600; text-align: right; }
+
+/* ── Results ───────────────────────────── */
+.pool-results {
+  border-top: 1px solid var(--cm-dark-line);
+  padding: 6px 0 8px;
+}
+.pool-results__match {
+  padding: 6px 14px 8px;
+  color: var(--cm-dark-ink);
+}
+.pool-results__match + .pool-results__match {
+  border-top: 1px solid var(--cm-dark-line);
+}
+.pool-results__status {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--cm-text-meta);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--cm-dark-muted);
+}
+.pool-results__status--live {
+  color: var(--cm-dark-accent);
+}
 
 /* ── Upcoming ──────────────────────────── */
 .pool-upcoming {
