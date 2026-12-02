@@ -1514,7 +1514,7 @@ const goBack = (): void => {
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: rgba(var(--v-theme-on-surface), 0.56);
+  color: var(--cm-muted);
 }
 
 .scoring-shell__title {

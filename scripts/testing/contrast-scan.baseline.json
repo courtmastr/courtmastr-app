@@ -1,0 +1,29 @@
+{
+  "$comment": "Not-counted elements per page view (contrast gate). Lower only.",
+  "notCounted": {
+    "Check-in desk @1440": 2,
+    "Check-in desk @390": 2,
+    "Login @1440": 1,
+    "Login @390": 1,
+    "Manual score dialog @1440": 2,
+    "Manual score dialog @390": 2,
+    "Match Control @1440": 0,
+    "Match Control @390": 0,
+    "Overview @1440": 0,
+    "Overview @390": 0,
+    "Planner @1440": 1,
+    "Planner @390": 1,
+    "Platform admin Users @1440": 0,
+    "Platform admin Users @390": 0,
+    "Public tournament page @1440": 0,
+    "Public tournament page @390": 0,
+    "Registrations @1440": 0,
+    "Registrations @390": 0,
+    "Score pad @1440": 1,
+    "Score pad @390": 1,
+    "TV board @1440": 0,
+    "TV board @390": 0,
+    "Tournament dashboard @1440": 0,
+    "Tournament dashboard @390": 0
+  }
+}

@@ -26,7 +26,6 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --cm-focus-ring: 2px solid var(--cm-primary);
   --cm-focus-offset: 2px;
 }
 
@@ -385,7 +384,7 @@ button,
 
 // Accessibility enhancements — keyboard focus ring for non-Vuetify elements
 :focus-visible {
-  outline: var(--cm-focus-ring) !important;
+  outline: 2px solid var(--cm-primary) !important; // read here, not via a :root alias, so dark surfaces get their own primary
   outline-offset: var(--cm-focus-offset);
 }
 // Vuetify form fields have their own focused-state indicators; suppress the browser ring
@@ -478,4 +477,32 @@ button,
 .v-overlay__content > .v-card,
 .v-menu > .v-overlay__content {
   box-shadow: var(--cm-shadow-overlay);
+}
+
+/* Redesign PR 2 (contrast gate, WCAG 1.4.11): control boundaries and selected markers need 3:1 against what is beside
+   them. An idle outlined field draws its border at 0.6 of the text colour (Vuetify's 0.38 measures 2.2:1), outlined
+   buttons draw a muted border, and the selected nav item gets a 1px full outline. */
+.v-field--variant-outlined .v-field__outline {
+  --v-field-border-opacity: 0.6;
+}
+
+.v-field--variant-outlined.v-field--focused .v-field__outline,
+.v-input--error .v-field--variant-outlined .v-field__outline {
+  --v-field-border-opacity: 1;
+}
+
+.v-btn.v-btn--variant-outlined:not([class*='text-']) {
+  border-color: var(--cm-muted);
+}
+
+.v-navigation-drawer .v-list-item--active {
+  outline: 1px solid var(--cm-ink);
+  outline-offset: -1px;
+}
+
+/* Tonal chips and alerts paint a 12% tint of their colour. On a grey page or inside another tint that tint darkens and
+   the text drops under 4.5:1, so they sit on the surface colour: the pair is then always "colour on its own tint". */
+.v-alert.v-alert--variant-tonal,
+.v-chip.v-chip--variant-tonal {
+  background-color: var(--cm-surface);
 }

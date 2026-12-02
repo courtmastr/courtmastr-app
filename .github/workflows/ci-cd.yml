@@ -461,6 +461,10 @@ jobs:
         if: needs.detect-changes.outputs.ci_mode == 'full'
         run: npm run tokens:check
 
+      - name: Token guard (no new style literals per file)
+        if: needs.detect-changes.outputs.ci_mode == 'full'
+        run: npm run tokens:scan
+
       - name: Setup Go (oasdiff)
         if: needs.detect-changes.outputs.ci_mode == 'full' && github.event_name == 'pull_request'
         uses: actions/setup-go@v5

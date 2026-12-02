@@ -1,0 +1,533 @@
+{
+  "$comment": "Per-file literal counts. Lower only: node scripts/testing/token-scan.mjs --update",
+  "totals": {
+    "hex": 525,
+    "radius": 166,
+    "rgb": 347,
+    "gradient": 56,
+    "fontSize": 362,
+    "shadow": 59
+  },
+  "files": {
+    "apps/mobile/src/components/MatchCard.vue": {
+      "fontSize": 4
+    },
+    "apps/mobile/src/theme/app.css": {
+      "hex": 32,
+      "fontSize": 1,
+      "radius": 3
+    },
+    "apps/mobile/src/views/LinkView.vue": {
+      "fontSize": 2
+    },
+    "apps/mobile/src/views/SignInView.vue": {
+      "fontSize": 1
+    },
+    "apps/mobile/src/views/WelcomeView.vue": {
+      "fontSize": 2
+    },
+    "apps/mobile/src/views/player/MatchesView.vue": {
+      "fontSize": 1
+    },
+    "apps/mobile/src/views/player/TodayView.vue": {
+      "fontSize": 5,
+      "radius": 1,
+      "rgb": 1,
+      "hex": 2
+    },
+    "apps/mobile/src/views/scorer/CourtsView.vue": {
+      "fontSize": 1
+    },
+    "apps/mobile/src/views/scorer/PinEntryView.vue": {
+      "fontSize": 1
+    },
+    "apps/mobile/src/views/scorer/ScorePadView.vue": {
+      "fontSize": 12,
+      "radius": 7,
+      "hex": 5
+    },
+    "src/App.vue": {
+      "hex": 3,
+      "radius": 1
+    },
+    "src/components/admin/AuditLogViewer.vue": {
+      "rgb": 1,
+      "radius": 1,
+      "hex": 1,
+      "gradient": 1,
+      "fontSize": 3
+    },
+    "src/components/common/BrandIconBadge.vue": {
+      "gradient": 3,
+      "radius": 1,
+      "hex": 1,
+      "shadow": 1
+    },
+    "src/components/common/EmptyState.vue": {
+      "fontSize": 2
+    },
+    "src/components/common/LiveBadge.vue": {
+      "hex": 3,
+      "fontSize": 1,
+      "radius": 1
+    },
+    "src/components/common/OrgSponsorCarousel.vue": {
+      "hex": 8,
+      "fontSize": 2,
+      "gradient": 2,
+      "radius": 1,
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/components/common/PublicWebsiteFooter.vue": {
+      "rgb": 1,
+      "gradient": 1,
+      "fontSize": 3,
+      "radius": 1
+    },
+    "src/components/common/TournamentBrandMark.vue": {
+      "radius": 1,
+      "gradient": 1,
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/components/common/TournamentPublicShell.vue": {
+      "hex": 3,
+      "rgb": 3,
+      "fontSize": 3,
+      "radius": 2
+    },
+    "src/components/common/TournamentSponsorStrip.vue": {
+      "radius": 2,
+      "rgb": 1,
+      "shadow": 1,
+      "fontSize": 1
+    },
+    "src/components/layout/AppLayout.vue": {
+      "hex": 1,
+      "radius": 2,
+      "shadow": 1
+    },
+    "src/components/layout/SuperAdminBanner.vue": {
+      "hex": 1,
+      "fontSize": 1
+    },
+    "src/components/leaderboard/LeaderboardSummary.vue": {
+      "fontSize": 1,
+      "hex": 1
+    },
+    "src/components/leaderboard/LeaderboardTable.vue": {
+      "rgb": 3,
+      "hex": 3
+    },
+    "src/components/leaderboard/TiebreakerTooltip.vue": {
+      "rgb": 1
+    },
+    "src/components/navigation/AppNavigation.vue": {
+      "hex": 49,
+      "rgb": 64,
+      "radius": 2,
+      "fontSize": 3,
+      "gradient": 2,
+      "shadow": 3
+    },
+    "src/components/navigation/ContextualNavigation.vue": {
+      "fontSize": 1,
+      "rgb": 1
+    },
+    "src/components/navigation/GlobalSearch.vue": {
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/features/brackets/components/BracketView.vue": {
+      "radius": 4,
+      "fontSize": 4,
+      "rgb": 7,
+      "shadow": 2
+    },
+    "src/features/brackets/components/DoubleEliminationBracket.vue": {
+      "hex": 1,
+      "radius": 2
+    },
+    "src/features/brackets/components/PoolDrawView.vue": {
+      "rgb": 2
+    },
+    "src/features/brackets/components/RoundRobinStandings.vue": {
+      "rgb": 2
+    },
+    "src/features/checkin/components/BulkCheckInPanel.vue": {
+      "radius": 3
+    },
+    "src/features/checkin/components/CheckInList.vue": {
+      "radius": 1,
+      "fontSize": 1
+    },
+    "src/features/checkin/components/CheckInRow.vue": {
+      "shadow": 1,
+      "radius": 1
+    },
+    "src/features/checkin/components/RapidCheckInPanel.vue": {
+      "radius": 5,
+      "fontSize": 2
+    },
+    "src/features/checkin/views/FrontDeskCheckInView.vue": {
+      "radius": 3,
+      "shadow": 1,
+      "fontSize": 2,
+      "rgb": 2
+    },
+    "src/features/checkin/views/SelfCheckInView.vue": {
+      "hex": 4,
+      "fontSize": 3
+    },
+    "src/features/dashboard/views/OrgDashboardView.vue": {
+      "fontSize": 3,
+      "radius": 2
+    },
+    "src/features/help/components/HelpRoleFilter.vue": {
+      "fontSize": 1
+    },
+    "src/features/help/components/HelpSearchEmptyState.vue": {
+      "fontSize": 1
+    },
+    "src/features/help/components/HelpTopicCard.vue": {
+      "shadow": 1,
+      "fontSize": 1
+    },
+    "src/features/help/views/HelpCenterView.vue": {
+      "fontSize": 1
+    },
+    "src/features/help/views/HelpTopicView.vue": {
+      "fontSize": 5,
+      "radius": 2,
+      "rgb": 1,
+      "hex": 1
+    },
+    "src/features/org/components/PartnerKeysPanel.vue": {
+      "hex": 4
+    },
+    "src/features/org/views/OrgProfileView.vue": {
+      "rgb": 1,
+      "radius": 2,
+      "hex": 6
+    },
+    "src/features/overlay/views/OverlayBoardView.vue": {
+      "hex": 12,
+      "rgb": 49,
+      "gradient": 11,
+      "fontSize": 16,
+      "radius": 3,
+      "shadow": 4
+    },
+    "src/features/overlay/views/OverlayCourtView.vue": {
+      "hex": 26,
+      "gradient": 5,
+      "radius": 3,
+      "rgb": 8,
+      "shadow": 2,
+      "fontSize": 15
+    },
+    "src/features/overlay/views/OverlayLinksView.vue": {
+      "fontSize": 3
+    },
+    "src/features/overlay/views/OverlayTickerView.vue": {
+      "rgb": 11,
+      "radius": 1,
+      "fontSize": 9,
+      "hex": 7
+    },
+    "src/features/players/views/PlayerProfileView.vue": {
+      "hex": 33,
+      "radius": 2,
+      "gradient": 1,
+      "fontSize": 24
+    },
+    "src/features/public/components/CalledCourtsPanel.vue": {
+      "hex": 3,
+      "fontSize": 8,
+      "rgb": 3,
+      "radius": 1
+    },
+    "src/features/public/components/PublicFeatureGrid.vue": {
+      "radius": 1,
+      "fontSize": 1
+    },
+    "src/features/public/components/PublicMarketingPageShell.vue": {
+      "hex": 4,
+      "gradient": 5,
+      "radius": 1
+    },
+    "src/features/public/components/PublicMetricsStrip.vue": {
+      "radius": 1,
+      "fontSize": 3
+    },
+    "src/features/public/components/snapshot/AddToHomeScreen.vue": {
+      "rgb": 5,
+      "hex": 6,
+      "fontSize": 2,
+      "radius": 2
+    },
+    "src/features/public/components/snapshot/BracketTab.vue": {
+      "rgb": 10,
+      "fontSize": 4,
+      "hex": 4,
+      "radius": 1
+    },
+    "src/features/public/components/snapshot/CategorySelector.vue": {
+      "hex": 5,
+      "rgb": 4,
+      "gradient": 1,
+      "fontSize": 2,
+      "radius": 1
+    },
+    "src/features/public/components/snapshot/LeagueTableTab.vue": {
+      "rgb": 5,
+      "fontSize": 4,
+      "radius": 1,
+      "hex": 7
+    },
+    "src/features/public/components/snapshot/MatchScoreRows.vue": {
+      "fontSize": 2,
+      "rgb": 1,
+      "hex": 1
+    },
+    "src/features/public/components/snapshot/PoolsTab.vue": {
+      "hex": 19,
+      "rgb": 21,
+      "fontSize": 18,
+      "radius": 4
+    },
+    "src/features/public/components/snapshot/PublicPageHeader.vue": {
+      "hex": 13,
+      "gradient": 2,
+      "rgb": 17,
+      "radius": 2,
+      "fontSize": 6
+    },
+    "src/features/public/components/snapshot/ScheduleTab.vue": {
+      "hex": 13,
+      "rgb": 19,
+      "radius": 4,
+      "shadow": 1,
+      "fontSize": 9,
+      "gradient": 1
+    },
+    "src/features/public/components/snapshot/StandingsTab.vue": {
+      "rgb": 14,
+      "fontSize": 11,
+      "hex": 15,
+      "radius": 5,
+      "shadow": 1
+    },
+    "src/features/public/views/AboutView.vue": {
+      "radius": 1
+    },
+    "src/features/public/views/HallOfChampionsView.vue": {
+      "radius": 3,
+      "fontSize": 5,
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/features/public/views/HomeView.vue": {
+      "hex": 1,
+      "radius": 1
+    },
+    "src/features/public/views/OrgPublicHomeView.vue": {
+      "hex": 76,
+      "fontSize": 25,
+      "gradient": 4,
+      "rgb": 13,
+      "radius": 9,
+      "shadow": 10
+    },
+    "src/features/public/views/PlayerSearchView.vue": {
+      "hex": 9,
+      "radius": 3,
+      "gradient": 2,
+      "fontSize": 5,
+      "rgb": 3,
+      "shadow": 1
+    },
+    "src/features/public/views/PricingView.vue": {
+      "radius": 1
+    },
+    "src/features/public/views/PrivacyView.vue": {
+      "radius": 1
+    },
+    "src/features/public/views/PublicBracketView.vue": {
+      "hex": 3,
+      "radius": 4,
+      "rgb": 4,
+      "shadow": 1,
+      "fontSize": 7
+    },
+    "src/features/public/views/PublicPlayerView.vue": {
+      "radius": 1,
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/features/public/views/PublicScheduleView.vue": {
+      "hex": 22,
+      "radius": 7,
+      "rgb": 23,
+      "shadow": 2,
+      "fontSize": 22,
+      "gradient": 3
+    },
+    "src/features/public/views/PublicScoringView.vue": {
+      "radius": 3,
+      "rgb": 1,
+      "shadow": 2,
+      "fontSize": 10
+    },
+    "src/features/public/views/TermsView.vue": {
+      "radius": 1
+    },
+    "src/features/public/views/TournamentLandingTemplateView.vue": {
+      "radius": 3,
+      "rgb": 6,
+      "shadow": 2,
+      "fontSize": 2,
+      "gradient": 1,
+      "hex": 2
+    },
+    "src/features/public/views/TournamentPublicPageView.vue": {
+      "rgb": 15,
+      "hex": 9,
+      "gradient": 2,
+      "fontSize": 4,
+      "radius": 2
+    },
+    "src/features/registration/views/ParticipantsView.vue": {
+      "shadow": 1
+    },
+    "src/features/registration/views/SelfRegistrationView.vue": {
+      "radius": 1
+    },
+    "src/features/reviews/components/ReviewCard.vue": {
+      "radius": 1,
+      "hex": 1,
+      "fontSize": 3
+    },
+    "src/features/reviews/components/ReviewFloatingCta.vue": {
+      "radius": 1,
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/features/reviews/components/ReviewList.vue": {
+      "fontSize": 1,
+      "radius": 1
+    },
+    "src/features/reviews/views/AdminReviewsView.vue": {
+      "radius": 1
+    },
+    "src/features/scoring/components/GameScoreEditor.vue": {
+      "radius": 1,
+      "rgb": 2
+    },
+    "src/features/scoring/components/ScoreCorrectionDialog.vue": {
+      "radius": 3
+    },
+    "src/features/scoring/views/MatchListView.vue": {
+      "radius": 5
+    },
+    "src/features/scoring/views/ScoringInterfaceView.vue": {
+      "radius": 4,
+      "rgb": 2,
+      "shadow": 2,
+      "fontSize": 5
+    },
+    "src/features/tournaments/components/ActiveMatchesSection.vue": {
+      "radius": 1,
+      "rgb": 3,
+      "shadow": 3
+    },
+    "src/features/tournaments/components/AlertsPanel.vue": {
+      "hex": 2,
+      "fontSize": 1
+    },
+    "src/features/tournaments/components/CategoryProgressPanel.vue": {
+      "hex": 13,
+      "radius": 3,
+      "fontSize": 4
+    },
+    "src/features/tournaments/components/CategoryRegistrationStats.vue": {
+      "hex": 1,
+      "radius": 1,
+      "shadow": 1,
+      "fontSize": 1
+    },
+    "src/features/tournaments/components/CourtCard.vue": {
+      "fontSize": 6,
+      "hex": 8
+    },
+    "src/features/tournaments/components/CourtManagement.vue": {
+      "hex": 2
+    },
+    "src/features/tournaments/components/PublicPagePanel.vue": {
+      "hex": 2,
+      "fontSize": 14,
+      "rgb": 3,
+      "radius": 4
+    },
+    "src/features/tournaments/components/ReadyQueue.vue": {
+      "hex": 2,
+      "fontSize": 1
+    },
+    "src/features/tournaments/components/ScheduleGridView.vue": {
+      "fontSize": 8,
+      "radius": 3,
+      "shadow": 1,
+      "gradient": 1
+    },
+    "src/features/tournaments/components/StateBanner.vue": {
+      "fontSize": 1,
+      "rgb": 1
+    },
+    "src/features/tournaments/components/TournamentAnnouncementCardDialog.vue": {
+      "hex": 5,
+      "rgb": 4,
+      "gradient": 2,
+      "radius": 4,
+      "fontSize": 4
+    },
+    "src/features/tournaments/components/TournamentBrandingCard.vue": {
+      "radius": 3
+    },
+    "src/features/tournaments/views/LeaderboardView.vue": {
+      "fontSize": 1
+    },
+    "src/features/tournaments/views/MatchControlView.vue": {
+      "hex": 29,
+      "radius": 3,
+      "fontSize": 9,
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/features/tournaments/views/TournamentDashboardView.vue": {
+      "hex": 39,
+      "fontSize": 9,
+      "radius": 1,
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/features/tournaments/views/TournamentListView.vue": {
+      "rgb": 1,
+      "shadow": 1
+    },
+    "src/features/tournaments/views/TournamentSettingsView.vue": {
+      "fontSize": 1
+    },
+    "src/features/volunteer/views/VolunteerAccessView.vue": {
+      "radius": 1
+    },
+    "src/style.scss": {
+      "shadow": 5,
+      "fontSize": 1,
+      "gradient": 5
+    },
+    "src/styles/_print.scss": {
+      "hex": 2
+    }
+  }
+}
