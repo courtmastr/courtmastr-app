@@ -487,6 +487,17 @@ describe('Projector', () => {
     expect(projector.results[1].written.every((k) => /\/(courts|live|snapshot)\.json$|standings-/.test(k))).toBe(true);
   });
 
+  it('a rebuild writes the org player index for the tournament: names only, no contact data', async () => {
+    await new Projector({ table: h.runtime.deps.table, store: new MemoryPublicStore() }).handleBatch([
+      { keys: { PK: `TOURN#${tournamentId}`, SK: 'REG#x' }, newImage: { type: 'Registration' } },
+    ]);
+    const item = await h.runtime.deps.table.get({ PK: `ORG#${orgId}#PLAYERS`, SK: `TOURN#${tournamentId}` }, { consistent: true });
+    expect(item).toMatchObject({ type: 'OrgPlayerIndex', tournamentId });
+    expect(item?.entries).toEqual(expect.arrayContaining([expect.objectContaining({ f: 'Pia', l: 'Private', e: 1 })]));
+    expect(JSON.stringify(item)).not.toContain(SECRET_EMAIL);
+    expect(JSON.stringify(item)).not.toContain(SECRET_PHONE);
+  });
+
   it('handleBatch rebuilds once per tournament in the batch', async () => {
     const projector = new Projector({ table: h.runtime.deps.table, store: new MemoryPublicStore() });
     const results = await projector.handleBatch([

@@ -312,6 +312,12 @@ export const keys = {
   externalRefPartition: (o: string): string => `ORG#${id(o)}#XREF`,
   /** OrgEvent (ARCH-09): the org change feed, `ORG#o#EVT / <at ISO>#<stream sequence>`, written by the projector, TTL 30 days. */
   orgEvents: (o: string): string => `ORG#${id(o)}#EVT`,
+  /**
+   * OrgPlayerIndex: one tournament's contribution to GET /orgs/{orgId}/players, `ORG#o#PLAYERS / TOURN#t`. Written by
+   * the projector on each tournament rebuild (and once by the handler when missing), read with one Query.
+   */
+  orgPlayerIndex: (o: string, t: string): TableKey => ({ PK: `ORG#${id(o)}#PLAYERS`, SK: `TOURN#${id(t)}` }),
+  orgPlayerIndexPartition: (o: string): string => `ORG#${id(o)}#PLAYERS`,
   externalRefReversePrefix: (entityType: ExternalEntityKey, entityId: string): string => `rev#${externalEntity(entityType)}#${id(entityId)}#`,
 
   // ---- platform

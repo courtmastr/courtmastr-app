@@ -5,6 +5,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startHarness, type Harness, type TestUser } from './support/harness';
 import { cmd, createCategory, createPlayer, expectStatus, register, uploadFile } from './support/workspace';
+import { keys } from '../src/data/keys';
+import { writeOrgPlayerIndex } from '../src/workspace/org-player-index';
 
 interface Org {
   readonly id: string;
@@ -200,5 +202,32 @@ describe('suspension and lists', () => {
     const dashboard = await h.call<{ pendingRegistrations: number; activeTournaments: number; recentActivities: unknown[] }>('GET', `/v1/orgs/${org.id}/dashboard`, { token: organizer.token });
     expect(expectStatus(dashboard, 200).body).toMatchObject({ orgId: org.id, pendingRegistrations: 1, activeTournaments: 0, recentActivities: [] });
     expectStatus(await h.call('GET', `/v1/orgs/${org.id}/players`, { token: stranger.token }), 403);
+  });
+
+  it('reads the org player index: backfills a missing item, then serves projector writes from it', async () => {
+    const org = await createOrg('Index Org');
+    const t = await h.tournament(orgAdmin, org.id, { name: 'Index One' });
+    const categoryId = await createCategory(h, orgAdmin, t.id);
+    await register(h, orgAdmin, t.id, categoryId, await createPlayer(h, orgAdmin, t.id, 'Indexed'));
+    const table = h.runtime.deps.table;
+    const indexKey = keys.orgPlayerIndex(org.id, t.id);
+    expect(await table.get(indexKey)).toBeUndefined();
+
+    // First read: no item yet, so the tournament is read live and the item backfilled.
+    const first = expectStatus(await h.call<{ items: { lastName: string; tournamentsEntered: number }[] }>('GET', `/v1/orgs/${org.id}/players`, { token: orgAdmin.token }), 200).body.items;
+    expect(first.map((p) => [p.lastName, p.tournamentsEntered])).toEqual([['Test', 1]]);
+    expect((await table.get(indexKey, { consistent: true }))?.entries).toEqual([expect.objectContaining({ l: 'Test', e: 1 })]);
+
+    // A projector rewrite is what the next read serves (no roster reads).
+    await writeOrgPlayerIndex(table, org.id, t.id, [{ k: 'T#x', id: 'x', f: 'From', l: 'Index', e: 0 }], new Date().toISOString());
+    const second = expectStatus(await h.call<{ items: { lastName: string }[] }>('GET', `/v1/orgs/${org.id}/players`, { token: orgAdmin.token }), 200).body.items;
+    expect(second.map((p) => p.lastName)).toEqual(['Index']);
+
+    // Too large to store: the projector removes the item and the handler reads live again.
+    const huge = Array.from({ length: 5000 }, (_, i) => ({ k: `T#p${i}`, id: `p${i}`, f: 'X'.repeat(40), l: 'Y'.repeat(40), e: 1 as const }));
+    await writeOrgPlayerIndex(table, org.id, t.id, huge, new Date().toISOString());
+    expect(await table.get(indexKey, { consistent: true })).toBeUndefined();
+    const third = expectStatus(await h.call<{ items: { lastName: string }[] }>('GET', `/v1/orgs/${org.id}/players`, { token: orgAdmin.token }), 200).body.items;
+    expect(third.map((p) => p.lastName)).toEqual(['Test']);
   });
 });
