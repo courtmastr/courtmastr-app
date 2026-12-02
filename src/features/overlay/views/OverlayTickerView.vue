@@ -126,7 +126,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="overlay-ticker-canvas">
+  <div
+    class="overlay-ticker-canvas"
+    data-cm-surface="dark"
+  >
     <div class="overlay-ticker-bar">
       <div class="overlay-ticker-badge">
         <div class="overlay-ticker-badge__mark">
@@ -218,8 +221,8 @@ onUnmounted(() => {
   height: 72px;
   display: flex;
   align-items: center;
-  background: rgba(0, 0, 0, 0.88);
-  border-top: 3px solid rgba(126, 217, 87, 0.7);
+  background: var(--cm-bg);
+  border-top: 3px solid var(--cm-live);
   overflow: hidden;
 }
 
@@ -230,7 +233,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 12px;
   padding: 0 18px;
-  border-right: 1px solid rgba(255, 255, 255, 0.22);
+  border-right: 1px solid var(--cm-line);
   min-width: 296px;
 }
 
@@ -238,8 +241,8 @@ onUnmounted(() => {
   width: 42px;
   height: 42px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--cm-neutral-tint);
+  border: 1px solid var(--cm-line);
   overflow: hidden;
   display: inline-flex;
   align-items: center;
@@ -251,14 +254,14 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: rgba(255, 255, 255, 0.98);
+  background: var(--cm-surface);
 }
 
 .overlay-ticker-badge__fallback {
   font-size: 0.82rem;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: #ffffff;
+  color: var(--cm-ink);
   text-transform: uppercase;
 }
 
@@ -269,7 +272,7 @@ onUnmounted(() => {
 }
 
 .overlay-ticker-badge__event {
-  color: #ffffff;
+  color: var(--cm-ink);
   font-size: 0.92rem;
   font-weight: 800;
   letter-spacing: 0.05em;
@@ -278,7 +281,7 @@ onUnmounted(() => {
 }
 
 .overlay-ticker-badge__state {
-  color: #7ed957;
+  color: var(--cm-live);
   font-size: 0.72rem;
   font-weight: 900;
   letter-spacing: 0.16em;
@@ -310,7 +313,7 @@ onUnmounted(() => {
 }
 
 .overlay-ticker-court {
-  color: #7ed957;
+  color: var(--cm-live);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   font-weight: 800;
@@ -318,12 +321,12 @@ onUnmounted(() => {
 }
 
 .overlay-ticker-player {
-  color: #ffffff;
+  color: var(--cm-ink);
   font-weight: 700;
 }
 
 .overlay-ticker-score {
-  color: #ffffff;
+  color: var(--cm-ink);
   font-size: 1.2rem;
   font-weight: 900;
 }
@@ -333,40 +336,40 @@ onUnmounted(() => {
 }
 
 .overlay-ticker-game {
-  color: rgba(255, 255, 255, 0.76);
+  color: var(--cm-muted);
   text-transform: uppercase;
   letter-spacing: 0.07em;
 }
 
 .overlay-ticker-live-badge {
-  color: #4caf50;
+  color: var(--cm-live);
   text-transform: uppercase;
   letter-spacing: 0.09em;
   font-size: 0.75rem;
 }
 
 .overlay-ticker-ready-badge {
-  color: rgba(255, 193, 7, 0.92);
+  color: var(--cm-ready);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 0.75rem;
 }
 
 .overlay-ticker-vs {
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--cm-muted);
   text-transform: uppercase;
   font-size: 0.72rem;
   letter-spacing: 0.07em;
 }
 
 .overlay-ticker-idle-text {
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--cm-muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
 .overlay-ticker-separator {
-  color: rgba(255, 255, 255, 0.44);
+  color: var(--cm-muted);
 }
 
 @keyframes overlay-ticker-scroll {
