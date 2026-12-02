@@ -1,6 +1,8 @@
 // Organizer bracket labels (spec 06 6c), applied to the DOM brackets-viewer renders: every box shows how many games
 // it is, and an empty slot in a later round names where its player comes from ("Winner of M 1.2") instead of a blank.
-// brackets-viewer has no option for either, so this runs right after each render.
+// A finished match also shows its game scores under the two rows (QA-20: "2-0" alone hid "21-11, 21-14").
+// brackets-viewer has no option for any of these, so this runs right after each render.
+import type { BracketGameScores } from './gameScores';
 
 /** "Best of 3", or "1 game". */
 export const bestOfLabel = (gamesPerMatch: number | undefined): string =>
@@ -40,5 +42,32 @@ export const decorateBracket = (root: ParentNode, gamesPerMatch: number | undefi
         });
       });
     });
+  }
+};
+
+/**
+ * Adds a labelled game-scores line inside each finished match box (any stage: elimination or round robin), keyed by the
+ * box's brackets-viewer match id (data-match-id). Idempotent: a box keeps one line, replaced on each call.
+ */
+export const decorateGameScores = (root: ParentNode, scoresByMatchId: ReadonlyMap<number, BracketGameScores>): void => {
+  for (const match of Array.from(root.querySelectorAll('.match[data-match-id]'))) {
+    const box = match.querySelector(':scope > .opponents') ?? match;
+    box.querySelector(':scope > .cm-game-scores')?.remove();
+    const scores = scoresByMatchId.get(Number(match.getAttribute('data-match-id')));
+    if (!scores) continue;
+    const line = document.createElement('div');
+    line.className = 'cm-game-scores';
+    line.setAttribute('data-testid', 'bracket-game-scores');
+    line.setAttribute('aria-label', scores.label);
+    const label = document.createElement('span');
+    label.className = 'cm-game-scores__label';
+    label.textContent = 'Game scores';
+    label.setAttribute('aria-hidden', 'true');
+    const value = document.createElement('span');
+    value.className = 'cm-game-scores__value';
+    value.textContent = scores.line;
+    value.setAttribute('aria-hidden', 'true');
+    line.append(label, value);
+    box.appendChild(line);
   }
 };
