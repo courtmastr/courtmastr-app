@@ -8,6 +8,7 @@ import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { useMyRegistrations } from '@/composables/useMyRegistrations';
 import { useOpenTournaments } from '@/composables/useOpenTournaments';
 import { registrationStatusLabel, tournamentStatusLabel } from '@/constants/statusLabels';
+import { formatMatchDay, formatMatchTime, localDayKey } from '@/utils/dateTime';
 import type { Tournament } from '@/types';
 
 const router = useRouter();
@@ -42,11 +43,36 @@ const openToEnter = computed(() => {
 });
 
 const formatOpenDates = (startIso: string, endIso: string): string => {
-  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
-  const start = new Date(startIso).toLocaleDateString(undefined, options);
-  const end = new Date(endIso).toLocaleDateString(undefined, options);
+  const start = formatMatchDay(startIso);
+  const end = formatMatchDay(endIso);
   return start === end ? start : `${start} – ${end}`;
 };
+
+interface ActivityDay {
+  key: string;
+  label: string;
+  items: typeof dashboardStore.recentActivity;
+}
+
+/** Recent activity grouped by the viewer's calendar day, newest first: "Today", "Yesterday", then "Mon 30 Nov". */
+const activityByDay = computed((): ActivityDay[] => {
+  const now = new Date();
+  const today = localDayKey(now);
+  const yesterday = localDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const days = new Map<string, ActivityDay>();
+  const sorted = [...dashboardStore.recentActivity].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  for (const item of sorted) {
+    const key = localDayKey(item.createdAt);
+    let day = days.get(key);
+    if (!day) {
+      const label = key === today ? 'Today' : key === yesterday ? 'Yesterday' : formatMatchDay(item.createdAt);
+      day = { key, label, items: [] };
+      days.set(key, day);
+    }
+    day.items.push(item);
+  }
+  return [...days.values()];
+});
 
 const activeTournaments = computed(() =>
   tournamentStore.tournaments.filter((t) => t.status === 'active')
@@ -298,19 +324,33 @@ onMounted(async () => {
         <v-card
           variant="outlined"
           class="org-dashboard__activity"
+          data-testid="org-dashboard-activity"
         >
-          <v-list
-            lines="one"
-            density="compact"
+          <section
+            v-for="day in activityByDay"
+            :key="day.key"
+            class="org-dashboard__activity-day"
+            :aria-label="day.label"
           >
-            <v-list-item
-              v-for="item in dashboardStore.recentActivity"
-              :key="item.id"
-              :title="item.message"
-              :subtitle="item.createdAt?.toLocaleString?.() ?? ''"
-              prepend-icon="mdi-clock-outline"
-            />
-          </v-list>
+            <h2 class="org-dashboard__activity-day-label">
+              {{ day.label }}
+            </h2>
+            <v-list
+              lines="one"
+              density="compact"
+              class="py-0"
+            >
+              <v-list-item
+                v-for="item in day.items"
+                :key="item.id"
+                :title="item.message"
+              >
+                <template #append>
+                  <span class="org-dashboard__activity-time">{{ formatMatchTime(item.createdAt) }}</span>
+                </template>
+              </v-list-item>
+            </v-list>
+          </section>
         </v-card>
       </div>
 
@@ -387,6 +427,30 @@ onMounted(async () => {
 }
 
 .org-dashboard__activity {
-  border-radius: 8px;
+  border-color: var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
+}
+
+.org-dashboard__activity-day + .org-dashboard__activity-day {
+  border-top: 1px solid var(--cm-line);
+}
+
+.org-dashboard__activity-day-label {
+  margin: 0;
+  padding: var(--cm-space-2) var(--cm-space-4) 0;
+  color: var(--cm-muted);
+  font-size: var(--cm-text-meta);
+  line-height: var(--cm-text-meta-lh);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.org-dashboard__activity-time {
+  color: var(--cm-muted);
+  font-size: var(--cm-text-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 </style>

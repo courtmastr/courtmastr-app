@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
 import { isApiError } from '@/services/api';
+import PageHeader from '@/components/common/PageHeader.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -64,12 +65,12 @@ const create = async (): Promise<void> => {
 
 <template>
   <v-container class="league-create">
-    <h1 class="text-h5 mb-1">
-      New league
-    </h1>
-    <p class="text-body-2 text-medium-emphasis mb-4">
-      A club league of rotating doubles sessions. Add players and courts next, then a session for each club night.
-    </p>
+    <PageHeader
+      title="New league"
+      subtitle="A club league of rotating doubles sessions. Add players and courts next, then a session for each club night."
+      back-to="/tournaments"
+      back-label="Back to tournaments"
+    />
     <v-card variant="outlined">
       <v-card-text>
         <v-text-field

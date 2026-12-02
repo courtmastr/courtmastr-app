@@ -29,8 +29,9 @@ test.describe('P0 - Tournament Settings', () => {
      const locInput = page.getByTestId('tournament-location').locator('input');
      await locInput.fill(newLocation);
 
-     // Settings save per section (Save Basic Information, Save Scheduling, ...); there is no single Save Changes.
-     await page.getByRole('button', { name: /save basic information/i }).click();
+     // One sticky save bar saves every edited section (redesign PR 8).
+     await expect(page.getByTestId('settings-save-bar')).toContainText('Basic information');
+     await page.getByRole('button', { name: 'Save changes' }).click();
 
      await expect(page.getByText('Basic information saved').first()).toBeVisible();
      await expect(nameInput).toHaveValue(newName);

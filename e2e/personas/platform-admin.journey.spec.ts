@@ -41,6 +41,7 @@ test('platform admin: super console, enter an org, manage its tournament', async
 
   // The platform admin manages any tournament: settings and its organizer controls.
   await page.goto(`/tournaments/${tournamentId}/settings`);
+  await page.getByRole('tab', { name: 'Access' }).click();
   await expect(page.getByText('Co-Organizers')).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Add organizer' })).toBeVisible();
 });

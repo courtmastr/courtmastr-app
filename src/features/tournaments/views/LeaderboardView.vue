@@ -10,7 +10,8 @@ import LeaderboardSummary from '@/components/leaderboard/LeaderboardSummary.vue'
 import LeaderboardFilters from '@/components/leaderboard/LeaderboardFilters.vue';
 import LeaderboardTable from '@/components/leaderboard/LeaderboardTable.vue';
 import LeaderboardExplainer from '@/components/leaderboard/LeaderboardExplainer.vue';
-import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
+import PageHeader from '@/components/common/PageHeader.vue';
+import EmptyState from '@/components/common/EmptyState.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -204,144 +205,109 @@ onMounted(async () => {
 
 <template>
   <v-container>
-    <!-- Hero Header Card -->
-    <div class="leaderboard-hero mb-5">
-      <!-- Back button (floats top-left) -->
-      <v-btn
-        class="back-btn"
-        variant="text"
-        icon="mdi-arrow-left"
-        size="small"
-        aria-label="Back to previous page"
-        @click="router.back()"
-      />
-
-      <!-- Icon + Title -->
-      <div class="hero-content">
-        <div class="hero-icon-wrap">
-          <v-icon
-            :icon="NAVIGATION_ICONS.leaderboard"
-            size="32"
-            color="white"
-          />
-        </div>
-
-        <div class="hero-text">
-          <h1 class="hero-title">
-            Leaderboard
-          </h1>
-          <p
-            v-if="leaderboard"
-            class="hero-subtitle"
-          >
-            <v-icon
-              size="13"
-              class="mr-1"
-            >
-              mdi-clock-outline
-            </v-icon>
-            Updated {{ updatedAtLabel }}
-          </p>
-          <p
-            v-else
-            class="hero-subtitle"
-          >
-            Live standings &amp; rankings
-          </p>
-        </div>
-      </div>
-
-      <!-- Phone: Export and Refresh in one overflow menu -->
-      <v-menu v-if="xs">
-        <template #activator="{ props: menuProps }">
-          <v-btn
-            v-bind="menuProps"
-            icon="mdi-dots-vertical"
-            variant="text"
-            size="44"
-            :loading="isLoading"
-            aria-label="Leaderboard actions"
-          />
-        </template>
-        <v-list density="compact">
-          <v-list-item
-            prepend-icon="mdi-refresh"
-            title="Refresh"
-            @click="onRefresh"
-          />
-          <v-list-item
-            v-if="leaderboard"
-            prepend-icon="mdi-file-delimited"
-            title="Export CSV"
-            @click="onExport('csv')"
-          />
-          <v-list-item
-            v-if="leaderboard"
-            prepend-icon="mdi-code-json"
-            title="Export JSON"
-            @click="onExport('json')"
-          />
-          <v-list-item
-            prepend-icon="mdi-information-outline"
-            title="How ranking works"
-            @click="showBwfDialog = true"
-          />
-        </v-list>
-      </v-menu>
-
-      <!-- Action buttons -->
-      <div
-        v-else
-        class="hero-actions"
-      >
-        <v-btn
-          variant="text"
-          icon="mdi-information-outline"
-          size="small"
-          class="action-icon-btn"
-          aria-label="Open leaderboard explanation"
-          @click="showBwfDialog = true"
-        />
-
-        <v-menu v-if="leaderboard">
+    <PageHeader
+      title="Leaderboard"
+      :context="tournamentStore.currentTournament?.name"
+      back-label="Back to previous page"
+      :back-to="`/tournaments/${tournamentId}`"
+    >
+      <template #subtitle>
+        <span v-if="leaderboard">Updated {{ updatedAtLabel }}</span>
+        <span v-else>Live standings and rankings</span>
+      </template>
+      <template #actions>
+        <!-- Phone: Export and Refresh in one overflow menu -->
+        <v-menu v-if="xs">
           <template #activator="{ props: menuProps }">
             <v-btn
               v-bind="menuProps"
-              variant="outlined"
-              prepend-icon="mdi-download"
-              size="small"
-              class="export-btn"
-              :disabled="isLoading"
-            >
-              Export
-            </v-btn>
+              icon="mdi-dots-vertical"
+              variant="text"
+              size="44"
+              :loading="isLoading"
+              aria-label="Leaderboard actions"
+            />
           </template>
           <v-list density="compact">
             <v-list-item
+              prepend-icon="mdi-refresh"
+              title="Refresh"
+              @click="onRefresh"
+            />
+            <v-list-item
+              v-if="leaderboard"
               prepend-icon="mdi-file-delimited"
-              title="CSV"
+              title="Export CSV"
               @click="onExport('csv')"
             />
             <v-list-item
+              v-if="leaderboard"
               prepend-icon="mdi-code-json"
-              title="JSON"
+              title="Export JSON"
               @click="onExport('json')"
+            />
+            <v-list-item
+              prepend-icon="mdi-information-outline"
+              title="How ranking works"
+              @click="showBwfDialog = true"
             />
           </v-list>
         </v-menu>
 
-        <v-btn
-          variant="flat"
-          :loading="isLoading"
-          prepend-icon="mdi-refresh"
-          size="small"
-          class="refresh-btn"
-          @click="onRefresh"
+        <!-- Action buttons -->
+        <div
+          v-else
+          class="hero-actions"
         >
-          Refresh
-        </v-btn>
-      </div>
-    </div>
+          <v-btn
+            variant="text"
+            icon="mdi-information-outline"
+            size="small"
+            class="action-icon-btn"
+            aria-label="Open leaderboard explanation"
+            @click="showBwfDialog = true"
+          />
+
+          <v-menu v-if="leaderboard">
+            <template #activator="{ props: menuProps }">
+              <v-btn
+                v-bind="menuProps"
+                variant="outlined"
+                prepend-icon="mdi-download"
+                size="small"
+                class="export-btn"
+                :disabled="isLoading"
+              >
+                Export
+              </v-btn>
+            </template>
+            <v-list density="compact">
+              <v-list-item
+                prepend-icon="mdi-file-delimited"
+                title="CSV"
+                @click="onExport('csv')"
+              />
+              <v-list-item
+                prepend-icon="mdi-code-json"
+                title="JSON"
+                @click="onExport('json')"
+              />
+            </v-list>
+          </v-menu>
+
+          <v-btn
+            variant="flat"
+            :loading="isLoading"
+            prepend-icon="mdi-refresh"
+            size="small"
+            class="refresh-btn"
+            @click="onRefresh"
+          >
+            Refresh
+          </v-btn>
+        </div>
+      </template>
+    </PageHeader>
 
     <!-- Event picker: one event by default, "All events" last -->
     <div
@@ -490,16 +456,13 @@ onMounted(async () => {
       />
 
       <!-- Truly empty (no matches completed) -->
-      <v-alert
+      <EmptyState
         v-else-if="filteredEntries.length === 0"
-        type="info"
-        variant="tonal"
         class="mt-4"
-      >
-        <template #text>
-          No results yet. Standings appear after the first finished match.
-        </template>
-      </v-alert>
+        icon="mdi-podium"
+        title="No results yet"
+        message="Standings appear after the first finished match."
+      />
     </template>
 
     <!-- Tiebreaker legend -->
@@ -690,54 +653,4 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-/* ---- Title row (#256: flat, one line, no hero card) ---- */
-.leaderboard-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.back-btn {
-  flex-shrink: 0;
-}
-
-.hero-content {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-}
-
-.hero-icon-wrap {
-  display: none;
-}
-
-.hero-text {
-  min-width: 0;
-}
-
-.hero-title {
-  font-size: clamp(1.15rem, 2.2vw, 1.4rem);
-  font-weight: 700;
-  line-height: 1.2;
-  margin: 0 0 2px;
-}
-
-.hero-subtitle {
-  font-size: 0.78rem;
-  color: rgba(var(--v-theme-on-surface), 0.64);
-  margin: 0;
-  display: flex;
-  align-items: center;
-}
-
-.hero-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
 </style>

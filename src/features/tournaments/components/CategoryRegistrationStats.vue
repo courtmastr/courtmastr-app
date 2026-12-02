@@ -372,6 +372,7 @@ const overallStats = computed(() => {
     ready: approved + checkedIn,
     categories: categories.value.length,
     players: countPeople(),
+    seeded: categoryStats.value.reduce((sum, stats) => sum + stats.seeded, 0),
   };
 });
 
@@ -798,17 +799,19 @@ function handlePrimaryAction(action: PrimaryAction, stats: CategoryStats): void 
 }
 
 interface SummaryCard {
-  key: 'categories' | 'total' | 'ready' | 'pending' | 'checkedIn' | 'players';
+  key: 'categories' | 'total' | 'ready' | 'pending' | 'checkedIn' | 'seeded' | 'players';
   label: string;
 }
 
+/** The page's one count strip (redesign PR 8); the category cards do not repeat these counts. */
 const summaryCards: SummaryCard[] = [
   { key: 'categories', label: 'Categories' },
-  { key: 'total', label: 'Total Registrations' },
-  { key: 'ready', label: 'Ready to Play' },
-  { key: 'pending', label: 'Pending Approval' },
-  { key: 'checkedIn', label: 'Checked In' },
-  { key: 'players', label: 'Total Players' },
+  { key: 'total', label: 'Entries' },
+  { key: 'ready', label: 'Ready to play' },
+  { key: 'pending', label: 'Pending approval' },
+  { key: 'checkedIn', label: 'Checked in' },
+  { key: 'seeded', label: 'Seeded' },
+  { key: 'players', label: 'Players' },
 ];
 
 /** One neutral surface; a number is coloured only when it is an exception (pending approval above zero). */
@@ -832,29 +835,23 @@ const categoryCardsWithAction = computed(() =>
 
 <template>
   <div class="category-stats">
-    <v-row class="mb-4">
-      <v-col
+    <div
+      class="category-counts mb-4"
+      role="list"
+      aria-label="Category numbers"
+    >
+      <span
         v-for="card in summaryCards"
         :key="card.key"
-        cols="6"
-        sm="4"
-        md="2"
+        class="category-count"
+        :class="{ 'category-count--problem': isSummaryException(card) }"
+        role="listitem"
+        :data-testid="`category-count-${card.key}`"
       >
-        <v-card variant="outlined">
-          <v-card-text class="text-center pa-3">
-            <div
-              class="text-h4 font-weight-bold"
-              :class="{ 'summary-value--exception': isSummaryException(card) }"
-            >
-              {{ overallStats[card.key] }}
-            </div>
-            <div class="text-caption">
-              {{ card.label }}
-            </div>
-          </v-card-text>
-        </v-card>
-      </v-col>
-    </v-row>
+        <span class="category-count__value">{{ overallStats[card.key] }}</span>
+        {{ card.label }}
+      </span>
+    </div>
 
     <v-row>
       <v-col
@@ -1222,62 +1219,13 @@ const categoryCardsWithAction = computed(() =>
             </v-alert>
 
             <div class="registration-stats mt-2">
-              <div class="d-flex justify-space-between align-center mb-2">
-                <span class="text-body-2 font-weight-medium">Registrations</span>
-                <span class="text-subtitle-1 font-weight-bold">{{ stats.total }}</span>
+              <div
+                v-if="stats.pending > 0"
+                class="registration-stats__pending mb-2"
+              >
+                {{ stats.pending }} pending approval
               </div>
-
-              <div class="status-breakdown">
-                <div class="status-row d-flex align-center">
-                  <v-icon
-                    size="16"
-                    color="success"
-                    class="mr-2"
-                  >
-                    mdi-check-circle
-                  </v-icon>
-                  <span class="text-body-2 flex-grow-1">Ready to play</span>
-                  <span class="status-value text-success">{{ stats.ready }}</span>
-                </div>
-                <div class="status-row d-flex align-center">
-                  <v-icon
-                    size="16"
-                    color="info"
-                    class="mr-2"
-                  >
-                    mdi-check-decagram
-                  </v-icon>
-                  <span class="text-body-2 flex-grow-1">Checked in</span>
-                  <span class="status-value text-info">{{ stats.checkedIn }}</span>
-                </div>
-                <div class="status-row d-flex align-center">
-                  <v-icon
-                    size="16"
-                    color="primary"
-                    class="mr-2"
-                  >
-                    mdi-seed
-                  </v-icon>
-                  <span class="text-body-2 flex-grow-1">Seeded</span>
-                  <span class="status-value text-primary">{{ stats.seeded }}</span>
-                </div>
-                <div
-                  v-if="stats.pending > 0"
-                  class="status-row d-flex align-center"
-                >
-                  <v-icon
-                    size="16"
-                    color="warning"
-                    class="mr-2"
-                  >
-                    mdi-clock-outline
-                  </v-icon>
-                  <span class="text-body-2 flex-grow-1">Pending approval</span>
-                  <span class="status-value text-warning">{{ stats.pending }}</span>
-                </div>
-              </div>
-
-              <div class="mt-3">
+              <div>
                 <div
                   v-if="isPoolFormat(stats)"
                   class="d-flex justify-space-between text-caption mb-1"
@@ -1366,8 +1314,44 @@ const categoryCardsWithAction = computed(() =>
 </template>
 
 <style scoped>
-.summary-value--exception {
-  color: #b45309;
+.category-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cm-space-2);
+}
+
+.category-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--cm-space-1);
+  padding: var(--cm-space-1) var(--cm-space-3);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-pill);
+  background: var(--cm-surface);
+  color: var(--cm-muted);
+  font-size: var(--cm-text-ui);
+  line-height: var(--cm-text-ui-lh);
+}
+
+.category-count__value {
+  color: var(--cm-ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.category-count--problem {
+  border-color: var(--cm-problem);
+  background: var(--cm-problem-tint);
+}
+
+.category-count--problem .category-count__value {
+  color: var(--cm-problem);
+}
+
+.registration-stats__pending {
+  color: var(--cm-problem);
+  font-size: var(--cm-text-ui);
+  font-weight: 600;
 }
 
 .category-card {
@@ -1381,21 +1365,8 @@ const categoryCardsWithAction = computed(() =>
 }
 
 .registration-stats {
-  /* surface-variant is dark grey (#424242) in this theme, so 0.26 of it made a mid-grey box (3:1 text, #303). */
-  background: rgba(var(--v-theme-on-surface), 0.05);
-  border-radius: 8px;
-  padding: 8px 10px;
-}
-
-.status-row {
-  min-height: 24px;
-  padding: 3px 0;
-}
-
-.status-value {
-  font-weight: 600;
-  min-width: 28px;
-  text-align: right;
+  border-top: 1px solid var(--cm-line);
+  padding: var(--cm-space-2) 0 var(--cm-space-3);
 }
 
 .phase-stepper {

@@ -551,7 +551,7 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     expect(wrapper.text()).not.toContain('∞');
   });
 
-  it('counts people for Total Players, a doubles pair as two', () => {
+  it('counts people for Players, a doubles pair as two', () => {
     runtime.categories = [makeCategory({ name: 'Doubles', format: 'single_elimination' })];
     runtime.registrations = [
       { ...makeRegistration('r1'), playerId: 'p1', partnerPlayerId: 'p2' },
@@ -559,9 +559,8 @@ describe('CategoryRegistrationStats primary CTA behavior', () => {
     ];
 
     const wrapper = mountComponent();
-    const playersTile = wrapper.findAll('.text-center').find((tile) => tile.text().includes('Total Players'));
-
-    expect(playersTile?.text()).toContain('4');
+    expect(wrapper.find('[data-testid="category-count-players"]').text()).toBe('4 Players');
+    expect(wrapper.find('[data-testid="category-count-seeded"]').text()).toContain('Seeded');
   });
 
   it('shows single-elimination schedule CTA when bracket exists but matches are not yet scheduled', () => {

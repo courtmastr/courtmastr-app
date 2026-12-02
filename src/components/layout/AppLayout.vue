@@ -6,7 +6,6 @@ import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
 import AppNavigation from '@/components/navigation/AppNavigation.vue';
 import BreadcrumbNavigation from '@/components/navigation/BreadcrumbNavigation.vue';
-import ContextualNavigation from '@/components/navigation/ContextualNavigation.vue';
 import GlobalSearch from '@/components/navigation/GlobalSearch.vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import BrandLogo from '@/components/common/BrandLogo.vue';
@@ -60,14 +59,6 @@ const showBreadcrumbs = computed(() => {
   // Check-in and the match list have their own header with a back button too.
   return isAuthenticatedAppRoute.value && !['/', '/tournaments'].includes(route.path)
     && !ROUTES_WITH_OWN_HEADER.has(String(route.name ?? ''));
-});
-
-const showContextualNav = computed(() => {
-  return Boolean(
-    isAuthenticatedAppRoute.value &&
-    route.params.tournamentId &&
-    route.name === 'tournament-dashboard'
-  );
 });
 
 const isPublicMarketingRoute = computed(() =>
@@ -303,9 +294,9 @@ async function submitBugReport() {
       class="skip-link"
     >Skip to main content</a>
 
-    <!-- Main Navigation (Drawer) -->
+    <!-- Main Navigation (Drawer). The public tournament page is full-bleed for every viewer, staff included. -->
     <AppNavigation
-      v-if="isAuthenticated && !route.meta.overlayPage && !route.meta.obsOverlay && !route.meta.volunteerLayout"
+      v-if="isAuthenticated && !isPublicViewPage && !route.meta.overlayPage && !route.meta.obsOverlay && !route.meta.volunteerLayout"
       v-model:drawer="drawer"
       :temporary="isSmallScreen"
       :permanent="!isSmallScreen"
@@ -601,9 +592,6 @@ async function submitBugReport() {
       >
         <!-- Breadcrumb Navigation -->
         <BreadcrumbNavigation v-if="showBreadcrumbs" />
-        
-        <!-- Contextual Navigation based on tournament status -->
-        <ContextualNavigation v-if="showContextualNav" />
         
         <!-- Page content -->
         <section class="app-route-frame">

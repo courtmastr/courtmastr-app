@@ -22,9 +22,12 @@ import ScoringQrDialog from '../components/ScoringQrDialog.vue';
 import TournamentAnnouncementCardDialog from '../components/TournamentAnnouncementCardDialog.vue';
 import CategoryProgressPanel from '../components/CategoryProgressPanel.vue';
 import PublicPagePanel from '../components/PublicPagePanel.vue';
+import PageHeader from '@/components/common/PageHeader.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
+import type { Tone } from '@/components/common/tones';
 import { logger } from '@/utils/logger';
 import { nameById } from '@/utils/lookups';
-import { toDate } from '@/utils/dateTime';
+import { formatMatchDay, toDate } from '@/utils/dateTime';
 import { matchProgress } from '../dialogs/stateChangeCopy';
 
 const route = useRoute();
@@ -120,6 +123,34 @@ const statusLabel = computed(() => {
     case 'completed': return 'Tournament Completed';
     default: return 'Draft Mode — Configure categories and courts';
   }
+});
+
+/** The state chip's tone: live while playing, ready while entries are open, neutral otherwise. */
+const statusTone = computed((): Tone => {
+  switch (tournament.value?.status) {
+    case 'active': return 'live';
+    case 'registration': return 'ready';
+    default: return 'neutral';
+  }
+});
+
+/** The header's numbers for the state: final numbers once completed, live numbers before (design review item 1). */
+const headerCounts = computed((): { label: string; value: string; tone?: Tone }[] => {
+  const s = stats.value;
+  if (isCompleted.value) {
+    return [
+      { label: 'entries', value: String(s.approvedRegistrations) },
+      { label: 'matches played', value: String(s.completedMatches) },
+      ...(unfinishedMatches.value > 0 ? [{ label: 'unfinished', value: String(unfinishedMatches.value), tone: 'problem' as const }] : []),
+      { label: 'complete', value: `${s.progress}%` },
+    ];
+  }
+  return [
+    { label: 'entries', value: String(s.approvedRegistrations) },
+    { label: 'live now', value: String(s.inProgressMatches), tone: 'live' },
+    { label: 'in queue', value: String(queueMatches.value.length) },
+    { label: 'complete', value: `${s.progress}%` },
+  ];
 });
 
 /** Volunteers get the one task they can do here (#248); organizers get the next step of the tournament. */
@@ -402,14 +433,23 @@ function handleBackupExport() {
     fluid
     class="event-center-container pa-0"
   >
-    <!-- Header band -->
+    <!-- Header: the state as a chip and exactly one next step for it (redesign PR 8, finding 6). -->
     <div class="ec-header">
-      <div class="ec-header__left">
-        <h1 class="ec-tournament-name">
-          {{ tournament.name }}
-        </h1>
-        <div class="ec-tournament-meta">
-          <span v-if="tournament.startDate">{{ formatDate(tournament.startDate) }}</span>
+      <PageHeader
+        :title="tournament.name"
+        :primary-action="{ label: ctaLabel, to: ctaRoute }"
+      >
+        <template #status>
+          <StatusChip
+            :tone="statusTone"
+            :label="statusLabel"
+            :dot="tournament.status === 'active'"
+            :pulse="tournament.status === 'active'"
+            data-testid="tournament-state-chip"
+          />
+        </template>
+        <template #subtitle>
+          <span v-if="tournament.startDate">{{ formatMatchDay(tournament.startDate) }}</span>
           <template v-if="tournament.location">
             <span class="ec-meta-sep">·</span>
             <span>{{ tournament.location }}</span>
@@ -418,350 +458,207 @@ function handleBackupExport() {
             <span class="ec-meta-sep">·</span>
             <span>{{ tournament.sport.charAt(0).toUpperCase() + tournament.sport.slice(1) }}</span>
           </template>
-        </div>
-      </div>
-      <div class="ec-header__right">
-        <div
-          v-if="tournament.status === 'active'"
-          class="ec-live-badge"
-        >
-          <span class="ec-live-dot" />
-          <span class="ec-live-text">LIVE</span>
-        </div>
-        <v-menu v-if="showManageControls">
-          <template #activator="{ props }">
-            <v-btn
-              v-bind="props"
-              variant="outlined"
-              size="small"
-              density="comfortable"
-            >
-              Manage
-              <v-icon
-                icon="mdi-chevron-down"
-                size="16"
-                end
-              />
-            </v-btn>
-          </template>
-          <v-list
-            density="compact"
-            nav
-          >
-            <v-list-item
-              v-if="tournament.status === 'draft'"
-              title="Open Registration"
-              @click="updateStatus('registration')"
-            >
-              <template #prepend>
+        </template>
+        <template #actions>
+          <v-menu v-if="showManageControls">
+            <template #activator="{ props }">
+              <v-btn
+                v-bind="props"
+                variant="outlined"
+                size="small"
+                density="comfortable"
+              >
+                Manage
                 <v-icon
-                  icon="mdi-account-plus"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
+                  icon="mdi-chevron-down"
+                  size="16"
+                  end
                 />
-              </template>
-            </v-list-item>
-            <v-list-item
-              v-if="tournament.status === 'registration'"
-              title="Start Tournament"
-              data-testid="manage-start-tournament"
-              @click="startTournament(tournamentId)"
+              </v-btn>
+            </template>
+            <v-list
+              density="compact"
+              nav
             >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-play"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-list-item
-              title="Generate Schedule"
-              @click="generateSchedule"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-calendar-clock"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-list-item
-              v-if="tournament.status === 'active'"
-              title="Share Scoring Link"
-              @click="showScoringQrDialog = true"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-qrcode"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-list-item
-              title="Download Announcement Card"
-              @click="showAnnouncementCardDialog = true"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-image-outline"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-list-item
-              v-if="tournament.status === 'active'"
-              title="Complete Tournament"
-              @click="showCompleteDialog = true"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-check"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-divider class="my-1" />
-            <v-list-item
-              title="Print Dashboard"
-              @click="handlePrint"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-printer"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-list-item
-              title="Export (CSV)"
-              @click="handleExport"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-download"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-list-item
-              title="Export Backup (.xlsx)"
-              @click="handleBackupExport"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-table-arrow-down"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-list-item
-              :to="`/tournaments/${tournamentId}/settings`"
-              title="Settings"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-cog"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-list-item
-              :to="`/tournaments/${tournamentId}/audit`"
-              title="Audit Log"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-clipboard-text-clock"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-            <v-divider class="my-1" />
-            <v-list-item
-              title="Delete Tournament"
-              base-color="error"
-              @click="showDeleteDialog = true"
-            >
-              <template #prepend>
-                <v-icon
-                  icon="mdi-trash-can"
-                  size="18"
-                  class="mr-3 text-grey-darken-1"
-                />
-              </template>
-            </v-list-item>
-          </v-list>
-        </v-menu>
-      </div>
-    </div>
-
-    <!-- Stats row -->
-    <div class="ec-stats">
-      <template v-if="!statsLoaded">
-        <div
-          v-for="n in 4"
-          :key="`sk-${n}`"
-          class="ec-stat"
-        >
+              <v-list-item
+                v-if="tournament.status === 'draft'"
+                title="Open Registration"
+                @click="updateStatus('registration')"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-account-plus"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                v-if="tournament.status === 'registration'"
+                title="Start Tournament"
+                data-testid="manage-start-tournament"
+                @click="startTournament(tournamentId)"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-play"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                title="Generate Schedule"
+                @click="generateSchedule"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-calendar-clock"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                v-if="tournament.status === 'active'"
+                title="Share Scoring Link"
+                @click="showScoringQrDialog = true"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-qrcode"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                title="Download Announcement Card"
+                @click="showAnnouncementCardDialog = true"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-image-outline"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                v-if="tournament.status === 'active'"
+                title="Complete Tournament"
+                @click="showCompleteDialog = true"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-check"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-divider class="my-1" />
+              <v-list-item
+                title="Print Dashboard"
+                @click="handlePrint"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-printer"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                title="Export (CSV)"
+                @click="handleExport"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-download"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                title="Export Backup (.xlsx)"
+                @click="handleBackupExport"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-table-arrow-down"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                :to="`/tournaments/${tournamentId}/settings`"
+                title="Settings"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-cog"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                :to="`/tournaments/${tournamentId}/audit`"
+                title="Audit Log"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-clipboard-text-clock"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-divider class="my-1" />
+              <v-list-item
+                title="Delete Tournament"
+                base-color="error"
+                @click="showDeleteDialog = true"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-trash-can"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+            </v-list>
+          </v-menu>
+        </template>
+      </PageHeader>
+      <div
+        class="ec-counts"
+        role="list"
+        aria-label="Tournament numbers"
+      >
+        <template v-if="!statsLoaded">
           <v-skeleton-loader
-            type="heading"
-            width="60"
+            v-for="n in 3"
+            :key="`sk-${n}`"
+            type="chip"
           />
-        </div>
-      </template>
-      <!-- Completed: final numbers only, no live tiles (design review item 1) -->
-      <template v-else-if="isCompleted">
-        <div class="ec-stat">
-          <div class="ec-stat__number">
-            {{ stats.approvedRegistrations }}
-          </div>
-          <div class="ec-stat__label">
-            Entries
-          </div>
-        </div>
-        <div class="ec-stat">
-          <div class="ec-stat__number">
-            {{ stats.completedMatches }}
-          </div>
-          <div class="ec-stat__label">
-            Matches played
-          </div>
-        </div>
-        <div
-          v-if="unfinishedMatches > 0"
-          class="ec-stat ec-stat--amber"
+        </template>
+        <span
+          v-for="count in headerCounts"
+          v-else
+          :key="count.label"
+          class="ec-count"
+          :class="count.tone ? `ec-count--${count.tone}` : undefined"
+          role="listitem"
         >
-          <div class="ec-stat__number">
-            {{ unfinishedMatches }}
-          </div>
-          <div class="ec-stat__label">
-            Unfinished
-          </div>
-        </div>
-        <div class="ec-stat ec-stat--green">
-          <div class="ec-stat__number">
-            {{ stats.progress }}<span class="ec-stat__unit">%</span>
-          </div>
-          <div class="ec-stat__label">
-            Complete
-          </div>
-        </div>
-      </template>
-      <template v-else>
-        <div class="ec-stat">
-          <div class="ec-stat__number">
-            {{ stats.approvedRegistrations }}
-          </div>
-          <div class="ec-stat__label">
-            Entries
-          </div>
-        </div>
-        <div class="ec-stat ec-stat--orange">
-          <div class="ec-stat__number">
-            {{ stats.inProgressMatches }}
-          </div>
-          <div class="ec-stat__label">
-            Live Now
-          </div>
-        </div>
-        <div class="ec-stat ec-stat--green">
-          <div class="ec-stat__number">
-            {{ stats.progress }}<span class="ec-stat__unit">%</span>
-          </div>
-          <div class="ec-stat__label">
-            Complete
-          </div>
-        </div>
-        <div class="ec-stat ec-stat--purple">
-          <div class="ec-stat__number">
-            {{ queueMatches.length }}
-          </div>
-          <div class="ec-stat__label">
-            In Queue
-          </div>
-        </div>
-      </template>
-    </div>
-
-    <!-- Status + CTA bar -->
-    <div class="ec-status-bar">
-      <div>
-        <div class="ec-status-bar__eyebrow">
-          Tournament Status
-        </div>
-        <div class="ec-status-bar__text">
-          <span
-            class="ec-status-dot"
-            :class="`ec-status-dot--${tournament.status}`"
-          />
-          {{ statusLabel }}
-        </div>
+          <strong>{{ count.value }}</strong> {{ count.label }}
+        </span>
       </div>
-      <v-btn
-        color="primary"
-        :to="ctaRoute"
-        class="ec-cta-btn"
-        elevation="4"
-      >
-        {{ ctaLabel }}
-      </v-btn>
-    </div>
-
-    <!-- Quick links (active only) -->
-    <div
-      v-if="tournament.status === 'active'"
-      class="ec-quick-links"
-    >
-      <v-btn
-        variant="outlined"
-        size="small"
-        class="ec-quick-link"
-        :to="`/tournaments/${tournamentId}/checkin`"
-      >
-        Check-in
-      </v-btn>
-      <v-btn
-        variant="outlined"
-        size="small"
-        class="ec-quick-link"
-        :to="`/tournaments/${tournamentId}/brackets`"
-      >
-        Brackets
-      </v-btn>
-      <v-btn
-        variant="outlined"
-        size="small"
-        class="ec-quick-link"
-        :to="`/tournaments/${tournamentId}/live-view`"
-      >
-        Live View
-      </v-btn>
-      <v-btn
-        variant="outlined"
-        size="small"
-        class="ec-quick-link"
-        :to="`/tournaments/${tournamentId}/leaderboard`"
-      >
-        Leaderboard
-      </v-btn>
-      <v-btn
-        variant="outlined"
-        size="small"
-        class="ec-quick-link"
-        :to="`/tournaments/${tournamentId}/score`"
-      >
-        Share Links
-      </v-btn>
     </div>
 
     <!-- Operations — 2-col (active only) -->
@@ -1042,230 +939,56 @@ function handleBackupExport() {
 
 // ── Outer container ──────────────────────────────────────────────
 .event-center-container {
-  background: #f1f5f9;
+  background: var(--cm-bg);
   min-height: 100%;
 }
 
-// ── Header band ──────────────────────────────────────────────────
+// ── Header: PageHeader plus the count strip (redesign PR 8) ───────
 .ec-header {
-  background: #fff;
-  padding: 16px 20px;
-  border-bottom: 1px solid #e2e8f0;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
+  background: var(--cm-surface);
+  padding: var(--cm-space-4) var(--cm-space-5) var(--cm-space-3);
+  border-bottom: 1px solid var(--cm-line);
 }
 
-.ec-header__left {
-  min-width: 0;
-}
-
-.ec-tournament-name {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 800;
-  color: #0f172a;
-  letter-spacing: -0.3px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ec-tournament-meta {
-  font-size: 12px;
-  color: #64748b;
-  margin-top: 2px;
+.ec-header :deep(.page-header) {
+  margin-bottom: var(--cm-space-2) !important;
 }
 
 .ec-meta-sep {
-  margin: 0 6px;
+  margin: 0 var(--cm-space-1);
+  color: var(--cm-muted);
 }
 
-.ec-header__right {
+.ec-counts {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-}
-
-// LIVE badge
-.ec-live-badge {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  background: #dcfce7;
-  border: 1px solid #86efac;
-  padding: 5px 12px;
-  border-radius: 20px;
-}
-
-.ec-live-dot {
-  width: 7px;
-  height: 7px;
-  background: #16a34a;
-  border-radius: 50%;
-  display: inline-block;
-  animation: ec-pulse 1.5s ease-in-out infinite;
-}
-
-.ec-live-text {
-  font-size: 11px;
-  font-weight: 700;
-  color: #15803d;
-  letter-spacing: 0.5px;
-}
-
-@keyframes ec-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
-// ── Stats row ─────────────────────────────────────────────────────
-.ec-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  background: #fff;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.ec-stat {
-  padding: 14px 18px;
-  border-right: 1px solid #e2e8f0;
-
-  &:last-child {
-    border-right: none;
-  }
-
-  &--orange {
-    background: #fff7ed;
-  }
-
-  &--green {
-    background: #f0fdf4;
-  }
-
-  &--purple {
-    background: #f5f3ff;
-  }
-
-  &--amber {
-    background: #fffbeb;
-  }
-}
-
-.ec-stat__number {
-  font-size: 28px;
-  font-weight: 800;
-  line-height: 1;
-  color: #0f172a;
-  font-variant-numeric: tabular-nums;
-
-  .ec-stat--orange & {
-    color: #c2410c;
-  }
-
-  .ec-stat--green & {
-    color: #15803d;
-  }
-
-  .ec-stat--purple & {
-    color: #7c3aed;
-  }
-
-  .ec-stat--amber & {
-    color: #b45309;
-  }
-}
-
-.ec-stat__unit {
-  font-size: 18px;
-}
-
-.ec-stat__label {
-  font-size: 11px;
-  color: #475569;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  margin-top: 4px;
-}
-
-// ── Status + CTA bar ──────────────────────────────────────────────
-.ec-status-bar {
-  background: #fff;
-  padding: 14px 20px;
-  border-bottom: 1px solid #e2e8f0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.ec-status-bar__eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  color: #475569;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  margin-bottom: 5px;
-}
-
-.ec-status-bar__text {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.ec-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: #64748b;
-
-  &--active {
-    background: #f97316;
-  }
-
-  &--registration {
-    background: #1d4ed8;
-  }
-
-  &--completed {
-    background: #16a34a;
-  }
-}
-
-.ec-cta-btn {
-  box-shadow: 0 4px 14px rgba(29, 78, 216, 0.3) !important;
-  flex-shrink: 0;
-}
-
-// ── Quick links ───────────────────────────────────────────────────
-.ec-quick-links {
-  background: #fff;
-  padding: 10px 20px;
-  border-bottom: 1px solid #e2e8f0;
-  display: flex;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: var(--cm-space-2);
 }
 
-.ec-quick-link {
-  font-size: 12px !important;
-  font-weight: 600 !important;
-  color: #475569 !important;
-  border-color: #e2e8f0 !important;
-  background: #f8fafc !important;
+.ec-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--cm-space-1);
+  padding: 2px var(--cm-space-3);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-pill);
+  color: var(--cm-muted);
+  font-size: var(--cm-text-ui);
+  line-height: var(--cm-text-ui-lh);
 
-  &:hover {
-    border-color: #cbd5e1 !important;
-    color: #1d4ed8 !important;
-    background: #f1f5f9 !important;
+  strong {
+    color: var(--cm-ink);
+    font-family: var(--cm-font-display);
+    font-variant-numeric: tabular-nums;
   }
+}
+
+.ec-count--live strong {
+  color: var(--cm-live);
+}
+
+.ec-count--problem strong {
+  color: var(--cm-problem);
 }
 
 // ── Operations 2-col ──────────────────────────────────────────────

@@ -30,15 +30,15 @@ const stepToLive = async (page: Page, tournamentId: string): Promise<string[]> =
 const fixture = async (label: string): Promise<string> =>
   (await createTournament({ label, type: 'singles', courts: 1, checkIn: false, teams: [] })).tournamentId;
 
-test('the main Start Tournament button reaches Live through the confirmed steps', async ({ page }) => {
+test('the dashboard shows one next-step button; Start Tournament lives in the Manage menu', async ({ page }) => {
+  // Redesign PR 8: the step banner is gone, so the header holds the only next-step button.
   const tournamentId = await fixture('QA02 Main');
   expect(await stateOf(tournamentId)).toBe('REG_OPEN');
   await page.goto(`/tournaments/${tournamentId}`);
-  await page.getByRole('button', { name: 'Start Tournament' }).first().click();
-  await expect(page).toHaveURL(new RegExp(`/tournaments/${tournamentId}/match-control`));
-  const titles = await stepToLive(page, tournamentId);
-  expect(await stateOf(tournamentId)).toBe('LIVE');
-  expect(titles.length).toBeGreaterThan(0);
+  await expect(page.getByTestId('page-header-primary')).toHaveText('Review Registrations');
+  await expect(page.getByRole('button', { name: 'Start Tournament' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Manage' }).click();
+  await expect(page.getByTestId('manage-start-tournament')).toBeVisible();
 });
 
 test('Manage, Start Tournament reaches Live with the same confirmations', async ({ page }) => {

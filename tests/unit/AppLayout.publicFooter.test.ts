@@ -98,7 +98,6 @@ const mountView = () => shallowMount(AppLayout, {
     stubs: [
       'AppNavigation',
       'BreadcrumbNavigation',
-      'ContextualNavigation',
       'GlobalSearch',
       'BaseDialog',
       'router-link',
@@ -191,6 +190,16 @@ describe('AppLayout public footer', () => {
     expect(wrapper.text()).toContain('About');
     expect(wrapper.text()).toContain('Pricing');
     expect(wrapper.text()).toContain('Help');
+  });
+
+  it('keeps the staff side navigation off the public tournament page for a signed-in user', () => {
+    runtime.isAuthenticated = true;
+    runtime.currentUserId = 'u1';
+    runtime.route = { path: '/t/spring', name: 'tournament-public-page', params: { slug: 'spring' }, meta: { requiresAuth: false, publicViewPage: true } };
+    expect(mountView().find('app-navigation-stub').exists()).toBe(false);
+
+    runtime.route = { path: '/tournaments', name: 'tournament-list', params: {}, meta: { requiresAuth: true } };
+    expect(mountView().find('app-navigation-stub').exists()).toBe(true);
   });
 
   it('exposes Help Center in the authenticated user menu', () => {

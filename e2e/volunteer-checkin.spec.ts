@@ -30,6 +30,7 @@ adminTest.describe('Volunteer Check-In — Admin Setup', () => {
 
   adminTest('admin can set the volunteer check-in PIN via tournament settings', async ({ page }) => {
     await page.goto(`/tournaments/${tournamentId}/settings`);
+    await page.getByRole('tab', { name: 'Access' }).click();
     await expect(page.getByText('Volunteer Access')).toBeVisible({ timeout: 15000 });
 
     // The Check-in role card (outlined, inside the Volunteer Access card; distinct from the Scorekeeper card)
