@@ -15,6 +15,7 @@ import ScoreCorrectionDialog from '@/features/scoring/components/ScoreCorrection
 import type { Match } from '@/types';
 import { resolveMatchScoringConfig } from '@courtmastr/domain';
 import { nameById } from '@/utils/lookups';
+import { opensRallyPad, rallyPadRoute } from '@/features/scoring/utils/scoreEntry';
 
 const route = useRoute();
 const router = useRouter();
@@ -124,6 +125,18 @@ function openScoreDialog(match: Match): void {
     return;
   }
 
+  // Signed-in scorers: a match in play opens the rally pad; one not yet started keeps the start flow (PR 5b).
+  if (opensRallyPad(match)) {
+    void router.push(rallyPadRoute(tournamentId.value, match));
+    return;
+  }
+
+  showManualScoreDialog.value = true;
+}
+
+/** "Enter final score" on a match in play: staff only (the same people who may correct a result). */
+function openFinalScoreDialog(match: Match): void {
+  selectedMatch.value = match;
   showManualScoreDialog.value = true;
 }
 
@@ -441,6 +454,16 @@ function clearFilters() {
             </v-list-item-subtitle>
 
             <template #append>
+              <v-btn
+                v-if="canCorrect"
+                variant="text"
+                size="small"
+                class="mr-1"
+                data-testid="match-enter-final-score"
+                @click.stop="openFinalScoreDialog(match)"
+              >
+                Enter final score
+              </v-btn>
               <v-btn
                 color="success"
                 variant="tonal"

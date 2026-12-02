@@ -14,7 +14,7 @@ test.describe('Scorekeeper Flow', () => {
   async function openScoreDialog(page: Page, teamName: string): Promise<void> {
     await expect(page.getByText(teamName).first()).toBeVisible({ timeout: 30000 });
     await page.getByText(teamName).first().click();
-    await expect(page.getByText('Enter Match Scores')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Enter final score')).toBeVisible({ timeout: 15000 });
   }
 
   test.beforeAll(async ({ browser }) => {

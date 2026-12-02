@@ -14,6 +14,8 @@ declare module 'vue-router' {
     volunteerAccessPage?: boolean;
     volunteerLayout?: boolean;
     volunteerRole?: VolunteerRole;
+    /** The rally pad: no side nav or global search (layout only; guards do not read it). */
+    scoringPad?: boolean;
     overlayPage?: boolean;
     obsOverlay?: boolean;
     roles?: readonly UserRole[];

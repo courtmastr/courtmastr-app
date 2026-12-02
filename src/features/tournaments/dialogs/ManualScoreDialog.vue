@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Manual score entry (#279): every filled game must be a real badminton score (rule R2 in @courtmastr/domain, the
-// same rule the API applies), shown under the row on blur; Save stays disabled while any row is invalid.
+// Final score entry (#279): every filled game must be a real badminton score (rule R2 in @courtmastr/domain, the
+// same rule the API applies), shown under the row on blur or when Save is pressed; Save is disabled while an error
+// shows. Opening it on a match in play shows no error for the game still in progress (redesign PR 5b).
 import { ref, computed, watch } from 'vue';
 import { useDisplay } from 'vuetify';
 import { useNotificationStore } from '@/stores/notifications';
@@ -67,6 +68,7 @@ const validation = computed(() => validateMatchEntry(
 const rowError = (index: number): string | undefined =>
   (touched.value[index] ? validation.value.rowErrors[index] : null) ?? undefined;
 const showMatchError = computed(() => touched.value.some(Boolean) && validation.value.matchError !== null);
+const hasVisibleError = computed(() => showMatchError.value || touched.value.some((_, index) => rowError(index) !== undefined));
 
 /** Resets the form each time the dialog opens, including a mount that starts open (CP-049). */
 const onOpenChange = (isOpen: boolean): void => {
@@ -82,8 +84,8 @@ const onOpenChange = (isOpen: boolean): void => {
     if (game.score1 > 0 || game.score2 > 0) rows[index] = { score1: game.score1, score2: game.score2 };
   });
   manualScores.value = rows;
-  // Pre-filled rows are checked straight away so a bad stored score is visible.
-  touched.value = rows.map((row) => row.score1 !== null || row.score2 !== null);
+  // Nothing is flagged on open: a pre-filled game may still be in play. Blur or Save checks the rows.
+  touched.value = rows.map(() => false);
 };
 watch(() => props.modelValue, onOpenChange, { immediate: true });
 
@@ -164,7 +166,7 @@ async function submitWalkover(winnerId: string, outcome: EarlyEndOutcome): Promi
 <template>
   <BaseDialog
     :model-value="modelValue"
-    title="Enter Match Scores"
+    title="Enter final score"
     max-width="500"
     @update:model-value="$emit('update:modelValue', $event)"
   >
@@ -251,33 +253,38 @@ async function submitWalkover(winnerId: string, outcome: EarlyEndOutcome): Promi
     </v-form>
 
     <template #actions>
-      <v-btn
-        v-if="canEndEarly"
-        color="warning"
-        variant="text"
-        prepend-icon="mdi-flag"
-        :disabled="loading || !match"
-        @click="showWalkoverDialog = true"
+      <div
+        class="manual-score__actions"
+        :class="{ 'manual-score__actions--stacked': xs }"
       >
-        End match early
-      </v-btn>
-      <v-spacer />
-      <v-btn
-        variant="text"
-        :disabled="loading"
-        @click="$emit('update:modelValue', false)"
-      >
-        Cancel
-      </v-btn>
-      <v-btn
-        color="primary"
-        variant="flat"
-        :loading="loading"
-        :disabled="loading || !validation.isValid"
-        @click="submitScores"
-      >
-        Save Scores
-      </v-btn>
+        <v-btn
+          v-if="canEndEarly"
+          color="warning"
+          variant="text"
+          prepend-icon="mdi-flag"
+          :disabled="loading || !match"
+          @click="showWalkoverDialog = true"
+        >
+          End match early
+        </v-btn>
+        <v-spacer v-if="!xs" />
+        <v-btn
+          variant="text"
+          :disabled="loading"
+          @click="$emit('update:modelValue', false)"
+        >
+          Cancel
+        </v-btn>
+        <v-btn
+          color="primary"
+          variant="flat"
+          :loading="loading"
+          :disabled="loading || hasVisibleError"
+          @click="submitScores"
+        >
+          Save Scores
+        </v-btn>
+      </div>
     </template>
   </BaseDialog>
 
@@ -291,6 +298,19 @@ async function submitWalkover(winnerId: string, outcome: EarlyEndOutcome): Promi
 </template>
 
 <style scoped>
+.manual-score__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-space-2);
+  width: 100%;
+}
+
+/* Phone: the three actions stack, primary first, with End match early in full view. */
+.manual-score__actions--stacked {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
 .centered-input :deep(input) {
   text-align: center;
 }
