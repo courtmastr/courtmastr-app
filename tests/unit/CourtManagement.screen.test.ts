@@ -23,6 +23,7 @@ vi.mock('@/stores/notifications', () => ({ useNotificationStore: () => ({ showTo
 
 const Pass = defineComponent({ inheritAttrs: false, template: '<div v-bind="$attrs"><slot name="prepend" /><slot /><slot name="append" /></div>' });
 const Btn = defineComponent({ inheritAttrs: false, props: { disabled: Boolean }, emits: ['click'], template: '<button :disabled="disabled" v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>' });
+const Menu = defineComponent({ template: '<div><slot name="activator" :props="{}" /><slot /></div>' });
 const Dialog = defineComponent({ props: { modelValue: Boolean }, template: '<div v-if="modelValue"><slot /></div>' });
 const Field = defineComponent({ inheritAttrs: false, props: { modelValue: { type: [String, Number], default: '' } }, emits: ['update:modelValue'], template: '<input v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' });
 const Draggable = defineComponent({
@@ -42,7 +43,7 @@ const mountScreen = async () => {
     global: {
       stubs: {
         draggable: Draggable, 'v-row': Pass, 'v-col': Pass, 'v-card': Pass, 'v-card-item': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-card-actions': Pass,
-        'v-chip': Pass, 'v-icon': Pass, 'v-spacer': Pass, 'v-btn': Btn, 'v-dialog': Dialog, 'v-text-field': Field, 'v-select': Field, 'v-list-item': Pass,
+        'v-chip': Pass, 'v-icon': Pass, 'v-spacer': Pass, 'v-btn': Btn, 'v-dialog': Dialog, 'v-text-field': Field, 'v-select': Field, 'v-list-item': Pass, 'v-list': Pass, 'v-menu': Menu,
       },
     },
   });

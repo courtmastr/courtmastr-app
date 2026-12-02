@@ -208,10 +208,10 @@ function getCurrentScore(match: Match): string {
 
 <style scoped>
 .active-matches-section {
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border: 1px solid var(--cm-line);
   border-radius: 8px;
   overflow: hidden;
-  background: rgb(var(--v-theme-surface));
+  background: var(--cm-surface);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -233,14 +233,14 @@ function getCurrentScore(match: Match): string {
 }
 
 .match-row:hover {
-  background-color: rgba(var(--v-theme-primary), 0.03);
+  background-color: var(--cm-primary-tint);
 }
 
 /* Compact pulsing dot */
 @keyframes pulse-green {
-  0% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.4); }
-  70% { box-shadow: 0 0 0 4px rgba(76, 175, 80, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0); }
+  0% { box-shadow: 0 0 0 0 var(--cm-live-tint); }
+  70% { box-shadow: 0 0 0 4px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 
 .pulse-badge {

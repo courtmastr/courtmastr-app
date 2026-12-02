@@ -150,3 +150,51 @@ describe('StateBanner confirm flow', () => {
     expect(wrapper.findComponent(DialogStub).props('modelValue')).toBe(false);
   });
 });
+
+describe('StateBanner header variant (redesign PR 4)', () => {
+  const headerStubs = {
+    'v-menu': { template: '<div><slot name="activator" :props="{}" /><slot /></div>' },
+    'v-list': { template: '<div><slot /></div>' },
+    'v-list-item': { props: ['title'], template: '<button class="item-stub" @click="$emit(\'click\')">{{ title }}</button>' },
+  };
+  const mountHeader = (props: Record<string, unknown>) => mount(StateBanner, {
+    props: { variant: 'header', isAdmin: true, nextState: null, ...props } as never,
+    global: { stubs: { StateChangeDialog: DialogStub, 'v-btn': ButtonStub, 'v-icon': true, ...headerStubs } },
+  });
+  const live = (completed: number) => ({ inProgress: 0, remaining: 12 - completed, courtsFree: 2, completed, total: 12 });
+
+  it('shows the next step as a button before Live and confirms it in the same dialog', async () => {
+    const wrapper = mountHeader({ state: 'REG_OPEN', nextState: 'REG_CLOSED' });
+    const primary = wrapper.find('[data-testid="state-header-primary"]');
+    expect(primary.text()).toBe('Move to Registration Closed');
+    await primary.trigger('click');
+    expect(wrapper.emitted('advance')).toBeUndefined();
+    await wrapper.find('[data-testid="dialog-confirm"]').trigger('click');
+    expect(wrapper.emitted('advance')).toHaveLength(1);
+  });
+
+  it('keeps Complete tournament in the menu while matches remain', () => {
+    const wrapper = mountHeader({ state: 'LIVE', nextState: 'COMPLETED', liveStats: live(5) });
+    expect(wrapper.find('[data-testid="state-header-primary"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="state-header-complete"]').text()).toBe('Complete tournament');
+  });
+
+  it('shows Complete tournament as a button once every match is finished', async () => {
+    const wrapper = mountHeader({ state: 'LIVE', nextState: 'COMPLETED', liveStats: live(12) });
+    const primary = wrapper.find('[data-testid="state-header-primary"]');
+    expect(primary.text()).toBe('Complete tournament');
+    expect(wrapper.find('[data-testid="state-header-complete"]').exists()).toBe(false);
+    await primary.trigger('click');
+    expect(wrapper.findComponent(DialogStub).props('counts')).toEqual({ onCourt: 0, notPlayed: 0, total: 12 });
+  });
+
+  it('offers Reopen from the menu when completed and nothing to non-admins', async () => {
+    const wrapper = mountHeader({ state: 'COMPLETED' });
+    await wrapper.find('[data-testid="reopen-tournament"]').trigger('click');
+    await wrapper.find('[data-testid="dialog-confirm"]').trigger('click');
+    expect(wrapper.emitted('revert')).toHaveLength(1);
+    const viewer = mountHeader({ state: 'LIVE', nextState: 'COMPLETED', isAdmin: false, liveStats: live(12) });
+    expect(viewer.find('[data-testid="state-header-primary"]').exists()).toBe(false);
+    expect(viewer.find('[data-testid="state-header-menu"]').exists()).toBe(false);
+  });
+});

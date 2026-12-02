@@ -7,7 +7,11 @@ import { useRegistrationStore } from '@/stores/registrations';
 import { useMatchScopeLabels } from '@/composables/useMatchScopeLabels';
 import { buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
-import type { Court, Match, GameScore } from '@/types';
+import EmptyState from '@/components/common/EmptyState.vue';
+import PageHeader from '@/components/common/PageHeader.vue';
+import ScoreLine from '@/components/common/ScoreLine.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
+import type { Court, Match } from '@/types';
 import { logger } from '@/utils/logger';
 import { nameById } from '@/utils/lookups';
 
@@ -45,29 +49,18 @@ const readyMatches = computed(() =>
   matchStore.matches.filter((m) => m.status === 'ready' && !m.courtId).slice(0, 5)
 );
 
-function getParticipant1Name(match: Match): string {
-  return getParticipantName(match.participant1Id);
-}
+const sidesOf = (match: Match): [string, string] => [
+  getParticipantName(match.participant1Id),
+  getParticipantName(match.participant2Id),
+];
 
-function getParticipant2Name(match: Match): string {
-  return getParticipantName(match.participant2Id);
-}
-
-function getCurrentGame(match: Match): GameScore {
-  if (!match.scores?.length) {
-    return { score1: 0, score2: 0, gameNumber: 1, isComplete: false };
-  }
-  const incompleteGame = match.scores.find((s) => !s.isComplete);
-  if (incompleteGame) {
-    return incompleteGame;
-  }
-  return match.scores[match.scores.length - 1];
-}
-
-function getGamesWon(match: Match, participantId: string | undefined): number {
-  if (!match.scores?.length || !participantId) return 0;
-  return match.scores.filter((s) => s.isComplete && s.winnerId === participantId).length;
-}
+/** Game scores for ScoreLine; the last entry is the game in play, so a finished last game opens the next at 0-0. */
+const liveGamesOf = (match: Match): Array<readonly [number, number]> => {
+  const scores = match.scores ?? [];
+  const games = scores.map((game) => [game.score1, game.score2] as const);
+  if (scores.length === 0 || scores[scores.length - 1].isComplete) games.push([0, 0] as const);
+  return games;
+};
 
 function getCategoryName(categoryId: string): string {
   return nameById(tournamentStore.categories, categoryId, 'Match');
@@ -106,29 +99,26 @@ onUnmounted(() => {
     fluid
     class="pa-4"
   >
-    <!-- Page header -->
-    <div class="d-flex align-center mb-6">
-      <div>
-        <h1 class="text-h5 font-weight-bold">
-          {{ tournament?.name ?? 'Live Scores' }}
-        </h1>
-        <p class="text-body-2 text-medium-emphasis mt-1">
-          <v-icon
-            icon="mdi-circle"
-            size="10"
-            color="success"
-            class="mr-1"
-          />
-          {{ activeCourts.length }}
-          {{ activeCourts.length === 1 ? 'Live Match' : 'Live Matches' }}
-          <span v-if="readyMatches.length">
-            &nbsp;&middot;&nbsp;{{ readyMatches.length }} Up Next
-          </span>
-        </p>
-      </div>
-    </div>
+    <PageHeader
+      title="Live view"
+      :context="tournament?.name"
+    >
+      <template #status>
+        <StatusChip
+          :tone="activeCourts.length ? 'live' : 'neutral'"
+          :label="`${activeCourts.length} live`"
+          :dot="activeCourts.length > 0"
+          :pulse="activeCourts.length > 0"
+          data-testid="live-view-live-count"
+        />
+        <StatusChip
+          v-if="readyMatches.length"
+          tone="ready"
+          :label="`${readyMatches.length} up next`"
+        />
+      </template>
+    </PageHeader>
 
-    <!-- Loading state -->
     <div
       v-if="loading"
       class="d-flex justify-center align-center py-12"
@@ -141,19 +131,10 @@ onUnmounted(() => {
     </div>
 
     <template v-else>
-      <!-- In Progress section -->
       <template v-if="activeCourts.length > 0">
-        <div class="d-flex align-center mb-3">
-          <v-chip
-            color="success"
-            size="small"
-            variant="flat"
-            class="mr-2"
-          >
-            LIVE
-          </v-chip>
-          <span class="text-subtitle-2 text-medium-emphasis">In Progress</span>
-        </div>
+        <h2 class="live-view__heading">
+          In progress
+        </h2>
 
         <v-row>
           <v-col
@@ -164,103 +145,50 @@ onUnmounted(() => {
             lg="4"
           >
             <v-card
-              class="bg-surface"
-              rounded="lg"
+              class="live-view__card"
               border
+              flat
             >
               <v-card-text class="pa-4">
-                <!-- Court & category header -->
                 <div class="d-flex justify-space-between align-center mb-3">
                   <div>
-                    <div class="d-flex align-center text-subtitle-2 font-weight-bold mb-1">
-                      <v-icon
-                        icon="mdi-badminton"
-                        size="14"
-                        class="mr-1 text-medium-emphasis"
-                      />
+                    <div class="live-view__court">
                       Court {{ court.number }}
                     </div>
-                    <div class="text-caption text-medium-emphasis">
+                    <div class="live-view__meta">
                       {{ getMatchMetaLabel(match) }}
                     </div>
                   </div>
-                  <v-chip
-                    color="success"
-                    size="x-small"
-                    variant="tonal"
-                  >
-                    LIVE
-                  </v-chip>
+                  <StatusChip
+                    tone="live"
+                    label="Live"
+                    dot
+                    pulse
+                  />
                 </div>
 
-                <!-- Player 1 -->
-                <div class="d-flex justify-space-between align-center py-2">
-                  <span class="text-body-2 font-weight-medium">
-                    {{ getParticipant1Name(match) }}
-                  </span>
-                  <div class="d-flex align-center gap-2">
-                    <span class="text-caption text-medium-emphasis mr-2">
-                      {{ getGamesWon(match, match.participant1Id) }}
-                    </span>
-                    <span class="text-h6 font-weight-bold text-success min-w-score">
-                      {{ getCurrentGame(match).score1 }}
-                    </span>
-                  </div>
-                </div>
-
-                <v-divider />
-
-                <!-- Player 2 -->
-                <div class="d-flex justify-space-between align-center py-2">
-                  <span class="text-body-2 font-weight-medium">
-                    {{ getParticipant2Name(match) }}
-                  </span>
-                  <div class="d-flex align-center gap-2">
-                    <span class="text-caption text-medium-emphasis mr-2">
-                      {{ getGamesWon(match, match.participant2Id) }}
-                    </span>
-                    <span class="text-h6 font-weight-bold text-success min-w-score">
-                      {{ getCurrentGame(match).score2 }}
-                    </span>
-                  </div>
-                </div>
+                <ScoreLine
+                  :sides="sidesOf(match)"
+                  :games="liveGamesOf(match)"
+                  live
+                />
               </v-card-text>
             </v-card>
           </v-col>
         </v-row>
       </template>
 
-      <!-- Empty state -->
-      <v-card
+      <EmptyState
         v-else
-        class="bg-surface text-center py-12"
-        rounded="lg"
-        border
-      >
-        <v-icon
-          icon="mdi-scoreboard-outline"
-          size="48"
-          color="medium-emphasis"
-          class="mb-4"
-        />
-        <p class="text-body-1 text-medium-emphasis">
-          No live matches right now
-        </p>
-        <p class="text-body-2 text-disabled mt-1">
-          Matches will appear here once they are started
-        </p>
-      </v-card>
+        icon="mdi-scoreboard-outline"
+        title="No live matches right now"
+        message="Matches appear here once they start."
+      />
 
-      <!-- Up Next section -->
       <template v-if="readyMatches.length > 0">
-        <div class="d-flex align-center mt-6 mb-3">
-          <v-icon
-            icon="mdi-clock-outline"
-            size="16"
-            class="mr-2 text-medium-emphasis"
-          />
-          <span class="text-subtitle-2 text-medium-emphasis">Up Next</span>
-        </div>
+        <h2 class="live-view__heading mt-6">
+          Up next
+        </h2>
 
         <v-row>
           <v-col
@@ -271,25 +199,22 @@ onUnmounted(() => {
             lg="4"
           >
             <v-card
-              class="bg-surface"
-              rounded="lg"
+              class="live-view__card"
               border
-              :opacity="0.7"
+              flat
             >
               <v-card-text class="pa-4">
-                <div class="mb-2">
-                  <span class="text-caption font-weight-medium">
-                    {{ getMatchMetaLabel(match) }}
-                  </span>
+                <div class="live-view__meta mb-2">
+                  {{ getMatchMetaLabel(match) }}
                 </div>
-                <div class="text-body-2 font-weight-medium">
-                  {{ getParticipant1Name(match) }}
+                <div class="live-view__name">
+                  {{ sidesOf(match)[0] }}
                 </div>
-                <div class="text-caption text-medium-emphasis my-1">
+                <div class="live-view__meta my-1">
                   vs
                 </div>
-                <div class="text-body-2 font-weight-medium">
-                  {{ getParticipant2Name(match) }}
+                <div class="live-view__name">
+                  {{ sidesOf(match)[1] }}
                 </div>
               </v-card-text>
             </v-card>
@@ -301,8 +226,40 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.min-w-score {
-  min-width: 2rem;
-  text-align: right;
+.live-view__heading {
+  margin-bottom: var(--cm-space-3);
+  font-size: var(--cm-text-ui);
+  font-weight: 600;
+  color: var(--cm-muted);
+}
+
+.live-view__card {
+  background: var(--cm-surface);
+  border-color: var(--cm-line);
+  border-radius: var(--cm-radius-card);
+}
+
+.live-view__card :deep(.score-line__name) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.live-view__court {
+  font-family: var(--cm-font-display);
+  font-size: var(--cm-text-body);
+  font-weight: 600;
+  color: var(--cm-ink);
+}
+
+.live-view__meta {
+  font-size: var(--cm-text-meta);
+  color: var(--cm-muted);
+}
+
+.live-view__name {
+  font-size: var(--cm-text-ui);
+  font-weight: 600;
+  color: var(--cm-ink);
 }
 </style>

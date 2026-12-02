@@ -335,41 +335,51 @@ async function confirmAddMultipleCourts() {
               </v-btn>
               <v-spacer />
               <v-btn
-                icon="mdi-chevron-left"
                 size="small"
                 variant="text"
-                :disabled="ordering || index === 0"
-                :aria-label="`Move ${court.name} earlier`"
-                data-testid="court-move-earlier"
-                @click="moveCourt(index, -1)"
-              />
-              <v-btn
-                icon="mdi-chevron-right"
-                size="small"
-                variant="text"
-                :disabled="ordering || index === courts.length - 1"
-                :aria-label="`Move ${court.name} later`"
-                data-testid="court-move-later"
-                @click="moveCourt(index, 1)"
-              />
-              <v-btn
-                icon="mdi-pencil"
-                size="small"
-                variant="text"
+                prepend-icon="mdi-pencil"
                 data-testid="edit-court-btn"
                 :aria-label="`Edit ${court.name}`"
                 @click="openEditDialog(court)"
-              />
-              <v-btn
-                icon="mdi-delete"
-                size="small"
-                variant="text"
-                color="error"
-                data-testid="delete-court-btn"
-                :disabled="court.status === 'in_use'"
-                :aria-label="`Delete ${court.name}`"
-                @click="requestDeleteCourt(court)"
-              />
+              >
+                Edit
+              </v-btn>
+              <v-menu>
+                <template #activator="{ props: menuProps }">
+                  <v-btn
+                    v-bind="menuProps"
+                    icon="mdi-dots-vertical"
+                    size="small"
+                    variant="text"
+                    :aria-label="`More actions for ${court.name}`"
+                    data-testid="court-menu-btn"
+                  />
+                </template>
+                <v-list density="compact">
+                  <v-list-item
+                    prepend-icon="mdi-chevron-left"
+                    title="Move earlier"
+                    :disabled="ordering || index === 0"
+                    data-testid="court-move-earlier"
+                    @click="moveCourt(index, -1)"
+                  />
+                  <v-list-item
+                    prepend-icon="mdi-chevron-right"
+                    title="Move later"
+                    :disabled="ordering || index === courts.length - 1"
+                    data-testid="court-move-later"
+                    @click="moveCourt(index, 1)"
+                  />
+                  <v-list-item
+                    prepend-icon="mdi-delete"
+                    title="Delete"
+                    class="court-card__delete"
+                    :disabled="court.status === 'in_use'"
+                    data-testid="delete-court-btn"
+                    @click="requestDeleteCourt(court)"
+                  />
+                </v-list>
+              </v-menu>
             </v-card-actions>
           </v-card>
         </v-col>
@@ -383,11 +393,11 @@ async function confirmAddMultipleCourts() {
     >
       <v-icon
         size="48"
-        color="grey-lighten-1"
+        class="court-empty__icon"
       >
         mdi-badminton
       </v-icon>
-      <p class="text-body-2 text-grey mt-2">
+      <p class="court-empty__text mt-2">
         No courts configured. Add courts to start scheduling matches.
       </p>
       <v-btn
@@ -579,11 +589,15 @@ async function confirmAddMultipleCourts() {
   border-left-width: 6px;
   height: 100%;
 }
-.court-card--live { border-left-color: rgb(var(--v-theme-success)); }
-.court-card--ready { border-left-color: rgb(var(--v-theme-info)); }
-.court-card--called { border-left-color: #b45309; }
-.court-card--free { border-left-color: #94a3b8; }
-.court-card--closed { border-left-color: rgb(var(--v-theme-warning)); }
+.court-card--live { border-left-color: var(--cm-live); }
+.court-card--ready { border-left-color: var(--cm-neutral); }
+.court-card--called { border-left-color: var(--cm-ready); }
+.court-card--free { border-left-color: var(--cm-neutral); }
+.court-card--closed { border-left-color: var(--cm-ready); }
+.court-card__delete { color: var(--cm-problem); }
+.court-empty__icon,
+.court-empty__text { color: var(--cm-muted); }
+.court-empty__text { font-size: var(--cm-text-ui); }
 .court-drag-handle {
   cursor: grab;
 }

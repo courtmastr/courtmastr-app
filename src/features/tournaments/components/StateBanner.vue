@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useMatchStore } from '@/stores/matches';
+import StatusChip from '@/components/common/StatusChip.vue';
 import StateChangeDialog from '@/features/tournaments/dialogs/StateChangeDialog.vue';
 import {
   countOutstandingMatches,
@@ -31,7 +32,10 @@ const props = withDefaults(defineProps<{
     completed: number;
     total: number;
   };
+  /** `header` renders the state chip and its actions inline for a PageHeader (redesign PR 4); dialogs are the same. */
+  variant?: 'banner' | 'header';
 }>(), {
+  variant: 'banner',
   transitionLoading: false,
   tournamentId: undefined,
   liveStats: undefined,
@@ -55,6 +59,20 @@ const nextStateLabel = computed(() => (
 
 /** Compact mode: LIVE state + stats available */
 const isCompact = computed(() => props.state === 'LIVE' && !!props.liveStats);
+
+/** Header variant: every match is finished, so completing the tournament is the next step. */
+const allFinished = computed(() => !!props.liveStats && props.liveStats.total > 0 && props.liveStats.completed >= props.liveStats.total);
+
+/** Header variant: the step shown as a button. Before Live it is the next step; when Live, only once all matches are done. */
+const headerPrimary = computed<string | null>(() => {
+  if (!props.isAdmin || !props.nextState || !nextStateLabel.value) return null;
+  if (props.nextState === 'COMPLETED') return allFinished.value ? 'Complete tournament' : null;
+  return `Move to ${nextStateLabel.value}`;
+});
+
+/** Header variant: completing early sits in the menu until every match is finished. */
+const showCompleteInMenu = computed(() => props.isAdmin && props.nextState === 'COMPLETED' && !allFinished.value);
+const hasHeaderMenu = computed(() => props.isAdmin && (showCompleteInMenu.value || props.state === 'COMPLETED' || props.state === 'BRACKET_LOCKED'));
 
 /** Expand details panel in compact mode */
 const showDetails = ref(false);
@@ -127,9 +145,69 @@ const completionPercent = computed(() => {
 </script>
 
 <template>
+  <!-- Header variant: state chip, the next step, and the other transitions in a menu -->
+  <div
+    v-if="variant === 'header'"
+    class="state-header"
+    data-testid="state-header"
+  >
+    <StatusChip
+      :tone="state === 'LIVE' ? 'live' : 'neutral'"
+      :label="stateLabel"
+      :dot="state === 'LIVE'"
+      data-testid="state-header-chip"
+    />
+    <v-btn
+      v-if="headerPrimary"
+      color="primary"
+      variant="flat"
+      :loading="transitionLoading"
+      data-testid="state-header-primary"
+      @click="requestAdvance"
+    >
+      {{ headerPrimary }}
+    </v-btn>
+    <v-menu
+      v-if="hasHeaderMenu"
+      location="bottom end"
+    >
+      <template #activator="{ props: menuProps }">
+        <v-btn
+          v-bind="menuProps"
+          icon="mdi-flag-checkered"
+          variant="text"
+          aria-label="Tournament state actions"
+          data-testid="state-header-menu"
+        />
+      </template>
+      <v-list density="compact">
+        <v-list-item
+          v-if="showCompleteInMenu"
+          prepend-icon="mdi-flag-checkered"
+          title="Complete tournament"
+          data-testid="state-header-complete"
+          @click="requestAdvance"
+        />
+        <v-list-item
+          v-if="state === 'COMPLETED'"
+          prepend-icon="mdi-restore"
+          title="Reopen tournament"
+          data-testid="reopen-tournament"
+          @click="requestReopen"
+        />
+        <v-list-item
+          v-if="state === 'BRACKET_LOCKED'"
+          prepend-icon="mdi-lock-open-alert"
+          title="Emergency Unlock"
+          @click="emit('unlock')"
+        />
+      </v-list>
+    </v-menu>
+  </div>
+
   <!-- Compact strip for LIVE state (when stats are provided) -->
   <v-sheet
-    v-if="isCompact && liveStats"
+    v-else-if="isCompact && liveStats"
     color="success"
     class="state-strip"
   >
@@ -333,6 +411,13 @@ const completionPercent = computed(() => {
 </template>
 
 <style scoped>
+.state-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cm-space-2);
+}
+
 .state-strip {
   color: white;
   border-radius: 0;

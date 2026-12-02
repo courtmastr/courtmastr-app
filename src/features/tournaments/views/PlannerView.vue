@@ -13,6 +13,8 @@ import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { isApiError, type Schema } from '@/services/api';
 import { localDayKey } from '@/utils/dateTime';
 import { logger } from '@/utils/logger';
+import PageHeader from '@/components/common/PageHeader.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
 import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
 import CourtWindowsCard from '@/features/tournaments/components/CourtWindowsCard.vue';
@@ -78,6 +80,23 @@ const previewByCategory = computed(() => {
 });
 const stalePreview = computed(() => preview.value !== null && preview.value.basedOnVersion !== scheduleStore.version);
 const modeHint = computed(() => PLANNER_MODES.find((m) => m.value === mode.value)?.hint ?? '');
+// Court use is two choices plus a checkbox; the three request values stay (`plannerRequest.ts`).
+const courtUse = computed<'sequential' | 'split'>({
+  get: () => (mode.value === 'sequential' ? 'sequential' : 'split'),
+  set: (use) => { mode.value = use === 'sequential' ? 'sequential' : 'parallel_locked'; },
+});
+const borrowIdle = computed<boolean>({
+  get: () => mode.value === 'parallel_flexible',
+  set: (borrow) => { mode.value = borrow ? 'parallel_flexible' : 'parallel_locked'; },
+});
+// Under 1024 the settings fold into a panel above the result (CSS decides; this is only the open state there).
+const settingsOpen = ref(false);
+const settingsSummary = computed(() => [
+  day.value,
+  `${categoryIds.value.length} ${categoryIds.value.length === 1 ? 'category' : 'categories'}`,
+  PLANNER_MODES.find((m) => m.value === mode.value)?.title ?? '',
+  `from ${startTime.value}`,
+].filter(Boolean).join(' · '));
 const addable = computed(() => categories.value.filter((c) => !categoryIds.value.includes(c.id)));
 
 const displayCodes = computed(() => buildDisplayCodeMap(matchStore.matches, categoryName));
@@ -255,20 +274,43 @@ watch(day, () => {
     fluid
     class="pa-4"
   >
-    <div class="d-flex align-center flex-wrap ga-2 mb-4">
-      <h1 class="text-h5">
-        Schedule planner
-      </h1>
-      <v-spacer />
-      <v-chip
-        v-if="scheduleStore.venueDay"
-        size="small"
-        variant="tonal"
-        prepend-icon="mdi-source-commit"
-      >
-        Plan version {{ scheduleStore.version }}
-      </v-chip>
-    </div>
+    <PageHeader
+      title="Planner"
+      :context="tournamentStore.currentTournament?.name"
+    >
+      <template #status>
+        <StatusChip
+          v-if="scheduleStore.venueDay"
+          tone="neutral"
+          :label="`Plan version ${scheduleStore.version}`"
+        />
+      </template>
+      <template #actions>
+        <v-btn
+          variant="outlined"
+          prepend-icon="mdi-eye-outline"
+          :loading="previewing"
+          :disabled="applying || !day"
+          min-height="44"
+          data-testid="planner-preview"
+          @click="runPreview"
+        >
+          Preview
+        </v-btn>
+        <v-btn
+          color="primary"
+          variant="flat"
+          prepend-icon="mdi-calendar-check"
+          :loading="applying"
+          :disabled="previewing || !day"
+          min-height="44"
+          data-testid="planner-apply"
+          @click="runApply"
+        >
+          Apply
+        </v-btn>
+      </template>
+    </PageHeader>
 
     <v-alert
       v-if="scheduleStore.notice"
@@ -283,220 +325,215 @@ watch(day, () => {
       {{ scheduleStore.notice.text }}
     </v-alert>
 
-    <v-row>
-      <v-col
-        cols="12"
-        md="5"
+    <v-alert
+      v-if="formError"
+      type="error"
+      variant="tonal"
+      density="compact"
+      class="mb-4"
+      role="alert"
+    >
+      {{ formError }}
+    </v-alert>
+
+    <div class="planner">
+      <v-card
+        variant="outlined"
+        class="planner__settings"
+        :class="{ 'planner__settings--open': settingsOpen }"
+        data-testid="planner-settings"
       >
-        <v-card variant="outlined">
-          <v-card-title class="text-subtitle-1">
-            Plan a day
-          </v-card-title>
-          <v-card-text>
+        <button
+          type="button"
+          class="planner__settings-toggle"
+          :aria-expanded="settingsOpen"
+          aria-controls="planner-settings-body"
+          data-testid="planner-settings-toggle"
+          @click="settingsOpen = !settingsOpen"
+        >
+          <span class="planner__settings-title">Plan settings</span>
+          <span class="planner__settings-summary">{{ settingsSummary }}</span>
+          <v-icon :icon="settingsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'" />
+        </button>
+        <h2 class="planner__heading planner__settings-heading">
+          Plan a day
+        </h2>
+        <div
+          id="planner-settings-body"
+          class="planner__settings-body"
+        >
+          <v-text-field
+            v-model="day"
+            type="date"
+            label="Day"
+            density="comfortable"
+            class="mb-2"
+          />
+
+          <div class="planner__label">
+            Categories, in priority order
+          </div>
+          <v-list
+            density="compact"
+            class="planner__categories mb-3"
+            data-testid="planner-categories"
+          >
+            <v-list-item
+              v-if="categoryIds.length === 0"
+              title="No categories picked"
+            />
+            <v-list-item
+              v-for="(id, index) in categoryIds"
+              :key="id"
+              :title="categoryName(id)"
+            >
+              <template #prepend>
+                <span class="planner__order">{{ index + 1 }}</span>
+              </template>
+              <template #append>
+                <v-btn
+                  icon="mdi-arrow-up"
+                  variant="text"
+                  size="small"
+                  :disabled="index === 0"
+                  :aria-label="`Move ${categoryName(id)} up`"
+                  @click="categoryIds = moveInOrder(categoryIds, id, -1)"
+                />
+                <v-btn
+                  icon="mdi-arrow-down"
+                  variant="text"
+                  size="small"
+                  :disabled="index === categoryIds.length - 1"
+                  :aria-label="`Move ${categoryName(id)} down`"
+                  @click="categoryIds = moveInOrder(categoryIds, id, 1)"
+                />
+                <v-btn
+                  icon="mdi-close"
+                  variant="text"
+                  size="small"
+                  :aria-label="`Leave ${categoryName(id)} out`"
+                  @click="categoryIds = categoryIds.filter((c) => c !== id)"
+                />
+              </template>
+            </v-list-item>
+          </v-list>
+          <v-select
+            v-if="addable.length > 0"
+            :items="addable"
+            item-title="name"
+            item-value="id"
+            label="Add a category"
+            density="comfortable"
+            :model-value="null"
+            @update:model-value="addCategory"
+          />
+
+          <div
+            id="planner-court-use-label"
+            class="planner__label"
+          >
+            Court use
+          </div>
+          <v-radio-group
+            v-model="courtUse"
+            aria-labelledby="planner-court-use-label"
+            density="comfortable"
+            hide-details
+            data-testid="planner-court-use"
+          >
+            <v-radio
+              label="One after another"
+              value="sequential"
+            />
+            <v-radio
+              label="Split courts"
+              value="split"
+            />
+          </v-radio-group>
+          <v-checkbox
+            v-if="courtUse === 'split'"
+            v-model="borrowIdle"
+            label="Borrow idle courts"
+            density="comfortable"
+            hide-details
+            class="planner__borrow"
+            data-testid="planner-borrow-idle"
+          />
+          <div
+            class="planner__hint mb-3"
+            data-testid="planner-mode-hint"
+          >
+            {{ modeHint }}
+          </div>
+
+          <div class="planner__pair">
             <v-text-field
-              v-model="day"
-              type="date"
-              label="Day"
+              v-model="startTime"
+              type="time"
+              label="Start"
               density="comfortable"
-              class="mb-2"
+              hide-details
             />
-
-            <div class="text-body-2 mb-1">
-              Categories, in priority order
-            </div>
-            <v-list
-              density="compact"
-              class="mb-3 border rounded"
-              data-testid="planner-categories"
-            >
-              <v-list-item
-                v-if="categoryIds.length === 0"
-                title="No categories picked"
-              />
-              <v-list-item
-                v-for="(id, index) in categoryIds"
-                :key="id"
-                :title="categoryName(id)"
-              >
-                <template #prepend>
-                  <span class="text-medium-emphasis mr-3">{{ index + 1 }}</span>
-                </template>
-                <template #append>
-                  <v-btn
-                    icon="mdi-arrow-up"
-                    variant="text"
-                    size="small"
-                    :disabled="index === 0"
-                    :aria-label="`Move ${categoryName(id)} up`"
-                    @click="categoryIds = moveInOrder(categoryIds, id, -1)"
-                  />
-                  <v-btn
-                    icon="mdi-arrow-down"
-                    variant="text"
-                    size="small"
-                    :disabled="index === categoryIds.length - 1"
-                    :aria-label="`Move ${categoryName(id)} down`"
-                    @click="categoryIds = moveInOrder(categoryIds, id, 1)"
-                  />
-                  <v-btn
-                    icon="mdi-close"
-                    variant="text"
-                    size="small"
-                    :aria-label="`Leave ${categoryName(id)} out`"
-                    @click="categoryIds = categoryIds.filter((c) => c !== id)"
-                  />
-                </template>
-              </v-list-item>
-            </v-list>
-            <v-select
-              v-if="addable.length > 0"
-              :items="addable"
-              item-title="name"
-              item-value="id"
-              label="Add a category"
+            <v-text-field
+              v-model="endTime"
+              type="time"
+              label="End"
+              clearable
               density="comfortable"
-              :model-value="null"
-              @update:model-value="addCategory"
+              hide-details
             />
+          </div>
+          <div class="planner__hint mb-3">
+            End is optional. Empty: end of the day.
+          </div>
+          <v-text-field
+            v-model.number="matchDurationMinutes"
+            type="number"
+            min="1"
+            max="600"
+            label="Match length"
+            suffix="min"
+            density="comfortable"
+          />
+          <v-text-field
+            v-model.number="minRestMinutes"
+            type="number"
+            min="0"
+            max="600"
+            label="Rest between matches"
+            suffix="min"
+            density="comfortable"
+          />
 
-            <div class="text-body-2 mb-1">
-              Court use
-            </div>
-            <v-btn-toggle
-              v-model="mode"
-              mandatory
-              divided
-              color="primary"
-              class="mb-1 flex-wrap"
-              density="comfortable"
-            >
-              <v-btn
-                v-for="m in PLANNER_MODES"
-                :key="m.value"
-                :value="m.value"
-              >
-                {{ m.title }}
-              </v-btn>
-            </v-btn-toggle>
-            <div class="text-caption text-medium-emphasis mb-3">
-              {{ modeHint }}
-            </div>
+          <v-select
+            v-model="courtIds"
+            :items="courts"
+            item-title="name"
+            item-value="id"
+            label="Courts"
+            hint="In priority order. Empty: every court the tournament may use"
+            persistent-hint
+            multiple
+            chips
+            closable-chips
+            density="comfortable"
+          />
+        </div>
+      </v-card>
 
-            <v-row dense>
-              <v-col cols="6">
-                <v-text-field
-                  v-model="startTime"
-                  type="time"
-                  label="Start"
-                  density="comfortable"
-                />
-              </v-col>
-              <v-col cols="6">
-                <v-text-field
-                  v-model="endTime"
-                  type="time"
-                  label="End (optional)"
-                  hint="Empty: end of the day"
-                  persistent-hint
-                  clearable
-                  density="comfortable"
-                />
-              </v-col>
-              <v-col cols="6">
-                <v-text-field
-                  v-model.number="matchDurationMinutes"
-                  type="number"
-                  min="1"
-                  max="600"
-                  label="Match length"
-                  suffix="min"
-                  density="comfortable"
-                />
-              </v-col>
-              <v-col cols="6">
-                <v-text-field
-                  v-model.number="minRestMinutes"
-                  type="number"
-                  min="0"
-                  max="600"
-                  label="Rest between matches"
-                  suffix="min"
-                  density="comfortable"
-                />
-              </v-col>
-            </v-row>
-
-            <v-select
-              v-model="courtIds"
-              :items="courts"
-              item-title="name"
-              item-value="id"
-              label="Courts"
-              hint="In priority order. Empty: every court the tournament may use"
-              persistent-hint
-              multiple
-              chips
-              closable-chips
-              density="comfortable"
-              class="mt-2"
-            />
-
-            <v-alert
-              v-if="formError"
-              type="error"
-              variant="tonal"
-              density="compact"
-              class="mt-3"
-              role="alert"
-            >
-              {{ formError }}
-            </v-alert>
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-btn
-              variant="outlined"
-              prepend-icon="mdi-eye-outline"
-              :loading="previewing"
-              :disabled="applying || !day"
-              min-height="44"
-              data-testid="planner-preview"
-              @click="runPreview"
-            >
-              Preview
-            </v-btn>
-            <v-spacer />
-            <v-btn
-              color="primary"
-              variant="flat"
-              prepend-icon="mdi-calendar-check"
-              :loading="applying"
-              :disabled="previewing || !day"
-              min-height="44"
-              data-testid="planner-apply"
-              @click="runApply"
-            >
-              Apply
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-      </v-col>
-
-      <v-col
-        cols="12"
-        md="7"
-      >
+      <div class="planner__main">
         <v-card
           variant="outlined"
           class="mb-4"
           data-testid="planner-result"
         >
-          <v-card-title class="text-subtitle-1">
-            {{ applied ? 'Applied' : preview ? 'Preview' : 'Result' }}
-          </v-card-title>
           <v-card-text>
+            <h2 class="planner__heading">
+              {{ applied ? 'Applied' : preview ? 'Preview' : 'Result' }}
+            </h2>
             <div
               v-if="!preview && !applied"
-              class="text-medium-emphasis"
+              class="planner__hint"
             >
               Preview shows what the plan would do without changing anything. Apply writes it as a draft; publish it per category when it looks right.
             </div>
@@ -532,12 +569,12 @@ watch(day, () => {
             </div>
 
             <template v-if="unplaced.length > 0">
-              <div class="text-subtitle-2 mt-3 mb-1">
+              <div class="planner__label mt-3">
                 Not planned ({{ unplaced.length }})
               </div>
               <v-list
                 density="compact"
-                class="border rounded"
+                class="planner__categories"
                 data-testid="planner-unplaced"
               >
                 <v-list-item
@@ -551,12 +588,12 @@ watch(day, () => {
             </template>
 
             <template v-if="suggestions.length > 0">
-              <div class="text-subtitle-2 mt-3 mb-1">
+              <div class="planner__label mt-3">
                 Suggestions
               </div>
               <v-list
                 density="compact"
-                class="border rounded"
+                class="planner__categories"
               >
                 <v-list-item
                   v-for="line in suggestions"
@@ -569,96 +606,97 @@ watch(day, () => {
             </template>
           </v-card-text>
         </v-card>
-      </v-col>
-    </v-row>
 
-    <CourtWindowsCard
-      v-if="scheduleStore.venueDay"
-      class="mt-4"
-      :tournament-id="tournamentId"
-      :day="scheduleStore.venueDay.day"
-      :courts="courts"
-      :venue-day="scheduleStore.venueDay"
-    />
-
-    <v-card
-      v-if="publishRows.length > 0"
-      variant="outlined"
-      class="mt-4"
-      data-testid="planner-publish"
-    >
-      <v-card-title class="text-subtitle-1">
-        Publish
-      </v-card-title>
-      <v-list density="compact">
-        <v-list-item
-          v-for="row in publishRows"
-          :key="row.id"
-          :title="row.name"
-          :subtitle="row.drafts === 0 ? 'No draft changes' : `${row.drafts} draft change${row.drafts === 1 ? '' : 's'} since the last publish`"
-          :data-testid="`publish-row-${row.id}`"
+        <v-card
+          v-if="scheduleStore.venueDay"
+          variant="outlined"
+          class="mb-4"
+          data-testid="planner-grid"
         >
-          <template #append>
+          <div class="d-flex align-center flex-wrap px-4 pt-3 pb-2">
+            <h2 class="planner__heading mb-0">
+              {{ preview ? 'Preview' : 'Plan' }} for {{ scheduleStore.venueDay.day }}
+            </h2>
+            <v-spacer />
             <v-btn
               variant="text"
               size="small"
-              :disabled="row.published === 0 || publishingId !== null"
-              :loading="publishingId === row.id"
-              data-testid="unpublish-btn"
-              @click="setPublished(row.id, false)"
+              prepend-icon="mdi-microsoft-excel"
+              data-testid="planner-export"
+              @click="exportDay"
             >
-              Unpublish
+              Export to Excel
             </v-btn>
-            <v-btn
-              color="primary"
-              variant="flat"
-              size="small"
-              class="ml-2"
-              :disabled="row.drafts === 0 || publishingId !== null"
-              :loading="publishingId === row.id"
-              data-testid="publish-btn"
-              @click="setPublished(row.id, true)"
-            >
-              Publish
-            </v-btn>
-          </template>
-        </v-list-item>
-      </v-list>
-    </v-card>
+          </div>
+          <v-card-text class="pa-0 overflow-auto">
+            <ScheduleGridView
+              :matches="gridMatches"
+              :all-matches="matchStore.matches"
+              :courts="courts"
+              :venue-day="scheduleStore.venueDay"
+              :ghost-ids="ghostIds"
+              :get-category-name="categoryName"
+              :get-participant-name="getParticipantName"
+              @toggle-lock="toggleLock"
+              @move="movingMatchId = $event"
+            />
+          </v-card-text>
+        </v-card>
 
-    <v-card
-      v-if="scheduleStore.venueDay"
-      variant="outlined"
-      class="mt-4"
-      data-testid="planner-grid"
-    >
-      <v-card-title class="text-subtitle-1 d-flex align-center">
-        {{ preview ? 'Preview' : 'Plan' }} for {{ scheduleStore.venueDay.day }}
-        <v-spacer />
-        <v-btn
-          variant="text"
-          size="small"
-          prepend-icon="mdi-microsoft-excel"
-          data-testid="planner-export"
-          @click="exportDay"
+        <v-card
+          v-if="publishRows.length > 0"
+          variant="outlined"
+          class="mb-4"
+          data-testid="planner-publish"
         >
-          Export to Excel
-        </v-btn>
-      </v-card-title>
-      <v-card-text class="pa-0 overflow-auto">
-        <ScheduleGridView
-          :matches="gridMatches"
-          :all-matches="matchStore.matches"
+          <h2 class="planner__heading px-4 pt-3">
+            Publish
+          </h2>
+          <v-list density="compact">
+            <v-list-item
+              v-for="row in publishRows"
+              :key="row.id"
+              :title="row.name"
+              :subtitle="row.drafts === 0 ? 'No draft changes' : `${row.drafts} draft change${row.drafts === 1 ? '' : 's'} since the last publish`"
+              :data-testid="`publish-row-${row.id}`"
+            >
+              <template #append>
+                <v-btn
+                  variant="text"
+                  size="small"
+                  :disabled="row.published === 0 || publishingId !== null"
+                  :loading="publishingId === row.id"
+                  data-testid="unpublish-btn"
+                  @click="setPublished(row.id, false)"
+                >
+                  Unpublish
+                </v-btn>
+                <v-btn
+                  color="primary"
+                  variant="flat"
+                  size="small"
+                  class="ml-2"
+                  :disabled="row.drafts === 0 || publishingId !== null"
+                  :loading="publishingId === row.id"
+                  data-testid="publish-btn"
+                  @click="setPublished(row.id, true)"
+                >
+                  Publish
+                </v-btn>
+              </template>
+            </v-list-item>
+          </v-list>
+        </v-card>
+
+        <CourtWindowsCard
+          v-if="scheduleStore.venueDay"
+          :tournament-id="tournamentId"
+          :day="scheduleStore.venueDay.day"
           :courts="courts"
           :venue-day="scheduleStore.venueDay"
-          :ghost-ids="ghostIds"
-          :get-category-name="categoryName"
-          :get-participant-name="getParticipantName"
-          @toggle-lock="toggleLock"
-          @move="movingMatchId = $event"
         />
-      </v-card-text>
-    </v-card>
+      </div>
+    </div>
 
     <ScheduleMatchDialog
       v-if="scheduleStore.venueDay"
@@ -673,3 +711,116 @@ watch(day, () => {
     />
   </v-container>
 </template>
+
+<style scoped>
+.planner {
+  display: grid;
+  gap: var(--cm-space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.planner__main {
+  min-width: 0;
+}
+
+.planner__heading {
+  margin-bottom: var(--cm-space-3);
+  font-size: var(--cm-text-body);
+  line-height: var(--cm-text-body-lh);
+  font-weight: 600;
+  color: var(--cm-ink);
+}
+
+.planner__label {
+  margin-bottom: var(--cm-space-1);
+  font-size: var(--cm-text-ui);
+  font-weight: 600;
+  color: var(--cm-ink);
+}
+
+.planner__hint {
+  font-size: var(--cm-text-meta);
+  line-height: var(--cm-text-meta-lh);
+  color: var(--cm-muted);
+}
+
+.planner__order {
+  margin-right: var(--cm-space-3);
+  color: var(--cm-muted);
+}
+
+.planner__categories {
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-control);
+}
+
+.planner__categories :deep(.v-list-item-title),
+.planner__categories :deep(.v-list-item-subtitle) {
+  white-space: normal;
+}
+
+.planner__borrow {
+  margin-left: var(--cm-space-6);
+}
+
+.planner__pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--cm-space-2);
+  margin-bottom: var(--cm-space-1);
+}
+
+.planner__settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--cm-space-2) var(--cm-space-4);
+  text-align: left;
+  color: var(--cm-ink);
+}
+
+.planner__settings-title {
+  font-size: var(--cm-text-body);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.planner__settings-summary {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--cm-text-meta);
+  color: var(--cm-muted);
+}
+
+.planner__settings-heading {
+  display: none;
+  padding: var(--cm-space-4) var(--cm-space-4) 0;
+}
+
+.planner__settings-body {
+  display: none;
+  padding: var(--cm-space-2) var(--cm-space-4) var(--cm-space-4);
+}
+
+.planner__settings--open .planner__settings-body {
+  display: block;
+}
+
+@media (min-width: 1024px) {
+  .planner {
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .planner__settings-toggle {
+    display: none;
+  }
+
+  .planner__settings-heading,
+  .planner__settings-body {
+    display: block;
+  }
+}
+</style>

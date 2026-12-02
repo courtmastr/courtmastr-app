@@ -17,6 +17,8 @@ interface Props {
   board?: CourtBoardEntry[] | null;
   /** True while a command for this match runs (the court's buttons wait). */
   isBusy?: (matchId: string) => boolean;
+  /** Why no waiting match can be called; passed to every card so Call next and the queue agree. */
+  callBlockedReason?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -95,6 +97,7 @@ const freeCourtRows = computed(() =>
         :called-at="getOnDeck(court.id)?.calledAt ?? null"
         :call-enabled="usesBoard"
         :busy="courtBusy(court.id)"
+        :call-blocked-reason="callBlockedReason"
         :category-name="getCategoryName(getMatchForCourt(court.id)?.categoryId || '')"
         :match-duration="matchDurations?.get(getMatchForCourt(court.id)?.id || '')"
         :read-only="readOnly"
