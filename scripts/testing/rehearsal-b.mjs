@@ -138,10 +138,12 @@ export const runRehearsalB = async (options) => {
         if (ok(b) && named(a)) return 'tournament won';
         if (ok(a) && stale(b) && named(await bookTournament(copy, copy.c2, '19:00', '20:00', staff2))) return 'league won (loser retried)';
         if (ok(b) && stale(a) && named(await bookLeague(copy, copy.c2, '19:00', '20:00'))) return 'tournament won (loser retried)';
+        // Simultaneous transactions can both be cancelled: both reload and retry, one saves, the other is refused by name.
+        if (stale(a) && stale(b) && ok(await bookLeague(copy, copy.c2, '19:00', '20:00')) && named(await bookTournament(copy, copy.c2, '19:00', '20:00', staff2))) return 'both stale, retried';
         return null;
       },
     });
-    // Planner ruling (b): the loser is COURT_WINDOW_CONFLICT, or STALE_WRITE then COURT_WINDOW_CONFLICT on one retry; counts per outcome are reported.
+    // Planner ruling (b): the loser is COURT_WINDOW_CONFLICT, or STALE_WRITE then COURT_WINDOW_CONFLICT on one retry (both may be stale; then one retry saves); counts per outcome are reported.
     rec.check('1.race', 'every run: one accepted, the other named directly or after one retry; no 5xx', r, r.ok, null);
     if (r.ok && !r.bothOrderings) rec.rows.push({ step: '1.race', expectation: 'both orderings seen', observed: JSON.stringify(r.outcomes), outcome: 'warn', ms: null });
   });

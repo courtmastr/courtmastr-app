@@ -50,7 +50,6 @@ const expressionFields = (parts: ConditionParts): ExpressionFields => {
 export class Transaction {
   private readonly items: TransactItem[] = [];
   private readonly onFail: (OnFail | undefined)[] = [];
-  private readonly onConflict: (OnFail | undefined)[] = [];
 
   constructor(private readonly table: Table) {}
 
@@ -58,12 +57,8 @@ export class Transaction {
     return this.items.length;
   }
 
-  /**
-   * `onTransactionConflict` names the error when DynamoDB cancels because another transaction touched this item at the
-   * same moment (TransactionConflict): for a versioned item that is the same stale write as a failed condition.
-   */
-  put(item: Item, parts: ConditionParts = {}, onConditionFailed?: OnFail, onTransactionConflict?: OnFail): this {
-    return this.push({ Put: { TableName: this.table.name, Item: item, ...expressionFields(parts) } }, onConditionFailed, onTransactionConflict);
+  put(item: Item, parts: ConditionParts = {}, onConditionFailed?: OnFail): this {
+    return this.push({ Put: { TableName: this.table.name, Item: item, ...expressionFields(parts) } }, onConditionFailed);
   }
 
   update(key: TableKey, update: string, parts: ConditionParts = {}, onConditionFailed?: OnFail): this {
@@ -114,15 +109,14 @@ export class Transaction {
     return out;
   }
 
-  private push(item: TransactItem, onFail?: OnFail, onConflict?: OnFail): this {
+  private push(item: TransactItem, onFail?: OnFail): this {
     if (this.items.length >= 100) throw new TransactionTooLargeError();
     this.items.push(item);
     this.onFail.push(onFail);
-    this.onConflict.push(onConflict);
     return this;
   }
 
-  /** Commits all items atomically. A cancelled transaction raises the failing item's mapped error (condition, then conflict), or TransactionConflictError. */
+  /** Commits all items atomically. A cancelled transaction raises the failing item's mapped error, or TransactionConflictError. */
   async commit(): Promise<void> {
     if (this.items.length === 0) return;
     try {
@@ -133,8 +127,6 @@ export class Transaction {
       const failedIndex = reasons.findIndex((code) => code === 'ConditionalCheckFailed');
       const mapped = failedIndex >= 0 ? this.onFail[failedIndex] : undefined;
       if (mapped) throw mapped();
-      const conflicted = failedIndex >= 0 ? undefined : reasons.map((code, i) => (code === 'TransactionConflict' ? this.onConflict[i] : undefined)).find(Boolean);
-      if (conflicted) throw conflicted();
       throw new TransactionConflictError(failedIndex, reasons);
     }
   }

@@ -13,7 +13,7 @@ import type { ApiResponse } from '../http/types';
 import { assertVersion, etag } from '../middleware/conditional';
 import { orgAudit } from '../workspace/common';
 import { loadOrgVenue } from '../workspace/venues';
-import { holderToken, loadLedger, minutesToIso, saveLedger, type StoredLedger, type WindowHolder } from './ledger-store';
+import { commitLedger, holderToken, loadLedger, minutesToIso, saveLedger, type StoredLedger, type WindowHolder } from './ledger-store';
 import { dayClock, timeRange, venueTimeZone, type DayClock } from './venue-day';
 
 interface OrgDay extends DayClock {
@@ -93,7 +93,7 @@ const runWindowCommand = async (ctx: RequestContext, decide: (day: OrgDay, read:
     }),
   );
   withIdempotency(ctx, response)(tx);
-  await tx.commit();
+  await commitLedger(tx);
   return response;
 };
 

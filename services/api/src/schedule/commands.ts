@@ -29,7 +29,7 @@ import { andNotBulkLeased, isFinal, type MatchStateRecord } from '../matches/mat
 import { commandAudit, loadCategory, type AuditDetails } from '../matches/support';
 import { assertVersion, etag } from '../middleware/conditional';
 import { personsOfRegistrations } from '../workspace/persons';
-import { claimValue, loadLedger, minutesToIso, parseClaim, PLAN_CLAIM_ATTRIBUTE, reconcilePlanCopies, saveLedger, competitionToken, writePlanCopies, type StoredLedger, type WindowHolder } from './ledger-store';
+import { claimValue, commitLedger, loadLedger, minutesToIso, parseClaim, PLAN_CLAIM_ATTRIBUTE, reconcilePlanCopies, saveLedger, competitionToken, writePlanCopies, type StoredLedger, type WindowHolder } from './ledger-store';
 import { holderNamer, restMinutes, timeRange, venueDayContext, venueDayView, type VenueDayContext } from './venue-day';
 
 export interface CommandInput {
@@ -121,7 +121,7 @@ const runOnce = async (ctx: RequestContext, decide: (input: CommandInput) => Pro
   );
   change.extra?.(tx);
   if (options.idempotent !== false) withIdempotency(ctx, response)(tx);
-  await tx.commit();
+  await commitLedger(tx);
   await writePlanCopies(ctx.deps.table, read.ledger, next, change.changed, day.dayStart, now);
   return response;
 };
