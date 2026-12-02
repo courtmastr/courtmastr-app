@@ -195,8 +195,9 @@ export const maintenanceVenueOf = async (ctx: RequestContext, tournamentId: stri
 
 /**
  * Spec 06 6b: renumbers a venue's courts 1 to n in the order given, in one transaction. Each court is conditioned on
- * the version read, so a rename or renumber in between answers 409 and the caller reads again.
- * shortcut: a court added after the read keeps its own number (possibly a duplicate); a venue item to condition on would close that.
+ * the version read, so a rename or renumber in between answers 409 and the caller reads again. The venue's courtsVer
+ * (bumped by every court create) is conditioned too, so a court added after the read answers 409 instead of keeping a
+ * duplicate number.
  */
 export const reorderVenueCourts = async (
   ctx: RequestContext,
@@ -204,6 +205,7 @@ export const reorderVenueCourts = async (
   courtIds: readonly string[],
   decorate: (tx: Transaction) => void,
 ): Promise<CourtRecord[]> => {
+  const courtsVer = Number((await ctx.deps.table.get(keys.venue(venueId), { consistent: true }))?.courtsVer ?? 0);
   const ordered = reorder(await ctx.deps.repos.courts.list(venueId), courtIds, 'courtIds');
   const now = ctx.now.toISOString();
   const tx = transaction(ctx.deps.table);
@@ -216,6 +218,11 @@ export const reorderVenueCourts = async (
       () => errors.conflict('COURTS_CHANGED', 'A court changed while you reordered. Reload the courts and try again.'),
     );
   });
+  tx.conditionCheck(
+    keys.venue(venueId),
+    courtsVer === 0 ? { condition: 'attribute_not_exists(courtsVer)' } : { condition: 'courtsVer = :courtsVer', values: { ':courtsVer': courtsVer } },
+    () => errors.conflict('COURTS_CHANGED', 'A court was added while you reordered. Reload the courts and try again.'),
+  );
   decorate(tx);
   await tx.commit();
   return next;

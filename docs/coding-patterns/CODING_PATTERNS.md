@@ -7833,6 +7833,7 @@ grep -rn "fetchOrgById" -A2 src/features | grep "router.push('/org"
 
 ---
 
+### CP-196: A Global Read Model Rebuilds When Any Source It Reads Changes
 ### CP-195: A "create or find" step reconciles what changed since the first create
 
 | Field | Value |

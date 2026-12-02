@@ -171,7 +171,7 @@ This draft captures the known work that exists after the latest recorded product
 - Courts are put in order by dragging a card by its handle, or with Move earlier and Move later. The order is stored as the court numbers 1 to n, so it holds after a reload and on other screens.
 - New routes: `PUT /tournaments/{tournamentId}/courts/order` for a tournament's own courts (409 `VENUE_SHARED` at an org venue) and `PUT /orgs/{orgId}/venues/{venueId}/courts/order` for an org venue. `courtIds` must list every court once (422 `ORDER_MISMATCH`); a court changed meanwhile answers 409 `COURTS_CHANGED`. One transaction.
 - Maintenance asks for a reason in a dialog, and the reason is sent with the request.
-- Known gap: a court added while someone is reordering keeps its own number and can share it with a reordered court until the next reorder.
+- A court added while someone is reordering makes the reorder answer 409 `COURTS_CHANGED` (reload and drag again), so two courts never share a number. Every court create bumps the venue's `courtsVer`, which the reorder conditions on.
 
 ## Bracket and organization screens (spec 06 6c)
 
