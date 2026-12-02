@@ -8064,3 +8064,34 @@ grep -rln "prefers-color-scheme" src/assets
 ```
 
 ---
+
+### CP-204: The app shell shows the brand once
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | RamC's review of the desktop screenshots: the logo sat in the side navigation and again in the app bar next to it. Phones showed it once because the drawer is closed there |
+| **Severity** | Low (visual duplication on every signed-in desktop and tablet screen) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```vue
+<AppNavigation v-if="showNavigation" />   <!-- carries the logo -->
+<v-app-bar><BrandLogo variant="lockup" /></v-app-bar>   <!-- always on, so two logos side by side -->
+```
+
+**Correct Pattern (✅):**
+```vue
+<AppNavigation v-if="showNavigation" />
+<v-app-bar><router-link v-if="showAppBarLogo"><BrandLogo variant="lockup" /></router-link></v-app-bar>
+<!-- showAppBarLogo = !showNavigation || isSmallScreen -->
+```
+
+**Rule:** One shell region owns the brand at a time. When the side navigation is on screen it owns the logo; the app bar shows it only when there is no side navigation (signed out, scoring pad) or the drawer is closed by default (phone).
+
+**Detection:**
+```bash
+grep -n "BrandLogo" src/components/layout/AppLayout.vue src/components/navigation/AppNavigation.vue
+```
+
+---

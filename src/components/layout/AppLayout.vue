@@ -73,6 +73,12 @@ const isPublicMarketingRoute = computed(() =>
 const isPublicViewPage = computed(() => route.meta.publicViewPage === true);
 // The rally pad shows no side nav and no global search for signed-in scorers, like the PIN kiosk (redesign PR 5b).
 const isScoringPad = computed(() => route.meta.scoringPad === true);
+// The side navigation. The public tournament page is full-bleed for every viewer, staff included.
+const showNavigation = computed(() =>
+  isAuthenticated.value && !isPublicViewPage.value && !route.meta.overlayPage && !route.meta.obsOverlay && !route.meta.volunteerLayout && !isScoringPad.value
+);
+// On desktop and tablet the side navigation is always on screen and carries the logo, so the app bar leaves it out.
+const showAppBarLogo = computed(() => !showNavigation.value || isSmallScreen.value);
 
 const showSearch = computed(() => {
   if (!isAuthenticatedAppRoute.value) return false;
@@ -299,9 +305,9 @@ async function submitBugReport() {
       class="skip-link"
     >Skip to main content</a>
 
-    <!-- Main Navigation (Drawer). The public tournament page is full-bleed for every viewer, staff included. -->
+    <!-- Main Navigation (Drawer) -->
     <AppNavigation
-      v-if="isAuthenticated && !isPublicViewPage && !route.meta.overlayPage && !route.meta.obsOverlay && !route.meta.volunteerLayout && !isScoringPad"
+      v-if="showNavigation"
       v-model:drawer="drawer"
       :temporary="isSmallScreen"
       :permanent="!isSmallScreen"
@@ -324,8 +330,10 @@ async function submitBugReport() {
 
       <v-toolbar-title>
         <router-link
+          v-if="showAppBarLogo"
           to="/"
           class="text-decoration-none text-inherit d-flex align-center"
+          data-testid="app-bar-logo"
         >
           <BrandLogo
             variant="lockup"
