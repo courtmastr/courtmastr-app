@@ -290,6 +290,13 @@ describe('determinism, platform counters and helpers', () => {
     expect(get(keys.platformCounters)).toMatchObject({ orgs: 2, users: 5, tournaments: 2, players: 7, tournamentsCreatedLast30d: 1 });
   });
 
+  it('seeds PLATFORM/COUNTERS identically on a rerun of the same data, so a reload finds it unchanged', () => {
+    const later = transform(fixtureSnapshot(), { ...OPTIONS, runAt: new Date(Date.parse(OPTIONS.runAt) + 60_000).toISOString() });
+    const counters = later.items.find((i) => i.PK === keys.platformCounters.PK && i.SK === keys.platformCounters.SK);
+    expect(counters).toEqual(get(keys.platformCounters));
+    expect(counters?.updatedAt).not.toBe(OPTIONS.runAt);
+  });
+
   it('builds the storage manifest', () => {
     expect(result.storageManifest.map((m) => m.action)).toEqual(['copy', 'copy', 'copy', 'skip_regenerated', 'unmapped']);
     expect(result.urlRewrites.length).toBeGreaterThanOrEqual(2);
