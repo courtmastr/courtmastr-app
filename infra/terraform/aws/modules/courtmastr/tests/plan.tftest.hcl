@@ -88,7 +88,7 @@ run "cross_site_public_access" {
 
   assert {
     condition = alltrue([
-      for path in ["/v1/public/tournaments/*", "/v1/public/orgs/*", "/v1/public/tid/*"] :
+      for path in ["/v1/public/tournaments/*", "/v1/public/orgs/*", "/v1/public/tid/*", "/v1/public/open-tournaments"] :
       join(",", module.cdn.header_policies.behaviors[path]) == "GET,HEAD,OPTIONS"
     ])
     error_message = "The read-model behaviors accept OPTIONS (the rewrite function answers the CORS preflight) and nothing that writes."

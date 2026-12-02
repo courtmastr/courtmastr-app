@@ -30,7 +30,7 @@ locals {
   uploads_origin = "uploads"
   api_origin     = "api"
 
-  readmodel_paths = ["/v1/public/tournaments/*", "/v1/public/orgs/*", "/v1/public/tid/*"]
+  readmodel_paths = ["/v1/public/tournaments/*", "/v1/public/orgs/*", "/v1/public/tid/*", "/v1/public/open-tournaments"]
 
   # SPA pages a partner site may frame (issue #231): the bracket, schedule and live-score embeds (?embed=true; the
   # SPA renders the bare embed and refuses to navigate elsewhere inside a frame). Every other path, the whole
