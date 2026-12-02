@@ -124,7 +124,7 @@ function getActionColor(action: string): string {
   if (action === 'match.corrected') return 'deep-orange-accent-3';
   if (action.includes('reject') || action.includes('no_show')) return 'error';
   if (action.includes('approve') || action.includes('check_in')) return 'info';
-  return 'grey';
+  return 'grey-darken-2'; // white label text needs 4.5:1; plain grey gives 2.7:1
 }
 
 function getActionIcon(action: string): string {

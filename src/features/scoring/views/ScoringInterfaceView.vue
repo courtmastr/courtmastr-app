@@ -705,9 +705,10 @@ const goBack = (): void => {
             @click="goBack()"
           />
           <div class="scoring-shell__phone-lines">
-            <div class="scoring-shell__phone-place">
+            <!-- The phone header's one h1 (the desktop header has its own). -->
+            <h1 class="scoring-shell__phone-place">
               {{ headerPlace }}
-            </div>
+            </h1>
             <div
               v-if="match.scores.length > 0"
               class="text-subtitle-1 font-weight-bold"
@@ -1529,6 +1530,9 @@ const goBack = (): void => {
 }
 
 .scoring-shell__phone-place {
+  margin: 0;
+  font-weight: 400;
+  line-height: 1.4;
   font-size: 0.95rem;
   overflow-wrap: anywhere;
 }

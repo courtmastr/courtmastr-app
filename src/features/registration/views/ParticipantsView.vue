@@ -502,6 +502,14 @@ function clearFilters() {
           </div>
         </template>
 
+        <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
+          <v-btn
+            v-bind="expandProps"
+            :aria-label="`Details for ${item.firstName} ${item.lastName}`"
+            :aria-expanded="isExpanded(internalItem)"
+          />
+        </template>
+
         <template #expanded-row="{ columns, item }">
           <tr>
             <td

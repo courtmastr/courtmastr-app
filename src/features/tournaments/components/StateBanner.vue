@@ -333,7 +333,10 @@ const completionPercent = computed(() => {
           >
             mdi-flag-checkered
           </v-icon>
-          <span class="text-subtitle-1 font-weight-bold">State: {{ stateLabel }}</span>
+          <span
+            class="text-subtitle-1 font-weight-bold"
+            style="color: var(--cm-ink);"
+          >State: {{ stateLabel }}</span>
         </div>
         <div class="text-body-2 text-medium-emphasis">
           {{ stateDescription }}
