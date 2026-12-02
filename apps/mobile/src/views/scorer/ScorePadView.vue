@@ -579,7 +579,7 @@ const nextOnCourt = async (): Promise<void> => {
 }
 .chip-auth {
   background: #2c0e0e;
-  color: #fca5a5;
+  color: var(--cm-red);
 }
 .notice {
   display: flex;
@@ -636,7 +636,7 @@ const nextOnCourt = async (): Promise<void> => {
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--cm-blue);
-  color: #fff;
+  color: var(--cm-amber-ink);
 }
 .serve-chip.hidden {
   visibility: hidden;

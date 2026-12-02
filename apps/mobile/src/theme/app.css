@@ -1,31 +1,19 @@
-/* CourtMastr app theme: dark and sporty, matching the public /t/:slug page. Gyms are bright and screens glare,
-   so contrast is high and the score digits are large. Barlow Condensed carries numbers and headings; the body
-   uses the platform font. No gradient fills, no colored side stripes (AGENTS.md 14.5). */
-@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap');
+/* CourtMastr app theme: dark Scoreboard, the same palette as the web app's dark surfaces (redesign PR 10). Gyms are
+   bright and screens glare, so contrast is high and the score digits are large. Big Shoulders Display carries numbers
+   and headings; IBM Plex Sans carries the body. No gradient fills, no colored side stripes (AGENTS.md 14.5).
+   The --cm-* colours and --cm-display come from tokens.gen.css (generated from src/styles/tokens.json). */
+@import url('https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+@import './tokens.gen.css';
 
-/* Matches Ionic's dark palette selectors (:root.md / :root.ios) so these tokens win. */
+/* Matches Ionic's dark palette selectors (:root.md / :root.ios) so these values win. */
 :root,
 :root.md,
 :root.ios {
-  --cm-bg: #0b0f14;
-  --cm-surface: #121923;
-  --cm-surface-2: #1a2330;
-  --cm-line: #263244;
-  --cm-text: #e6edf3;
-  --cm-muted: #93a4b8;
-  --cm-blue: #3b82f6;
-  --cm-blue-soft: #93c5fd;
-  --cm-amber: #f59e0b;
-  --cm-amber-ink: #1a1203;
-  --cm-green: #22c55e;
-  --cm-red: #ef4444;
-  --cm-display: 'Barlow Condensed', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
-
   --ion-background-color: var(--cm-bg);
-  --ion-background-color-rgb: 11, 15, 20;
+  --ion-background-color-rgb: 12, 13, 16;
   --ion-text-color: var(--cm-text);
-  --ion-text-color-rgb: 230, 237, 243;
-  --ion-font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ion-text-color-rgb: 242, 243, 245;
+  --ion-font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --ion-toolbar-background: var(--cm-bg);
   --ion-toolbar-color: var(--cm-text);
   --ion-tab-bar-background: var(--cm-surface);
@@ -34,38 +22,47 @@
   --ion-item-background: var(--cm-surface);
   --ion-card-background: var(--cm-surface);
   --ion-border-color: var(--cm-line);
-  --ion-color-step-50: #121923;
-  --ion-color-step-100: #1a2330;
-  --ion-color-step-150: #202b3a;
-  --ion-color-step-200: #263244;
+  --ion-color-step-50: var(--cm-surface);
+  --ion-color-step-100: var(--cm-surface-2);
+  --ion-color-step-150: var(--cm-surface-2);
+  --ion-color-step-200: var(--cm-line);
 
-  --ion-color-primary: #3b82f6;
-  --ion-color-primary-rgb: 59, 130, 246;
-  --ion-color-primary-contrast: #ffffff;
-  --ion-color-primary-contrast-rgb: 255, 255, 255;
-  --ion-color-primary-shade: #3472d8;
-  --ion-color-primary-tint: #4f8ff7;
+  --ion-color-primary: var(--cm-blue);
+  --ion-color-primary-rgb: 255, 214, 10;
+  --ion-color-primary-contrast: var(--cm-amber-ink);
+  --ion-color-primary-contrast-rgb: 17, 19, 24;
+  --ion-color-primary-shade: #e0bc09;
+  --ion-color-primary-tint: #ffda23;
 
-  --ion-color-warning: #f59e0b;
-  --ion-color-warning-rgb: 245, 158, 11;
-  --ion-color-warning-contrast: #1a1203;
-  --ion-color-warning-contrast-rgb: 26, 18, 3;
-  --ion-color-warning-shade: #d88b0a;
-  --ion-color-warning-tint: #f6a823;
+  --ion-color-warning: var(--cm-amber);
+  --ion-color-warning-rgb: 255, 214, 10;
+  --ion-color-warning-contrast: var(--cm-amber-ink);
+  --ion-color-warning-contrast-rgb: 17, 19, 24;
+  --ion-color-warning-shade: #e0bc09;
+  --ion-color-warning-tint: #ffda23;
 
-  --ion-color-success: #22c55e;
-  --ion-color-success-rgb: 34, 197, 94;
+  --ion-color-success: var(--cm-green);
+  --ion-color-success-rgb: 74, 222, 128;
   --ion-color-success-contrast: #04130a;
   --ion-color-success-contrast-rgb: 4, 19, 10;
-  --ion-color-success-shade: #1ead53;
-  --ion-color-success-tint: #38cb6e;
+  --ion-color-success-shade: #41c371;
+  --ion-color-success-tint: #5ce18d;
 
-  --ion-color-danger: #ef4444;
-  --ion-color-danger-rgb: 239, 68, 68;
-  --ion-color-danger-contrast: #ffffff;
-  --ion-color-danger-contrast-rgb: 255, 255, 255;
-  --ion-color-danger-shade: #d23c3c;
-  --ion-color-danger-tint: #f15757;
+  --ion-color-danger: var(--cm-red);
+  --ion-color-danger-rgb: 255, 138, 128;
+  --ion-color-danger-contrast: var(--cm-amber-ink);
+  --ion-color-danger-contrast-rgb: 17, 19, 24;
+  --ion-color-danger-shade: #e07971;
+  --ion-color-danger-tint: #ff968d;
+
+  /* "dark" marks the buttons on the yellow accent card: ink with light text. Ionic's dark palette turns it light,
+     which left "Details" near white on the accent. */
+  --ion-color-dark: var(--cm-amber-ink);
+  --ion-color-dark-rgb: 17, 19, 24;
+  --ion-color-dark-contrast: var(--cm-text);
+  --ion-color-dark-contrast-rgb: 242, 243, 245;
+  --ion-color-dark-shade: #0f1115;
+  --ion-color-dark-tint: #292b2f;
 }
 
 body {
