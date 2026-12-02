@@ -20,6 +20,7 @@ const stubs = {
   'v-menu': defineComponent({ setup: (_, { slots }) => () => h('div', slots.activator?.({ props: {} })) }),
   'v-list': passthrough('ul'),
   'v-list-item': passthrough('li'),
+  'v-progress-circular': passthrough('span'),
 };
 
 const items = [
@@ -43,6 +44,16 @@ describe('CountChipStrip', () => {
 
     await wrapper.get('[data-testid="count-chip-approved"]').trigger('click');
     expect(wrapper.emitted('update:modelValue')?.[2]).toEqual(['approved']);
+  });
+
+  it('shows a spinner instead of the count while loading', async () => {
+    const wrapper = mount(CountChipStrip, { props: { items, modelValue: null, loading: true }, global: { stubs } });
+    expect(wrapper.find('[data-testid="count-chip-loading-approved"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('12');
+
+    await wrapper.setProps({ loading: false });
+    expect(wrapper.find('[data-testid="count-chip-loading-approved"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('12');
   });
 });
 

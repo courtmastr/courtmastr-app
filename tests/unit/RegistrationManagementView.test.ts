@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { shallowMount } from '@vue/test-utils';
+import { flushPromises, shallowMount } from '@vue/test-utils';
 import RegistrationManagementView from '@/features/registration/views/RegistrationManagementView.vue';
 import type { Category, Player } from '@/types';
 
@@ -23,6 +23,7 @@ const candidatePickerState = vi.hoisted(() => ({
 const mockDeps = vi.hoisted(() => ({
   fetchTournament: vi.fn(),
   subscribeRegistrations: vi.fn(),
+  fetchRegistrations: vi.fn(),
   subscribePlayers: vi.fn(),
   createRegistration: vi.fn(),
   approveRegistration: vi.fn(),
@@ -131,6 +132,7 @@ vi.mock('@/stores/registrations', () => ({
     players: mockPlayers,
     loading: false,
     subscribeRegistrations: mockDeps.subscribeRegistrations,
+    fetchRegistrations: mockDeps.fetchRegistrations,
     subscribePlayers: mockDeps.subscribePlayers,
     createRegistration: mockDeps.createRegistration,
     approveRegistration: mockDeps.approveRegistration,
@@ -247,6 +249,7 @@ describe('RegistrationManagementView', () => {
   beforeEach(() => {
     mockDeps.fetchTournament.mockReset().mockResolvedValue(undefined);
     mockDeps.subscribeRegistrations.mockReset();
+    mockDeps.fetchRegistrations.mockReset().mockResolvedValue(undefined);
     mockDeps.subscribePlayers.mockReset();
     mockDeps.createRegistration.mockReset().mockResolvedValue('reg-1');
     mockDeps.approveRegistration.mockReset().mockResolvedValue(undefined);
@@ -262,6 +265,20 @@ describe('RegistrationManagementView', () => {
     candidatePickerState.selectExisting.mockReset();
     candidatePickerState.selectCreateNew.mockReset();
     candidatePickerState.reset.mockReset();
+  });
+
+  it('reports loading until the first registrations fetch ends', async () => {
+    let finish: () => void = () => {};
+    mockDeps.fetchRegistrations.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    const wrapper = mountView();
+    const vm = wrapper.vm as unknown as { listLoading: boolean };
+    await flushPromises();
+    expect(mockDeps.fetchRegistrations).toHaveBeenCalledWith('t1');
+    expect(vm.listLoading).toBe(true);
+
+    finish();
+    await flushPromises();
+    expect(vm.listLoading).toBe(false);
   });
 
   it('passes the selected candidate id into addPlayer when linking an existing player', async () => {
