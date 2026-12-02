@@ -5,8 +5,9 @@
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { json, pageLimit, queryString } from '../../handler-support';
-import { searchText } from '../../workspace/common';
-import { getGlobalPlayer } from '../../workspace/global-players';
+import { searchText, withoutKeys } from '../../workspace/common';
+import { keys } from '../../data/keys';
+import type { GlobalPlayerRecord } from '../../workspace/global-players';
 import { offsetPage, requireOrgProfile } from '../../workspace/orgs';
 
 const NOT_ENTERED = new Set(['withdrawn', 'rejected']);
@@ -18,8 +19,9 @@ export default defineHandler('listOrgPlayers', async (ctx) => {
   await requireOrgProfile(ctx, orgId);
   const tournaments = await ctx.deps.repos.tournaments.listByOrg(orgId);
   const byKey = new Map<string, Schema<'PlayerSummary'> & { globalPlayerId?: string; tournamentsEntered: number }>();
-  for (const t of tournaments) {
-    const [players, registrations] = await Promise.all([ctx.deps.repos.players.list(t.id), ctx.deps.repos.registrations.list(t.id)]);
+  // Every roster is read in parallel: one request per list page, not one per tournament in turn.
+  const rosters = await Promise.all(tournaments.map((t) => Promise.all([ctx.deps.repos.players.list(t.id), ctx.deps.repos.registrations.list(t.id)])));
+  for (const [players, registrations] of rosters) {
     const registered = playersOf(registrations);
     const entered = playersOf(registrations.filter((r) => !NOT_ENTERED.has(r.status)));
     for (const p of players) {
@@ -36,13 +38,17 @@ export default defineHandler('listOrgPlayers', async (ctx) => {
     .filter((p) => (q ? searchText(`${p.firstName} ${p.lastName}`).includes(q) : true))
     .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.id.localeCompare(b.id));
   const page = offsetPage(all, queryString(ctx, 'cursor'), pageLimit(ctx));
-  const items = await Promise.all(
-    page.items.map(async ({ globalPlayerId, ...summary }): Promise<Schema<'PlayerSummary'>> => {
-      if (!globalPlayerId) return summary;
-      const global = await getGlobalPlayer(ctx, globalPlayerId);
-      return global ? { ...summary, firstName: global.firstName, lastName: global.lastName, identityStatus: global.identityStatus as Schema<'PlayerIdentityStatus'>, isVerified: global.isVerified } : summary;
-    }),
+  // The page's global identities in BatchGet calls of 100, not one GetItem per player.
+  const globalIds = [...new Set(page.items.flatMap((p) => (p.globalPlayerId ? [p.globalPlayerId] : [])))];
+  const globals = new Map(
+    (globalIds.length > 0 ? await ctx.deps.table.batchGet(globalIds.map((g) => keys.globalPlayer(g)), { consistent: true }) : [])
+      .map((item) => withoutKeys(item) as unknown as GlobalPlayerRecord)
+      .map((g) => [g.id, g]),
   );
+  const items = page.items.map(({ globalPlayerId, ...summary }): Schema<'PlayerSummary'> => {
+    const global = globalPlayerId ? globals.get(globalPlayerId) : undefined;
+    return global ? { ...summary, firstName: global.firstName, lastName: global.lastName, identityStatus: global.identityStatus as Schema<'PlayerIdentityStatus'>, isVerified: global.isVerified } : summary;
+  });
   const result: Schema<'PlayerSummaryPage'> = { items, nextCursor: page.nextCursor };
   return json(200, result);
 });

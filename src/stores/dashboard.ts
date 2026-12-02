@@ -3,6 +3,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { useAuthStore } from '@/stores/auth';
+import { ORG_PLAYERS_PAGE } from '@/stores/players';
 import { api, call, collectPages, toDate } from '@/services/api';
 import { logger } from '@/utils/logger';
 
@@ -44,7 +45,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
   const fetchPlayerCount = async (orgId: string): Promise<void> => {
     try {
       const players = await collectPages((cursor) =>
-        call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: 100 } } }), { toast: false }),
+        call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: ORG_PLAYERS_PAGE } } }), { toast: false }),
       );
       totalPlayerCount.value = players.length;
     } catch (err) {
