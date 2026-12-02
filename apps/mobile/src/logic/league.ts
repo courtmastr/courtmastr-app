@@ -1,6 +1,6 @@
 // League session cards for the player's Today screen (spec 05 5c): the lineup place, standby and late flags, and the
 // player's fixtures in that session. listMyMatches already returns fixtures as matches; a fixture belongs to the
-// session whose hidden category it is in, and that category carries the session's name.
+// session whose hidden category it is in (matched by categoryId: two sessions may share a name).
 import type { MyLeagueSession, MyMatch } from '../services/mobileEndpoints';
 
 export interface LeagueSessionCard {
@@ -30,7 +30,7 @@ export const leagueSessionCards = (sessions: readonly MyLeagueSession[], matches
     status: leagueStatus(session),
     fixtures: session.inLineup
       ? matches
-          .filter((m) => m.tournamentId === session.tournamentId && m.categoryName === session.sessionName)
+          .filter((m) => m.tournamentId === session.tournamentId && m.categoryId === session.categoryId)
           .sort((a, b) => startOf(a) - startOf(b) || (a.round ?? 0) - (b.round ?? 0))
       : [],
   }));

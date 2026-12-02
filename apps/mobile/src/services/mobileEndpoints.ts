@@ -165,6 +165,8 @@ export interface MyLeagueSession {
   readonly tournamentName: string;
   readonly sessionId: string;
   readonly sessionName: string;
+  /** The session's hidden league category; its fixtures' matches carry this categoryId. */
+  readonly categoryId: string;
   /** The session day, YYYY-MM-DD in the league's time zone. */
   readonly day: string;
   readonly state: Schema<'LeagueSessionState'>;
@@ -178,6 +180,7 @@ export const toMyLeagueSession = (item: Schema<'MyLeagueSession'>): MyLeagueSess
   tournamentName: item.tournament.name,
   sessionId: item.session.id,
   sessionName: item.session.name,
+  categoryId: item.session.categoryId,
   day: item.session.day,
   state: item.session.state,
   inLineup: item.inLineup,
