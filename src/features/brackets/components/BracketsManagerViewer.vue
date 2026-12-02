@@ -8,7 +8,8 @@ import { getRealtimeClient, tournamentChannel } from '@/services/realtime';
 import { isRoundRobinStage } from '@/features/brackets/utils/stageLayout';
 import { prepareViewerData, type ViewerData } from '@/features/brackets/utils/prepareViewerData';
 import { pickStage, toViewerData, type ApiBracket } from '@/features/brackets/utils/bracketData';
-import { decorateBracket } from '@/features/brackets/utils/decorateBracket';
+import { decorateBracket, decorateGameScores } from '@/features/brackets/utils/decorateBracket';
+import { bracketGameScores, type BracketGameScores } from '@/features/brackets/utils/gameScores';
 import { resolveMatchScoringConfig } from '@courtmastr/domain';
 import type { Stage } from 'brackets-model';
 
@@ -51,6 +52,8 @@ const lastUpdatedLabel = computed(() => {
 });
 
 const viewerData = ref<ViewerData | null>(null);
+/** Game scores of the shown stage's finished matches, by brackets-viewer match id (QA-20). */
+const gameScores = ref<Map<number, BracketGameScores>>(new Map());
 const stages = computed<Stage[]>(() => viewerData.value?.stages ?? []);
 const containerId = `bracket-${Math.random().toString(36).slice(2)}`;
 const isRoundRobinStageLayout = computed(() => isRoundRobinStage(stages.value));
@@ -87,6 +90,14 @@ async function fetchBracketData(): Promise<void> {
       return;
     }
     viewerData.value = toViewerData(bracket, String(stage.id), nameResolver(bracket));
+    gameScores.value = new Map(
+      bracket.matches
+        .filter((m) => String(m.stageId ?? '') === String(stage.id))
+        .flatMap((m) => {
+          const scores = bracketGameScores(m);
+          return scores ? [[Number(m.bracketMatchId), scores] as const] : [];
+        }),
+    );
     lastUpdated.value = new Date();
     loading.value = false;
     await nextTick();
@@ -147,6 +158,7 @@ function renderBracket(): void {
     });
     const category = tournamentStore.categories.find((c) => c.id === props.categoryId);
     decorateBracket(bracketContainer.value, resolveMatchScoringConfig(tournamentStore.currentTournament?.settings, category, String(stages.value[0]?.id ?? '')).gamesPerMatch);
+    decorateGameScores(bracketContainer.value, gameScores.value);
   } catch (err) {
     logger.error('Error rendering bracket:', err);
     error.value = err instanceof Error && err.message ? err.message : 'Failed to render bracket';
@@ -264,6 +276,26 @@ onUnmounted(() => {
 
 .bracket-container :deep(.brackets-viewer) {
   min-width: 800px;
+}
+
+/* QA-20: the game scores of a finished match, under its two rows. Tokens follow the light and dark themes. */
+.bracket-container :deep(.cm-game-scores) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--cm-space-1);
+  padding: var(--cm-space-1) var(--cm-space-2) 0;
+  font-size: var(--cm-text-meta);
+  line-height: var(--cm-text-meta-lh);
+  color: var(--cm-ink);
+}
+
+.bracket-container :deep(.cm-game-scores__label) {
+  color: var(--cm-muted);
+}
+
+.bracket-container :deep(.cm-game-scores__value) {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .brackets-manager-viewer.is-round-robin-stage .bracket-container :deep(.brackets-viewer) {

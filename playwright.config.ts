@@ -139,6 +139,7 @@ export default defineConfig({
       },
       dependencies: ['setup'],
       testMatch: [
+        /p0-bracket-game-scores\.spec\.ts$/,
         /p0-category-management\.spec\.ts$/,
         /p0-court-management\.spec\.ts$/,
         /p0-org-branding-public-home\.spec\.ts$/,
