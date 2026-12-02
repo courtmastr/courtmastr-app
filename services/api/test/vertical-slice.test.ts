@@ -433,6 +433,14 @@ describe('idempotency', () => {
   });
 });
 
+describe('tournament list page size', () => {
+  it('accepts up to 1000 per page, so the app loads every visible tournament in one or two calls', async () => {
+    const user = await h.user('tl-page');
+    expect((await h.call('GET', '/v1/tournaments?limit=1000', { token: user.token })).status).toBe(200);
+    expect((await h.call('GET', '/v1/tournaments?limit=1001', { token: user.token })).status).toBe(400);
+  });
+});
+
 describe('rate limits', () => {
   it('returns 429 with Retry-After once the per-caller window is exhausted, and resets in the next window', async () => {
     const user = await h.user('rl');

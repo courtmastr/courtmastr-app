@@ -2699,7 +2699,7 @@ paths:
         - authenticated
       parameters:
       - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/TournamentsLimit'
       - name: orgId
         in: query
         schema:
@@ -12750,6 +12750,18 @@ components:
         type: integer
         minimum: 1
         maximum: 2000
+        default: 25
+    TournamentsLimit:
+      name: limit
+      in: query
+      required: false
+      description: Page size. The list is built per request from every tournament the caller can see (all of them for a
+        platform admin), so a client loads it in one or two pages (up to 1000) instead of many small ones that each
+        read the whole set again.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
         default: 25
     IdempotencyKey:
       name: Idempotency-Key

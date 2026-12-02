@@ -7626,6 +7626,8 @@ export interface components {
         PlatformOrgPlayersLimit: number;
         /** @description Page size. The org player list is built per request from every tournament roster, so a client loads the whole list in one or two pages (up to 2000) instead of many small ones. */
         OrgPlayersLimit: number;
+        /** @description Page size. The list is built per request from every tournament the caller can see (all of them for a platform admin), so a client loads it in one or two pages (up to 1000) instead of many small ones that each read the whole set again. */
+        TournamentsLimit: number;
         /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
         IdempotencyKey: string;
         /** @description Optional idempotency key (same semantics as on scoring and bracket operations). */
@@ -9605,7 +9607,8 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: components["parameters"]["Cursor"];
-                limit?: components["parameters"]["Limit"];
+                /** @description Page size. The list is built per request from every tournament the caller can see (all of them for a platform admin), so a client loads it in one or two pages (up to 1000) instead of many small ones that each read the whole set again. */
+                limit?: components["parameters"]["TournamentsLimit"];
                 orgId?: components["schemas"]["Id"];
                 status?: components["schemas"]["TournamentStatus"];
                 archived?: boolean;
