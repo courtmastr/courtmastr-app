@@ -6,10 +6,12 @@ import { useAuthStore } from '@/stores/auth';
 import { useSuperAdminStore } from '@/stores/superAdmin';
 import TournamentBrandMark from '@/components/common/TournamentBrandMark.vue';
 import EmptyState from '@/components/common/EmptyState.vue';
-import { TOURNAMENT_STATUS_LABELS, FORMAT_LABELS } from '@/types';
-import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
+import PageHeader from '@/components/common/PageHeader.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
+import type { Tone } from '@/components/common/tones';
+import { TOURNAMENT_STATUS_LABELS, FORMAT_LABELS, type Tournament, type TournamentStatus } from '@/types';
 import { sportLabel } from '@/constants/statusLabels';
-import { formatShortDate } from '@/utils/dateTime';
+import { formatMatchDay } from '@/utils/dateTime';
 
 const router = useRouter();
 const tournamentStore = useTournamentStore();
@@ -37,227 +39,213 @@ onUnmounted(() => {
   tournamentStore.unsubscribeAll();
 });
 
-function getStatusColor(status: string): string {
-  const colors: Record<string, string> = {
-    draft: 'tournament-draft',
-    registration: 'info',
-    active: 'success',
-    completed: 'tournament-completed',
-    cancelled: 'error',
-  };
-  return colors[status] || 'tournament-draft';
-}
+const STATUS_TONE: Record<TournamentStatus, Tone> = {
+  draft: 'neutral',
+  registration: 'ready',
+  active: 'live',
+  completed: 'neutral',
+  cancelled: 'problem',
+};
 
-function getStatusIcon(status: string): string {
-  const icons: Record<string, string> = {
-    draft: 'mdi-pencil',
-    registration: 'mdi-account-plus',
-    active: 'mdi-play-circle',
-    completed: 'mdi-check-circle',
-    cancelled: 'mdi-cancel',
-  };
-  return icons[status] || 'mdi-help-circle';
-}
+const NEXT_STEP: Record<TournamentStatus, string> = {
+  draft: 'Set up categories',
+  registration: 'Review registrations',
+  active: 'Open match control',
+  completed: 'View results',
+  cancelled: 'View details',
+};
 
-function formatDate(date: Date): string {
-  return formatShortDate(date);
-}
+/** "Thu 3 Dec", or "Thu 3 Dec – Sat 5 Dec" when the tournament spans days. */
+const dateRange = (t: Tournament): string => {
+  const start = formatMatchDay(t.startDate);
+  const end = t.endDate ? formatMatchDay(t.endDate) : '';
+  return end && end !== start ? `${start} – ${end}` : start;
+};
+
+const kindLabel = (t: Tournament): string | null =>
+  t.kind === 'league' ? 'League' : t.format ? FORMAT_LABELS[t.format] : null;
 
 </script>
 
 <template>
-  <v-container>
-    <!-- Header -->
-    <v-row class="mb-4">
-      <v-col>
-        <div class="d-flex align-center justify-space-between flex-wrap ga-3">
-          <div>
-            <h1 class="text-h4 font-weight-bold d-flex align-center ga-2">
-              <v-icon
-                :icon="NAVIGATION_ICONS.tournaments"
-                size="26"
-                color="primary"
-              />
-              Tournaments
-            </h1>
-            <p class="text-body-2 text-medium-emphasis">
-              Manage and view tournaments
-            </p>
-          </div>
-          <div
-            v-if="isAdmin"
-            class="d-flex flex-wrap ga-2"
-          >
-            <v-btn
-              variant="outlined"
-              prepend-icon="mdi-account-group"
-              data-testid="tournament-list-new-league"
-              @click="router.push('/leagues/create')"
-            >
-              New League
-            </v-btn>
-            <v-btn
-              color="primary"
-              prepend-icon="mdi-plus"
-              @click="router.push('/tournaments/create')"
-            >
-              Create Tournament
-            </v-btn>
-          </div>
-        </div>
-      </v-col>
-    </v-row>
+  <v-container class="tournament-list">
+    <PageHeader
+      title="Tournaments"
+      subtitle="Every tournament and league your club runs"
+      :primary-action="isAdmin ? { label: 'Create tournament', icon: 'mdi-plus', handler: () => router.push('/tournaments/create') } : undefined"
+    >
+      <template
+        v-if="isAdmin"
+        #actions
+      >
+        <v-btn
+          variant="outlined"
+          prepend-icon="mdi-account-group"
+          data-testid="tournament-list-new-league"
+          @click="router.push('/leagues/create')"
+        >
+          New league
+        </v-btn>
+      </template>
+    </PageHeader>
 
     <!-- Loading State -->
-    <v-row v-if="loading && tournaments.length === 0">
-      <v-col
+    <div
+      v-if="loading && tournaments.length === 0"
+      class="t-rows"
+    >
+      <v-skeleton-loader
         v-for="i in 3"
         :key="i"
-        cols="12"
-        md="6"
-        lg="4"
-      >
-        <v-skeleton-loader type="card" />
-      </v-col>
-    </v-row>
+        type="list-item-two-line"
+      />
+    </div>
 
     <!-- Empty State -->
-    <v-row v-else-if="tournaments.length === 0">
-      <v-col cols="12">
-        <EmptyState
-          icon="mdi-trophy-outline"
-          :title="isAdmin ? 'No tournaments yet' : 'You are not running any tournaments'"
-          :message="isAdmin ? 'Create your first tournament to get started.' : 'Looking for your matches? Open your player dashboard.'"
-          :action="isAdmin
-            ? { label: 'Create Tournament', handler: () => router.push('/tournaments/create') }
-            : { label: 'My dashboard', handler: () => router.push('/dashboard') }"
-        />
-      </v-col>
-    </v-row>
+    <EmptyState
+      v-else-if="tournaments.length === 0"
+      icon="mdi-trophy-outline"
+      :title="isAdmin ? 'No tournaments yet' : 'You are not running any tournaments'"
+      :message="isAdmin ? 'Create your first tournament to get started.' : 'Looking for your matches? Open your player dashboard.'"
+      :action="isAdmin
+        ? { label: 'Create Tournament', handler: () => router.push('/tournaments/create') }
+        : { label: 'My dashboard', handler: () => router.push('/dashboard') }"
+    />
 
-    <!-- Tournament Cards -->
-    <v-row v-else>
-      <v-col
+    <!-- Tournament Rows -->
+    <div
+      v-else
+      class="t-rows"
+      role="list"
+      aria-label="Tournaments"
+    >
+      <v-card
         v-for="tournament in tournaments"
         :key="tournament.id"
-        cols="12"
-        sm="6"
-        lg="4"
+        :to="`/tournaments/${tournament.id}`"
+        variant="flat"
+        rounded="0"
+        class="tournament-card t-row"
+        role="listitem"
       >
-        <v-card
-          :to="`/tournaments/${tournament.id}`"
-          class="tournament-card"
-        >
-          <v-card-item>
-            <template #prepend>
-              <TournamentBrandMark
-                :tournament-name="tournament.name"
-                :logo-url="tournament.tournamentLogo?.url ?? null"
-                :width="48"
-                :height="48"
-              />
+        <TournamentBrandMark
+          class="t-row__mark"
+          :tournament-name="tournament.name"
+          :logo-url="tournament.tournamentLogo?.url ?? null"
+          :width="40"
+          :height="40"
+        />
+        <div class="t-row__main">
+          <div class="t-row__name">
+            {{ tournament.name }}
+          </div>
+          <div class="t-row__meta">
+            <span>{{ dateRange(tournament) }}</span>
+            <template v-if="tournament.location">
+              <span aria-hidden="true">·</span><span>{{ tournament.location }}</span>
             </template>
-
-            <v-card-title
-              class="mb-1 tournament-card__title"
-              :title="tournament.name"
-            >
-              {{ tournament.name }}
-            </v-card-title>
-            <div
-              v-if="clubName(tournament.orgId)"
-              class="text-body-2 text-medium-emphasis mb-1"
-            >
-              {{ clubName(tournament.orgId) }}
-            </div>
-            <v-card-subtitle style="white-space: normal; height: auto;">
-              {{ formatDate(tournament.startDate) }}
-              <span v-if="tournament.location"> - {{ tournament.location }}</span>
-            </v-card-subtitle>
-
-            <template #append>
-              <v-chip
-                :color="getStatusColor(tournament.status)"
-                size="small"
-              >
-                <v-icon
-                  start
-                  size="small"
-                >
-                  {{ getStatusIcon(tournament.status) }}
-                </v-icon>
-                {{ TOURNAMENT_STATUS_LABELS[tournament.status] }}
-              </v-chip>
+            <template v-if="kindLabel(tournament)">
+              <span aria-hidden="true">·</span><span>{{ kindLabel(tournament) }}</span>
             </template>
-          </v-card-item>
-
-          <v-card-text v-if="tournament.description">
-            <p
-              class="text-body-2 text-truncate"
-              style="white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;"
-            >
-              {{ tournament.description }}
-            </p>
-          </v-card-text>
-
-          <v-divider />
-
-          <v-card-actions>
-            <v-chip
-              v-if="tournament.sport"
-              size="small"
-              variant="outlined"
-            >
-              <v-icon
-                start
-                size="small"
-              >
-                mdi-badminton
-              </v-icon>
-              {{ sportLabel(tournament.sport) }}
-            </v-chip>
-            <v-chip
-              v-if="tournament.format"
-              size="small"
-              variant="outlined"
-              class="ml-2"
-            >
-              <v-icon
-                start
-                size="small"
-              >
-                {{ tournament.kind === 'league' ? 'mdi-account-group' : 'mdi-tournament' }}
-              </v-icon>
-              {{ tournament.kind === 'league' ? 'League' : FORMAT_LABELS[tournament.format] }}
-            </v-chip>
-            <v-spacer />
-          </v-card-actions>
-        </v-card>
-      </v-col>
-    </v-row>
+            <template v-if="tournament.sport">
+              <span aria-hidden="true">·</span><span>{{ sportLabel(tournament.sport) }}</span>
+            </template>
+            <template v-if="clubName(tournament.orgId)">
+              <span aria-hidden="true">·</span><span>{{ clubName(tournament.orgId) }}</span>
+            </template>
+          </div>
+        </div>
+        <StatusChip
+          class="t-row__status"
+          :tone="STATUS_TONE[tournament.status]"
+          :label="TOURNAMENT_STATUS_LABELS[tournament.status]"
+          :dot="tournament.status === 'active'"
+          :pulse="tournament.status === 'active'"
+        />
+        <span class="t-row__next">
+          {{ NEXT_STEP[tournament.status] }}
+          <v-icon
+            icon="mdi-chevron-right"
+            size="18"
+            aria-hidden="true"
+          />
+        </span>
+      </v-card>
+    </div>
   </v-container>
 </template>
 
 <style scoped>
-.tournament-card {
-  cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-}
-
-.tournament-card__title {
-  white-space: normal;
-  line-height: 1.25;
-  height: auto;
-  min-height: 32px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
+.t-rows {
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
   overflow: hidden;
 }
 
-.tournament-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+.t-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--cm-space-4);
+  padding: var(--cm-space-3) var(--cm-space-4);
+  border: 0;
+  background: var(--cm-surface);
+  color: var(--cm-ink);
+}
+
+.t-row + .t-row {
+  border-top: 1px solid var(--cm-line);
+}
+
+.t-row__main {
+  min-width: 0;
+}
+
+.t-row__name {
+  font-size: var(--cm-text-body);
+  line-height: var(--cm-text-body-lh);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.t-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--cm-space-2);
+  color: var(--cm-muted);
+  font-size: var(--cm-text-ui);
+  line-height: var(--cm-text-ui-lh);
+}
+
+.t-row__next {
+  display: inline-flex;
+  align-items: center;
+  color: var(--cm-muted);
+  font-size: var(--cm-text-ui);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+  .t-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: var(--cm-space-2);
+  }
+
+  .t-row__status {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .t-row__next {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+
+  .t-row__next {
+    font-size: 0;
+  }
 }
 </style>

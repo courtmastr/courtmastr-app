@@ -102,7 +102,7 @@ test.describe('Tournament-wide Leaderboard', () => {
     await page.goto(`/tournaments/${tournamentId}/leaderboard`);
     await expect(page.getByRole('heading', { name: /leaderboard/i })).toBeVisible({ timeout: 10000 });
 
-    const backBtn = page.locator('.leaderboard-hero .back-btn');
+    const backBtn = page.getByTestId('page-header-back');
     await expect(backBtn).toBeVisible();
     await backBtn.click();
     // Should navigate away (URL changes)

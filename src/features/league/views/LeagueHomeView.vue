@@ -6,6 +6,10 @@ import { useLeagueStore } from '@/stores/league';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
 import BaseDialog from '@/components/common/BaseDialog.vue';
+import PageHeader from '@/components/common/PageHeader.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
+import EmptyState from '@/components/common/EmptyState.vue';
+import type { Tone } from '@/components/common/tones';
 import LeagueRoster from '@/features/league/components/LeagueRoster.vue';
 import LeagueTable from '@/features/league/components/LeagueTable.vue';
 import { leagueErrorMessage } from '@/features/league/leagueLogic';
@@ -18,10 +22,10 @@ const tournamentStore = useTournamentStore();
 const tournamentId = computed(() => String(route.params.tournamentId));
 const tournament = computed(() => tournamentStore.currentTournament);
 
-const STATE_LABELS: Record<string, { label: string; color: string }> = {
-  open: { label: 'Open', color: 'info' },
-  locked: { label: 'Lineup locked', color: 'warning' },
-  closed: { label: 'Closed', color: 'success' },
+const STATE_LABELS: Record<string, { label: string; tone: Tone }> = {
+  open: { label: 'Open', tone: 'live' },
+  locked: { label: 'Lineup locked', tone: 'ready' },
+  closed: { label: 'Closed', tone: 'neutral' },
 };
 
 const createOpen = ref(false);
@@ -73,23 +77,11 @@ onMounted(async () => {
 
 <template>
   <v-container class="league-home">
-    <div class="d-flex align-center flex-wrap ga-2 mb-4">
-      <div class="flex-grow-1">
-        <h1 class="text-h5">
-          {{ tournament?.name ?? 'League' }}
-        </h1>
-        <div class="text-body-2 text-medium-emphasis">
-          Rotating doubles: each session, everyone checked in plays three games in a group of four.
-        </div>
-      </div>
-      <v-btn
-        color="primary"
-        prepend-icon="mdi-plus"
-        @click="openCreate"
-      >
-        New session
-      </v-btn>
-    </div>
+    <PageHeader
+      :title="tournament?.name ?? 'League'"
+      subtitle="Rotating doubles: each session, everyone checked in plays three games in a group of four."
+      :primary-action="{ label: 'New session', icon: 'mdi-plus', handler: openCreate }"
+    />
 
     <v-row>
       <v-col
@@ -113,22 +105,19 @@ onMounted(async () => {
               :subtitle="`${dayLabel(s.day)}, ${timeLabel(s.startAt)} to ${timeLabel(s.endAt)}`"
             >
               <template #append>
-                <v-chip
-                  size="small"
-                  variant="tonal"
-                  :color="STATE_LABELS[s.state]?.color"
-                >
-                  {{ STATE_LABELS[s.state]?.label ?? s.state }}
-                </v-chip>
+                <StatusChip
+                  :tone="STATE_LABELS[s.state]?.tone ?? 'neutral'"
+                  :label="STATE_LABELS[s.state]?.label ?? s.state"
+                />
               </template>
             </v-list-item>
           </v-list>
-          <v-card-text
+          <EmptyState
             v-else-if="!leagueStore.loading"
-            class="text-medium-emphasis"
-          >
-            No sessions yet. Create the first one for your next club night.
-          </v-card-text>
+            icon="mdi-calendar-blank-outline"
+            title="No sessions yet"
+            message="Create the first one for your next club night."
+          />
         </v-card>
       </v-col>
       <v-col
