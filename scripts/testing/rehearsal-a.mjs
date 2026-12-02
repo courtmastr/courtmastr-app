@@ -393,6 +393,8 @@ export const runRehearsalA = async (options) => {
         if (ok(b) && overlap(a)) return 'organizer 2 saved';
         if (ok(a) && stale(b) && overlap(await place(copy, copy.d3, copy.c1, '11:00', '11:30', organizer2))) return 'organizer 1 saved (loser retried)';
         if (ok(b) && stale(a) && overlap(await place(copy, copy.sf2, copy.c1, '11:00', '11:30', organizer))) return 'organizer 2 saved (loser retried)';
+        // Simultaneous transactions can both be cancelled: both reload and retry, one saves, the other is refused by name.
+        if (stale(a) && stale(b) && ok(await place(copy, copy.sf2, copy.c1, '11:00', '11:30', organizer)) && overlap(await place(copy, copy.d3, copy.c1, '11:00', '11:30', organizer2))) return 'both stale, retried';
         return null;
       },
     });

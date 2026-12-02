@@ -5,8 +5,8 @@ import { createLedger, type VenueDayLedger } from '@courtmastr/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { keys } from '../src/data/keys';
 import type { Table } from '../src/data/table';
-import { transaction, TransactionConflictError } from '../src/data/transaction';
-import { loadLedger, reconcilePlanCopies, saveLedger, tournamentToken, venueDayStart, writePlanCopies, type StoredLedger } from '../src/schedule/ledger-store';
+import { transaction, TransactionConflictError, type Transaction } from '../src/data/transaction';
+import { commitLedger, loadLedger, reconcilePlanCopies, saveLedger, tournamentToken, venueDayStart, writePlanCopies, type StoredLedger } from '../src/schedule/ledger-store';
 import { startHarness, type Harness, type TestUser } from './support/harness';
 import { cmd, createCourt, expectStatus, generate, getMatch, playable, workspace } from './support/workspace';
 
@@ -252,9 +252,9 @@ describe('saveLedger size guard', () => {
   });
 });
 
-describe('saveLedger under a simultaneous commit', () => {
-  // DynamoDB cancels both writers with TransactionConflict when they hit the ledger at the same instant; the loser must
-  // still get STALE_WRITE (reload and retry), not the generic CONCURRENT_MODIFICATION (rehearsal B step 1.race).
+describe('commitLedger under a simultaneous commit', () => {
+  // DynamoDB cancels writers that hit the same items at the same instant with TransactionConflict, sometimes both of them.
+  // Each loser must get STALE_WRITE (reload and retry), not the generic CONCURRENT_MODIFICATION (rehearsals A 2.race, B 1.race).
   const cancelling = (codes: string[]): Table =>
     Object.assign(Object.create(h.runtime.deps.table) as Table, {
       transactWrite: async (): Promise<never> => {
@@ -262,17 +262,19 @@ describe('saveLedger under a simultaneous commit', () => {
       },
     });
   const read: StoredLedger = { ledger: { ...createLedger('v-race', DAY), version: 2 }, holders: {}, exists: true };
-
-  it('maps a TransactionConflict on the ledger item to STALE_WRITE', async () => {
-    const tx = transaction(cancelling(['TransactionConflict']));
-    saveLedger(tx, read, { ...read.ledger, version: 3 }, {}, now());
-    await expect(tx.commit()).rejects.toMatchObject({ status: 409, code: 'STALE_WRITE' });
-  });
-
-  it('keeps TransactionConflictError for a conflict on an item without a conflict mapping', async () => {
-    const tx = transaction(cancelling(['None', 'TransactionConflict']));
+  const command = (codes: string[]): Transaction => {
+    const tx = transaction(cancelling(codes));
     saveLedger(tx, read, { ...read.ledger, version: 3 }, {}, now());
     tx.put({ PK: 'X', SK: 'Y' });
-    await expect(tx.commit()).rejects.toBeInstanceOf(TransactionConflictError);
+    return tx;
+  };
+
+  it('maps a TransactionConflict on the ledger or on any other item of the command to STALE_WRITE', async () => {
+    await expect(commitLedger(command(['TransactionConflict', 'None']))).rejects.toMatchObject({ status: 409, code: 'STALE_WRITE' });
+    await expect(commitLedger(command(['None', 'TransactionConflict']))).rejects.toMatchObject({ status: 409, code: 'STALE_WRITE' });
+  });
+
+  it('leaves a plain commit raising TransactionConflictError', async () => {
+    await expect(command(['None', 'TransactionConflict']).commit()).rejects.toBeInstanceOf(TransactionConflictError);
   });
 });

@@ -6,7 +6,7 @@ import { createLedger, decodeLedgerSlot, encodeLedgerSlot, type CourtWindow, typ
 import { bracketKeys } from '../data/bracket/scope';
 import { keys } from '../data/keys';
 import { isConditionalCheckFailed, type Item, type Table } from '../data/table';
-import type { Transaction } from '../data/transaction';
+import { TransactionConflictError, type Transaction } from '../data/transaction';
 import { errors } from '../http/problem';
 import { PLAN_CLAIM_ATTRIBUTE } from '../matches/match-state';
 import { resolveMatchRef } from '../matches/support';
@@ -111,8 +111,7 @@ export const ledgerItem = (ledger: VenueDayLedger, holders: Readonly<Record<stri
 
 /**
  * Adds the conditional save of `next` to a command transaction: conditioned on the version read (or on the item not
- * existing yet), so a racing command fails with 409 STALE_WRITE, also when both commit at the same instant
- * (TransactionConflict). `holders` must name every window of `next`.
+ * existing yet), so a racing command fails with 409 STALE_WRITE. `holders` must name every window of `next`.
  */
 export const saveLedger = (tx: Transaction, read: StoredLedger, next: VenueDayLedger, holders: Readonly<Record<string, WindowHolder>>, now: string): void => {
   if (next.version !== read.ledger.version + 1 || next.venueId !== read.ledger.venueId || next.day !== read.ledger.day) {
@@ -128,9 +127,23 @@ export const saveLedger = (tx: Transaction, read: StoredLedger, next: VenueDayLe
   if (tooMany || tooBig) {
     throw errors.conflict('VENUE_DAY_FULL', `This venue day holds the most windows (${MAX_LEDGER_WINDOWS}) or matches (${MAX_LEDGER_SLOTS}) it can.`);
   }
-  const stale = (): Error => errors.conflict('STALE_WRITE', 'The schedule changed while saving. Reload and try again.');
-  if (read.exists) tx.put(item, { condition: 'ver = :read', values: { ':read': read.ledger.version } }, stale, stale);
-  else tx.put(item, { condition: 'attribute_not_exists(PK)' }, stale, stale);
+  if (read.exists) tx.put(item, { condition: 'ver = :read', values: { ':read': read.ledger.version } }, staleLedger);
+  else tx.put(item, { condition: 'attribute_not_exists(PK)' }, staleLedger);
+};
+
+const staleLedger = (): Error => errors.conflict('STALE_WRITE', 'The schedule changed while saving. Reload and try again.');
+
+/**
+ * Commits a ledger command. Writers that reach the same items at the same instant are cancelled with
+ * TransactionConflict (sometimes both); that is the same lost race as a stale version, so it is STALE_WRITE too.
+ */
+export const commitLedger = async (tx: Transaction): Promise<void> => {
+  try {
+    await tx.commit();
+  } catch (err) {
+    if (err instanceof TransactionConflictError) throw staleLedger();
+    throw err;
+  }
 };
 
 /** Match ids of every slot `owner` has in any ledger day of the venue (setTournamentVenue refuses while one is open). */
