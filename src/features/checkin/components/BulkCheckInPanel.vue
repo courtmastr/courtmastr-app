@@ -167,16 +167,15 @@ const getStatusColor = (status?: RegistrationStatus): string => {
   position: sticky;
   top: 0;
   z-index: 2;
-  border-radius: 16px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  background: rgba(var(--v-theme-surface), 0.93);
-  backdrop-filter: blur(6px);
+  border-radius: var(--cm-radius-card);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .bulk-checkin-panel__list {
-  border-radius: 16px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
-  background: rgba(var(--v-theme-surface), 0.94);
+  border-radius: var(--cm-radius-card);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .bulk-checkin-panel__row {
@@ -185,21 +184,21 @@ const getStatusColor = (status?: RegistrationStatus): string => {
 }
 
 .bulk-checkin-panel__row:hover {
-  background: rgba(var(--v-theme-primary), 0.06);
+  background: var(--cm-primary-tint);
 }
 
 .bulk-checkin-panel__row--selected {
-  background: rgba(var(--v-theme-primary), 0.12);
+  background: var(--cm-primary-tint);
 }
 
 /* Row tint and the status chip instead of a coloured side stripe (D-01). */
 .bulk-checkin-panel__row--checked_in {
-  background: rgba(var(--v-theme-success), 0.08);
+  background: var(--cm-live-tint);
   cursor: default;
 }
 
 .bulk-checkin-panel__row--no_show {
-  background: rgba(var(--v-theme-error), 0.06);
+  background: var(--cm-problem-tint);
   cursor: default;
 }
 
@@ -214,7 +213,7 @@ const getStatusColor = (status?: RegistrationStatus): string => {
 @media (max-width: 599px) {
   .bulk-checkin-panel__toolbar,
   .bulk-checkin-panel__list {
-    border-radius: 14px;
+    border-radius: var(--cm-radius-card);
   }
 }
 </style>

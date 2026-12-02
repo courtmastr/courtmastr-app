@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useRegistrationStore } from '@/stores/registrations';
 import { useNotificationStore } from '@/stores/notifications';
@@ -9,11 +10,13 @@ import { usePlayerCandidatePicker } from '@/composables/usePlayerCandidatePicker
 import FilterBar from '@/components/common/FilterBar.vue';
 import PlayerCandidateSuggestions from '@/components/players/PlayerCandidateSuggestions.vue';
 
-import StateBanner from '@/features/tournaments/components/StateBanner.vue';
-import { normalizeTournamentState } from '@/guards/tournamentState';
+import PageHeader, { type PageAction } from '@/components/common/PageHeader.vue';
+import CountChipStrip, { type CountChip } from '@/components/common/CountChipStrip.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
+import { getTournamentStateLabel, normalizeTournamentState } from '@/guards/tournamentState';
 
 const route = useRoute();
-const router = useRouter();
+const { xs } = useDisplay();
 const tournamentStore = useTournamentStore();
 const registrationStore = useRegistrationStore();
 const notificationStore = useNotificationStore();
@@ -169,6 +172,41 @@ const participantStats = computed(() => {
     doubles: activeRegistrations.value.filter(r => r.partnerPlayerId).length,
   };
 });
+
+// Phones fold category and status into the participant's second line.
+const tableHeaders = computed(() => (xs.value
+  ? [
+    { title: 'Participant', key: 'name', sortable: true, width: '100%' },
+    { title: '', key: 'actions', sortable: false },
+  ]
+  : [
+    { title: 'Participant', key: 'name', sortable: true },
+    { title: 'Category', key: 'category', sortable: true },
+    { title: 'Status', key: 'status', sortable: true },
+    { title: 'Actions', key: 'actions', sortable: false },
+  ]));
+
+// The "All" chip stands for no status filter.
+const statusChip = computed<string | null>({
+  get: () => filterStatus.value ?? 'all',
+  set: (value) => { filterStatus.value = value === null || value === 'all' ? null : value; },
+});
+
+const statusChips = computed<CountChip[]>(() => [
+  { value: 'all', label: 'All', count: participantStats.value.total },
+  { value: 'checked_in', label: 'Checked in', count: participantStats.value.checkedIn, tone: 'live' },
+  { value: 'approved', label: 'Approved', count: participantStats.value.total - participantStats.value.checkedIn, tone: 'neutral' },
+]);
+
+const headerPrimary = computed<PageAction>(() => ({
+  label: 'Manage Registrations',
+  icon: 'mdi-format-list-bulleted',
+  to: `/tournaments/${tournamentId.value}/registrations`,
+}));
+
+const headerOverflow: readonly PageAction[] = [
+  { label: 'Add Player', icon: 'mdi-account-plus', handler: () => { showAddPlayerDialog.value = true; } },
+];
 
 onMounted(async () => {
   await tournamentStore.fetchTournament(tournamentId.value);
@@ -326,119 +364,31 @@ function clearFilters() {
 
 <template>
   <v-container fluid>
-    <!-- Header -->
-    <div class="compact-header mb-6">
-      <div class="d-flex align-center justify-space-between flex-wrap gap-4">
-        <div>
-          <div class="d-flex align-center">
-            <v-btn
-              icon="mdi-arrow-left"
-              variant="text"
-              color="primary"
-              class="mr-2"
-              aria-label="Back to previous page"
-              @click="router.back()"
-            />
-            <h1 class="text-h4 font-weight-bold text-gradient mb-0">
-              Participants
-            </h1>
-          </div>
-        </div>
-        <div class="d-flex flex-column flex-sm-row gap-2">
-          <v-btn
-            variant="outlined"
-            prepend-icon="mdi-account-plus"
-            @click="showAddPlayerDialog = true"
-          >
-            Add Player
-          </v-btn>
-          <v-btn
-            color="primary"
-            prepend-icon="mdi-format-list-bulleted"
-            :to="`/tournaments/${tournamentId}/registrations`"
-          >
-            Manage Registrations
-          </v-btn>
-        </div>
-      </div>
-    </div>
+    <PageHeader
+      title="Participants"
+      :context="tournament?.name"
+      :subtitle="`${participantStats.singles} singles entries, ${participantStats.doubles} doubles teams`"
+      :back-to="`/tournaments/${tournamentId}`"
+      back-label="Back to the tournament"
+      :primary-action="headerPrimary"
+      :overflow="headerOverflow"
+    >
+      <template #status>
+        <StatusChip
+          :tone="lifecycleState === 'LIVE' ? 'live' : 'neutral'"
+          :label="getTournamentStateLabel(lifecycleState)"
+          data-testid="participants-state"
+        />
+      </template>
+    </PageHeader>
 
-    <StateBanner
-      :state="lifecycleState"
-      :next-state="null"
-      :is-admin="false"
+    <!-- Counts that also filter by status -->
+    <CountChipStrip
+      v-model="statusChip"
+      :items="statusChips"
+      :loading="loading"
+      class="mb-4"
     />
-
-    <!-- Stats Grid -->
-    <v-row class="mb-6">
-      <v-col
-        cols="6"
-        sm="3"
-      >
-        <div class="stat-card pa-4 rounded-lg bg-surface">
-          <div class="stat-icon-wrapper bg-primary-lighten-4 text-primary">
-            <v-icon>mdi-account-group</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ participantStats.total }}
-          </div>
-          <div class="text-caption font-weight-medium text-grey text-uppercase">
-            Total Participants
-          </div>
-        </div>
-      </v-col>
-      
-      <v-col
-        cols="6"
-        sm="3"
-      >
-        <div class="stat-card stat-success pa-4 rounded-lg bg-surface">
-          <div class="stat-icon-wrapper">
-            <v-icon>mdi-check-decagram</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ participantStats.checkedIn }}
-          </div>
-          <div class="text-caption font-weight-medium text-success text-uppercase">
-            Checked In
-          </div>
-        </div>
-      </v-col>
-
-      <v-col
-        cols="6"
-        sm="3"
-      >
-        <div class="stat-card stat-info pa-4 rounded-lg bg-surface">
-          <div class="stat-icon-wrapper">
-            <v-icon>mdi-account</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ participantStats.singles }}
-          </div>
-          <div class="text-caption font-weight-medium text-info text-uppercase">
-            Singles
-          </div>
-        </div>
-      </v-col>
-
-      <v-col
-        cols="6"
-        sm="3"
-      >
-        <div class="stat-card stat-secondary pa-4 rounded-lg bg-surface">
-          <div class="stat-icon-wrapper">
-            <v-icon>mdi-account-multiple</v-icon>
-          </div>
-          <div class="text-h4 font-weight-bold mb-1">
-            {{ participantStats.doubles }}
-          </div>
-          <div class="text-caption font-weight-medium text-secondary text-uppercase">
-            Doubles Teams
-          </div>
-        </div>
-      </v-col>
-    </v-row>
 
     <!-- Participants Table -->
     <v-card>
@@ -449,7 +399,7 @@ function clearFilters() {
           :status="filterStatus"
           :sort="filterSort"
           :enable-category="true"
-          :enable-status="true"
+          :enable-status="false"
           :enable-court="false"
           :category-options="categoryFilterOptions"
           :status-options="statusOptions"
@@ -467,19 +417,15 @@ function clearFilters() {
 
       <v-data-table
         :items="filteredParticipants"
-        :headers="[
-          { title: 'Participant', key: 'name', sortable: true },
-          { title: 'Category', key: 'category', sortable: true },
-          { title: 'Status', key: 'status', sortable: true },
-          { title: 'Actions', key: 'actions', sortable: false },
-        ]"
+        :headers="tableHeaders"
         :loading="loading"
-        class="elevation-1"
+        class="participants-table"
+        :mobile="false"
         show-expand
         item-value="id"
       >
         <template #item.name="{ item }">
-          <div class="d-flex align-center py-2">
+          <div class="participants-name d-flex align-center py-2">
             <v-avatar
               size="36"
               color="primary"
@@ -491,7 +437,20 @@ function clearFilters() {
               <div class="font-weight-medium">
                 {{ item.firstName }} {{ item.lastName }}
               </div>
-              <div class="text-caption text-grey">
+              <div
+                v-if="xs"
+                class="participants-meta"
+              >
+                <span>{{ getParticipantCategories(item.id).join(', ') }}</span>
+                <StatusChip
+                  :tone="getParticipantStatus(item.id) === 'checked_in' ? 'live' : 'neutral'"
+                  :label="getParticipantStatus(item.id) === 'checked_in' ? 'Checked in' : 'Approved'"
+                />
+              </div>
+              <div
+                v-else
+                class="participants-meta"
+              >
                 {{ item.email || 'No email' }}
               </div>
             </div>
@@ -512,13 +471,10 @@ function clearFilters() {
         </template>
 
         <template #item.status="{ item }">
-          <v-chip
-            :color="getParticipantStatus(item.id) === 'checked_in' ? 'success' : 'info'"
-            size="small"
-            :prepend-icon="getParticipantStatus(item.id) === 'checked_in' ? 'mdi-check-decagram' : 'mdi-check'"
-          >
-            {{ getParticipantStatus(item.id) === 'checked_in' ? 'Checked In' : 'Approved' }}
-          </v-chip>
+          <StatusChip
+            :tone="getParticipantStatus(item.id) === 'checked_in' ? 'live' : 'neutral'"
+            :label="getParticipantStatus(item.id) === 'checked_in' ? 'Checked in' : 'Approved'"
+          />
         </template>
 
         <template #item.actions="{ item }">
@@ -810,51 +766,30 @@ function clearFilters() {
   </v-container>
 </template>
 
-<style scoped lang="scss">
-@use '@/styles/variables.scss' as *;
-
-.compact-header {
-  margin-bottom: $spacing-lg;
-}
-
-.text-gradient {
-  color: $primary-base;
-}
-
-.stat-card {
-  transition: $transition-base;
-  border: 1px solid $border-light;
-  
-  &:hover {
-    box-shadow: $shadow-md;
-    transform: translateY(-2px);
-  }
-}
-
-.stat-icon-wrapper {
-  width: 40px;
-  height: 40px;
-  border-radius: $border-radius-sm;
+<style scoped>
+.participants-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  margin-bottom: $spacing-sm;
-  background: color-mix(in srgb, $success 10%, transparent);
-  color: $success;
+  gap: var(--cm-space-2);
+  color: var(--cm-muted);
+  font-size: var(--cm-text-meta);
+  line-height: var(--cm-text-meta-lh);
 }
 
-.stat-success .stat-icon-wrapper {
-  background: color-mix(in srgb, $success 10%, transparent);
-  color: $success;
+.participants-meta :deep(.status-chip) {
+  white-space: nowrap;
 }
 
-.stat-info .stat-icon-wrapper {
-  background: color-mix(in srgb, $info 10%, transparent);
-  color: $info;
-}
+/* Phones: a participant is a two-line list row (name, then category and status), so the cells stay tight. */
+@media (max-width: 599px) {
+  .participants-table :deep(.v-table__wrapper > table > tbody > tr > td),
+  .participants-table :deep(.v-table__wrapper > table > thead > tr > th) {
+    padding-inline: var(--cm-space-2);
+  }
 
-.stat-secondary .stat-icon-wrapper {
-  background: color-mix(in srgb, $secondary-base 10%, transparent);
-  color: $secondary-base;
+  .participants-name .v-avatar {
+    display: none;
+  }
 }
 </style>

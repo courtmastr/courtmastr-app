@@ -7,6 +7,7 @@ import { usePlayersStore } from '@/stores/players';
 import { useOrganizationsStore } from '@/stores/organizations';
 import { useAuthStore } from '@/stores/auth';
 import { useMergeRequestsStore } from '@/stores/mergeRequests';
+import PageHeader from '@/components/common/PageHeader.vue';
 import type { GlobalPlayer } from '@/types';
 import { logger } from '@/utils/logger';
 
@@ -140,23 +141,12 @@ watch(sourcePlayerId, (nextSourceId) => {
 
 <template>
   <v-container class="py-6">
-    <div class="d-flex align-center justify-space-between ga-3 mb-4">
-      <div>
-        <h1 class="text-h5">
-          Merge Players
-        </h1>
-        <p class="text-body-2 text-medium-emphasis mb-0">
-          Choose the duplicate player and the surviving player, then merge them into one record.
-        </p>
-      </div>
-
-      <v-btn
-        variant="text"
-        @click="router.back()"
-      >
-        Cancel
-      </v-btn>
-    </div>
+    <PageHeader
+      title="Merge players"
+      subtitle="Choose the duplicate player and the surviving player, then merge them into one record."
+      :back-to="{ name: 'players-list' }"
+      back-label="Back to players"
+    />
 
     <v-alert
       v-if="!PLAYER_IDENTITY_V2"
@@ -167,15 +157,21 @@ watch(sourcePlayerId, (nextSourceId) => {
       Player identity v2 is disabled. Enable the feature flag before using merge workflows.
     </v-alert>
 
-    <v-alert
+    <div
       v-else
-      type="warning"
-      variant="tonal"
-      class="mb-4"
+      class="player-merge__warning mb-4"
+      role="alert"
+      data-testid="player-merge-warning"
     >
-      This action marks the source player as merged, disables that record, and repoints registrations
-      to the target player. This cannot be undone from the UI.
-    </v-alert>
+      <v-icon
+        icon="mdi-alert-outline"
+        aria-hidden="true"
+      />
+      <span>
+        This action marks the source player as merged, disables that record, and repoints registrations
+        to the target player. This cannot be undone from the UI.
+      </span>
+    </div>
 
     <v-row>
       <v-col
@@ -309,3 +305,20 @@ watch(sourcePlayerId, (nextSourceId) => {
     </v-dialog>
   </v-container>
 </template>
+
+<style scoped>
+.player-merge__warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cm-space-3);
+  padding: var(--cm-space-3) var(--cm-space-4);
+  border: 1px solid var(--cm-problem);
+  border-radius: var(--cm-radius-card);
+  background-color: var(--cm-problem-tint);
+  color: var(--cm-ink);
+}
+
+.player-merge__warning .v-icon {
+  color: var(--cm-problem);
+}
+</style>

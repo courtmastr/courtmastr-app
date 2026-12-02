@@ -308,7 +308,6 @@ onUnmounted(() => {
     fluid
     class="frontdesk-checkin pa-0"
   >
-
     <v-toolbar
       class="frontdesk-checkin__topbar px-3 px-sm-6"
       color="transparent"
@@ -536,28 +535,25 @@ onUnmounted(() => {
   position: relative;
   min-height: 100vh;
   overflow: hidden;
-  background: rgb(var(--v-theme-background));
+  background: var(--cm-bg);
 }
-
 
 .frontdesk-checkin__topbar {
   position: sticky;
   top: 0;
   z-index: 30;
-  border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  background: rgba(var(--v-theme-surface), 0.78);
-  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .frontdesk-checkin__back-btn {
-  background: rgba(var(--v-theme-primary), 0.08);
+  background: var(--cm-neutral-tint);
 }
 
 .frontdesk-checkin__app-logo {
   margin-left: 8px;
   margin-right: 10px;
-  border-radius: 10px;
-  box-shadow: 0 8px 16px rgba(var(--v-theme-primary), 0.16);
+  border-radius: var(--cm-radius-control);
 }
 
 .frontdesk-checkin__toolbar-title {
@@ -569,22 +565,21 @@ onUnmounted(() => {
 .frontdesk-checkin__toolbar-heading {
   margin: 0;
   white-space: nowrap;
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
-  font-size: 1.05rem;
+  font-family: var(--cm-font-display);
+  font-size: var(--cm-text-title);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .frontdesk-checkin__toolbar-subheading {
-  font-size: 0.78rem;
-  color: rgba(var(--v-theme-on-surface), 0.64);
+  font-size: var(--cm-text-meta);
+  color: var(--cm-muted);
 }
 
-
 .frontdesk-checkin__mode-toggle {
-  border: 1px solid rgba(var(--v-theme-primary), 0.14);
-  background: rgba(var(--v-theme-surface), 0.92);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .frontdesk-checkin__body {
@@ -594,16 +589,6 @@ onUnmounted(() => {
   margin: 0 auto;
 }
 
-
-
-
-
-
-
-
-
-
-
 .frontdesk-checkin__bib-input {
   width: 136px;
 }
@@ -612,18 +597,9 @@ onUnmounted(() => {
   min-height: 44px;
 }
 
-
-
-
-
-
-
-
-
-
 .frontdesk-checkin__undo-alert {
-  border-radius: 14px;
-  border: 1px solid rgba(var(--v-theme-info), 0.2);
+  border-radius: var(--cm-radius-card);
+  border: 1px solid var(--cm-line);
 }
 
 .frontdesk-checkin__panel-wrap {
@@ -631,7 +607,7 @@ onUnmounted(() => {
 }
 
 .frontdesk-checkin__panel {
-  border-radius: 18px;
+  border-radius: var(--cm-radius-card);
 }
 
 .frontdesk-checkin__overlay {
@@ -642,17 +618,17 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: white;
+  color: var(--cm-surface);
   text-align: center;
   backdrop-filter: blur(3px);
 }
 
 .frontdesk-checkin__overlay--success {
-  background: rgba(16, 185, 129, 0.56);
+  background: color-mix(in srgb, var(--cm-live) 56%, transparent);
 }
 
 .frontdesk-checkin__overlay--error {
-  background: rgba(239, 68, 68, 0.56);
+  background: color-mix(in srgb, var(--cm-problem) 56%, transparent);
 }
 
 @keyframes frontdeskFadeIn {
@@ -677,10 +653,6 @@ onUnmounted(() => {
   .frontdesk-checkin__toolbar-subheading {
     display: none;
   }
-
-
-
-
 
 }
 </style>

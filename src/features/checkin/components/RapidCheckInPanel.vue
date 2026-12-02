@@ -314,7 +314,7 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
         data-testid="scan-submit-btn"
         color="primary"
         block
-        class="rapid-checkin-panel__touch"
+        class="rapid-checkin-panel__touch rapid-checkin-panel__submit"
         :disabled="!scanValue.trim() || loading"
         @click="submitScan"
       >
@@ -437,9 +437,9 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
 
 .rapid-checkin-panel__scanner {
   flex: 0 0 440px;
-  border-radius: 18px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
-  background: rgb(var(--v-theme-surface));
+  border-radius: var(--cm-radius-card);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .rapid-checkin-panel__lists {
@@ -448,17 +448,17 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
 }
 
 .rapid-checkin-panel__lane {
-  border-radius: 16px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  background: rgba(var(--v-theme-surface), 0.94);
+  border-radius: var(--cm-radius-card);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .rapid-checkin-panel__scanner :deep(.v-field) {
-  border-radius: 14px;
+  border-radius: var(--cm-radius-card);
 }
 
 .rapid-checkin-panel__suggestion--active {
-  background: rgba(var(--v-theme-primary), 0.08);
+  background: var(--cm-primary-tint);
 }
 
 .rapid-checkin-panel__suggestion--done {
@@ -467,6 +467,17 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
 
 .rapid-checkin-panel__touch {
   min-height: 44px;
+}
+
+/* A disabled Check In button is plain grey, not a washed-out primary. */
+.rapid-checkin-panel__submit.v-btn--disabled {
+  background-color: var(--cm-neutral-tint) !important;
+  color: var(--cm-muted) !important;
+  opacity: 1;
+}
+
+.rapid-checkin-panel__submit.v-btn--disabled :deep(.v-btn__overlay) {
+  opacity: 0;
 }
 
 .suggestion-item {
@@ -493,12 +504,12 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
 }
 
 .suggestion-name {
-  font-size: 0.9375rem;
+  font-size: var(--cm-text-ui);
   font-weight: 500;
   line-height: 1.35;
   white-space: normal;
   word-break: break-word;
-  color: rgba(var(--v-theme-on-surface), 1);
+  color: var(--cm-ink);
 }
 
 .suggestion-actions {
@@ -514,11 +525,11 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
 }
 
 kbd {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.18);
-  border-radius: 4px;
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-control);
   padding: 0 0.3rem;
   font-family: inherit;
-  font-size: 0.72rem;
+  font-size: var(--cm-text-meta);
 }
 
 @media (max-width: 960px) {
@@ -542,7 +553,7 @@ kbd {
 
   .rapid-checkin-panel__scanner,
   .rapid-checkin-panel__lane {
-    border-radius: 14px;
+    border-radius: var(--cm-radius-card);
   }
 
   .urgent-item-actions {

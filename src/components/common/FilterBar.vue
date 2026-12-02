@@ -63,7 +63,7 @@ const showSort = computed(() => props.sortOptions.length > 0);
       >
         <v-col
           cols="12"
-          md="12"
+          md="4"
           lg="3"
         >
           <v-text-field
@@ -83,7 +83,7 @@ const showSort = computed(() => props.sortOptions.length > 0);
           v-if="enableCategory"
           cols="12"
           sm="6"
-          md="4"
+          md="3"
           lg="2"
         >
           <v-autocomplete
@@ -105,7 +105,7 @@ const showSort = computed(() => props.sortOptions.length > 0);
           v-if="enableStatus"
           cols="12"
           sm="6"
-          md="4"
+          md="3"
           lg="2"
         >
           <v-autocomplete
@@ -127,7 +127,7 @@ const showSort = computed(() => props.sortOptions.length > 0);
           v-if="enableCourt"
           cols="12"
           sm="6"
-          md="4"
+          md="3"
           lg="2"
         >
           <v-autocomplete
@@ -151,7 +151,7 @@ const showSort = computed(() => props.sortOptions.length > 0);
           v-if="showSort"
           cols="12"
           sm="6"
-          md="4"
+          md="3"
           lg="2"
         >
           <v-autocomplete
@@ -172,7 +172,7 @@ const showSort = computed(() => props.sortOptions.length > 0);
         <v-col
           cols="12"
           sm="6"
-          md="4"
+          md="auto"
           lg="auto"
           class="d-flex align-center justify-end"
         >

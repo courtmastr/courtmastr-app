@@ -255,8 +255,8 @@ function saveBib() {
 }
 
 .checkin-row--active .checkin-row__card {
-  border-color: rgb(var(--v-theme-primary));
-  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.2);
+  border-color: var(--cm-primary);
+  box-shadow: 0 0 0 2px var(--cm-primary-tint);
 }
 
 .checkin-row__card {
@@ -265,16 +265,16 @@ function saveBib() {
 
 /* Row tint instead of a coloured side stripe (D-01); the status chip carries the meaning. */
 .checkin-row__card--checked_in {
-  background: rgba(var(--v-theme-success), 0.06);
+  background: var(--cm-live-tint);
 }
 
 .checkin-row__card--no_show {
-  background: rgba(var(--v-theme-error), 0.05);
+  background: var(--cm-problem-tint);
   opacity: 0.9;
 }
 
 .checkin-row__card:focus-within {
-  border-color: rgb(var(--v-theme-primary));
+  border-color: var(--cm-primary);
 }
 
 .checkin-row__primary-btn {
@@ -287,8 +287,8 @@ function saveBib() {
 
 /* Keyboard navigation focus indicator */
 .checkin-row:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
+  outline: 2px solid var(--cm-primary);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--cm-radius-control);
 }
 </style>

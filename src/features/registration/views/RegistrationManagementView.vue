@@ -12,6 +12,9 @@ import { isApiError } from '@/services/api';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import FilterBar from '@/components/common/FilterBar.vue';
 import CountChipStrip, { type CountChip } from '@/components/common/CountChipStrip.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
+import type { Tone } from '@/components/common/tones';
+import PageHeader, { type PageAction } from '@/components/common/PageHeader.vue';
 import PlayerCandidateSuggestions from '@/components/players/PlayerCandidateSuggestions.vue';
 
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
@@ -31,17 +34,22 @@ import { formatShortDate } from '@/utils/dateTime';
 
 const route = useRoute();
 const router = useRouter();
-const { xs } = useDisplay();
+const { xs, lgAndUp } = useDisplay();
 const tournamentStore = useTournamentStore();
 const registrationStore = useRegistrationStore();
 const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
 
-const PLAYER_FLOW_TIPS = {
-  import: 'Step 1: Import players from CSV/TXT or paste rows',
-  addPlayer: 'Step 1: Add player profiles first',
-  addRegistration: 'Step 2: Register added players into a category',
+// One primary action; the two less common ones sit in the header's overflow menu (redesign PR 7).
+const headerPrimary: PageAction = {
+  label: 'Add Registration',
+  icon: 'mdi-plus',
+  handler: () => { showAddRegistrationDialog.value = true; },
 };
+const headerOverflow: readonly PageAction[] = [
+  { label: 'Add Player', icon: 'mdi-account-plus', handler: () => { showAddPlayerDialog.value = true; } },
+  { label: 'Import File', icon: 'mdi-upload', handler: () => { showImportDialog.value = true; } },
+];
 
 interface PlayerNameSource {
   id?: string;
@@ -390,12 +398,6 @@ function getPlayerItemTitle(player: unknown): string {
   return getPlayerDisplayName(player as PlayerNameSource | undefined);
 }
 
-/** The entry's player IDs (one for singles, two for doubles). */
-function entryPlayerIds(registration: { playerId?: string; partnerPlayerId?: string }): string[] {
-  return [registration.playerId, registration.partnerPlayerId].filter((p): p is string => Boolean(p));
-}
-
-/** Copies the roster entry's player code so the desk can hand it to a player who signed up with another email. */
 async function copyPlayerCode(playerId: string): Promise<void> {
   try {
     const code = await registrationStore.fetchPlayerLinkCode(tournamentId.value, playerId);
@@ -956,29 +958,119 @@ function participantLabel(reg: { playerId?: string | null; partnerPlayerId?: str
   return names.join(' / ') || 'participant';
 }
 
-function getStatusColor(status: string): string {
-  const colors: Record<string, string> = {
-    pending: 'warning',
-    approved: 'success',
-    rejected: 'error',
-    withdrawn: 'grey',
-    checked_in: 'info',
-    no_show: 'error',
-  };
-  return colors[status] || 'grey';
+const STATUS_TONES: Record<string, Tone> = {
+  pending: 'ready',
+  approved: 'neutral',
+  checked_in: 'live',
+  withdrawn: 'neutral',
+  rejected: 'problem',
+  no_show: 'problem',
+};
+
+const statusTone = (status: string): Tone => STATUS_TONES[status] ?? 'neutral';
+
+// Phones fold category and status into the participant's second line.
+const tableHeaders = computed(() => (xs.value
+  ? [
+    { title: 'Participant', key: 'participant', sortable: true, width: '100%' },
+    { title: '', key: 'actions', sortable: false },
+  ]
+  : [
+    { title: 'Participant', key: 'participant', sortable: true },
+    { title: 'Category', key: 'category', sortable: true },
+    { title: 'Status', key: 'status', sortable: true },
+    { title: 'Actions', key: 'actions', sortable: false },
+  ]));
+
+interface RowAction {
+  key: string;
+  label: string;
+  ariaLabel: string;
+  icon: string;
+  color?: string;
+  handler: () => void;
 }
 
-function getStatusIcon(status: string): string {
-  const icons: Record<string, string> = {
-    pending: 'mdi-clock-outline',
-    approved: 'mdi-check',
-    rejected: 'mdi-close',
-    withdrawn: 'mdi-account-remove',
-    checked_in: 'mdi-check-decagram',
-    no_show: 'mdi-account-cancel',
-  };
-  return icons[status] || 'mdi-help';
+interface RegistrationRow {
+  id: string;
+  status: string;
+  playerId?: string;
+  partnerPlayerId?: string;
 }
+
+/** What the row's status allows next (approve, check in, withdraw and so on). */
+const statusActions = (item: RegistrationRow): RowAction[] => {
+  const who = getParticipantDisplay(item);
+  const withdraw: RowAction = {
+    key: 'withdraw', label: 'Withdraw', ariaLabel: `Withdraw ${who}`, icon: 'mdi-account-remove', color: 'grey',
+    handler: () => { void withdrawRegistration(item.id); },
+  };
+  switch (item.status) {
+    case 'pending':
+      return [
+        {
+          key: 'approve', label: 'Approve', ariaLabel: `Approve registration for ${who}`, icon: 'mdi-check', color: 'success',
+          handler: () => { void approveRegistration(item.id); },
+        },
+        {
+          key: 'reject', label: 'Reject', ariaLabel: `Reject registration for ${who}`, icon: 'mdi-close', color: 'error',
+          handler: () => { void rejectRegistration(item.id); },
+        },
+      ];
+    case 'approved':
+      return [
+        {
+          key: 'check-in', label: 'Check In', ariaLabel: `Check in ${who}`, icon: 'mdi-check-decagram', color: 'info',
+          handler: () => { void checkInRegistration(item.id); },
+        },
+        withdraw,
+      ];
+    case 'checked_in':
+      return [
+        {
+          key: 'undo-check-in', label: 'Undo Check-In', ariaLabel: `Undo check-in for ${who}`, icon: 'mdi-undo-variant', color: 'warning',
+          handler: () => { void undoCheckInRegistration(item.id); },
+        },
+        withdraw,
+      ];
+    case 'withdrawn':
+      return [{
+        key: 'reinstate', label: 'Reinstate', ariaLabel: `Reinstate ${who}`, icon: 'mdi-account-plus', color: 'success',
+        handler: () => { void reinstateRegistration(item.id); },
+      }];
+    default:
+      return [];
+  }
+};
+
+/** Per-player actions that always live in the row menu: edit the name, reassign the slot, copy the player code. */
+const moreActions = (item: RegistrationRow): RowAction[] => {
+  const doubles = Boolean(item.partnerPlayerId);
+  const slots: Array<{ slot: 'player' | 'partner'; id: string | undefined }> = [
+    { slot: 'player', id: item.playerId },
+    { slot: 'partner', id: item.partnerPlayerId },
+  ];
+  return slots.flatMap(({ slot, id }) => {
+    if (!id) return [];
+    const name = getPlayerName(id);
+    return [
+      {
+        key: `edit-${slot}`, label: doubles ? `Edit name: ${name}` : 'Edit name', ariaLabel: `Edit ${name}`, icon: 'mdi-pencil',
+        handler: () => { openInlinePlayerEdit(id); },
+      },
+      {
+        key: `reassign-${slot}`, label: doubles ? `Reassign ${name}` : 'Reassign player', ariaLabel: `Reassign ${name}`,
+        icon: 'mdi-account-switch',
+        handler: () => { openReassignDialog(item.id, slot, id); },
+      },
+      {
+        key: `code-${slot}`, label: doubles ? `Copy player code: ${name}` : 'Copy player code', ariaLabel: `Copy player code for ${name}`,
+        icon: 'mdi-card-account-details-outline',
+        handler: () => { void copyPlayerCode(id); },
+      },
+    ];
+  });
+};
 
 function clearFilters() {
   filterCategory.value = null;
@@ -1028,6 +1120,15 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
 
 <template>
   <v-container fluid>
+    <PageHeader
+      title="Registrations"
+      :context="tournament?.name"
+      :back-to="`/tournaments/${tournamentId}`"
+      back-label="Back to the tournament"
+      :primary-action="headerPrimary"
+      :overflow="headerOverflow"
+    />
+
     <!-- State Banner -->
     <StateBanner
       v-if="tournament"
@@ -1040,75 +1141,6 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
       @unlock="showUnlockDialog = true"
       @revert="transitionTo('LIVE')"
     />
-
-    <!-- Header -->
-    <!-- Compact Header -->
-    <div class="compact-header mb-3">
-      <div class="d-flex align-center justify-space-between flex-wrap ga-2">
-        <div>
-          <div class="d-flex align-center">
-            <v-btn
-              icon="mdi-arrow-left"
-              variant="text"
-              color="primary"
-              class="mr-2"
-              aria-label="Back to previous page"
-              @click="router.back()"
-            />
-            <h1 class="text-h5 mb-0">
-              Registration
-            </h1>
-          </div>
-        </div>
-        <div class="d-flex flex-wrap ga-2">
-          <v-tooltip
-            :text="PLAYER_FLOW_TIPS.import"
-            location="bottom"
-          >
-            <template #activator="{ props }">
-              <v-btn
-                v-bind="props"
-                variant="outlined"
-                prepend-icon="mdi-upload"
-                @click="showImportDialog = true"
-              >
-                Import File
-              </v-btn>
-            </template>
-          </v-tooltip>
-          <v-tooltip
-            :text="PLAYER_FLOW_TIPS.addPlayer"
-            location="bottom"
-          >
-            <template #activator="{ props }">
-              <v-btn
-                v-bind="props"
-                variant="outlined"
-                prepend-icon="mdi-account-plus"
-                @click="showAddPlayerDialog = true"
-              >
-                Add Player
-              </v-btn>
-            </template>
-          </v-tooltip>
-          <v-tooltip
-            :text="PLAYER_FLOW_TIPS.addRegistration"
-            location="bottom"
-          >
-            <template #activator="{ props }">
-              <v-btn
-                v-bind="props"
-                color="primary"
-                prepend-icon="mdi-plus"
-                @click="showAddRegistrationDialog = true"
-              >
-                Add Registration
-              </v-btn>
-            </template>
-          </v-tooltip>
-        </div>
-      </div>
-    </div>
 
     <!-- Category Header when filtered -->
     <v-card
@@ -1339,19 +1371,13 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
           <v-data-table
             v-model:selected="selectedRegistrations"
             :items="filteredRegistrations"
-            :headers="[
-              { title: 'Participant', key: 'participant', sortable: true },
-              { title: 'Category', key: 'category', sortable: true },
-              { title: 'Status', key: 'status', sortable: true },
-              { title: 'Actions', key: 'actions', sortable: false },
-            ]"
+            :headers="tableHeaders"
             :loading="listLoading"
-            class="elevation-1 registrations-table"
+            class="registrations-table"
             show-expand
             item-value="id"
             show-select
-            mobile-breakpoint="sm"
-            :hide-default-header="xs"
+            :mobile="false"
           >
             <template #[`header.data-table-select`]="{ allSelected, someSelected, selectAll }">
               <v-checkbox-btn
@@ -1360,29 +1386,6 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
                 aria-label="Select all registrations"
                 @update:model-value="selectAll"
               />
-            </template>
-            <!-- Phones (#303): Vuetify's mobile header renders its own unnamed select-all box (no slot), so it is
-                 replaced by this row. Sorting stays in the Sort filter above the table. -->
-            <template
-              v-if="xs"
-              #thead="{ allSelected, someSelected, selectAll }"
-            >
-              <thead>
-                <tr>
-                  <th colspan="6">
-                    <div class="d-flex align-center">
-                      <v-checkbox-btn
-                        :model-value="allSelected"
-                        :indeterminate="someSelected && !allSelected"
-                        aria-label="Select all registrations"
-                        class="flex-grow-0"
-                        @update:model-value="selectAll"
-                      />
-                      <span class="text-body-2">Select all</span>
-                    </div>
-                  </th>
-                </tr>
-              </thead>
             </template>
             <template #[`item.data-table-select`]="{ item, props: selectProps }">
               <v-checkbox-btn
@@ -1406,76 +1409,24 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
                 >
                   <span class="text-caption">{{ getPlayerName(item.playerId).charAt(0) }}</span>
                 </v-avatar>
-                <div>
-                  <div class="font-weight-medium d-flex align-center gap-1 flex-wrap">
-                    <template v-if="item.partnerPlayerId">
-                      <span>{{ getPlayerName(item.playerId) }}</span>
-                      <v-btn
-                        v-if="item.playerId"
-                        icon="mdi-pencil"
-                        size="x-small"
-                        variant="text"
-                        density="compact"
-                        :title="`Edit ${getPlayerName(item.playerId)}'s name`"
-                        :aria-label="`Edit ${getPlayerName(item.playerId)}`"
-                        @click.stop="openInlinePlayerEdit(item.playerId!)"
-                      />
-                      <v-btn
-                        v-if="item.playerId"
-                        icon="mdi-account-switch"
-                        size="x-small"
-                        variant="text"
-                        density="compact"
-                        title="Reassign player 1"
-                        :aria-label="`Reassign ${getPlayerName(item.playerId)}`"
-                        @click.stop="openReassignDialog(item.id, 'player', item.playerId!)"
-                      />
-                      <span class="text-grey">/</span>
-                      <span>{{ getPlayerName(item.partnerPlayerId) }}</span>
-                      <v-btn
-                        icon="mdi-pencil"
-                        size="x-small"
-                        variant="text"
-                        density="compact"
-                        :title="`Edit ${getPlayerName(item.partnerPlayerId)}'s name`"
-                        :aria-label="`Edit ${getPlayerName(item.partnerPlayerId)}`"
-                        @click.stop="openInlinePlayerEdit(item.partnerPlayerId)"
-                      />
-                      <v-btn
-                        icon="mdi-account-switch"
-                        size="x-small"
-                        variant="text"
-                        density="compact"
-                        title="Reassign player 2"
-                        :aria-label="`Reassign ${getPlayerName(item.partnerPlayerId)}`"
-                        @click.stop="openReassignDialog(item.id, 'partner', item.partnerPlayerId!)"
-                      />
-                    </template>
-                    <template v-else>
-                      {{ getPlayerName(item.playerId) }}
-                      <v-btn
-                        v-if="item.playerId"
-                        icon="mdi-account-switch"
-                        size="x-small"
-                        variant="text"
-                        density="compact"
-                        title="Reassign player"
-                        :aria-label="`Reassign ${getPlayerName(item.playerId)}`"
-                        @click.stop="openReassignDialog(item.id, 'player', item.playerId!)"
-                      />
-                      <v-btn
-                        v-if="item.playerId"
-                        icon="mdi-pencil"
-                        size="x-small"
-                        variant="text"
-                        density="compact"
-                        :title="`Edit ${getPlayerName(item.playerId)}'s name`"
-                        :aria-label="`Edit ${getPlayerName(item.playerId)}`"
-                        @click.stop="openInlinePlayerEdit(item.playerId!)"
-                      />
-                    </template>
+                <div class="registrations-participant__text">
+                  <div class="font-weight-medium">
+                    {{ participantLabel(item) }}
                   </div>
-                  <div class="text-caption text-grey">
+                  <div
+                    v-if="xs"
+                    class="registrations-participant__meta"
+                  >
+                    <span>{{ getCategoryName(item.categoryId) }}</span>
+                    <StatusChip
+                      :tone="statusTone(item.status)"
+                      :label="registrationStatusLabel(item.status)"
+                    />
+                  </div>
+                  <div
+                    v-else
+                    class="registrations-participant__meta"
+                  >
                     {{ item.partnerPlayerId ? 'Doubles' : 'Singles' }}
                   </div>
                 </div>
@@ -1488,21 +1439,32 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
               >
                 {{ getCategoryName(item.categoryId) }}
               </v-chip>
-              <div class="text-caption text-grey">
+              <div class="registrations-participant__meta">
                 {{ getCategory(item.categoryId)?.format ? FORMAT_LABELS[getCategory(item.categoryId)!.format] : '' }}
               </div>
             </template>
             <template #item.status="{ item }">
-              <v-chip
-                :color="getStatusColor(item.status)"
-                :prepend-icon="getStatusIcon(item.status)"
-                size="small"
-              >
-                {{ registrationStatusLabel(item.status) }}
-              </v-chip>
+              <StatusChip
+                :tone="statusTone(item.status)"
+                :label="registrationStatusLabel(item.status)"
+              />
             </template>
             <template #item.actions="{ item }">
-              <div class="d-flex justify-end">
+              <div class="d-flex justify-end align-center">
+                <!-- Desktop keeps the status actions one tap away; tablet and phone fold them into the menu. -->
+                <template v-if="lgAndUp">
+                  <v-btn
+                    v-for="action in statusActions(item)"
+                    :key="action.key"
+                    :icon="action.icon"
+                    size="small"
+                    :color="action.color"
+                    variant="text"
+                    :title="action.label"
+                    :aria-label="action.ariaLabel"
+                    @click="action.handler()"
+                  />
+                </template>
                 <v-menu location="bottom end">
                   <template #activator="{ props: menuProps }">
                     <v-btn
@@ -1514,107 +1476,26 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
                     />
                   </template>
                   <v-list density="compact">
+                    <template v-if="!lgAndUp">
+                      <v-list-item
+                        v-for="action in statusActions(item)"
+                        :key="action.key"
+                        :prepend-icon="action.icon"
+                        :title="action.label"
+                        :data-testid="`row-action-${action.key}`"
+                        @click="action.handler()"
+                      />
+                      <v-divider v-if="statusActions(item).length > 0" />
+                    </template>
                     <v-list-item
-                      v-for="pid in entryPlayerIds(item)"
-                      :key="pid"
-                      prepend-icon="mdi-card-account-details-outline"
-                      :title="item.partnerPlayerId ? `Copy player code: ${getPlayerName(pid)}` : 'Copy player code'"
-                      @click="copyPlayerCode(pid)"
+                      v-for="action in moreActions(item)"
+                      :key="action.key"
+                      :prepend-icon="action.icon"
+                      :title="action.label"
+                      @click="action.handler()"
                     />
                   </v-list>
                 </v-menu>
-                <!-- Pending actions -->
-                <template v-if="item.status === 'pending'">
-                  <v-btn
-                    icon="mdi-check"
-                    size="small"
-                    color="success"
-                    variant="text"
-                    title="Approve"
-                    :aria-label="`Approve registration for ${getParticipantDisplay(item)}`"
-                    @click="approveRegistration(item.id)"
-                  />
-                  <v-btn
-                    icon="mdi-close"
-                    size="small"
-                    color="error"
-                    variant="text"
-                    title="Reject"
-                    :aria-label="`Reject registration for ${getParticipantDisplay(item)}`"
-                    @click="rejectRegistration(item.id)"
-                  />
-                </template>
-
-                <!-- Approved actions -->
-                <template v-if="item.status === 'approved'">
-                  <v-btn
-                    icon="mdi-check-decagram"
-                    size="small"
-                    color="info"
-                    variant="text"
-                    title="Check In"
-                    :aria-label="`Check in ${getParticipantDisplay(item)}`"
-                    @click="checkInRegistration(item.id)"
-                  />
-                  <v-btn
-                    icon="mdi-account-remove"
-                    size="small"
-                    color="grey"
-                    variant="text"
-                    title="Withdraw"
-                    :aria-label="`Withdraw ${getParticipantDisplay(item)}`"
-                    @click="withdrawRegistration(item.id)"
-                  />
-                </template>
-
-                <!-- Checked in - can only withdraw -->
-                <template v-if="item.status === 'checked_in'">
-                  <v-chip
-                    size="x-small"
-                    color="success"
-                    variant="tonal"
-                    class="mr-2"
-                  >
-                    <v-icon
-                      start
-                      size="12"
-                    >
-                      mdi-check
-                    </v-icon>
-                    Ready
-                  </v-chip>
-                  <v-btn
-                    icon="mdi-undo-variant"
-                    size="small"
-                    color="warning"
-                    variant="text"
-                    title="Undo Check-In"
-                    :aria-label="`Undo check-in for ${getParticipantDisplay(item)}`"
-                    @click="undoCheckInRegistration(item.id)"
-                  />
-                  <v-btn
-                    icon="mdi-account-remove"
-                    size="small"
-                    color="grey"
-                    variant="text"
-                    title="Withdraw"
-                    :aria-label="`Withdraw ${getParticipantDisplay(item)}`"
-                    @click="withdrawRegistration(item.id)"
-                  />
-                </template>
-
-                <!-- Withdrawn actions -->
-                <template v-if="item.status === 'withdrawn'">
-                  <v-btn
-                    icon="mdi-account-plus"
-                    size="small"
-                    color="success"
-                    variant="text"
-                    title="Reinstate"
-                    :aria-label="`Reinstate ${getParticipantDisplay(item)}`"
-                    @click="reinstateRegistration(item.id)"
-                  />
-                </template>
               </div>
             </template>
             <template #expanded-row="{ columns, item }">
@@ -2442,22 +2323,34 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
 </template>
 
 <style scoped>
-/* Phones (#303): the participant gets the full row width (no "Participant" label column squeezing the names to the
-   right) and the select box sits on the left, so each registration reads as a list item. */
-.registrations-table :deep(.v-data-table__tr--mobile > td:has(.registrations-participant)) {
-  grid-template-columns: 1fr;
+.registrations-participant__text {
+  min-width: 0;
 }
 
-.registrations-table :deep(.v-data-table__tr--mobile > td:has(.registrations-participant) .v-data-table__td-title) {
-  display: none;
+.registrations-participant__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-space-2);
+  color: var(--cm-muted);
+  font-size: var(--cm-text-meta);
+  line-height: var(--cm-text-meta-lh);
 }
 
-.registrations-table :deep(.v-data-table__tr--mobile > td:has(.registrations-participant) .v-data-table__td-value) {
-  text-align: start;
+.registrations-participant__meta :deep(.status-chip) {
+  white-space: nowrap;
 }
 
-.registrations-table :deep(.v-data-table__tr--mobile > .v-data-table__td--select-row) {
-  justify-content: start;
+/* Phones: a registration is a two-line list row (name, then category and status), so the cells stay tight. */
+@media (max-width: 599px) {
+  .registrations-table :deep(.v-table__wrapper > table > tbody > tr > td),
+  .registrations-table :deep(.v-table__wrapper > table > thead > tr > th) {
+    padding-inline: var(--cm-space-1);
+  }
+
+  .registrations-participant .v-avatar {
+    display: none;
+  }
 }
 
 .cursor-pointer {

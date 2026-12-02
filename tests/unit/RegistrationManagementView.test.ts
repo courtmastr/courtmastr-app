@@ -6,7 +6,7 @@ import type { Category, Player } from '@/types';
 // The phone table header reads the breakpoint; these tests mount without the Vuetify plugin.
 vi.mock('vuetify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vuetify')>()),
-  useDisplay: () => ({ xs: { value: false } }),
+  useDisplay: () => ({ xs: { value: false }, lgAndUp: { value: true } }),
 }));
 
 const candidatePickerState = vi.hoisted(() => ({
