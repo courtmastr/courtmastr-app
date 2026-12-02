@@ -109,7 +109,7 @@
               Start Tournament
             </v-btn>
             <div class="action-hint">
-              Locks the roster and generates brackets. Do this only when all players are approved.
+              Opens Match Control to close registration, lock the draw and go live, one confirmed step at a time.
             </div>
           </div>
 
@@ -199,10 +199,12 @@ import { useRouter, useRoute } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
+import { useStartTournament } from '@/composables/useStartTournament';
 import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
 import { logger } from '@/utils/logger';
 
 const router = useRouter();
+const { startTournament: startTournamentSteps } = useStartTournament();
 const tournamentStore = useTournamentStore();
 const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
@@ -287,15 +289,8 @@ function navigateToRegistrations() {
 }
 
 async function startTournament() {
-  if (!tournamentId.value) return;
-
-  try {
-    await tournamentStore.updateTournamentStatus(tournamentId.value, 'active');
-    notificationStore.showToast('success', 'Tournament started');
-  } catch (error) {
-    logger.error('Failed to start tournament:', error);
-    notificationStore.showToast('error', 'Failed to start tournament');
-  }
+  // QA-02: the same confirmed steps as Match Control, one at a time (useStartTournament).
+  await startTournamentSteps(tournamentId.value);
 }
 
 function navigateToMatchControl() {

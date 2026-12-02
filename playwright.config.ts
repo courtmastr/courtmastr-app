@@ -143,6 +143,7 @@ export default defineConfig({
         /p0-court-management\.spec\.ts$/,
         /p0-org-branding-public-home\.spec\.ts$/,
         /p0-seeding-management\.spec\.ts$/,
+        /p0-start-tournament\.spec\.ts$/,
         /p0-tournament-lifecycle-pool-to-elimination\.spec\.ts$/,
         /p0-tournament-settings\.spec\.ts$/,
         /pool-cut-advance\.spec\.ts$/,
