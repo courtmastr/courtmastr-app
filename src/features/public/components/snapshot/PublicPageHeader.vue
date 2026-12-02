@@ -362,7 +362,7 @@ function timeAgo(isoDate: string, at: number): string {
   justify-content: center;
   border: 1px solid var(--cm-line);
   color: var(--cm-primary);
-  font-size: 10px;
+  font-size: var(--cm-text-meta);
   letter-spacing: 0;
 }
 @media (min-width: 768px) {
