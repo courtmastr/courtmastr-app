@@ -26,6 +26,9 @@ import type {
 } from '@/types';
 import { logger } from '@/utils/logger';
 
+/** GET /tournaments rebuilds the whole visible list on every page, so the app loads it in as few pages as it can. */
+export const TOURNAMENTS_PAGE = 1000;
+
 
 /** A member of the tournament team (GET /tournaments/{id}/members). */
 export interface TournamentTeamMember {
@@ -152,7 +155,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
           ? call(api.GET('/orgs/{orgId}/tournaments', { params: { path: { orgId: scopedOrgId }, query: { cursor, limit: 100 } } }), {
               toast: 'Failed to load tournaments',
             })
-          : call(api.GET('/tournaments', { params: { query: { cursor, limit: 100 } } }), { toast: 'Failed to load tournaments' }),
+          : call(api.GET('/tournaments', { params: { query: { cursor, limit: TOURNAMENTS_PAGE } } }), { toast: 'Failed to load tournaments' }),
       );
       tournaments.value = items
         .map(mapTournament)
