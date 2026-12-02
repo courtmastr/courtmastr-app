@@ -7834,31 +7834,33 @@ grep -rn "fetchOrgById" -A2 src/features | grep "router.push('/org"
 ---
 
 ### CP-196: A Global Read Model Rebuilds When Any Source It Reads Changes
+### CP-195: A "create or find" step reconciles what changed since the first create
 
 | Field | Value |
 |-------|-------|
 | **Added** | 2026-12-02 |
-| **Source Bug** | Issue 261 follow-up: `public/open-tournaments.json` reads each tournament's org (slug, name, `suspended`), but only a Tournament change in the registration status asked for it, so a suspended org's open tournaments stayed public (and a renamed org kept its old name) until some other tournament changed |
-| **Severity** | Medium (a suspended org stays listed on the public open-for-registration list) |
+| **Source Bug** | Rehearsal B step 3.4: after a re-lock reordered the lineup, publishing again kept the old pairs on the unstarted fixtures, because `ensureRegistration` treated "already there" as done. /hunt: the publish read the session once and no write held that read, so a close or unlock in between still planned the fixtures |
+| **Severity** | High (wrong pairs play and count; fixtures planned into a closed session) |
 | **Status** | ✅ Active |
 
 **Anti-Pattern (❌):**
 ```typescript
-// projectionRequestOf: only the tournament side triggers the list
-const openList = type === 'Tournament' && [newImage?.status, oldImage?.status].includes('registration');
+try { await repo.create(record); }
+catch (err) { if (!(await repo.get(id))) throw err; } // found: assumed equal to what we wanted
 ```
 
 **Correct Pattern (✅):**
 ```typescript
-// expandedRequests: an Org change also carries openList on one request of the batch (the list is global)
-if (changes.some((c) => orgIdOf(c) !== null) && !all.some((r) => r.openList)) carrier[0] = { ...carrier[0], openList: true };
+// found but different: rewrite it, conditioned on the match not having changed (and not started), and on the
+// session read (state = locked AND lockedAt) — every write of the command holds that read (CP-193)
+if (!samePlayers(existing, wanted)) rewriteSides(tx, existing, wanted, match, session);
 ```
 
-**Rule:** A read model joins data from several item types; list every type it reads and make a change to each one trigger it. A global file (one per environment) can ride on any rebuild in the batch.
+**Rule:** An idempotent create compares what it finds with what it would create now. Where the inputs can change between runs (a re-lock), it updates the found item under a condition, or refuses by name.
 
 **Detection:**
 ```bash
-npx vitest run services/projector/test -t "org profile change"
+RACE_RUNS=10 npx vitest run services/api/test/league-publish-races.test.ts services/api/test/league-publish.test.ts
 ```
 
 ---
