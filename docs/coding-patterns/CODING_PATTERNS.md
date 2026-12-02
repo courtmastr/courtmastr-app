@@ -7802,3 +7802,33 @@ RACE_RUNS=10 npx vitest run services/api/test/league-races.test.ts
 ```
 
 ---
+
+### CP-194: A link to "this org's page" names the org in the URL
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Staging: Super admin > All Organizations > Profile loaded the clicked org into the store, then pushed `/org/profile`; the view picked `currentUser.activeOrgId` first, so every row opened Lakeside |
+| **Severity** | Medium (wrong org's profile shown and editable) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+await orgStore.fetchOrgById(org.id);   // side effect the next view may ignore
+router.push('/org/profile');           // view resolves activeOrgId ?? currentOrg
+```
+
+**Correct Pattern (✅):**
+```typescript
+router.push({ path: '/org/profile', query: { orgId: org.id } });
+// view: const viewingOrgId = ref(typeof route.query.orgId === 'string' ? route.query.orgId : null);
+```
+
+**Rule:** When a screen opens another screen for a chosen entity, the URL carries the entity id. Store state set before `router.push` is not a parameter.
+
+**Detection:**
+```bash
+grep -rn "fetchOrgById" -A2 src/features | grep "router.push('/org"
+```
+
+---
