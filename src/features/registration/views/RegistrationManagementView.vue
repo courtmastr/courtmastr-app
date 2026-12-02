@@ -1127,20 +1127,23 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
       back-label="Back to the tournament"
       :primary-action="headerPrimary"
       :overflow="headerOverflow"
-    />
-
-    <!-- State Banner -->
-    <StateBanner
-      v-if="tournament"
-      :state="tournament.state || 'DRAFT'"
-      :next-state="getNextState(tournament.state || 'DRAFT')"
-      :is-admin="isAdmin"
-      :tournament-id="tournamentId"
-      :transition-loading="transitioning"
-      @advance="advanceState"
-      @unlock="showUnlockDialog = true"
-      @revert="transitionTo('LIVE')"
-    />
+    >
+      <template #actions>
+        <StateBanner
+          v-if="tournament"
+          variant="header"
+          quiet
+          :state="tournament.state || 'DRAFT'"
+          :next-state="getNextState(tournament.state || 'DRAFT')"
+          :is-admin="isAdmin"
+          :tournament-id="tournamentId"
+          :transition-loading="transitioning"
+          @advance="advanceState"
+          @unlock="showUnlockDialog = true"
+          @revert="transitionTo('LIVE')"
+        />
+      </template>
+    </PageHeader>
 
     <!-- Category Header when filtered -->
     <v-card

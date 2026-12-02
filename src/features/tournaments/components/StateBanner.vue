@@ -34,7 +34,10 @@ const props = withDefaults(defineProps<{
   };
   /** `header` renders the state chip and its actions inline for a PageHeader (redesign PR 4); dialogs are the same. */
   variant?: 'banner' | 'header';
+  /** Header variant on a page that has its own primary action: the next step renders as a tonal button. */
+  quiet?: boolean;
 }>(), {
+  quiet: false,
   variant: 'banner',
   transitionLoading: false,
   tournamentId: undefined,
@@ -160,7 +163,7 @@ const completionPercent = computed(() => {
     <v-btn
       v-if="headerPrimary"
       color="primary"
-      variant="flat"
+      :variant="quiet ? 'tonal' : 'flat'"
       :loading="transitionLoading"
       data-testid="state-header-primary"
       @click="requestAdvance"
