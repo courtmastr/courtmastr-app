@@ -1,10 +1,14 @@
 <script setup lang="ts">
-// A strip of count chips that also filter (spec 06 6a). Selecting the active chip again clears the filter.
+// A strip of count chips that also filter (spec 06 6a). Selecting the active chip again clears the filter. Each chip
+// can carry a status tone (redesign PR 3); `color` still wins when a caller sets it.
+import { TONE_COLOR, type Tone } from './tones';
+
 export interface CountChip {
   value: string;
   label: string;
   count: number;
   color?: string;
+  tone?: Tone;
 }
 
 const props = defineProps<{
@@ -15,6 +19,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ 'update:modelValue': [value: string | null] }>();
+
+const colorOf = (item: CountChip): string | undefined => item.color ?? (item.tone ? TONE_COLOR[item.tone] : undefined);
 
 const select = (value: string): void => {
   emit('update:modelValue', props.modelValue === value ? null : value);
@@ -30,11 +36,12 @@ const select = (value: string): void => {
     <v-chip
       v-for="item in items"
       :key="item.value"
-      :color="modelValue === item.value ? (item.color ?? 'primary') : undefined"
+      :color="modelValue === item.value ? (colorOf(item) ?? 'primary') : colorOf(item)"
       :variant="modelValue === item.value ? 'flat' : 'tonal'"
       size="default"
       :aria-pressed="modelValue === item.value"
       :data-testid="`count-chip-${item.value}`"
+      :data-tone="item.tone"
       @click="select(item.value)"
     >
       {{ item.label }}

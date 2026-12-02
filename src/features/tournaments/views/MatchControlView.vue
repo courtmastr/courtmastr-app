@@ -26,6 +26,7 @@ import ReadyQueue from '@/features/tournaments/components/ReadyQueue.vue';
 import AlertsPanel from '@/features/tournaments/components/AlertsPanel.vue';
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
 import type { Match, LevelDefinition, TournamentSettings } from '@/types';
+import PageHeader from '@/components/common/PageHeader.vue';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
 import {
   buildDisplayCodeMap,
@@ -942,19 +943,14 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
     </v-alert>
 
     <div class="mc-toolbar">
-      <v-btn
-        icon="mdi-arrow-left"
-        variant="text"
-        size="small"
-        aria-label="Back to tournament dashboard"
-        @click="router.push(`/tournaments/${tournamentId}`)"
-      />
-      <h1 class="mc-toolbar__title text-subtitle-1 font-weight-bold ma-0">
-        Match Control
-      </h1>
-      <span class="mc-toolbar__sub hidden-sm-and-down">{{ tournament?.name }}</span>
-
-      <v-spacer />
+      <PageHeader
+        class="mc-toolbar__header"
+        title="Match Control"
+        :context="tournament?.name"
+        :back-to="`/tournaments/${tournamentId}`"
+        back-label="Back to tournament dashboard"
+      >
+        <template #actions>
 
       <v-tooltip
         :text="healthTooltip"
@@ -1008,6 +1004,8 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       >
         <span class="hidden-sm-and-down">Planner</span>
       </v-btn>
+        </template>
+      </PageHeader>
     </div>
 
     <!-- Progress strip -->
@@ -1488,12 +1486,12 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 
 // ── Toolbar (Crisp Command) ───────────────────────────────────────────
 .mc-toolbar {
-  background: #fff;
-  border-bottom: 1px solid #e2e8f0;
+  background: var(--cm-surface);
+  border-bottom: 1px solid var(--cm-line);
   display: flex;
   align-items: center;
-  padding: 0 12px;
-  height: 50px;
+  padding: var(--cm-space-2) var(--cm-space-3);
+  min-height: 50px;
   gap: 8px;
   flex-shrink: 0;
 
@@ -1503,6 +1501,12 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
     color: #0f172a;
     white-space: nowrap;
   }
+
+.mc-toolbar__header {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0 !important;
+}
 
   &__sub {
     font-size: 12px;

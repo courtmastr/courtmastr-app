@@ -147,6 +147,11 @@ Run build verification whenever a change can affect build output.
 
 ## 4. Non-Negotiables
 
+**Cost rule (RamC, 2026-12-02): idle cost stays at $0, or very close to it.**
+- Pay-per-use cost (requests, reads, writes, storage that grows with use) is fine.
+- Any infra or code change that adds standing or idle cost is a **STOP**: always-on compute, provisioned capacity or concurrency, NAT gateways, new paid services, higher fixed fees. Do not build it. Explain it to RamC with an idle-cost and an at-load estimate plus cheaper options, and wait for RamC's OK.
+- Every infra PR carries a cost note: what it adds when idle (target $0) and per use.
+
 **MUST:**
 - **Check `docs/coding-patterns/CODING_PATTERNS.md` BEFORE writing code.**
 - Follow `docs/process/BRANCHING_STRATEGY.md` for branch naming, merge flow, and hotfix handling.
