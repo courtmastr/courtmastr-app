@@ -7832,3 +7832,33 @@ grep -rn "fetchOrgById" -A2 src/features | grep "router.push('/org"
 ```
 
 ---
+
+### CP-196: A Global Read Model Rebuilds When Any Source It Reads Changes
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Issue 261 follow-up: `public/open-tournaments.json` reads each tournament's org (slug, name, `suspended`), but only a Tournament change in the registration status asked for it, so a suspended org's open tournaments stayed public (and a renamed org kept its old name) until some other tournament changed |
+| **Severity** | Medium (a suspended org stays listed on the public open-for-registration list) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+// projectionRequestOf: only the tournament side triggers the list
+const openList = type === 'Tournament' && [newImage?.status, oldImage?.status].includes('registration');
+```
+
+**Correct Pattern (✅):**
+```typescript
+// expandedRequests: an Org change also carries openList on one request of the batch (the list is global)
+if (changes.some((c) => orgIdOf(c) !== null) && !all.some((r) => r.openList)) carrier[0] = { ...carrier[0], openList: true };
+```
+
+**Rule:** A read model joins data from several item types; list every type it reads and make a change to each one trigger it. A global file (one per environment) can ride on any rebuild in the batch.
+
+**Detection:**
+```bash
+npx vitest run services/projector/test -t "org profile change"
+```
+
+---
