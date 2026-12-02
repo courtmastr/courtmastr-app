@@ -740,7 +740,7 @@ function onGameComplete(game: GameScore) {
 }
 
 .text-h5 {
-  font-family: 'Barlow Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   letter-spacing: -0.01em;
 }
 

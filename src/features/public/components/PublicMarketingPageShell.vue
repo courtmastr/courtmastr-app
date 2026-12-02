@@ -101,7 +101,7 @@ const containerStyle = computed(() => ({
 
 .public-marketing-page-shell__title {
   margin: 0;
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: clamp(2rem, 3.6vw, 3rem);
   line-height: 0.95;
   text-wrap: balance;

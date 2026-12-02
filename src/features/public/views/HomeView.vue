@@ -199,7 +199,7 @@ onUnmounted(() => {
 
 .home-view__cta-title {
   margin: 0;
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: clamp(1.8rem, 3vw, 2.4rem);
   line-height: 0.95;
   text-wrap: balance;

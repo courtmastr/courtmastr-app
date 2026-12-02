@@ -5,39 +5,40 @@ import { createVuetify } from 'vuetify';
 import * as components from 'vuetify/components';
 import * as directives from 'vuetify/directives';
 
-// Custom theme for CourtMastr — Stadium Energy palette
-// Status colours carry white text or sit as text on a light tint. Tonal chips and alerts put the colour as text on
-// a 12% tint of itself, where the 700 shades measure only 4.0-4.3:1, so the tinted ones use the 800 shade (5.6:1 or
-// better on the tint) and red uses 700 (#303, design review R5; scripts/testing/contrast-scan.mjs).
+import { DARK, LIGHT } from '@/styles/tokens.gen';
+
+// Direction C "Scoreboard" (redesign PR 1). Values come from src/styles/tokens.json (generated into tokens.gen.ts). The twelve status keys stay (screens
+// reference them) but collapse to four tones: live, ready, problem, neutral. Tonal chips and alerts put the colour as
+// text on a 12% tint of itself; every tone measures 4.5:1 or better there (scripts/testing/contrast-scan.mjs).
 const courtmasterTheme = {
   dark: false,
   colors: {
-    primary: '#1D4ED8', // Royal Blue 700
-    secondary: '#92400E', // Amber 800 (Amber 700 #B45309 was 4.1:1 as tonal chip text)
-    accent: '#92400E',
-    error: '#B91C1C', // Red 700 (Red 600 #DC2626 was 4.0:1 as tonal chip text)
-    info: '#0369A1', // Sky 700 (was #0EA5E9, 2.8:1)
-    success: '#166534', // Green 800 (Green 700 #15803D was 4.1-4.3:1 as tonal chip text)
-    warning: '#9A3412', // Orange 800 (Orange 700 #C2410C was 4.2-4.4:1 as tonal chip text)
-    background: '#F8FAFC',
-    surface: '#FFFFFF',
-    'on-primary': '#FFFFFF',
-    'on-secondary': '#FFFFFF',
-    'on-surface': '#0F172A',
-    'on-background': '#0F172A',
-    // Tournament status colors
-    'tournament-active': '#166534',
-    'tournament-draft': '#475569',
-    'tournament-registration': '#1D4ED8',
-    'tournament-completed': '#475569',
-    // Match status colors
-    'match-scheduled': '#475569',
-    'match-ready': '#92400E',
-    'match-in-progress': '#166534',
-    'match-completed': '#0369A1',
+    primary: LIGHT.primary,
+    secondary: LIGHT.ready,
+    accent: LIGHT.ready,
+    error: LIGHT.problem,
+    info: LIGHT.neutral,
+    success: LIGHT.live,
+    warning: LIGHT.ready,
+    background: LIGHT.bg,
+    surface: LIGHT.surface,
+    'on-primary': LIGHT.onPrimary,
+    'on-secondary': LIGHT.onPrimary,
+    'on-surface': LIGHT.ink,
+    'on-background': LIGHT.ink,
+    'tournament-active': LIGHT.live,
+    'tournament-draft': LIGHT.neutral,
+    'tournament-registration': LIGHT.primary,
+    'tournament-completed': LIGHT.neutral,
+    'match-scheduled': LIGHT.neutral,
+    'match-ready': LIGHT.ready,
+    'match-in-progress': LIGHT.live,
+    'match-completed': LIGHT.neutral,
   },
   variables: {
-    // Secondary text (text-medium-emphasis) on white: 0.7 of #0F172A measures about 6:1 (0.6 was borderline).
+    'border-color': LIGHT.line,
+    'border-opacity': 1,
+    // Secondary text (text-medium-emphasis): 0.7 of the ink on white measures about 6:1.
     'medium-emphasis-opacity': 0.7,
   },
 };
@@ -45,28 +46,31 @@ const courtmasterTheme = {
 const courtmasterDarkTheme = {
   dark: true,
   colors: {
-    // Blue 400 with dark text on it: Blue 500 was 4.2:1 as tonal button text on the dark surface (#303).
-    primary: '#60A5FA',
-    secondary: '#F59E0B', // Amber 500 (lighter for dark bg)
-    accent: '#F59E0B',
-    error: '#DC2626',
-    info: '#0EA5E9',
-    success: '#16A34A',
-    warning: '#F97316',
-    background: '#0F172A',
-    surface: '#1E293B',
-    'on-primary': '#0F172A',
-    'on-secondary': '#FFFFFF',
-    'on-surface': '#F8FAFC',
-    'on-background': '#F8FAFC',
-    'tournament-active': '#16A34A',
-    'tournament-draft': '#64748B',
-    'tournament-registration': '#3B82F6',
-    'tournament-completed': '#475569',
-    'match-scheduled': '#64748B',
-    'match-ready': '#F59E0B',
-    'match-in-progress': '#16A34A',
-    'match-completed': '#0EA5E9',
+    primary: DARK.primary,
+    secondary: DARK.primary,
+    accent: DARK.primary,
+    error: DARK.problem,
+    info: DARK.muted,
+    success: DARK.live,
+    warning: DARK.primary,
+    background: DARK.bg,
+    surface: DARK.surface,
+    'on-primary': DARK.onPrimary,
+    'on-secondary': DARK.onPrimary,
+    'on-surface': DARK.ink,
+    'on-background': DARK.ink,
+    'tournament-active': DARK.live,
+    'tournament-draft': DARK.muted,
+    'tournament-registration': DARK.primary,
+    'tournament-completed': DARK.muted,
+    'match-scheduled': DARK.muted,
+    'match-ready': DARK.primary,
+    'match-in-progress': DARK.live,
+    'match-completed': DARK.muted,
+  },
+  variables: {
+    'border-color': DARK.line,
+    'border-opacity': 1,
   },
 };
 
@@ -85,17 +89,16 @@ export default createVuetify({
       ripple: false,
     },
     // Spec 06 6a: flat surfaces. Buttons are filled without a shadow; screens mark secondary actions variant="text".
+    // Radius and the disabled look come from tokens (.v-btn rules in style.scss).
     VBtn: {
       variant: 'flat',
-      style: 'border-radius: 8px;',
       ripple: false,
     },
     VListItem: {
       ripple: false,
     },
-    // Flat card with a 1px outline in the theme's border colour (see .v-card--variant-outlined in style.scss).
+    // Flat card with a 1px outline in the theme's border colour; radius from --cm-radius-card (style.scss).
     VCard: {
-      style: 'border-radius: 12px;',
       variant: 'flat',
       elevation: 0,
       border: true,

@@ -540,7 +540,7 @@ onUnmounted(() => {
   border: none;
   background: transparent;
   color: rgba(255,255,255,0.7);
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.3px;

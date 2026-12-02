@@ -208,7 +208,7 @@ const onTouchEnd = (event: TouchEvent): void => {
 }
 .bracket-col__title {
   margin: 0 0 8px;
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.04em;

@@ -98,7 +98,7 @@ const marqueeReviews = computed(() => {
 
 .review-list__title {
   margin: 0;
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: clamp(1.5rem, 3vw, 2rem);
   line-height: 1;
 }

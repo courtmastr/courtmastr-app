@@ -101,7 +101,7 @@ const cards = computed(() => calledCourtCards(props.courts));
 }
 
 .called-card__court {
-  font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: 1.35rem;
   font-weight: 700;
   line-height: 1.1;

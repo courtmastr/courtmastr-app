@@ -199,7 +199,7 @@ const handleDownload = async (): Promise<void> => {
 
 .announcement-card__title {
   margin: 0 0 8px;
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: clamp(2rem, 4vw, 2.8rem);
   line-height: 0.95;
 }
