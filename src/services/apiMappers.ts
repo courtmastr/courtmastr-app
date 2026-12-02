@@ -51,6 +51,7 @@ export const mapTournament = (t: ApiTournament): Tournament => ({
   maxParticipants: t.maxParticipants,
   settings: { ...t.settings },
   orgId: t.orgId,
+  venueId: t.venueId,
   createdBy: t.createdBy,
   tournamentLogo: t.tournamentLogo
     ? { url: t.tournamentLogo.url, storagePath: t.tournamentLogo.storagePath ?? '', uploadedAt: toDate(t.tournamentLogo.uploadedAt) }

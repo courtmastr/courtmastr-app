@@ -28,6 +28,7 @@ This draft captures the known work that exists after the latest recorded product
 - Planner moves: each match on the planner grid has a Move button, and unplanned matches can be placed by clicking them. A refused move says which rule it breaks, who or which court, and the slot in the way; organizers can move anyway over a rest-time refusal only, with a reason that is recorded. The Move dialog can also take a draft match off the plan.
 - Planner publish bar: for each category on the day, Publish and Unpublish buttons with the number of draft changes since the last publish.
 - Planner court time: add or remove the tournament's own time on each court for the day. A refused booking says who holds the court and until when.
+- Venue setup on the Courts screen: org admins and organizers see which org venue a tournament plays at, and can move it to another venue or a new one. A refused move says why (a court still holds a match, or matches are still planned).
 
 ## API changes (competition core slice 2a)
 

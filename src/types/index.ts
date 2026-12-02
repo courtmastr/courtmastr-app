@@ -130,6 +130,7 @@ export interface Tournament {
   maxParticipants?: number;
   settings: TournamentSettings;
   orgId?: string; // Links tournament to an organization
+  venueId?: string; // Venue whose courts it uses (spec 03); unset until the first court read for older tournaments
   createdBy: string;
   organizerIds?: string[];
   tournamentLogo?: TournamentLogo | null;

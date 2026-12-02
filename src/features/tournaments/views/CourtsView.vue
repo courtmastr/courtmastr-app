@@ -1,5 +1,6 @@
 <template>
   <v-container fluid>
+    <VenueCard :tournament-id="tournamentId" />
     <CourtManagement :tournament-id="tournamentId" />
   </v-container>
 </template>
@@ -10,6 +11,7 @@ import { useRoute } from 'vue-router';
 import { useNotificationStore } from '@/stores/notifications';
 import { useTournamentStore } from '@/stores/tournaments';
 import CourtManagement from '../components/CourtManagement.vue';
+import VenueCard from '../components/VenueCard.vue';
 import { logger } from '@/utils/logger';
 
 const route = useRoute();
