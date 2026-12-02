@@ -62,7 +62,7 @@ const scan = async (): Promise<void> => {
           <ion-button
             expand="block"
             size="large"
-            color="warning"
+            fill="outline"
             router-link="/scorer/pin"
           >
             I'm scoring a match
