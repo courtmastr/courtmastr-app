@@ -249,7 +249,7 @@ import type { MyLeagueSession } from '../src/services/mobileEndpoints';
 
 describe('league session cards (spec 05 5c)', () => {
   const session = (over: Partial<MyLeagueSession> = {}): MyLeagueSession => ({
-    tournamentId: 'l1', tournamentName: 'Tuesday League', sessionId: 's1', sessionName: 'Week 3', day: '2026-12-01', state: 'locked', inLineup: false, standby: false, late: false, ...over,
+    tournamentId: 'l1', tournamentName: 'Tuesday League', sessionId: 's1', sessionName: 'Week 3', categoryId: 'c-s1', day: '2026-12-01', state: 'locked', inLineup: false, standby: false, late: false, ...over,
   });
   const fixture = (matchId: string, over: Partial<MyMatch> = {}): MyMatch =>
     ({ matchId, tournamentId: 'l1', categoryId: 'c-s1', categoryName: 'Week 3', registrationId: 'fx', status: 'scheduled', ...over }) as MyMatch;
@@ -266,7 +266,9 @@ describe('league session cards (spec 05 5c)', () => {
     const matches = [
       fixture('r2', { round: 2, plannedStartAt: '2026-12-01T19:20:00Z' }),
       fixture('r1', { round: 1, plannedStartAt: '2026-12-01T19:00:00Z' }),
-      fixture('other-session', { categoryName: 'Week 4' }),
+      fixture('other-session', { categoryId: 'c-s4', categoryName: 'Week 4' }),
+      // Another session with the same name: only the category id tells them apart.
+      fixture('same-name', { categoryId: 'c-s9', categoryName: 'Week 3' }),
       fixture('other-league', { tournamentId: 'l2' }),
     ];
     const [card] = leagueSessionCards([session({ inLineup: true })], matches);

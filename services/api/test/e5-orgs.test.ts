@@ -4,7 +4,7 @@
 // admin only, audited), and the org lists and dashboard (no contact data in the player list, SEC-09).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startHarness, type Harness, type TestUser } from './support/harness';
-import { createCategory, createPlayer, expectStatus, register, uploadFile } from './support/workspace';
+import { cmd, createCategory, createPlayer, expectStatus, register, uploadFile } from './support/workspace';
 
 interface Org {
   readonly id: string;
@@ -180,6 +180,12 @@ describe('suspension and lists', () => {
     // The same person (same email, so the same global identity) enters the second tournament too.
     const again = await h.call<{ id: string }>('POST', `/v1/tournaments/${t2.id}/players`, { token: orgAdmin.token, body: { firstName: 'Mail', lastName: 'Holder', email: 'mail.holder@example.test' } });
     await register(h, orgAdmin, t2.id, c2, expectStatus(again, 201).body.id);
+    // A third tournament the same person withdrew from lists them but is not an entry.
+    const t3 = await h.tournament(orgAdmin, org.id, { name: 'Lists Three' });
+    const c3 = await createCategory(h, orgAdmin, t3.id);
+    const third = await h.call<{ id: string }>('POST', `/v1/tournaments/${t3.id}/players`, { token: orgAdmin.token, body: { firstName: 'Mail', lastName: 'Holder', email: 'mail.holder@example.test' } });
+    const withdrawn = await register(h, orgAdmin, t3.id, c3, expectStatus(third, 201).body.id);
+    expectStatus(await h.call('POST', `/v1/tournaments/${t3.id}/registrations/${withdrawn}/withdraw`, { token: orgAdmin.token, body: { reason: 'injury' }, headers: cmd() }), 200);
     const players = await h.call<{ items: Record<string, unknown>[] }>('GET', `/v1/orgs/${org.id}/players`, { token: organizer.token });
     const items = expectStatus(players, 200).body.items;
     expect(items.map((p) => p.lastName).sort()).toEqual(['Holder', 'Test']);

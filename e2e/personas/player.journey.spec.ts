@@ -1,7 +1,7 @@
 // Persona journey: player. Signs in with a fresh account, registers for a tournament's singles category, and once
 // the organizer has drawn and published the schedule, finds their own next match on the player schedule page.
 import { test, expect } from '@playwright/test';
-import { createTournament, generateBracket, tokenFor } from '../utils/api-scenarios';
+import { createTournament, generateBracket, scheduleStart, tokenFor } from '../utils/api-scenarios';
 import { api, devUser, signIn, uniqueWord } from './support';
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
@@ -54,7 +54,7 @@ test('player: self-register, then see own schedule', async ({ page }) => {
   const draft = await t.client.send<{ scheduleVersion: number }>('POST', '/schedule', {
     categoryIds: [t.categoryId],
     courtIds: t.courtIds,
-    startTime: new Date(Date.now() + 30 * 60_000).toISOString(),
+    startTime: scheduleStart(),
     respectLockedTimes: true,
   }, {}, [200, 201, 202]);
   await t.client.send('POST', '/schedule/publish', { categoryIds: [t.categoryId], scheduleVersion: draft.scheduleVersion }, {}, [200]);

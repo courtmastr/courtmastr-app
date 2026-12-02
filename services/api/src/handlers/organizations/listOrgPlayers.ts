@@ -1,12 +1,17 @@
 // GET /orgs/{orgId}/players (AP31): players registered in the org's tournaments (AP2, then each tournament's
 // registrations and roster), one entry per global identity (or per roster player without one), with how many of the
-// org's tournaments it entered. Names only: no contact data (SEC-09).
+// org's tournaments it entered (a withdrawn or rejected registration lists the player but is not an entry). Names only:
+// no contact data (SEC-09).
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { json, pageLimit, queryString } from '../../handler-support';
 import { searchText } from '../../workspace/common';
 import { getGlobalPlayer } from '../../workspace/global-players';
 import { offsetPage, requireOrgProfile } from '../../workspace/orgs';
+
+const NOT_ENTERED = new Set(['withdrawn', 'rejected']);
+const playersOf = (regs: readonly { playerId?: string | null; partnerPlayerId?: string | null }[]): Set<string> =>
+  new Set(regs.flatMap((r) => [r.playerId, r.partnerPlayerId].filter((p): p is string => Boolean(p))));
 
 export default defineHandler('listOrgPlayers', async (ctx) => {
   const { orgId } = ctx.request.pathParams;
@@ -15,13 +20,15 @@ export default defineHandler('listOrgPlayers', async (ctx) => {
   const byKey = new Map<string, Schema<'PlayerSummary'> & { globalPlayerId?: string; tournamentsEntered: number }>();
   for (const t of tournaments) {
     const [players, registrations] = await Promise.all([ctx.deps.repos.players.list(t.id), ctx.deps.repos.registrations.list(t.id)]);
-    const registered = new Set(registrations.flatMap((r) => [r.playerId, r.partnerPlayerId].filter((p): p is string => Boolean(p))));
+    const registered = playersOf(registrations);
+    const entered = playersOf(registrations.filter((r) => !NOT_ENTERED.has(r.status)));
     for (const p of players) {
       if (!registered.has(p.id)) continue;
       const key = p.globalPlayerId ? `G#${p.globalPlayerId}` : `T#${p.id}`;
+      const count = entered.has(p.id) ? 1 : 0;
       const seen = byKey.get(key);
-      if (seen) seen.tournamentsEntered += 1;
-      else byKey.set(key, { id: p.globalPlayerId ?? p.id, firstName: p.firstName, lastName: p.lastName, tournamentsEntered: 1, ...(p.globalPlayerId ? { globalPlayerId: p.globalPlayerId } : {}) });
+      if (seen) seen.tournamentsEntered += count;
+      else byKey.set(key, { id: p.globalPlayerId ?? p.id, firstName: p.firstName, lastName: p.lastName, tournamentsEntered: count, ...(p.globalPlayerId ? { globalPlayerId: p.globalPlayerId } : {}) });
     }
   }
   const q = searchText(queryString(ctx, 'q') ?? '');

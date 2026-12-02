@@ -619,7 +619,7 @@ export const seedLevelPublishScenario = async (): Promise<LevelPublishScenario> 
     categoryIds: [t.categoryId],
     courtIds: t.courtIds,
     levelIds: [level.id],
-    startTime: new Date(Date.now() + 15 * 60_000).toISOString(),
+    startTime: scheduleStart(),
     respectLockedTimes: true,
   }, {}, [200, 201, 202]);
   const page = await t.client.get<{ items: ApiMatch[] }>(`/matches?limit=100&categoryId=${t.categoryId}&levelId=${level.id}`);
@@ -637,6 +637,13 @@ export const seedLevelPublishScenario = async (): Promise<LevelPublishScenario> 
     participantTwoTeamName: nameOf(levelMatch.participant2Id),
   };
 };
+
+/**
+ * A schedule run's start: 09:00 today on the runner's clock, never "now". A schedule run covers one venue day, so a
+ * start of now + N minutes late in the evening puts the matches past midnight, nothing is planned, and publish
+ * returns NO_DRAFT_SCHEDULE.
+ */
+export const scheduleStart = (): string => new Date(new Date().setHours(9, 0, 0, 0)).toISOString();
 
 /** The match's schedule state as the API holds it (draft or published). */
 export const readScheduleStatus = async (tournamentId: string, matchId: string): Promise<string | null | undefined> =>

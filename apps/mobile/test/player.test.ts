@@ -212,7 +212,7 @@ describe('player store', () => {
 });
 
 describe('player store league sessions (spec 05 5c)', () => {
-  const leagueSession = { tournament: { id: 'l1', name: 'Tuesday League', slug: 'tue' }, session: { id: 's1', name: 'Week 3', day: '2026-12-01', state: 'locked' }, inLineup: false, standby: true, late: true };
+  const leagueSession = { tournament: { id: 'l1', name: 'Tuesday League', slug: 'tue' }, session: { id: 's1', name: 'Week 3', day: '2026-12-01', state: 'locked', categoryId: 'c-s1' }, inLineup: false, standby: true, late: true };
 
   it('loads league sessions with my matches and clears them on sign-out', async () => {
     const { player } = await setup((m, path) => {
@@ -223,7 +223,7 @@ describe('player store league sessions (spec 05 5c)', () => {
     });
     await player.loadMatches();
     expect(player.leagueSessions).toEqual([
-      { tournamentId: 'l1', tournamentName: 'Tuesday League', sessionId: 's1', sessionName: 'Week 3', day: '2026-12-01', state: 'locked', inLineup: false, standby: true, late: true },
+      { tournamentId: 'l1', tournamentName: 'Tuesday League', sessionId: 's1', sessionName: 'Week 3', categoryId: 'c-s1', day: '2026-12-01', state: 'locked', inLineup: false, standby: true, late: true },
     ]);
     expect(player.leagueCards[0].status).toBe('Standby: arrived after the lineup was locked');
     await player.unregisterDevice();
