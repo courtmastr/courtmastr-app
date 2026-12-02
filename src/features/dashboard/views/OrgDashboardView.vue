@@ -6,6 +6,7 @@ import { useTournamentStore } from '@/stores/tournaments';
 import { useAuthStore } from '@/stores/auth';
 import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { useMyRegistrations } from '@/composables/useMyRegistrations';
+import { useOpenTournaments } from '@/composables/useOpenTournaments';
 import { registrationStatusLabel, tournamentStatusLabel } from '@/constants/statusLabels';
 import type { Tournament } from '@/types';
 
@@ -14,6 +15,7 @@ const dashboardStore = useDashboardStore();
 const tournamentStore = useTournamentStore();
 const authStore = useAuthStore();
 const myRegistrations = useMyRegistrations();
+const openTournaments = useOpenTournaments();
 
 const { execute, loading } = useAsyncOperation();
 
@@ -23,7 +25,7 @@ const isPlayerOnly = computed(() => !authStore.isSuperAdmin && !authStore.isScor
 function load() {
   return execute(async () => {
     if (isPlayerOnly.value) {
-      await myRegistrations.load();
+      await Promise.all([myRegistrations.load(), openTournaments.load()]);
       return;
     }
     await Promise.all([
@@ -32,6 +34,19 @@ function load() {
     ]);
   });
 }
+
+/** Open tournaments the player has not entered yet (issue 261). */
+const openToEnter = computed(() => {
+  const entered = new Set(myRegistrations.items.value.map((t) => t.tournamentId));
+  return openTournaments.items.value.filter((t) => !entered.has(t.id));
+});
+
+const formatOpenDates = (startIso: string, endIso: string): string => {
+  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+  const start = new Date(startIso).toLocaleDateString(undefined, options);
+  const end = new Date(endIso).toLocaleDateString(undefined, options);
+  return start === end ? start : `${start} – ${end}`;
+};
 
 const activeTournaments = computed(() =>
   tournamentStore.tournaments.filter((t) => t.status === 'active')
@@ -137,6 +152,36 @@ onMounted(async () => {
           You have no registrations yet. Use the registration link from your club or organizer to enter a tournament.
         </p>
       </div>
+
+      <template v-if="openToEnter.length > 0">
+        <div class="org-dashboard__section-title mt-6">
+          Open for registration
+        </div>
+        <v-card
+          v-for="t in openToEnter"
+          :key="t.id"
+          class="org-dashboard__row mb-2"
+          elevation="0"
+          data-testid="open-tournament"
+        >
+          <div class="flex-grow-1 min-width-0">
+            <div class="org-dashboard__row-title">
+              {{ t.name }}
+            </div>
+            <div class="org-dashboard__row-meta">
+              {{ t.org.name }} · {{ formatOpenDates(t.startDate, t.endDate) }}<span v-if="t.location"> · {{ t.location }}</span>
+            </div>
+          </div>
+          <v-btn
+            :to="`/tournaments/${t.id}/register`"
+            size="small"
+            color="primary"
+            variant="flat"
+          >
+            Register
+          </v-btn>
+        </v-card>
+      </template>
     </template>
 
     <template v-else>

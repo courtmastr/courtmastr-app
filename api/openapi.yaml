@@ -11691,6 +11691,42 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+  /public/open-tournaments:
+    get:
+      operationId: listPublicOpenTournaments
+      summary: Tournaments open for registration, across orgs
+      description: Public tournaments taking entries (lifecycle REG_OPEN), soonest first, with their org. Leagues and suspended orgs are left out. Issue 261. No search or geo filter.
+      tags:
+      - Public
+      security: []
+      x-courtmastr-authz:
+        anyOf:
+        - public
+      x-courtmastr-cache:
+        cdn: cloudfront
+        maxAgeSeconds: 120
+        staleWhileRevalidateSeconds: 60
+        origin: s3-readmodel
+        objectKey: public/open-tournaments.json
+        varyBy:
+        - path
+        notes: Written only by the projector Lambda (SEC-11) when a tournament enters or leaves registration or changes while in it. No Lambda or DynamoDB call on read.
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicOpenTournamentPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /public/players:
     get:
       operationId: searchPublicPlayers
@@ -19777,6 +19813,65 @@ components:
           - string
           - 'null'
           format: uri
+      additionalProperties: false
+    PublicOpenTournament:
+      type: object
+      description: A tournament open for registration, with the org that runs it (issue 261).
+      required:
+      - id
+      - slug
+      - name
+      - startDate
+      - endDate
+      - org
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        slug:
+          $ref: '#/components/schemas/Slug'
+        name:
+          type: string
+        startDate:
+          type: string
+          format: date-time
+        endDate:
+          type: string
+          format: date-time
+        location:
+          type: string
+        logoUrl:
+          type:
+          - string
+          - 'null'
+          format: uri
+        org:
+          type: object
+          required:
+          - slug
+          - name
+          properties:
+            slug:
+              $ref: '#/components/schemas/Slug'
+            name:
+              type: string
+          additionalProperties: false
+      additionalProperties: false
+    PublicOpenTournamentPage:
+      type: object
+      description: Tournaments open for registration. One page; nextCursor is always null today.
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/PublicOpenTournament'
+        nextCursor:
+          type:
+          - string
+          - 'null'
       additionalProperties: false
     PublicTournamentSummaryPage:
       type: object

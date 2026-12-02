@@ -3623,6 +3623,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/open-tournaments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tournaments open for registration, across orgs
+         * @description Public tournaments taking entries (lifecycle REG_OPEN), soonest first, with their org. Leagues and suspended orgs are left out. Issue 261. No search or geo filter.
+         */
+        get: operations["listPublicOpenTournaments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/players": {
         parameters: {
             query?: never;
@@ -6485,6 +6505,28 @@ export interface components {
             location?: string;
             /** Format: uri */
             logoUrl?: string | null;
+        };
+        /** @description A tournament open for registration, with the org that runs it (issue 261). */
+        PublicOpenTournament: {
+            id: components["schemas"]["Id"];
+            slug: components["schemas"]["Slug"];
+            name: string;
+            /** Format: date-time */
+            startDate: string;
+            /** Format: date-time */
+            endDate: string;
+            location?: string;
+            /** Format: uri */
+            logoUrl?: string | null;
+            org: {
+                slug: components["schemas"]["Slug"];
+                name: string;
+            };
+        };
+        /** @description Tournaments open for registration. One page; nextCursor is always null today. */
+        PublicOpenTournamentPage: {
+            items: components["schemas"]["PublicOpenTournament"][];
+            nextCursor: string | null;
         };
         /** @description Cursor page of PublicTournamentSummary. */
         PublicTournamentSummaryPage: {
@@ -15940,6 +15982,30 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listPublicOpenTournaments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicOpenTournamentPage"];
+                };
+            };
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];

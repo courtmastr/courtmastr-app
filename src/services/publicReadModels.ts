@@ -19,6 +19,7 @@ export type PublicLeagueStandings = Schema<'PublicLeagueStandings'>;
 export type PublicAnnouncement = Schema<'PublicAnnouncement'>;
 export type PublicLiveMatches = { items: PublicMatch[]; updatedAt?: string };
 export type PublicTournamentSnapshot = Schema<'TournamentSnapshot'>;
+export type PublicOpenTournament = Schema<'PublicOpenTournament'>;
 
 const resolveBase = (base: string): string => {
   if (/^https?:\/\//i.test(base)) return base;
@@ -54,6 +55,10 @@ const conditional = async <T>(request: (headers: Record<string, string>) => Prom
   if (!response.ok || answer.data === undefined) throw toApiError(response.status, answer.error);
   return { kind: 'fresh', data: answer.data, etag: response.headers.get('etag') };
 };
+
+/** Tournaments open for registration across orgs (issue 261); `missing` until the projector first writes it. */
+export const fetchPublicOpenTournaments = (etag?: string | null): Promise<ReadModelResult<Schema<'PublicOpenTournamentPage'>>> =>
+  conditional((headers) => publicApi.GET('/public/open-tournaments', { headers }), etag);
 
 export const fetchPublicTournament = (slug: string, etag?: string | null): Promise<ReadModelResult<PublicTournament>> =>
   conditional((headers) => publicApi.GET('/public/tournaments/{slug}', { params: { path: { slug } }, headers }), etag);

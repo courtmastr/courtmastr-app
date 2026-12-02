@@ -22,6 +22,7 @@ var ROUTES = [
   { id: 'getPublicSnapshot', re: /^\/v1\/public\/tournaments\/([^\/]+)\/snapshot$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/snapshot.json' },
   { id: 'getPublicOrganization', re: /^\/v1\/public\/orgs\/([^\/]+)$/, params: ["orgSlug"], query: [], defaults: {}, key: 'public/o/{orgSlug}.json' },
   { id: 'getPublicTournament', re: /^\/v1\/public\/tournaments\/([^\/]+)$/, params: ["slug"], query: [], defaults: {}, key: 'public/t/{slug}/tournament.json' },
+  { id: 'listPublicOpenTournaments', re: /^\/v1\/public\/open-tournaments$/, params: [], query: [], defaults: {}, key: 'public/open-tournaments.json' },
 ];
 var SAFE = /^[A-Za-z0-9_-]{1,64}$/;
 var TID = /^\/v1\/public\/tid\/([A-Za-z0-9_-]{1,64})\.json$/;

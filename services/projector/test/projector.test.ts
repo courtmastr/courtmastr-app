@@ -9,6 +9,7 @@ import { bracketKeys, scopeOf } from '../../api/src/data/bracket/scope';
 import {
   assertPublicKey,
   batchItemFailures,
+  buildOpenTournaments,
   buildReadModels,
   cacheControlFor,
   changesOf,
@@ -381,6 +382,15 @@ describe('change coalescing', () => {
     expect(coalesceRequests([ms('t1', 'a'), tournament(1, 2), ms('t1', 'b')])).toEqual([{ tournamentId: 't1', snapshot: true }]);
   });
 
+  it('asks for the open list only when a tournament enters, leaves or changes in registration (issue 261)', () => {
+    const tournament = (from: string | undefined, to: string | undefined) => ({ keys: { PK: 'TOURN#t1', SK: 'META' }, ...(from ? { oldImage: { type: 'Tournament', status: from } } : {}), ...(to ? { newImage: { type: 'Tournament', status: to } } : {}) });
+    expect(projectionRequestOf(tournament('draft', 'registration'))).toEqual({ tournamentId: 't1', snapshot: false, openList: true });
+    expect(projectionRequestOf(tournament('registration', 'active'))).toEqual({ tournamentId: 't1', snapshot: false, openList: true });
+    expect(projectionRequestOf(tournament('registration', undefined))).toEqual({ tournamentId: 't1', snapshot: false, openList: true });
+    expect(projectionRequestOf(tournament('active', 'completed'))).toEqual({ tournamentId: 't1', snapshot: false });
+    expect(coalesceRequests([ms('t1', 'a'), tournament('draft', 'registration'), ms('t1', 'b')])).toEqual([{ tournamentId: 't1', snapshot: false, openList: true }]);
+  });
+
   it('decodes DynamoDB Streams records to the same changes', () => {
     const changes = changesOf({
       Records: [
@@ -399,6 +409,61 @@ describe('change coalescing', () => {
         newImage: { PK: 'TOURN#t1#BRKT', SK: 'S#1', type: 'MatchState', ver: 3, scores: [{ score1: 1, isComplete: false }], courtId: null },
       },
     ]);
+  });
+});
+
+describe('open for registration list (issue 261)', () => {
+  const base = { startDate: '2027-03-01T09:00:00.000Z', endDate: '2027-03-01T18:00:00.000Z', archived: false } as const;
+  const t = (id: string, extra: Record<string, unknown>) => ({ ...base, id, slug: `s-${id}`, name: `T ${id}`, orgId: 'o1', status: 'registration', state: 'REG_OPEN', ...extra }) as unknown as Parameters<typeof buildOpenTournaments>[0][number];
+  const orgs = new Map([
+    ['o1', { id: 'o1', slug: 'lakeside', name: 'Lakeside' }],
+    ['o2', { id: 'o2', slug: 'gone', name: 'Gone', suspended: true }],
+  ]);
+
+  it('lists REG_OPEN tournaments soonest first with their org; drafts, closed entries, leagues, suspended or missing orgs are left out', () => {
+    const f = buildOpenTournaments(
+      [
+        t('late', { startDate: '2027-05-01T09:00:00.000Z' }),
+        t('early', {}),
+        t('draft', { status: 'draft' }),
+        t('league', { kind: 'league' }),
+        t('suspended', { orgId: 'o2' }),
+        t('orphan', { orgId: undefined }),
+        t('archived', { archived: true }),
+        t('closed', { state: 'REG_CLOSED' }),
+      ],
+      orgs,
+    );
+    expect(f.key).toBe('public/open-tournaments.json');
+    expect(f.openList).toBe(true);
+    const body = f.body as { items: { id: string; org: { slug: string; name: string }; status?: string }[]; nextCursor: null };
+    expect(body.items.map((i) => i.id)).toEqual(['early', 'late']);
+    expect(body.items[0].org).toEqual({ slug: 'lakeside', name: 'Lakeside' });
+    expect(body.items[0]).not.toHaveProperty('status');
+    expect(validateReadModels([f])).toEqual([]);
+  });
+
+  it('a tournament change in registration writes the list with that tournament; a draft stays out', async () => {
+    const store = new MemoryPublicStore();
+    const [result] = await new Projector({ table: h.runtime.deps.table, store }).handleBatch([
+      { keys: { PK: `TOURN#${tournamentId}`, SK: 'META' }, oldImage: { type: 'Tournament', status: 'draft' }, newImage: { type: 'Tournament', status: 'registration' } },
+    ]);
+    expect(result.failures).toEqual([]);
+    expect(result.written).toContain('public/open-tournaments.json');
+    const list = store.json<{ items: { id: string; org: { slug: string } }[] }>('public/open-tournaments.json');
+    expect(list?.items.map((i) => i.id)).toContain(tournamentId);
+    expect(list?.items.map((i) => i.id)).not.toContain(draftId);
+    expect(list?.items.find((i) => i.id === tournamentId)?.org.slug).toBeTruthy();
+
+    // The local debounced path keeps the flag too.
+    const localStore = new MemoryPublicStore();
+    const local = new Projector({ table: h.runtime.deps.table, store: localStore, debounceMs: 5 });
+    local.notify([{ keys: { PK: `TOURN#${tournamentId}`, SK: 'META' }, newImage: { type: 'Tournament', status: 'registration' } }]);
+    await local.flush();
+    expect(local.results[0]?.written).toContain('public/open-tournaments.json');
+
+    const plain = await new Projector({ table: h.runtime.deps.table, store: new MemoryPublicStore() }).handleBatch([{ keys: { PK: `TOURN#${tournamentId}#BRKT`, SK: 'S#x' }, newImage: { type: 'MatchState' } }]);
+    expect(plain[0].written).not.toContain('public/open-tournaments.json');
   });
 });
 
