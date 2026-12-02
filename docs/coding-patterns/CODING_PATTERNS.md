@@ -7730,7 +7730,7 @@ const tellApartLine = (p) => {
 npx vitest run tests/unit/PlayersListView.test.ts
 ```
 
-### CP-176: A Guard Read Names the Refusal; the Write Holds the Condition
+### CP-192: A Guard Read Names the Refusal; the Write Holds the Condition
 
 | Field | Value |
 |-------|-------|
