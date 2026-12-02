@@ -212,6 +212,19 @@ describe('AppLayout public footer', () => {
     expect(staff.find('[data-testid="app-bar-logo"]').exists()).toBe(false);
   });
 
+  it('keeps marketing pages in the public shell for a signed-in user', () => {
+    runtime.isAuthenticated = true;
+    runtime.currentUserId = 'u1';
+    for (const [path, name] of [['/', 'home'], ['/pricing', 'pricing'], ['/about', 'about']]) {
+      runtime.route = { path, name, params: {}, meta: { requiresAuth: false, publicMarketingPage: true } };
+      const wrapper = mountView();
+      expect(wrapper.find('app-navigation-stub').exists()).toBe(false);
+      expect(wrapper.find('v-app-bar-nav-icon-stub').exists()).toBe(false);
+      expect(wrapper.find('nav.public-marketing-nav').exists()).toBe(true);
+      expect(wrapper.find('public-website-footer-stub').exists()).toBe(true);
+    }
+  });
+
   it('exposes Help Center in the authenticated user menu', () => {
     runtime.route = {
       path: '/tournaments',
