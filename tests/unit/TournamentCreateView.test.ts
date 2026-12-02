@@ -198,6 +198,43 @@ describe('TournamentCreateView', () => {
     expect(mockDeps.push).toHaveBeenCalledWith('/tournaments/tournament-1');
   });
 
+  it('writes one part at a time, and a retry after a failure reuses the draft and adds only the missing parts (QA-01)', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const track = async (): Promise<void> => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+    };
+    mockDeps.addCategory.mockImplementation(track);
+    mockDeps.addCourt
+      .mockImplementationOnce(track)
+      .mockImplementationOnce(async () => { throw new Error('The resource changed concurrently; reload and retry'); })
+      .mockImplementation(track);
+
+    const wrapper = mountView();
+    const vm = wrapper.vm as any;
+    vm.name = 'Spring Open';
+    vm.startDate = '2026-03-15';
+    vm.endDate = '2026-03-16';
+    vm.selectedCategories = ['0', '1'];
+    vm.customCategories = [];
+    vm.courts = [{ name: 'Court 1', number: 1 }, { name: 'Court 2', number: 2 }];
+
+    await vm.createTournament();
+    expect(maxInFlight).toBe(1);
+    expect(mockDeps.push).not.toHaveBeenCalled();
+    expect(mockDeps.showToast).toHaveBeenLastCalledWith('error', expect.stringContaining('draft is saved'));
+
+    await vm.createTournament();
+    expect(mockDeps.createTournament).toHaveBeenCalledTimes(1);
+    expect(mockDeps.addCategory).toHaveBeenCalledTimes(2);
+    expect(mockDeps.addCourt).toHaveBeenCalledTimes(3);
+    expect(mockDeps.addCourt.mock.calls[2][1]).toEqual(expect.objectContaining({ number: 2 }));
+    expect(mockDeps.push).toHaveBeenCalledWith('/tournaments/tournament-1');
+  });
+
   it('maps continue state and disabled reason to the active step', () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as TournamentCreateVm;

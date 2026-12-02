@@ -190,6 +190,10 @@ function removeCustomCategory(index: number) {
   customCategories.value.splice(index, 1);
 }
 
+// A failed submit keeps what it saved (QA-01): the retry reuses this draft and adds only the missing pieces.
+const draftTournamentId = ref<string | null>(null);
+const savedParts = new Set<string>();
+
 async function createTournament() {
   if (!authStore.currentUser) {
     logger.debug('[createTournament] No current user, aborting');
@@ -227,11 +231,10 @@ async function createTournament() {
 
   loading.value = true;
 
-  // Set a timeout to prevent infinite hanging
+  // A slow save keeps the button busy: unlocking it mid-save let a second click create a second tournament (QA-01).
   const timeoutId = setTimeout(() => {
-    logger.error('[createTournament] TIMEOUT: Tournament creation taking too long');
-    loading.value = false;
-    notificationStore.showToast('error', 'Tournament creation timed out. Please try again.');
+    logger.error('[createTournament] Tournament creation is taking long');
+    notificationStore.showToast('info', 'Still saving the tournament. Please wait.');
   }, 15000);
 
   try {
@@ -284,7 +287,8 @@ async function createTournament() {
 
     logger.debug('[createTournament] About to call store...');
     const startTime = Date.now();
-    const tournamentId = await tournamentStore.createTournament(tournamentData);
+    const tournamentId = draftTournamentId.value ?? await tournamentStore.createTournament(tournamentData);
+    draftTournamentId.value = tournamentId;
     logger.debug(`[createTournament] Store call completed in ${Date.now() - startTime}ms`);
     logger.debug('[createTournament] Tournament created:', tournamentId);
 
@@ -294,45 +298,37 @@ async function createTournament() {
       logger.debug('[createTournament] WARNING: No categories selected!');
     }
 
-    // Process categories in batches to avoid hanging
-    const categoryPromises = selectedCategories.value.map(async (index) => {
+    // One write at a time: parallel creates condition on the same tournament item and cancel each other
+    // (409 CONCURRENT_MODIFICATION), which left a draft with some categories and no courts (QA-01).
+    const saveOnce = async (key: string, save: () => Promise<unknown>): Promise<void> => {
+      if (savedParts.has(key)) return;
+      await save();
+      savedParts.add(key);
+    };
+    for (const index of selectedCategories.value) {
       const template = CATEGORY_TEMPLATES[parseInt(index)];
-      logger.debug('[createTournament] Adding category:', template.name);
-      return tournamentStore.addCategory(tournamentId, {
-        ...template,
+      await saveOnce(`category:${template.name}`, () => tournamentStore.addCategory(tournamentId, { ...template, status: 'setup' }));
+    }
+    for (const customCat of customCategories.value.filter((cat) => cat.name)) {
+      await saveOnce(`custom:${customCat.name}|${customCat.type}|${customCat.gender}`, () => tournamentStore.addCategory(tournamentId, {
+        name: customCat.name,
+        type: customCat.type as 'singles' | 'doubles' | 'mixed_doubles',
+        gender: customCat.gender as 'men' | 'women' | 'mixed' | 'open',
+        ageGroup: 'open',
+        format: DEFAULT_TOURNAMENT_FORMAT,
+        seedingEnabled: true,
         status: 'setup',
-      });
-    });
-
-    // Add custom categories
-    const customCategoryPromises = customCategories.value
-      .filter(cat => cat.name)
-      .map(async (customCat) => {
-        return tournamentStore.addCategory(tournamentId, {
-          name: customCat.name,
-          type: customCat.type as 'singles' | 'doubles' | 'mixed_doubles',
-          gender: customCat.gender as 'men' | 'women' | 'mixed' | 'open',
-          ageGroup: 'open',
-          format: DEFAULT_TOURNAMENT_FORMAT,
-          seedingEnabled: true,
-          status: 'setup',
-        });
-      });
-
-    await Promise.all([...categoryPromises, ...customCategoryPromises]);
+      }));
+    }
     logger.debug('[createTournament] Categories added');
 
-    // Add courts
-    logger.debug('[createTournament] Adding courts...');
-    const courtPromises = courts.value.map(async (court) => {
-      return tournamentStore.addCourt(tournamentId, {
+    for (const court of courts.value) {
+      await saveOnce(`court:${court.number}`, () => tournamentStore.addCourt(tournamentId, {
         name: court.name,
         number: court.number,
         status: 'available',
-      });
-    });
-
-    await Promise.all(courtPromises);
+      }));
+    }
     logger.debug('[createTournament] Courts added');
 
     // The creator's organizer membership exists only on the server until /me is read again; without it the
@@ -352,7 +348,12 @@ async function createTournament() {
     logger.error('[createTournament] Error creating tournament:', error);
     clearTimeout(timeoutId);
     const errorMessage = error?.message || error?.toString() || 'Unknown error';
-    notificationStore.showToast('error', `Failed to create tournament: ${errorMessage}`);
+    notificationStore.showToast(
+      'error',
+      draftTournamentId.value
+        ? `The tournament draft is saved but setup is incomplete: ${errorMessage}. Press Create again to add the rest.`
+        : `Failed to create tournament: ${errorMessage}`,
+    );
   } finally {
     logger.debug('[createTournament] Finally block - setting loading to false');
     loading.value = false;
