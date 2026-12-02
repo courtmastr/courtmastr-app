@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Spec 06 6b: the organizer drags courts into order; the order is stored as Court.number, 1 to n, in one transaction.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { TransactItem } from '../src/data/table';
 import { startHarness, type Harness, type TestUser } from './support/harness';
 import { cmd, expectStatus } from './support/workspace';
 
@@ -64,5 +65,34 @@ describe('reorderVenueCourts (org venue courts)', () => {
     expect(result.map((c) => [c.id, c.number])).toEqual([[order[0], 1], [order[1], 2]]);
     const after = expectStatus(await h.call<{ courts: Court[] }>('GET', `/v1/orgs/${orgId}/venues/${venueId}`, { token: owner.token }), 200).body.courts;
     expect(Object.fromEntries(after.map((c) => [c.id, c.number]))).toEqual({ [order[0]!]: 1, [order[1]!]: 2 });
+  });
+});
+
+describe('a court added while reordering', () => {
+  it('refuses the reorder (409 COURTS_CHANGED) instead of leaving a duplicate number', async () => {
+    const venueId = expectStatus(await h.call<{ id: string }>('POST', `/v1/orgs/${orgId}/venues`, { token: owner.token, body: { name: 'Race Hall' }, headers: cmd() }), 201).body.id;
+    for (const n of [1, 2]) expectStatus(await h.call('POST', `/v1/orgs/${orgId}/venues/${venueId}/courts`, { token: owner.token, body: { name: `Court ${n}`, number: n }, headers: cmd() }), 201);
+    const before = expectStatus(await h.call<{ courts: Court[] }>('GET', `/v1/orgs/${orgId}/venues/${venueId}`, { token: owner.token }), 200).body.courts.sort((a, b) => a.number - b.number);
+
+    // Between the reorder's read and its write, another organizer adds Court 3.
+    const table = h.runtime.deps.table;
+    const transactWrite = table.transactWrite.bind(table);
+    let added = false;
+    table.transactWrite = async (items: readonly TransactItem[]): Promise<void> => {
+      if (!added && items.some((i) => 'ConditionCheck' in i)) {
+        added = true;
+        await h.call('POST', `/v1/orgs/${orgId}/venues/${venueId}/courts`, { token: owner.token, body: { name: 'Court 3', number: 3 }, headers: cmd() });
+      }
+      await transactWrite(items);
+    };
+    try {
+      const refused = await h.call<{ code: string }>('PUT', `/v1/orgs/${orgId}/venues/${venueId}/courts/order`, { token: owner.token, body: { courtIds: [before[1]!.id, before[0]!.id] } });
+      expect(added).toBe(true);
+      expect(expectStatus(refused, 409).body.code).toBe('COURTS_CHANGED');
+    } finally {
+      table.transactWrite = transactWrite;
+    }
+    const after = expectStatus(await h.call<{ courts: Court[] }>('GET', `/v1/orgs/${orgId}/venues/${venueId}`, { token: owner.token }), 200).body.courts;
+    expect(after.map((c) => c.number).sort()).toEqual([1, 2, 3]);
   });
 });

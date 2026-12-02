@@ -217,7 +217,8 @@ export class CourtRepository {
 
   async create(record: CourtRecord, decorate?: Decorate): Promise<void> {
     const tx = transaction(this.table)
-      .conditionCheck(keys.venue(record.venueId), { condition: 'attribute_exists(PK)' })
+      // courtsVer: a reorder conditions on it, so a court added after the reorder read refuses the reorder (spec 06 6b).
+      .update(keys.venue(record.venueId), 'ADD courtsVer :one', { condition: 'attribute_exists(PK)', values: { ':one': 1 } })
       .put({ ...keys.court(record.venueId, record.id), type: 'Court', ...strip(record) }, { condition: 'attribute_not_exists(PK)' });
     decorate?.(tx);
     await tx.commit();
