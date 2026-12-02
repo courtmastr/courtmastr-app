@@ -518,9 +518,10 @@ export const seedAutoAssignScenario = async (): Promise<AutoAssignScenario> => {
     await checkIn(m.participant2Id);
   }
 
-  // A valid one-court plan: back to back 21 minutes apart (20-minute matches), all already due, in this order.
-  const now = Date.now();
-  const slot = (offset: number): number => now - (4 - offset) * 21 * 60_000;
+  // A valid one-court plan: back to back 21 minutes apart (20-minute matches), all already due, in this order, and all on
+  // one venue day: just after the venue's midnight there is no room before now, so the plan ends before that midnight.
+  const end = await lastDueInstantOnOneDay(t.tournamentId, 4 * 21 * 60_000);
+  const slot = (offset: number): number => end - (4 - offset) * 21 * 60_000;
   for (const [offset, m] of [partial, absent, draft, eligible].entries()) {
     // A planned time needs its court since spec 03: the one free court.
     await t.client.command('PATCH', m.id, '/schedule', { plannedStartAt: new Date(slot(offset)).toISOString(), plannedCourtId: t.courtIds[0] });
@@ -644,6 +645,43 @@ export const seedLevelPublishScenario = async (): Promise<LevelPublishScenario> 
  * returns NO_DRAFT_SCHEDULE.
  */
 export const scheduleStart = (): string => new Date(new Date().setHours(9, 0, 0, 0)).toISOString();
+
+/** The venue's time zone as the API resolves it: the venue's own, else its org's, else America/Chicago. */
+const venueTimeZoneOf = async (tournamentId: string): Promise<string> => {
+  const admin = await tokenFor('admin');
+  const t = expectOk<{ venueId?: string | null; orgId?: string | null }>('get tournament', await request('GET', `/v1/tournaments/${tournamentId}`, admin));
+  if (t.orgId && t.venueId) {
+    const venue = await request('GET', `/v1/orgs/${t.orgId}/venues/${t.venueId}`, admin);
+    const zone = venue.status === 200 ? (venue.body as { timezone?: string | null }).timezone : undefined;
+    if (zone) return zone;
+  }
+  if (t.orgId) {
+    const org = await request('GET', `/v1/orgs/${t.orgId}`, admin);
+    const zone = org.status === 200 ? (org.body as { timezone?: string | null }).timezone : undefined;
+    if (zone) return zone;
+  }
+  return 'America/Chicago';
+};
+
+/** Midnight that starts the venue day holding `at`, as epoch ms (whole-minute zones; DST shifts happen away from midnight). */
+const venueMidnight = (at: number, timeZone: string): number => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+      .formatToParts(new Date(at))
+      .map((p) => [p.type, p.value]),
+  );
+  return at - ((Number(parts.hour) * 60 + Number(parts.minute)) * 60 + Number(parts.second)) * 1000 - (at % 1000);
+};
+
+/**
+ * The end of a block of already-due planned times of length `spanMs` that sits on one venue day: one minute before now,
+ * or one minute before the venue's midnight when now is too close after it.
+ */
+const lastDueInstantOnOneDay = async (tournamentId: string, spanMs: number): Promise<number> => {
+  const now = Math.floor(Date.now() / 60_000) * 60_000 - 60_000;
+  const midnight = venueMidnight(now, await venueTimeZoneOf(tournamentId));
+  return now - spanMs >= midnight ? now : midnight - 60_000;
+};
 
 /** The match's schedule state as the API holds it (draft or published). */
 export const readScheduleStatus = async (tournamentId: string, matchId: string): Promise<string | null | undefined> =>

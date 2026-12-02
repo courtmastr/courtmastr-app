@@ -2142,7 +2142,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/OrgId'
       - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/OrgPlayersLimit'
       - $ref: '#/components/parameters/SearchQuery'
       responses:
         '200':
@@ -12689,6 +12689,17 @@ components:
         type: integer
         minimum: 1
         maximum: 100
+        default: 25
+    OrgPlayersLimit:
+      name: limit
+      in: query
+      required: false
+      description: Page size. The org player list is built per request from every tournament roster, so a client loads
+        the whole list in one or two pages (up to 2000) instead of many small ones.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 2000
         default: 25
     IdempotencyKey:
       name: Idempotency-Key
