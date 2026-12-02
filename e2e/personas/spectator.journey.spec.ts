@@ -2,7 +2,7 @@
 // pages (org home, tournament home, schedule, bracket, player lookup, live scores) and never receives personal data:
 // no response carries a player's email or phone, or any email/phone field.
 import { test, expect, type Response } from '@playwright/test';
-import { createTournament, generateBracket, tokenFor } from '../utils/api-scenarios';
+import { createTournament, generateBracket, scheduleStart, tokenFor } from '../utils/api-scenarios';
 import { api, uniqueWord } from './support';
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
@@ -23,7 +23,7 @@ test('anonymous spectator: public pages, and no PII in any network response', as
   const matches = await generateBracket(t);
   const playable = matches.filter((m) => m.participant1Id && m.participant2Id);
   const draft = await t.client.send<{ scheduleVersion: number }>('POST', '/schedule', {
-    categoryIds: [t.categoryId], courtIds: t.courtIds, startTime: new Date(Date.now() + 10 * 60_000).toISOString(), respectLockedTimes: true,
+    categoryIds: [t.categoryId], courtIds: t.courtIds, startTime: scheduleStart(), respectLockedTimes: true,
   }, {}, [200, 201, 202]);
   await t.client.send('POST', '/schedule/publish', { categoryIds: [t.categoryId], scheduleVersion: draft.scheduleVersion }, {}, [200]);
   // One match is live on Court 1 with a score.
