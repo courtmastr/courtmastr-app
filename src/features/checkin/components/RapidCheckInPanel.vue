@@ -314,7 +314,7 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
         data-testid="scan-submit-btn"
         color="primary"
         block
-        class="rapid-checkin-panel__touch rapid-checkin-panel__submit"
+        class="rapid-checkin-panel__touch"
         :disabled="!scanValue.trim() || loading"
         @click="submitScan"
       >
@@ -469,16 +469,6 @@ const handleInputKeydown = (event: KeyboardEvent): void => {
   min-height: 44px;
 }
 
-/* A disabled Check In button is plain grey, not a washed-out primary. */
-.rapid-checkin-panel__submit.v-btn--disabled {
-  background-color: var(--cm-neutral-tint) !important;
-  color: var(--cm-muted) !important;
-  opacity: 1;
-}
-
-.rapid-checkin-panel__submit.v-btn--disabled :deep(.v-btn__overlay) {
-  opacity: 0;
-}
 
 .suggestion-item {
   padding-top: 8px;
