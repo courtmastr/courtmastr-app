@@ -44,6 +44,16 @@ export const countOutstandingMatches = (matches: readonly MatchLike[]): Outstand
 };
 
 /**
+ * Progress over the matches still meant to be played (QA-10): a cancelled match (an unneeded reset final, a placeholder
+ * behind a bye) leaves the total, so a finished event shows every match done, as the completion dialog says.
+ */
+export const matchProgress = (matches: readonly MatchLike[]): { done: number; total: number; percent: number } => {
+  const live = matches.filter((m) => m.status !== 'cancelled');
+  const done = live.filter((m) => m.status === 'completed' || m.status === 'walkover').length;
+  return { done, total: live.length, percent: live.length > 0 ? Math.round((done / live.length) * 100) : 0 };
+};
+
+/**
  * Dialog copy for one lifecycle step (design review item 1). `counts` is only read for LIVE -> COMPLETED; when the
  * counts are unknown (still loading or failed) the completion asks for the acknowledgement anyway.
  */

@@ -46,7 +46,7 @@ vi.mock('@/stores/matches', () => ({ useMatchStore: () => ({ findMatch: (id: str
 vi.mock('@/stores/notifications', () => ({ useNotificationStore: () => ({ showToast: (t: string, m: string) => deps.toasts.push([t, m]) }) }));
 
 import { ApiError } from '@/services/api';
-import { BOARD_RELOAD_DEBOUNCE_MS, eventsChangeBoard, floorErrorText, mapBoard, useCourtBoard, type UseCourtBoard } from '@/features/tournaments/composables/useCourtBoard';
+import { BOARD_RELOAD_DEBOUNCE_MS, eventsChangeBoard, floorCourts, floorErrorText, mapBoard, useCourtBoard, type UseCourtBoard } from '@/features/tournaments/composables/useCourtBoard';
 import { CourtChangedError, COURT_CHANGED_MESSAGE } from '@/stores/courtQueue';
 
 const court = (id: string, status = 'available') => ({ id, tournamentId: 't1', name: `Court ${id}`, number: Number(id.slice(1)), status, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
@@ -89,6 +89,27 @@ describe('mapBoard', () => {
 
   it('is empty without a board', () => {
     expect(mapBoard(null)).toEqual({ courts: [], waiting: [] });
+  });
+});
+
+describe('floorCourts (QA-05)', () => {
+  it('counts a court with a live or called match as in use, never free, and leaves maintenance out', () => {
+    const { free, inUse } = floorCourts(mapBoard(board()).courts);
+    expect(free.map((c) => c.id)).toEqual(['c2']);
+    expect(inUse.map((c) => c.id)).toEqual(['c1']);
+  });
+
+  it('trusts the board over a stale court status: an in_use court with nothing on it is still in use, an available court with a call is not free', () => {
+    const entries = mapBoard({
+      courts: [
+        { court: court('c1', 'in_use'), currentMatch: null, onDeckMatch: null, calledAt: null },
+        { court: court('c2'), currentMatch: null, onDeckMatch: apiMatch('deck', { calledCourtId: 'c2' }), calledAt: null },
+      ],
+      waiting: [],
+    } as unknown as Schema<'CourtBoard'>).courts;
+    const { free, inUse } = floorCourts(entries);
+    expect(free).toEqual([]);
+    expect(inUse.map((c) => c.id)).toEqual(['c1', 'c2']);
   });
 });
 

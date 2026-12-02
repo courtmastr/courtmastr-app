@@ -24,6 +24,7 @@ import PublicPagePanel from '../components/PublicPagePanel.vue';
 import { logger } from '@/utils/logger';
 import { nameById } from '@/utils/lookups';
 import { toDate } from '@/utils/dateTime';
+import { matchProgress } from '../dialogs/stateChangeCopy';
 
 const route = useRoute();
 const router = useRouter();
@@ -66,9 +67,8 @@ const statsLoaded = ref(false);
 
 // Statistics
 const stats = computed(() => {
-  const totalMatches = matches.value.length;
-  // Walkovers (level-bracket byes included) are finished matches, as on the reports page.
-  const completedMatches = matches.value.filter((m) => m.status === 'completed' || m.status === 'walkover').length;
+  // Walkovers (level-bracket byes included) are finished; cancelled matches are not counted (QA-10).
+  const { done: completedMatches, total: totalMatches, percent } = matchProgress(matches.value);
   const inProgressMatches = matches.value.filter((m) => m.status === 'in_progress').length;
   const totalRegistrations = registrations.value.length;
   const approvedRegistrations = registrations.value.filter((r) =>
@@ -81,7 +81,7 @@ const stats = computed(() => {
     inProgressMatches,
     totalRegistrations,
     approvedRegistrations,
-    progress: totalMatches > 0 ? Math.round((completedMatches / totalMatches) * 100) : 0,
+    progress: percent,
   };
 });
 
