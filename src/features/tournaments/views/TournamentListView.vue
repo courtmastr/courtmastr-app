@@ -84,14 +84,26 @@ function formatDate(date: Date): string {
               Manage and view tournaments
             </p>
           </div>
-          <v-btn
+          <div
             v-if="isAdmin"
-            color="primary"
-            prepend-icon="mdi-plus"
-            @click="router.push('/tournaments/create')"
+            class="d-flex flex-wrap ga-2"
           >
-            Create Tournament
-          </v-btn>
+            <v-btn
+              variant="outlined"
+              prepend-icon="mdi-account-group"
+              data-testid="tournament-list-new-league"
+              @click="router.push('/leagues/create')"
+            >
+              New League
+            </v-btn>
+            <v-btn
+              color="primary"
+              prepend-icon="mdi-plus"
+              @click="router.push('/tournaments/create')"
+            >
+              Create Tournament
+            </v-btn>
+          </div>
         </div>
       </v-col>
     </v-row>

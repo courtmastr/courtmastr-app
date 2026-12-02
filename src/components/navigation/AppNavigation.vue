@@ -1,7 +1,7 @@
 <template>
   <v-navigation-drawer
     v-model="drawer"
-    :rail="rail"
+    :rail="isRail"
     aria-label="Main navigation"
   >
     <!-- Branding Section -->
@@ -14,7 +14,7 @@
       <template #prepend>
         <div class="brand-logo-container">
           <BrandLogo
-            v-if="!rail"
+            v-if="!isRail"
             variant="lockup"
             :width="140"
             :height="28"
@@ -34,15 +34,15 @@
       <template #append>
         <!-- Collapse button: only when expanded -->
         <v-btn
-          v-if="!rail"
+          v-if="!isRail"
           icon="mdi-chevron-left"
           variant="text"
           aria-label="Collapse sidebar"
           @click.stop="collapseToRail"
         />
-        <!-- Expand button: only when in rail (icon-only) mode -->
+        <!-- Expand button: only in rail (icon-only) mode, and not when the width forces the rail -->
         <v-btn
-          v-else
+          v-else-if="!forcedRail"
           icon="mdi-chevron-right"
           variant="text"
           size="small"
@@ -54,25 +54,23 @@
 
     <!-- Super Admin Identity Badge -->
     <div
-      v-if="isWebAdmin && !rail"
+      v-if="isWebAdmin && !isRail"
       class="super-admin-badge"
     >
       <v-icon
         size="13"
-        color="#a855f7"
       >
         mdi-shield-crown
       </v-icon>
       <span class="super-admin-badge__label">Platform Admin</span>
     </div>
     <div
-      v-else-if="isWebAdmin && rail"
+      v-else-if="isWebAdmin && isRail"
       class="super-admin-badge super-admin-badge--rail"
       title="Platform Admin"
     >
       <v-icon
         size="16"
-        color="#a855f7"
       >
         mdi-shield-crown
       </v-icon>
@@ -131,29 +129,17 @@
       </template>
 
       <template v-if="showOrgNav">
+        <div
+          v-if="!isRail"
+          class="nav-group-label"
+        >
+          Organization
+        </div>
         <v-list-item
           to="/tournaments"
           :prepend-icon="NAVIGATION_ICONS.tournaments"
           title="Tournaments"
           class="nav-item nav-item--tournaments"
-          rounded="lg"
-          :ripple="false"
-        />
-        <v-list-item
-          v-if="isOrganizer"
-          to="/tournaments/create"
-          :prepend-icon="NAVIGATION_ICONS.createTournament"
-          title="Create Tournament"
-          class="nav-item nav-item--create"
-          rounded="lg"
-          :ripple="false"
-        />
-        <v-list-item
-          v-if="isOrganizer"
-          to="/leagues/create"
-          prepend-icon="mdi-account-group"
-          title="New League"
-          class="nav-item nav-item--create-league"
           rounded="lg"
           :ripple="false"
         />
@@ -201,6 +187,13 @@
       <template v-if="currentTournamentId && isTournamentStaff">
         <!-- Event Center (standalone anchor — always visible) -->
         <v-divider class="my-2" />
+        <div
+          v-if="!isRail"
+          class="nav-group-label nav-group-label--tournament"
+          data-testid="nav-tournament-label"
+        >
+          {{ currentTournamentName || 'This tournament' }}
+        </div>
         <v-list-item
           :to="`/tournaments/${currentTournamentId}`"
           :prepend-icon="NAVIGATION_ICONS.dashboard"
@@ -214,7 +207,7 @@
         <template v-if="showDayOf">
         <v-divider class="my-2" />
         <div
-          v-if="!rail"
+          v-if="!isRail"
           class="nav-section-header"
           role="button"
           tabindex="0"
@@ -231,7 +224,7 @@
             :class="{ 'nav-section-arrow--collapsed': !sections.dayOf }"
           />
         </div>
-        <template v-if="rail || sections.dayOf">
+        <template v-if="isRail || sections.dayOf">
           <v-list-item
             v-if="isLeague"
             :to="`/tournaments/${currentTournamentId}/league`"
@@ -274,7 +267,7 @@
         <!-- ── RESULTS ────────────────────────────────── -->
         <v-divider class="my-2" />
         <div
-          v-if="!rail"
+          v-if="!isRail"
           class="nav-section-header"
           role="button"
           tabindex="0"
@@ -291,7 +284,7 @@
             :class="{ 'nav-section-arrow--collapsed': !sections.results }"
           />
         </div>
-        <template v-if="rail || sections.results">
+        <template v-if="isRail || sections.results">
           <v-list-item
             v-if="!isLeague"
             :to="`/tournaments/${currentTournamentId}/brackets`"
@@ -315,7 +308,7 @@
         <template v-if="isOrganizer">
         <v-divider class="my-2" />
         <div
-          v-if="!rail"
+          v-if="!isRail"
           class="nav-section-header"
           role="button"
           tabindex="0"
@@ -332,7 +325,7 @@
             :class="{ 'nav-section-arrow--collapsed': !sections.prepare }"
           />
         </div>
-        <template v-if="rail || sections.prepare">
+        <template v-if="isRail || sections.prepare">
           <v-list-item
             v-if="isOrganizer && !isLeague"
             :to="`/tournaments/${currentTournamentId}/categories`"
@@ -366,7 +359,7 @@
         <!-- ── SHARE & STREAM ──────────────────────────── -->
         <v-divider class="my-2" />
         <div
-          v-if="!rail"
+          v-if="!isRail"
           class="nav-section-header"
           role="button"
           tabindex="0"
@@ -383,7 +376,7 @@
             :class="{ 'nav-section-arrow--collapsed': !sections.shareStream }"
           />
         </div>
-        <template v-if="rail || sections.shareStream">
+        <template v-if="isRail || sections.shareStream">
           <v-list-item
             :to="`/tournaments/${currentTournamentId}/bracket`"
             :prepend-icon="NAVIGATION_ICONS.publicBracket"
@@ -462,6 +455,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
 import { useAuthStore } from '@/stores/auth';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useSuperAdminStore } from '@/stores/superAdmin';
@@ -472,6 +466,10 @@ import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
 const drawer = defineModel<boolean>('drawer');
 
 const { rail, sections, collapseToRail, expandFromRail, toggleSection } = useNavigationState();
+const display = useDisplay();
+/** 960 to 1279 px wide: the drawer is a collapsed rail with the same links (redesign PR 3). Under 960 it is temporary. */
+const forcedRail = computed(() => display.md.value);
+const isRail = computed(() => rail.value || forcedRail.value);
 
 const authStore = useAuthStore();
 const tournamentStore = useTournamentStore();
@@ -493,6 +491,10 @@ const currentTournamentId = computed(() => {
   const routeParams = route.params;
   return routeParams.tournamentId as string || tournamentStore.currentTournament?.id || '';
 });
+
+const currentTournamentName = computed(() =>
+  tournamentStore.currentTournament?.id === currentTournamentId.value ? tournamentStore.currentTournament?.name ?? '' : ''
+);
 
 /** Staff of the current tournament: organizer rights somewhere, or a membership of this tournament. */
 const isTournamentStaff = computed(() =>
@@ -518,48 +520,38 @@ async function handleLogout(): Promise<void> {
 </script>
 
 <style lang="scss" scoped>
-@use '@/styles/variables.scss' as *;
+// Redesign PR 3 (finding 5): one icon colour, the selected item on --cm-primary-tint (with the 1px outline from
+// style.scss), organization and tournament lists under their own labels. All values are tokens.
 
 .v-list-item--nav {
-  margin-bottom: 4px;
-}
-
-.nav-item {
-  --cm-icon-start: #4f8dfd;
-  --cm-icon-end: #2d6fe0;
-  --cm-accent: #1f60d0;
-  --cm-active-bg: rgba(45, 111, 224, 0.16);
-  --cm-active-bg-soft: rgba(45, 111, 224, 0.08);
-  --cm-shadow: rgba(45, 111, 224, 0.24);
-  --cm-shadow-strong: rgba(45, 111, 224, 0.34);
+  margin-bottom: var(--cm-space-1);
 }
 
 :deep(.nav-item .v-list-item__prepend) {
-  margin-inline-end: 10px;
+  margin-inline-end: var(--cm-space-3);
 }
 
 :deep(.nav-item .v-list-item__prepend .v-icon) {
-  width: 28px;
-  height: 28px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  color: #fff;
-  background: linear-gradient(135deg, var(--cm-icon-start), var(--cm-icon-end));
-  box-shadow: 0 8px 18px var(--cm-shadow);
-  transition: transform 160ms ease-out, box-shadow 160ms ease-out, filter 160ms ease-out;
+  color: var(--cm-muted);
+  opacity: 1;
 }
 
-:deep(.nav-item:hover .v-list-item__prepend .v-icon) {
-  transform: translateY(-1px);
-  box-shadow: 0 12px 22px var(--cm-shadow-strong);
-  filter: saturate(1.08);
+:deep(.nav-item .v-list-item-title) {
+  color: var(--cm-ink);
 }
 
-:deep(.nav-item:hover .v-list-item-title) {
-  color: var(--cm-accent);
+:deep(.nav-item.v-list-item--active) {
+  background-color: var(--cm-primary-tint);
+}
+
+:deep(.nav-item.v-list-item--active .v-list-item__overlay) {
+  opacity: 0;
+}
+
+:deep(.nav-item.v-list-item--active .v-list-item__prepend .v-icon),
+:deep(.nav-item.v-list-item--active .v-list-item-title) {
+  color: var(--cm-ink);
+  font-weight: 700;
 }
 
 // Branding Section
@@ -567,8 +559,8 @@ async function handleLogout(): Promise<void> {
   min-height: 64px;
   display: flex;
   align-items: center;
-  margin-top: 8px;
-  margin-bottom: 8px;
+  margin-top: var(--cm-space-2);
+  margin-bottom: var(--cm-space-2);
 }
 
 .brand-logo-container {
@@ -583,158 +575,32 @@ async function handleLogout(): Promise<void> {
   width: auto;
 }
 
-.app-logo-collapsed {
+.brand-logo-container .app-logo-collapsed {
+  // The rail squeezes the prepend slot; pin the mark to its square size.
   height: 28px;
-  width: auto;
+  width: 28px;
+  min-width: 28px;
+  max-width: none;
+  flex-shrink: 0;
   margin-left: 2px;
 }
 
-:deep(.nav-item.v-list-item--active) {
-  background: linear-gradient(90deg, var(--cm-active-bg), var(--cm-active-bg-soft));
-  color: var(--cm-accent) !important;
-}
+// Organization / tournament group labels
+.nav-group-label {
+  padding: var(--cm-space-2) var(--cm-space-4) var(--cm-space-1);
+  color: var(--cm-muted);
+  font-size: var(--cm-text-meta);
+  line-height: var(--cm-text-meta-lh);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 
-:deep(.nav-item.v-list-item--active::before) {
-  opacity: 0;
-}
-
-:deep(.nav-item.v-list-item--active .v-list-item__prepend .v-icon) {
-  box-shadow: 0 12px 24px var(--cm-shadow-strong);
-  filter: saturate(1.14);
-}
-
-:deep(.nav-item.v-list-item--active .v-list-item-title) {
-  color: var(--cm-accent);
-  font-weight: $font-weight-bold;
-}
-
-.nav-item--tournaments,
-.nav-item--dashboard,
-.nav-item--courts,
-.nav-item--public-schedule {
-  --cm-icon-start: #63a4ff;
-  --cm-icon-end: #3478f6;
-  --cm-accent: #245fd9;
-  --cm-active-bg: rgba(52, 120, 246, 0.16);
-  --cm-active-bg-soft: rgba(52, 120, 246, 0.07);
-  --cm-shadow: rgba(52, 120, 246, 0.25);
-  --cm-shadow-strong: rgba(52, 120, 246, 0.34);
-}
-
-.nav-item--create,
-.nav-item--match-control,
-.nav-item--score-entry {
-  --cm-icon-start: #ffb463;
-  --cm-icon-end: #f0812c;
-  --cm-accent: #a55211;
-  --cm-active-bg: rgba(240, 129, 44, 0.18);
-  --cm-active-bg-soft: rgba(240, 129, 44, 0.07);
-  --cm-shadow: rgba(240, 129, 44, 0.28);
-  --cm-shadow-strong: rgba(240, 129, 44, 0.38);
-}
-
-.nav-item--check-in,
-.nav-item--registrations {
-  --cm-icon-start: #56cb9b;
-  --cm-icon-end: #1fa66f;
-  --cm-accent: #14754f;
-  --cm-active-bg: rgba(31, 166, 111, 0.18);
-  --cm-active-bg-soft: rgba(31, 166, 111, 0.07);
-  --cm-shadow: rgba(31, 166, 111, 0.26);
-  --cm-shadow-strong: rgba(31, 166, 111, 0.35);
-}
-
-.nav-item--live-view {
-  --cm-icon-start: #5cd6e8;
-  --cm-icon-end: #1da7c5;
-  --cm-accent: #117188;
-  --cm-active-bg: rgba(29, 167, 197, 0.18);
-  --cm-active-bg-soft: rgba(29, 167, 197, 0.07);
-  --cm-shadow: rgba(29, 167, 197, 0.27);
-  --cm-shadow-strong: rgba(29, 167, 197, 0.36);
-}
-
-.nav-item--brackets,
-.nav-item--public-bracket {
-  --cm-icon-start: #8183ff;
-  --cm-icon-end: #5e61d8;
-  --cm-accent: #4f52c8;
-  --cm-active-bg: rgba(94, 97, 216, 0.18);
-  --cm-active-bg-soft: rgba(94, 97, 216, 0.08);
-  --cm-shadow: rgba(94, 97, 216, 0.26);
-  --cm-shadow-strong: rgba(94, 97, 216, 0.36);
-}
-
-.nav-item--smart-bracket,
-.nav-item--overlay-links,
-.nav-item--reviews {
-  --cm-icon-start: #b57cff;
-  --cm-icon-end: #8654d6;
-  --cm-accent: #7447c6;
-  --cm-active-bg: rgba(134, 84, 214, 0.18);
-  --cm-active-bg-soft: rgba(134, 84, 214, 0.07);
-  --cm-shadow: rgba(134, 84, 214, 0.26);
-  --cm-shadow-strong: rgba(134, 84, 214, 0.35);
-}
-
-.nav-item--leaderboard {
-  --cm-icon-start: #ffd56d;
-  --cm-icon-end: #e2a73a;
-  --cm-accent: #8e6218;
-  --cm-active-bg: rgba(226, 167, 58, 0.2);
-  --cm-active-bg-soft: rgba(226, 167, 58, 0.08);
-  --cm-shadow: rgba(226, 167, 58, 0.3);
-  --cm-shadow-strong: rgba(226, 167, 58, 0.39);
-}
-
-.nav-item--categories {
-  --cm-icon-start: #ff9bc7;
-  --cm-icon-end: #e26ca2;
-  --cm-accent: #b53571;
-  --cm-active-bg: rgba(226, 108, 162, 0.2);
-  --cm-active-bg-soft: rgba(226, 108, 162, 0.08);
-  --cm-shadow: rgba(226, 108, 162, 0.29);
-  --cm-shadow-strong: rgba(226, 108, 162, 0.38);
-}
-
-.nav-item--organization {
-  --cm-icon-start: #60b4ff;
-  --cm-icon-end: #1d7ed8;
-  --cm-accent: #1566b8;
-  --cm-active-bg: rgba(29, 126, 216, 0.18);
-  --cm-active-bg-soft: rgba(29, 126, 216, 0.07);
-  --cm-shadow: rgba(29, 126, 216, 0.26);
-  --cm-shadow-strong: rgba(29, 126, 216, 0.35);
-}
-
-.nav-item--players {
-  --cm-icon-start: #4ade80;
-  --cm-icon-end: #16a34a;
-  --cm-accent: #147739;
-  --cm-active-bg: rgba(22, 163, 74, 0.18);
-  --cm-active-bg-soft: rgba(22, 163, 74, 0.07);
-  --cm-shadow: rgba(22, 163, 74, 0.26);
-  --cm-shadow-strong: rgba(22, 163, 74, 0.35);
-}
-
-.nav-item--settings {
-  --cm-icon-start: #a2b0c8;
-  --cm-icon-end: #708099;
-  --cm-accent: #55667e;
-  --cm-active-bg: rgba(112, 128, 153, 0.2);
-  --cm-active-bg-soft: rgba(112, 128, 153, 0.08);
-  --cm-shadow: rgba(112, 128, 153, 0.27);
-  --cm-shadow-strong: rgba(112, 128, 153, 0.36);
-}
-
-.nav-item--logout {
-  --cm-icon-start: #ff8a8a;
-  --cm-icon-end: #de4f4f;
-  --cm-accent: #b53434;
-  --cm-active-bg: rgba(222, 79, 79, 0.2);
-  --cm-active-bg-soft: rgba(222, 79, 79, 0.08);
-  --cm-shadow: rgba(222, 79, 79, 0.3);
-  --cm-shadow-strong: rgba(222, 79, 79, 0.39);
+  &--tournament {
+    color: var(--cm-ink);
+  }
 }
 
 // Super Admin identity badge
@@ -743,42 +609,21 @@ async function handleLogout(): Promise<void> {
   align-items: center;
   gap: 6px;
   padding: 5px 16px 6px;
-  background: rgba(168, 85, 247, 0.08);
-  border-bottom: 1px solid rgba(168, 85, 247, 0.15);
+  background-color: var(--cm-neutral-tint);
+  border-bottom: 1px solid var(--cm-line);
 
   &__label {
-    font-size: 10px;
+    font-size: var(--cm-text-meta);
     font-weight: 800;
     letter-spacing: 0.07em;
     text-transform: uppercase;
-    // Purple 700: 6.6:1 on the badge tint (Purple 500 measured 3.6:1, #303).
-    color: #7e22ce;
+    color: var(--cm-ink);
   }
 
   &--rail {
     justify-content: center;
     padding: 6px 0;
   }
-}
-
-.nav-item--super-admin {
-  --cm-icon-start: #c084fc;
-  --cm-icon-end: #9333ea;
-  --cm-accent: #7e22ce;
-  --cm-active-bg: rgba(147, 51, 234, 0.18);
-  --cm-active-bg-soft: rgba(147, 51, 234, 0.07);
-  --cm-shadow: rgba(147, 51, 234, 0.26);
-  --cm-shadow-strong: rgba(147, 51, 234, 0.36);
-}
-
-.nav-item--super-orgs {
-  --cm-icon-start: #d8b4fe;
-  --cm-icon-end: #a855f7;
-  --cm-accent: #8d27e9;
-  --cm-active-bg: rgba(168, 85, 247, 0.18);
-  --cm-active-bg-soft: rgba(168, 85, 247, 0.07);
-  --cm-shadow: rgba(168, 85, 247, 0.26);
-  --cm-shadow-strong: rgba(168, 85, 247, 0.36);
 }
 
 // Collapsible section headers
@@ -789,24 +634,24 @@ async function handleLogout(): Promise<void> {
   padding: 4px 12px 2px 16px;
   cursor: pointer;
   user-select: none;
-  border-radius: 6px;
-  transition: background 120ms ease;
+  border-radius: var(--cm-radius-control);
+  transition: background-color 120ms ease;
 
   &:hover {
-    background: rgba(0, 0, 0, 0.04);
+    background-color: var(--cm-neutral-tint);
   }
 }
 
 .nav-section-label {
-  font-size: 11px;
+  font-size: var(--cm-text-meta);
   font-weight: 700;
   letter-spacing: 0.6px;
   text-transform: uppercase;
-  color: rgba(0, 0, 0, 0.6); // 0.45 was 3.4:1 on white (#303)
+  color: var(--cm-muted);
 }
 
 .nav-section-arrow {
-  opacity: 0.4;
+  color: var(--cm-muted);
   transition: transform 160ms ease-out;
 
   &--collapsed {

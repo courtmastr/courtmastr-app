@@ -1,12 +1,12 @@
 {
   "$comment": "Per-file literal counts. Lower only: node scripts/testing/token-scan.mjs --update",
   "totals": {
-    "hex": 525,
-    "radius": 166,
-    "rgb": 347,
-    "gradient": 56,
-    "fontSize": 362,
-    "shadow": 59
+    "hex": 471,
+    "radius": 163,
+    "rgb": 283,
+    "gradient": 54,
+    "fontSize": 356,
+    "shadow": 56
   },
   "files": {
     "apps/mobile/src/components/MatchCard.vue": {
@@ -63,14 +63,6 @@
       "hex": 1,
       "shadow": 1
     },
-    "src/components/common/EmptyState.vue": {
-      "fontSize": 2
-    },
-    "src/components/common/LiveBadge.vue": {
-      "hex": 3,
-      "fontSize": 1,
-      "radius": 1
-    },
     "src/components/common/OrgSponsorCarousel.vue": {
       "hex": 8,
       "fontSize": 2,
@@ -122,14 +114,6 @@
     },
     "src/components/leaderboard/TiebreakerTooltip.vue": {
       "rgb": 1
-    },
-    "src/components/navigation/AppNavigation.vue": {
-      "hex": 49,
-      "rgb": 64,
-      "radius": 2,
-      "fontSize": 3,
-      "gradient": 2,
-      "shadow": 3
     },
     "src/components/navigation/ContextualNavigation.vue": {
       "fontSize": 1,
@@ -498,7 +482,7 @@
       "fontSize": 1
     },
     "src/features/tournaments/views/MatchControlView.vue": {
-      "hex": 29,
+      "hex": 27,
       "radius": 3,
       "fontSize": 9,
       "rgb": 1,
