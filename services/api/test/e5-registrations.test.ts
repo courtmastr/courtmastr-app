@@ -227,6 +227,32 @@ describe('self-registration (O19)', () => {
   });
 });
 
+describe('one live entry per person per category (QA-03)', () => {
+  it('refuses a player or partner already in a live entry, and allows them again after a withdrawal', async () => {
+    const doubles = await createCategory(h, owner, tournamentId, { type: 'doubles' });
+    const [a, b, c] = await Promise.all(['Qa', 'Qb', 'Qc'].map((n) => createPlayer(h, owner, tournamentId, n)));
+    const entry = (playerId: string, partnerPlayerId: string) =>
+      h.call<Reg>('POST', `${base()}/registrations`, { token: owner.token, body: { categoryId: doubles, participantType: 'team', playerId, partnerPlayerId, status: 'approved' } });
+    const first = expectStatus(await entry(a, b), 201).body.id;
+    const asPartner = await entry(c, b);
+    expectStatus(asPartner, 409);
+    expect(JSON.stringify(asPartner.body)).toContain('PLAYER_ALREADY_ENTERED');
+    expectStatus(await entry(b, c), 409);
+    expectStatus(await action(first, 'withdraw'), 200);
+    expectStatus(await entry(c, b), 201);
+  });
+
+  it('skips an imported doubles row whose partner is already entered', async () => {
+    await createCategory(h, owner, tournamentId, { name: 'Import Doubles QA03', type: 'doubles' });
+    const rows = [
+      { categoryName: 'Import Doubles QA03', firstName: 'Dee', lastName: 'One', email: 'dee.one@example.test', partnerFirstName: 'Pia', partnerLastName: 'Shared', partnerEmail: 'pia.shared@example.test' },
+      { categoryName: 'Import Doubles QA03', firstName: 'Eve', lastName: 'Two', email: 'eve.two@example.test', partnerFirstName: 'Pia', partnerLastName: 'Shared', partnerEmail: 'pia.shared@example.test' },
+    ];
+    const res = await h.call<{ created: number; skipped: number }>('POST', `${base()}/registrations/imports`, { token: owner.token, body: { rows }, headers: cmd() });
+    expect(expectStatus(res, 200).body).toMatchObject({ created: 1, skipped: 1 });
+  });
+});
+
 describe('imports', () => {
   it('imports rows synchronously, links global identities and skips duplicates (dry run writes nothing)', async () => {
     const categoryId = await createCategory(h, owner, tournamentId, { name: 'Import Singles' });

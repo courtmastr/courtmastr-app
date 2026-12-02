@@ -21,6 +21,13 @@ export default defineHandler('createRegistration', async (ctx) => {
   for (const playerId of [input.playerId, input.partnerPlayerId].filter((p): p is string => typeof p === 'string')) {
     if (!(await ctx.deps.repos.players.get(tournamentId, playerId))) throw errors.unprocessable('PLAYER_NOT_FOUND', `Player ${playerId} is not on this tournament's roster.`);
   }
+  // QA-03: one person, one live entry per category, whether as the player or the partner.
+  // shortcut: read-then-write, two simultaneous creates can still both pass; a per-player claim item would close it.
+  const people = new Set([input.playerId, input.partnerPlayerId].filter((p): p is string => typeof p === 'string'));
+  const taken = (await ctx.deps.repos.registrations.listByCategory(tournamentId, input.categoryId)).find(
+    (r) => r.status !== 'withdrawn' && r.status !== 'rejected' && [r.playerId, r.partnerPlayerId].some((p) => typeof p === 'string' && people.has(p)),
+  );
+  if (taken) throw errors.conflict('PLAYER_ALREADY_ENTERED', 'A player in this entry is already entered in this category.');
   const now = nowIso(ctx);
   const actor = actorOf(ctx).actorId;
   const status = input.status ?? 'pending';
