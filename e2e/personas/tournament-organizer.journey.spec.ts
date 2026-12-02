@@ -99,9 +99,9 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
   await page.goto(`/tournaments/${t.tournamentId}/match-control`);
   const autoAssign = page.getByRole('checkbox', { name: 'Auto-assign' });
   await expect(page.getByText('Waiting for check-in').first()).toBeVisible();
-  // No match can be called yet, so the free courts hide Call next and say why (redesign PR 4).
+  // No match can be called yet, so the free courts show Call next greyed out and say why (redesign PR 4).
   await expect(page.getByTestId('court-call-blocked').first()).toHaveText('Waiting for check-in');
-  await expect(page.getByTestId('court-call-next')).toHaveCount(0);
+  await expect(page.getByTestId('court-call-next').first()).toBeDisabled();
   await autoAssign.uncheck();
   await expect(autoAssign).not.toBeChecked();
 

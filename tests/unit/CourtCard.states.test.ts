@@ -55,13 +55,16 @@ describe('CourtCard states', () => {
     expect(wrapper.find('.label').text()).toBe(label);
   });
 
-  it('offers no Call next and shows the queue blocker when no waiting match can be called', () => {
+  it('a free court shows Call next disabled with the queue blocker when no waiting match can be called', async () => {
     const wrapper = mountCard({ callBlockedReason: 'Needs a published time' });
-    expect(wrapper.find('[data-testid="court-call-next"]').exists()).toBe(false);
+    const button = wrapper.get('[data-testid="court-call-next"]');
+    expect(button.attributes('disabled')).toBeDefined();
+    await button.trigger('click');
+    expect(wrapper.emitted('call')).toBeUndefined();
     expect(wrapper.get('[data-testid="court-call-blocked"]').text()).toBe('Needs a published time');
-    expect(mountCard({ match: match('m1', 'in_progress'), callBlockedReason: 'Needs a published time' }).find('[data-testid="court-call-next"]').exists()).toBe(false);
+    expect(mountCard({ match: match('m1', 'in_progress'), callBlockedReason: 'Needs a published time' }).get('[data-testid="court-call-next"]').attributes('disabled')).toBeDefined();
     expect(mountCard({}).find('[data-testid="court-call-blocked"]').exists()).toBe(false);
-    expect(mountCard({}).find('[data-testid="court-call-next"]').exists()).toBe(true);
+    expect(mountCard({}).get('[data-testid="court-call-next"]').attributes('disabled')).toBeUndefined();
   });
 
   it('a live court with a match on deck shows the on-deck row with a ticking timer, Undo and Replace', async () => {
