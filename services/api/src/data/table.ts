@@ -26,6 +26,9 @@ import {
 import type { TableKey } from './keys';
 import { tableDefinition } from './table-schema';
 
+/** Parallel BatchGetItem chunks (100 keys each). Kept low so a big read does not exhaust on-demand burst capacity. */
+export const BATCH_GET_CONCURRENCY = 4;
+
 export type Item = Record<string, unknown>;
 
 /** The DocumentClient surface the data layer needs. */
@@ -89,18 +92,27 @@ export class Table {
   /** BatchGetItem in chunks of 100, retrying unprocessed keys. Missing items are simply absent. */
   async batchGet(keys: readonly TableKey[], options: { consistent?: boolean } = {}): Promise<Item[]> {
     const unique = [...new Map(keys.map((k) => [`${k.PK}|${k.SK}`, k])).values()];
-    const items: Item[] = [];
-    for (let i = 0; i < unique.length; i += 100) {
-      let pending: Record<string, unknown>[] = unique.slice(i, i + 100).map((k) => ({ ...k }));
+    const chunks: TableKey[][] = [];
+    for (let i = 0; i < unique.length; i += 100) chunks.push(unique.slice(i, i + 100));
+    const fetchChunk = async (chunk: TableKey[]): Promise<Item[]> => {
+      const got: Item[] = [];
+      let pending: Record<string, unknown>[] = chunk.map((k) => ({ ...k }));
       for (let attempt = 0; pending.length > 0; attempt += 1) {
         if (attempt > 5) throw new Error('BatchGet: unprocessed keys after retries');
         const out = (await this.client.send(
           new BatchGetCommand({ RequestItems: { [this.name]: { Keys: pending, ConsistentRead: options.consistent } } }),
         )) as BatchGetCommandOutput;
-        items.push(...(out.Responses?.[this.name] ?? []));
+        got.push(...(out.Responses?.[this.name] ?? []));
         pending = (out.UnprocessedKeys?.[this.name]?.Keys as Record<string, unknown>[] | undefined) ?? [];
         if (pending.length > 0) await new Promise((resolve) => setTimeout(resolve, 2 ** attempt * 20));
       }
+      return got;
+    };
+    // Chunks run BATCH_GET_CONCURRENCY at a time: a large org's player list no longer waits on each 100-key round trip.
+    const items: Item[] = [];
+    for (let i = 0; i < chunks.length; i += BATCH_GET_CONCURRENCY) {
+      const results = await Promise.all(chunks.slice(i, i + BATCH_GET_CONCURRENCY).map(fetchChunk));
+      for (const r of results) items.push(...r);
     }
     return items;
   }

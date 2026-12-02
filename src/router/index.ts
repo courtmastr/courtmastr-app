@@ -12,6 +12,7 @@ import type { VolunteerRole } from '@/types';
 import { logger } from '@/utils/logger';
 import { BRAND_NAME } from '@/constants/branding';
 import { pageTitleFor } from '@/router/pageTitles';
+import { useAppUpdate } from '@/composables/useAppUpdate';
 import {
   attemptStaleChunkRecovery,
   clearStaleChunkRecoveryGuard,
@@ -639,6 +640,13 @@ const denyRoute = (tournamentId: string): RouteLocationRaw => {
   if (tournamentId) return { name: 'public-bracket', params: { tournamentId } };
   return { name: 'dashboard' };
 };
+
+// A new version is ready (service worker took over): turn the next in-app navigation into a full page load so the
+// new bundle runs. Skipped on the first navigation and while a scorer has unsent points.
+router.beforeEach((to, from) => {
+  if (from.matched.length === 0) return true;
+  return !useAppUpdate().fullLoadOnNavigation(to.fullPath);
+});
 
 router.beforeEach(async (to, _from, next) => {
   // Inside a partner's iframe only the embed pages open (#231): the app never renders in a foreign frame.
