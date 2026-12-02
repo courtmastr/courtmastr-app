@@ -19,6 +19,7 @@ import { publicScopeKey, toDisplayMatch } from '@/features/public/utils/publicMa
 import type { PublicMatch } from '@/services/publicReadModels';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
+import { formatMatchTime } from '@/utils/dateTime';
 
 type PublicMatchStatus = 'on_court' | 'upcoming' | 'delayed' | 'finished' | 'cancelled';
 
@@ -166,8 +167,7 @@ function getCourtName(courtId: string | null | undefined): string {
 }
 
 function formatTime(date?: Date): string {
-  if (!date) return 'TBD';
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatMatchTime(date) || 'TBD';
 }
 
 function getRoundLabel(match: Match): string {

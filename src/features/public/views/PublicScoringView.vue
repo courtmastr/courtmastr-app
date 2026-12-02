@@ -11,6 +11,7 @@ import LiveBadge from '@/components/common/LiveBadge.vue';
 import { toDisplayMatch } from '@/features/public/utils/publicMatch';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
+import { nameById } from '@/utils/lookups';
 
 // The public scoring station lists the matches on court from the read models (live.json, courts.json). Scoring
 // itself needs a credential (SEC-03): signed-in staff open the scorer, everyone else enters the scorekeeper PIN.
@@ -71,7 +72,7 @@ const handleInstallApp = async (): Promise<void> => {
 };
 
 function getCategoryName(categoryId: string): string {
-  return publicStore.categories.find((c) => c.id === categoryId)?.name || 'Unknown';
+  return nameById(publicStore.categories, categoryId, 'Unknown');
 }
 
 function getMatchScopeLabel(match: Match): string | null {

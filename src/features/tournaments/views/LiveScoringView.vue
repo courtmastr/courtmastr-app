@@ -9,6 +9,7 @@ import { buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayId
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import type { Court, Match, GameScore } from '@/types';
 import { logger } from '@/utils/logger';
+import { nameById } from '@/utils/lookups';
 
 const route = useRoute();
 const matchStore = useMatchStore();
@@ -69,8 +70,7 @@ function getGamesWon(match: Match, participantId: string | undefined): number {
 }
 
 function getCategoryName(categoryId: string): string {
-  const category = tournamentStore.categories.find((c) => c.id === categoryId);
-  return category?.name ?? 'Match';
+  return nameById(tournamentStore.categories, categoryId, 'Match');
 }
 
 function getMatchMetaLabel(match: Match): string {

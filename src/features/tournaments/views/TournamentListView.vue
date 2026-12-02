@@ -9,6 +9,7 @@ import EmptyState from '@/components/common/EmptyState.vue';
 import { TOURNAMENT_STATUS_LABELS, FORMAT_LABELS } from '@/types';
 import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
 import { sportLabel } from '@/constants/statusLabels';
+import { formatShortDate } from '@/utils/dateTime';
 
 const router = useRouter();
 const tournamentStore = useTournamentStore();
@@ -59,11 +60,7 @@ function getStatusIcon(status: string): string {
 }
 
 function formatDate(date: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(date);
+  return formatShortDate(date);
 }
 
 </script>

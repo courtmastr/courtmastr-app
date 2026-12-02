@@ -26,6 +26,8 @@ import {
 import { logger } from '@/utils/logger';
 import { registrationName } from '@/utils/participantNames';
 import { registrationStatusLabel } from '@/constants/statusLabels';
+import { nameById } from '@/utils/lookups';
+import { formatShortDate } from '@/utils/dateTime';
 
 const route = useRoute();
 const router = useRouter();
@@ -416,8 +418,7 @@ function getParticipantDisplay(registration: any): string {
 }
 
 function getCategoryName(categoryId: string): string {
-  const category = categories.value.find((c) => c.id === categoryId);
-  return category?.name || 'Unknown';
+  return nameById(categories.value, categoryId, 'Unknown');
 }
 
 function getCategory(categoryId: string) {
@@ -576,12 +577,7 @@ async function reinstateRegistration(registrationId: string) {
 }
 
 function formatDate(value?: Date): string {
-  if (!value) return 'N/A';
-  return value.toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  return formatShortDate(value, 'N/A');
 }
 
 async function bulkCheckIn() {

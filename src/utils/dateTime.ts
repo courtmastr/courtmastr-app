@@ -2,9 +2,10 @@
 // Time "2:36 PM", day "Sat 28 Nov" (year only when it is not this year), combined "Sat 28 Nov, 2:36 PM".
 // Never an ISO string, seconds or a UTC marker.
 
-type DateInput = string | number | Date | null | undefined;
+export type DateInput = string | number | Date | null | undefined;
 
-const toDate = (value: DateInput): Date | null => {
+/** A valid Date from a Date, ISO string or epoch ms; null otherwise. */
+export const toDate = (value: DateInput): Date | null => {
   if (value === null || value === undefined || value === '') return null;
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -51,4 +52,10 @@ export const toDateTimeLocalValue = (value: DateInput): string => {
   if (!date) return '';
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${localDayKey(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+/** "Nov 28, 2026" in the viewer's time zone; `empty` when the value is not a date. */
+export const formatShortDate = (value: DateInput, empty = '', locale = 'en'): string => {
+  const date = toDate(value);
+  return date ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(date) : empty;
 };

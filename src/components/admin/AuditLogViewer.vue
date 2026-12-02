@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuditStore, type AuditRecord } from '@/stores/audit';
 import FilterBar from '@/components/common/FilterBar.vue';
+import { formatMatchDateTime, toDate, type DateInput } from '@/utils/dateTime';
 
 interface Props {
   tournamentId: string;
@@ -163,18 +164,13 @@ function formatAction(action: string): string {
     .join(' ');
 }
 
-function formatDate(date: any): string {
-  const d = date instanceof Date ? date : (date?.toDate ? date.toDate() : new Date(date));
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(d);
+function formatDate(date: DateInput): string {
+  return formatMatchDateTime(date);
 }
 
-function getTimeAgo(date: any): string {
-  const d = date instanceof Date ? date : (date?.toDate ? date.toDate() : new Date(date));
+function getTimeAgo(date: DateInput): string {
+  const d = toDate(date);
+  if (!d) return '';
   const diff = Math.floor((new Date().getTime() - d.getTime()) / 1000);
   if (diff < 60) return 'just now';
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;

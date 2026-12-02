@@ -9,6 +9,7 @@ import FilterBar from '@/components/common/FilterBar.vue';
 import { USER_ACCESS_ROLE_LABEL, userAccessRoleLabel } from '@/constants/statusLabels';
 
 import type { User, UserAccessRole } from '@/types';
+import { formatShortDate } from '@/utils/dateTime';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -74,12 +75,7 @@ onUnmounted(() => {
 });
 
 function formatDate(value?: Date): string {
-  if (!value) return 'Never';
-  return value.toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  return formatShortDate(value, 'Never');
 }
 
 function requestPlatformRoleChange(user: User): void {
