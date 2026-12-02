@@ -67,6 +67,12 @@ This draft captures the known work that exists after the latest recorded product
 - `courtUpdated` realtime events carry `onDeckMatch` and `calledAt`; public pages patch the called match in place instead of refetching the courts.
 - `Match.calledCourtName` names the court a match is called to where names are resolved (`GET /me/matches`). The mobile card reads "On deck, Court 2".
 
+## League fixtures on the courts (spec 05 5a-2a)
+
+- `publishLeagueFixtures` (`POST .../league-sessions/{s}/fixtures`, ledger If-Match of the session day, optional `{startAt, endAt}`) creates a locked session's fixtures and plans them on the league venue's courts, inside the league's court windows, through the venue-day planner. It answers `{fixtures, incomplete, unscheduled, venueDay}`; a retry finds the same fixtures and plans only what is left.
+- League slots and windows now share the `l:<league>` token, so the org cannot release a league window while fixtures are planned inside it (409 `OUTSIDE_WINDOW`), and a window a league books from its own schedule is stored as a league window.
+- `MyLeagueSession.session.categoryId` names the session's hidden category, which its fixtures' matches carry.
+
 ## League re-lock, withdrawal, player view and public table (spec 05 5c)
 
 - `unlockLeagueLineup` (`DELETE .../league-sessions/{s}/lineup`, If-Match) opens a locked lineup again; refused with 409 `FIXTURES_IN_PLAY` while a fixture is called, on court or in progress. The next lock refuses with 409 `FIXTURE_STARTED` (`fixtureKeys`) a lineup that changes the pairs of a started or final fixture. Results wait while the lineup is open.

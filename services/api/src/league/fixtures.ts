@@ -1,14 +1,21 @@
-// League fixtures without the ledger (spec 05, 5a-1): per fixture, two doubles registrations (the pairs, source
-// `league_fixture`, approved) and one two-entry stage named `fx-<key>`. Idempotent: registrations that exist are
-// kept, and the stage is found by name. 5a-2 moves this into publishLeagueFixtures, which also places the slots.
+// League fixtures (spec 05): per fixture, two doubles registrations (the pairs, source `league_fixture`, approved)
+// and one two-entry stage named `fx-<key>`. Idempotent: registrations that exist are kept, and the stage is found by
+// name. publishLeagueFixtures (5a-2) creates them and plans them on the session day through the venue-day ledger.
+import type { Schema } from '@courtmastr/api-types';
 import { rotatingDoublesFixtures } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import type { RegistrationRecord } from '../data/repositories';
-import { callerActorId } from '../handler-support';
+import { body, callerActorId, json } from '../handler-support';
 import { ApiError } from '../http/problem';
+import type { ApiResponse } from '../http/types';
 import { addFixtureStage } from '../matches/bracket-service';
-import { sessionError, type LeagueSessionRecord } from './session';
-import type { Roster } from './standings';
+import { loadTournament } from '../matches/support';
+import { etag } from '../middleware/conditional';
+import { runLedgerCommand } from '../schedule/commands';
+import { generateChange, planVenueDay, type Unscheduled } from '../schedule/generate';
+import { venueDayView } from '../schedule/venue-day';
+import { assertLeague, loadSession, sessionError, type LeagueSessionRecord } from './session';
+import { loadRoster, type Roster } from './standings';
 
 /** `<session>-G<g>-R<r>`: the API Id pattern has no `#` (decision 6). */
 export const fixtureKeyOf = (sessionId: string, group: number, round: number): string => `${sessionId}-G${group}-R${round}`;
@@ -53,4 +60,49 @@ export const createSessionFixtures = async (ctx: RequestContext, session: League
     matchIds.set(key, matchId);
   }
   return { matchIds, incomplete };
+};
+
+/**
+ * POST .../league-sessions/{s}/fixtures: creates the session's fixtures, then plans the session's hidden category on
+ * the session day as one ledger command (If-Match is the ledger version). The fixtures are created after the version
+ * check, so a refused request leaves nothing behind; a retry finds them and plans only what is not planned yet.
+ */
+export const publishLeagueFixtures = async (ctx: RequestContext): Promise<ApiResponse> => {
+  const { tournamentId, sessionId } = ctx.request.pathParams;
+  assertLeague(await loadTournament(ctx, tournamentId));
+  const session = await loadSession(ctx, tournamentId, sessionId);
+  const request = body<Schema<'LeagueFixturesRequest'>>(ctx);
+  let created: { matchIds: Map<string, string>; incomplete: string[] } = { matchIds: new Map(), incomplete: [] };
+  let unscheduled: readonly Unscheduled[] = [];
+  return runLedgerCommand(
+    ctx,
+    async (input) => {
+      created = await createSessionFixtures(ctx, session, await loadRoster(ctx, tournamentId));
+      // The hidden category holds this session's fixtures only.
+      const plan = await planVenueDay(ctx, input, { categoryIds: [session.categoryId], mode: 'sequential', startAt: request.startAt ?? session.startAt, endAt: request.endAt ?? session.endAt });
+      unscheduled = plan.unscheduled;
+      return generateChange(ctx, input, plan, {
+        action: 'league.fixtures_published',
+        entityId: session.id,
+        description: `Fixtures of ${session.name} published: ${plan.result.assignments.length} planned, ${plan.unscheduled.length} unscheduled.`,
+        metadata: { sessionId: session.id, fixtures: created.matchIds.size, planned: plan.result.assignments.length, unscheduled: plan.unscheduled.length },
+      });
+    },
+    {
+      tournamentId,
+      day: session.day,
+      // The fixtures are newer than the command's match list, so the view reads the matches again.
+      respond: async (run) =>
+        json(
+          200,
+          {
+            fixtures: [...created.matchIds].map(([key, matchId]) => ({ key, matchId })),
+            incomplete: created.incomplete,
+            unscheduled: [...unscheduled],
+            venueDay: await venueDayView(ctx, run.day, run.next, undefined, run.holders),
+          } satisfies Schema<'LeagueFixturesResult'>,
+          { etag: etag(run.next.version) },
+        ),
+    },
+  );
 };

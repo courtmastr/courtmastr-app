@@ -43,7 +43,7 @@ import { withScopeRetry } from './bracket-session';
 import { andNotBulkLeased, fromMatchStateItem, isFinal, refreshQueue, writeMatchState, type MatchStateRecord } from './match-state';
 import { isOrganizerLevel, loadTournament } from './support';
 import { holderOf, venueOf } from '../workspace/venues';
-import { loadLedger, tournamentToken, venueDayStart } from '../schedule/ledger-store';
+import { competitionToken, loadLedger, venueDayStart } from '../schedule/ledger-store';
 import { dayOfInstant, holderNamer, UNNAMED_HOLDER, venueTimeZone } from '../schedule/venue-day';
 
 type AssignmentBlocker = Schema<'AssignmentBlocker'>;
@@ -340,7 +340,7 @@ export class Floor {
     // Spec 03: a placement needs the tournament to hold the court now, where the court has windows today.
     const windows = placing.length > 0 ? await todaysWindows(ctx, tournament, venueId) : null;
     const state: FloorState = { courts: floorCourts, matches, persons, attendance, ...(windows ? { windows: windows.windows, windowsVersion: windows.version } : {}) };
-    const rules: FloorRules = { restMinutes: minutes(tournament, 'minRestTimeMinutes') * 60_000, ...(windows ? { competitionId: tournamentToken(t) } : {}) };
+    const rules: FloorRules = { restMinutes: minutes(tournament, 'minRestTimeMinutes') * 60_000, ...(windows ? { competitionId: competitionToken(tournament) } : {}) };
     return new Floor(ctx, tournament, venueId, claimPk, day, enforceAttendance, state, courts, records, resolved, names, claimCourtNames, rules, hiddenMatches, windows);
   }
 

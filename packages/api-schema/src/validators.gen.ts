@@ -179,6 +179,7 @@ export const requestValidators = {
   previewPoolCut: () => import('./validators/previewPoolCut.gen.js'),
   previewVenueDaySchedule: () => import('./validators/previewVenueDaySchedule.gen.js'),
   publishCategorySchedule: () => import('./validators/publishCategorySchedule.gen.js'),
+  publishLeagueFixtures: () => import('./validators/publishLeagueFixtures.gen.js'),
   publishPublicSnapshot: () => import('./validators/publishPublicSnapshot.gen.js'),
   publishSchedule: () => import('./validators/publishSchedule.gen.js'),
   putMyDevice: () => import('./validators/putMyDevice.gen.js'),

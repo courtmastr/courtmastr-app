@@ -219,8 +219,8 @@ windows/{w}` (`releaseVenueWindow`) releases league and external windows only (4
 If-Match, ledger save, org audit (`schedule.window_booked` / `released`) and idempotency as the tournament commands, with
 no plan copies. Both views turn ledger minutes into instants with the venue's timezone, else its org's, never the
 reader's. A venue day must be a calendar date (400 `INVALID_VENUE_DAY`), and the org routes do not serve a tournament's
-own transition venue (404). League windows are `l:<id>` while league fixtures plan as `t:<id>`, so a league window's
-release does not yet see the league's slots (5a-2). Routing the legacy schedule routes through the ledger, generate and preview follow in later 3b slices.
+own transition venue (404). A league is a tournament record of kind league, and its slots and windows share the
+`l:<id>` token (`competitionToken`, 5a-2a), so a league window's release sees the league's slots. Routing the legacy schedule routes through the ledger, generate and preview follow in later 3b slices.
 
 Plan copies compare `planVer` only within the same `planDay` (versions count per venue day): a set from another day
 replaces the copy, a removal clears it only while it still names that day, and a removal also clears the published copy.
@@ -248,7 +248,7 @@ command bumps that counter, so a command racing the switch either fails or makes
 | Command (domain function) | Route, `operationId` | Request / response | Authz | Items and conditions |
 |---|---|---|---|---|
 | Lock lineup (`lockLineup`) | `POST /leagues/{l}/sessions/{s}/lineup`, `lockLeagueLineup` | `{personIds}` / `{session}`; `409 NOT_PRESENT {personIds}`, `409 DUPLICATE_PERSON {personIds}` | `org:organizer` | Session `state = :open`; `ConditionCheck` on each person's attendance item |
-| Publish fixtures (`rotatingDoublesFixtures`, `checkFixturesAgainstLineup`, then the ledger) | `POST /leagues/{l}/sessions/{s}/fixtures`, `publishLeagueFixtures` | `{venueId, day, start}` + ledger `If-Match` / `{fixtures, incomplete}` | `org:organizer` | Fixture ids `s#G<g>#R<r>` make a retry find the same items (`attribute_not_exists`); slots go through the venue ledger, so the tournament's courts refuse them |
+| Publish fixtures (`rotatingDoublesFixtures`, then the venue-day planner) | `POST /tournaments/{l}/league-sessions/{s}/fixtures`, `publishLeagueFixtures` | `{startAt?, endAt?}` (default the session's) + ledger `If-Match` of the session day / `{fixtures, incomplete, unscheduled, venueDay}` | `org:admin`, `tournament:organizer` | Fixture keys `<s>-G<g>-R<r>` make a retry find the same registrations and stages; fixtures are created after the version check, then the session's hidden category is planned as one ledger command (owner `l:<league>`), inside the league's windows |
 | Result (`appendRevision`, `noteOfficialResult`) | the slice 4 result commands on a fixture | as slice 4 | `org:organizer`, `tournament:scorekeeper` | Also `Update SESSION SET counter = counter + 1` with `state = :locked` (an open or closed session refuses a result). A walkover (winner, no games) counts as played and won for the side that was present, and for nobody on the absent side; it adds no points |
 | Close (`closeSession`) | `POST /leagues/{l}/sessions/{s}/close`, `closeLeagueSession` | `{expectedCounter}` / `{session}`; `409 STALE_COUNTER {counter}` | `org:organizer` | `counter = :read AND state = :locked`; the snapshot is stored with the close |
 | Reopen (`reopenSession`) | `POST /leagues/{l}/sessions/{s}/reopen`, `reopenLeagueSession` | `{reason}` / `{session}` | `org:organizer` | `state = :closed`; earlier snapshots are kept. The season counts closed sessions only (the latest snapshot of each), so a reopened session counts for nothing until it closes again |

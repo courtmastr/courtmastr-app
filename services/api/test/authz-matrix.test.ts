@@ -336,6 +336,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   getLeagueSession: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session` }),
   lockLeagueLineup: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/lineup`, body: { personIds: ['p1'] } }),
   closeLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/close`, body: { expectedCounter: 0 } }),
+  publishLeagueFixtures: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/fixtures`, body: {} }),
   unlockLeagueLineup: async (f) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/lineup` }),
   reopenLeagueSession: async (f) => ({ method: 'POST', path: `/v1/tournaments/${f.tournamentId}/league-sessions/no-session/reopen`, body: { reason: 'fix' } }),
   getLeagueStandings: async (f) => ({ method: 'GET', path: `/v1/tournaments/${f.tournamentId}/league-standings` }),

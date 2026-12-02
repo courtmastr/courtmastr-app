@@ -14,10 +14,8 @@ import { isValidTimeZone } from '../workspace/common';
 import { getOrgProfile } from '../workspace/orgs';
 import { personsOfRegistrations } from '../workspace/persons';
 import { venueOf } from '../workspace/venues';
-import { holderToken, minutesToIso, tournamentOfToken, tournamentToken, venueDayStart, type WindowHolder } from './ledger-store';
+import { competitionOfToken, competitionToken, holderToken, minutesToIso, venueDayStart, type WindowHolder } from './ledger-store';
 
-/** The competition id of a tournament (`t:`) or league (`l:`) token; null for an external holder or no owner. */
-const competitionOfToken = (token: string | undefined): string | null => (token && /^[tl]:/.test(token) ? token.slice(2) : null);
 
 /** One venue-local day on the clock: ledger minutes count from its midnight. */
 export interface DayClock {
@@ -123,7 +121,7 @@ export const holderNamer = async (
   const names = new Map([...sameOrg.values()].filter((t) => isPubliclyVisible(t)).map((t) => [t.id, t.name]));
   return (token) => {
     if (token === undefined) return OTHER;
-    if (tournamentOfToken(token) === tournament.id) return tournament.name;
+    if (competitionOfToken(token) === tournament.id) return tournament.name;
     return stored.get(token) ?? names.get(competitionOfToken(token) ?? '') ?? OTHER;
   };
 };
@@ -137,7 +135,7 @@ export const venueDayView = async (
 ): Promise<Schema<'VenueDay'>> => {
   const { tournament, venueId, dayStart } = day;
   const tournamentId = tournament.id;
-  const own = tournamentToken(tournamentId);
+  const own = competitionToken(tournament);
   const at = (minutes: number): string => minutesToIso(dayStart, minutes);
   const states = loaded ?? (await listMatchStates(ctx, tournamentId, {}));
   const byId = new Map(states.map((ms) => [ms.apiMatchId, ms]));

@@ -13,7 +13,7 @@ import { assertVersion, etag } from '../middleware/conditional';
 import { personsOfRegistrations } from '../workspace/persons';
 import { applied, locksDecision, placeDecision, publishDecision, removeDecision, runLedgerCommand, type CommandChange, type CommandInput, type Decide, type LedgerRun } from './commands';
 import { generateChange, planVenueDay } from './generate';
-import { loadVenueLedgers, minutesToIso, planFields, tournamentToken, type StoredLedger } from './ledger-store';
+import { competitionToken, loadVenueLedgers, minutesToIso, planFields, type StoredLedger } from './ledger-store';
 import { dayClock, dayOfInstant, durationMinutes, tournamentVenue, type TournamentVenue } from './venue-day';
 
 const FRESH = { fresh: true } as const;
@@ -24,7 +24,7 @@ const wholeMinute = (iso: string): number => Math.ceil(Date.parse(iso) / MINUTE)
 
 /** Every ledger day of the tournament's venue that holds one of its slots, in date order. */
 const ownDays = async (ctx: RequestContext, venue: TournamentVenue): Promise<StoredLedger[]> => {
-  const own = tournamentToken(venue.tournament.id);
+  const own = competitionToken(venue.tournament);
   return (await loadVenueLedgers(ctx.deps.table, venue.venueId)).filter((s) => Object.values(s.ledger.slots).some((slot) => slot.owner === own));
 };
 
@@ -79,7 +79,7 @@ const loadOpenMatch = async (ctx: RequestContext, tournamentId: string, matchId:
 };
 
 const dayOfMatch = async (ctx: RequestContext, venue: TournamentVenue, matchId: string): Promise<StoredLedger | undefined> => {
-  const own = tournamentToken(venue.tournament.id);
+  const own = competitionToken(venue.tournament);
   return (await ownDays(ctx, venue)).find((s) => s.ledger.slots[matchId]?.owner === own);
 };
 
@@ -214,7 +214,7 @@ export const publishSchedule = async (ctx: RequestContext, tournamentId: string,
   const venue = await tournamentVenue(ctx, tournamentId);
   const requested = request.categoryIds && request.categoryIds.length > 0 ? new Set(request.categoryIds) : null;
   if (requested) for (const c of requested) await loadCategory(ctx, tournamentId, c);
-  const own = tournamentToken(tournamentId);
+  const own = competitionToken(venue.tournament);
   const isDraft = (slot: LedgerSlot): boolean => slot.owner === own && !slot.flags.includes('P') && (!requested || requested.has(slot.categoryId));
   const days = (await ownDays(ctx, venue)).filter((s) => Object.values(s.ledger.slots).some(isDraft));
   if (days.length === 0) throw errors.conflict('NO_DRAFT_SCHEDULE', 'There is no draft schedule to publish.');
