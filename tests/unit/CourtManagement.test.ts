@@ -115,4 +115,17 @@ describe('court management rules (store)', () => {
     expect(api.DELETE.mock.calls[0][0]).toBe('/tournaments/{tournamentId}/courts/{courtId}/maintenance');
     expect(store.courts[0].status).toBe('available');
   });
+
+  it('stores a new court order as numbers 1 to n through the tournament route', async () => {
+    const court = (id: string, number: number) => ({ id, tournamentId: 't1', name: `Court ${id}`, number, status: 'available', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z' });
+    api.PUT.mockResolvedValueOnce(apiOk([court('court-2', 1), court('court-1', 2)]));
+    const { useTournamentStore } = await import('@/stores/tournaments');
+    const store = useTournamentStore();
+    store.courts = [getCourt('court-1', 'available'), getCourt('court-2', 'available')];
+
+    await store.reorderCourts('t1', ['court-2', 'court-1']);
+
+    expect(api.PUT).toHaveBeenCalledWith('/tournaments/{tournamentId}/courts/order', { params: { path: { tournamentId: 't1' } }, body: { courtIds: ['court-2', 'court-1'] } });
+    expect(store.courts.map((c) => [c.id, c.number])).toEqual([['court-2', 1], ['court-1', 2]]);
+  });
 });
