@@ -30,7 +30,8 @@ export function useParticipantResolver() {
     if (!registration) return matchNames.value.get(registrationId) ?? 'TBD';
 
     // Scorekeepers may list registrations but not players (#245): the match response carries the name.
-    return registrationName(registration, getPlayerName, { fallback: matchNames.value.get(registrationId) ?? 'Unknown' });
+    // QA-07: a doubles entry names both players, as the server does, so two pairs never read alike.
+    return registrationName(registration, getPlayerName, { fallback: matchNames.value.get(registrationId) ?? 'Unknown', pair: true });
   }
 
   function getParticipantDisplay(registrationId: string | undefined): {
@@ -56,7 +57,7 @@ export function useParticipantResolver() {
     }
 
     return {
-      name: registrationName(registration, getPlayerName, { fallback: matchNames.value.get(registrationId) ?? 'Unknown' }),
+      name: registrationName(registration, getPlayerName, { fallback: matchNames.value.get(registrationId) ?? 'Unknown', pair: true }),
       isTeam: false,
       playerId: registration.playerId,
     };
