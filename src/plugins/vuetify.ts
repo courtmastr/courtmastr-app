@@ -5,9 +5,9 @@ import { createVuetify } from 'vuetify';
 import * as components from 'vuetify/components';
 import * as directives from 'vuetify/directives';
 
-import { DARK, LIGHT } from '@/styles/tokens';
+import { DARK, LIGHT } from '@/styles/tokens.gen';
 
-// Direction C "Scoreboard" (redesign PR 1). Values come from src/styles/tokens.ts. The twelve status keys stay (screens
+// Direction C "Scoreboard" (redesign PR 1). Values come from src/styles/tokens.json (generated into tokens.gen.ts). The twelve status keys stay (screens
 // reference them) but collapse to four tones: live, ready, problem, neutral. Tonal chips and alerts put the colour as
 // text on a 12% tint of itself; every tone measures 4.5:1 or better there (scripts/testing/contrast-scan.mjs).
 const courtmasterTheme = {
@@ -46,25 +46,25 @@ const courtmasterTheme = {
 const courtmasterDarkTheme = {
   dark: true,
   colors: {
-    primary: DARK.accent,
-    secondary: DARK.accent,
-    accent: DARK.accent,
+    primary: DARK.primary,
+    secondary: DARK.primary,
+    accent: DARK.primary,
     error: DARK.problem,
     info: DARK.muted,
     success: DARK.live,
-    warning: DARK.accent,
+    warning: DARK.primary,
     background: DARK.bg,
     surface: DARK.surface,
-    'on-primary': DARK.onAccent,
-    'on-secondary': DARK.onAccent,
+    'on-primary': DARK.onPrimary,
+    'on-secondary': DARK.onPrimary,
     'on-surface': DARK.ink,
     'on-background': DARK.ink,
     'tournament-active': DARK.live,
     'tournament-draft': DARK.muted,
-    'tournament-registration': DARK.accent,
+    'tournament-registration': DARK.primary,
     'tournament-completed': DARK.muted,
     'match-scheduled': DARK.muted,
-    'match-ready': DARK.accent,
+    'match-ready': DARK.primary,
     'match-in-progress': DARK.live,
     'match-completed': DARK.muted,
   },

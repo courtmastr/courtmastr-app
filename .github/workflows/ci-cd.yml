@@ -457,6 +457,10 @@ jobs:
             exit 1
           fi
 
+      - name: Design token drift check
+        if: needs.detect-changes.outputs.ci_mode == 'full'
+        run: npm run tokens:check
+
       - name: Setup Go (oasdiff)
         if: needs.detect-changes.outputs.ci_mode == 'full' && github.event_name == 'pull_request'
         uses: actions/setup-go@v5
