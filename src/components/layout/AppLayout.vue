@@ -871,12 +871,12 @@ async function submitBugReport() {
   transition: $transition-base;
   
   &:hover {
-    background-color: rgba($primary-base, 0.04);
+    background-color: color-mix(in srgb, $primary-base 4%, transparent);
   }
 }
 
 .notification-unread {
-  background-color: rgba($primary-base, 0.08);
+  background-color: color-mix(in srgb, $primary-base 8%, transparent);
 }
 
 // User Menu
@@ -886,14 +886,14 @@ async function submitBugReport() {
 }
 
 .user-info-item {
-  background-color: rgba($primary-base, 0.04);
+  background-color: color-mix(in srgb, $primary-base 4%, transparent);
 }
 
 .menu-item {
   transition: $transition-base;
   
   &:hover {
-    background-color: rgba($primary-base, 0.04);
+    background-color: color-mix(in srgb, $primary-base 4%, transparent);
   }
 }
 
@@ -903,14 +903,14 @@ async function submitBugReport() {
 }
 
 .upload-area {
-  border: 2px dashed rgba($primary-base, 0.3);
+  border: 2px dashed color-mix(in srgb, $primary-base 30%, transparent);
   border-radius: $border-radius-md;
   transition: $transition-base;
   cursor: pointer;
 
   &:hover {
     border-color: $primary-base;
-    background-color: rgba($primary-base, 0.04);
+    background-color: color-mix(in srgb, $primary-base 4%, transparent);
   }
 }
 

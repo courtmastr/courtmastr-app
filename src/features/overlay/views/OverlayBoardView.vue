@@ -388,7 +388,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   color: #e8f2fb;
-  font-family: 'Barlow Semi Condensed', 'Rajdhani', 'Trebuchet MS', sans-serif;
+  font-family: var(--cm-font-display);
   overflow: hidden;
   transform-origin: top left;
   transform: scale(min(calc(100vw / 1920px), calc(100vh / 1080px)));

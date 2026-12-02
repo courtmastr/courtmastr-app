@@ -62,7 +62,7 @@ const { t } = useI18n();
 
 .public-hero__title {
   margin: 0;
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: clamp(2.1rem, 4vw, 3.4rem);
   line-height: 0.95;
   text-wrap: balance;

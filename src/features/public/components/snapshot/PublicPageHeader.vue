@@ -317,7 +317,7 @@ function timeAgo(isoDate: string, at: number): string {
   align-items: center;
 }
 .pub-header__title {
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: clamp(26px, 7vw, 40px);
   font-weight: 700;
   letter-spacing: 0.2px;
@@ -393,7 +393,7 @@ function timeAgo(isoDate: string, at: number): string {
 .pub-header__register {
   background: #F59E0B !important;
   color: #0F172A !important;
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-family: var(--cm-font-display);
   font-weight: 600;
   font-size: 18px;
   letter-spacing: 0.02em;

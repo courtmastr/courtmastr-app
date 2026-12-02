@@ -229,7 +229,7 @@ watch(
 
 .landing-template__tournament-name {
   margin: 0;
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: clamp(2rem, 5vw, 3rem);
   line-height: 0.94;
   text-wrap: balance;

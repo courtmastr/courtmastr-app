@@ -46,7 +46,7 @@ export default defineConfig({
         name: 'CourtMastr Tournament Manager',
         short_name: 'CourtMastr',
         description: 'Tournament management system for badminton and racquet sports',
-        theme_color: '#1976D2',
+        theme_color: '#111318',
         background_color: '#FAFAFA',
         display: 'standalone',
         orientation: 'portrait',

@@ -1,3 +1,4 @@
+@use './styles/tokens.css';
 @use './styles/variables.scss' as *;
 @use './styles/print';
 
@@ -25,7 +26,7 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --cm-focus-ring: 2px solid rgba(29, 78, 216, 0.84);
+  --cm-focus-ring: 2px solid var(--cm-primary);
   --cm-focus-offset: 2px;
 }
 
@@ -178,15 +179,14 @@ button,
 /* Modern Stats Grid */
 .stat-card {
   height: 100%;
-  border: 1px solid rgba($border, 0.5);
+  border: 1px solid color-mix(in srgb, $border 50%, transparent);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
   overflow: hidden;
 
   &:hover {
     transform: translateY(-4px);
-    box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.1);
-    border-color: rgba($primary-base, 0.3);
+    border-color: color-mix(in srgb, $primary-base 30%, transparent);
   }
 
   // Background decoration
@@ -197,15 +197,15 @@ button,
     right: 0;
     width: 80px;
     height: 80px;
-    background: linear-gradient(135deg, rgba($white, 0.1), rgba($white, 0));
-    border-radius: 0 0 0 100%;
+    background: transparent;
+    border-radius: 0 0 0 var(--cm-radius-pill);
     z-index: 0;
   }
 
   .stat-icon-wrapper {
     width: 48px;
     height: 48px;
-    border-radius: 12px;
+    border-radius: var(--cm-radius-card);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -224,43 +224,43 @@ button,
   // Variants
   &.stat-primary {
     .stat-icon-wrapper {
-      background: rgba($primary-base, 0.1);
+      background: color-mix(in srgb, $primary-base 10%, transparent);
       color: $primary-base;
     }
   }
 
   &.stat-success {
-    border: 1px solid rgba($success, 0.45);
+    border: 1px solid color-mix(in srgb, $success 45%, transparent);
 
     .stat-icon-wrapper {
-      background: rgba($success, 0.1);
+      background: color-mix(in srgb, $success 10%, transparent);
       color: $success;
     }
   }
 
   &.stat-warning {
-    border: 1px solid rgba($warning, 0.45);
+    border: 1px solid color-mix(in srgb, $warning 45%, transparent);
 
     .stat-icon-wrapper {
-      background: rgba($warning, 0.1);
+      background: color-mix(in srgb, $warning 10%, transparent);
       color: $warning;
     }
   }
 
   &.stat-info {
-    border: 1px solid rgba($info, 0.45);
+    border: 1px solid color-mix(in srgb, $info 45%, transparent);
 
     .stat-icon-wrapper {
-      background: rgba($info, 0.1);
+      background: color-mix(in srgb, $info 10%, transparent);
       color: $info;
     }
   }
 
   &.stat-secondary {
-    border: 1px solid rgba($secondary-base, 0.45);
+    border: 1px solid color-mix(in srgb, $secondary-base 45%, transparent);
 
     .stat-icon-wrapper {
-      background: rgba($secondary-base, 0.1);
+      background: color-mix(in srgb, $secondary-base 10%, transparent);
       color: $secondary-base;
     }
   }
@@ -274,44 +274,43 @@ button,
 
 /* Brackets Viewer Library Overrides (Admin) */
 .brackets-viewer {
-  --match-background: #ffffff;
-  --match-border-color: #e0e0e0;
-  --text-color: #333333;
-  --win-color: #4CAF50;
-  --loss-color: #757575;
-  --connector-color: #e0e0e0;
+  --match-background: var(--cm-surface);
+  --match-border-color: var(--cm-line);
+  --text-color: var(--cm-ink);
+  --win-color: var(--cm-live);
+  --loss-color: var(--cm-muted);
+  --connector-color: var(--cm-line);
 
   font-family: inherit !important;
 
   .match {
     background-color: var(--match-background) !important;
     border: 1px solid var(--match-border-color) !important;
-    border-radius: 8px !important;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05) !important;
+    border-radius: var(--cm-radius-card) !important;
+    box-shadow: none !important;
     transition: all 0.2s ease;
 
     &:hover {
       border-color: $primary-base !important;
       transform: translateY(-2px);
-      box-shadow: 0 8px 16px rgba(0, 0, 0, 0.1) !important;
       z-index: 5;
     }
   }
 
   .team {
     color: var(--text-color) !important;
-    font-size: 0.85rem !important;
+    font-size: var(--cm-text-ui) !important;
     padding: 6px 10px !important;
 
     &.win {
-      background: linear-gradient(90deg, rgba($success, 0.1), transparent) !important;
+      background: var(--cm-live-tint) !important;
       font-weight: 600 !important;
 
       .score {
         background-color: $success !important;
-        color: white !important;
+        color: var(--cm-on-primary) !important;
         font-weight: bold !important;
-        border-radius: 4px !important;
+        border-radius: var(--cm-radius-control) !important;
       }
     }
 
@@ -321,7 +320,7 @@ button,
   }
 
   .label {
-    font-size: 0.75rem !important;
+    font-size: var(--cm-text-meta) !important;
     text-transform: uppercase !important;
     letter-spacing: 0.5px !important;
     color: $text-secondary !important;
@@ -338,7 +337,7 @@ button,
 
 // Gradient accents
 .gradient-accent {
-  background: linear-gradient(135deg, rgba($primary-base, 0.08), rgba($secondary-base, 0.05));
+  background: linear-gradient(135deg, color-mix(in srgb, $primary-base 8%, transparent), color-mix(in srgb, $secondary-base 5%, transparent));
   border-radius: $border-radius-md;
 }
 
@@ -363,7 +362,7 @@ button,
       content: '';
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: radial-gradient(circle at center, rgba($white, 0.4) 0%, transparent 70%);
+      background: radial-gradient(circle at center, color-mix(in srgb, $white 40%, transparent) 0%, transparent 70%);
       opacity: 0.4;
     }
   }
@@ -376,9 +375,9 @@ button,
     content: ''; 
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
-    background-image: radial-gradient(circle at 10% 20%, rgba($primary-base, 0.05) 0.1%, transparent 1%),
-                     radial-gradient(circle at 90% 80%, rgba($secondary-base, 0.05) 0.1%, transparent 1%),
-                     radial-gradient(circle at 50% 50%, rgba($primary-light, 0.03) 0.1%, transparent 1%);
+    background-image: radial-gradient(circle at 10% 20%, color-mix(in srgb, $primary-base 5%, transparent) 0.1%, transparent 1%),
+                     radial-gradient(circle at 90% 80%, color-mix(in srgb, $secondary-base 5%, transparent) 0.1%, transparent 1%),
+                     radial-gradient(circle at 50% 50%, color-mix(in srgb, $primary-light 3%, transparent) 0.1%, transparent 1%);
     pointer-events: none;
     z-index: 0;
   }
@@ -395,15 +394,10 @@ button,
   outline: none !important;
 }
 
-// Grey utility text on white: Vuetify's grey (#9E9E9E) is 2.7:1, slate 500 is 4.8:1 (#303, R5).
+// Grey utility text: Vuetify's grey (#9E9E9E) is 2.7:1 on white; the muted token is 6.3:1 or better on both themes
+// (the dark theme redefines --cm-muted).
 .text-grey {
-  color: #64748B !important;
-}
-
-// On the dark theme slate 500 is 3.1:1; slate 400 measures 6:1 on the dark surface.
-.v-theme--courtmasterDarkTheme .text-grey,
-.v-theme--courtmasterDarkTheme.text-grey {
-  color: #94A3B8 !important;
+  color: var(--cm-muted) !important;
 }
 
 // Touch targets on phones (#303, R4): every button is at least 44px tall, icon buttons 44x44.
@@ -458,4 +452,30 @@ button,
 /* Spec 06 6a: an outlined card without a colour draws a 1px line in the theme's border colour, not the near-black text colour. */
 .v-card--variant-outlined:not([class*='text-']) {
   border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+/* Redesign PR 1 (spec 2.3): control and card radius from tokens; a disabled button is a grey fill with muted text at
+   full opacity, so its label stays readable (finding 10). */
+.v-btn {
+  border-radius: var(--cm-radius-control);
+}
+
+.v-btn.v-btn--disabled.v-btn--variant-flat,
+.v-btn.v-btn--disabled.v-btn--variant-elevated {
+  background-color: var(--cm-line) !important;
+  color: var(--cm-muted) !important;
+  opacity: 1;
+}
+
+.v-btn.v-btn--disabled .v-btn__overlay {
+  opacity: 0 !important;
+}
+
+.v-card {
+  border-radius: var(--cm-radius-card);
+}
+
+.v-overlay__content > .v-card,
+.v-menu > .v-overlay__content {
+  box-shadow: var(--cm-shadow-overlay);
 }

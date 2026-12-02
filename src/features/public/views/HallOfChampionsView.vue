@@ -288,7 +288,7 @@ watch(
 .hall-of-champions__intro-title,
 .hall-of-champions__card-title {
   margin: 0;
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-weight: 700;
   line-height: 0.96;
 }

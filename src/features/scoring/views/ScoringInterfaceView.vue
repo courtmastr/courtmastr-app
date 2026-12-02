@@ -1518,7 +1518,7 @@ const goBack = (): void => {
 }
 
 .scoring-shell__title {
-  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-family: var(--cm-font-display);
   font-weight: 700;
   line-height: 1;
 }

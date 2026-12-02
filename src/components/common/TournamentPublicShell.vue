@@ -342,7 +342,7 @@ onUnmounted(() => {
 
 .tournament-public-shell__page-title {
   margin: 2px 0 0;
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: clamp(1.5rem, 3vw, 2rem);
   line-height: 1.05;
   letter-spacing: 0.01em;

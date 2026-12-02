@@ -627,7 +627,7 @@ onMounted(async () => {
   min-height: 100vh;
   background: #0F172A;
   color: #F1F5F9;
-  font-family: 'Barlow', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--cm-font-body);
 }
 
 /* ── Hero ─────────────────────────────────────────────────────────────────── */
@@ -705,7 +705,7 @@ onMounted(async () => {
 }
 
 .org-hero__name {
-  font-family: 'Barlow Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: 3.5rem;
   font-weight: 800;
   color: #F8FAFC;
@@ -813,7 +813,7 @@ onMounted(async () => {
 }
 
 .org-stats-bar__value {
-  font-family: 'Barlow Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: 2.75rem;
   font-weight: 800;
   line-height: 1;
@@ -900,7 +900,7 @@ onMounted(async () => {
 }
 
 .org-stat-value {
-  font-family: 'Barlow Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: 2rem;
   font-weight: 800;
   line-height: 1;
@@ -916,7 +916,7 @@ onMounted(async () => {
 
 /* ── Content Area (Tournaments) ──────────────────────────────────────────── */
 .org-section__heading {
-  font-family: 'Barlow Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: 1.75rem;
   font-weight: 800;
   text-transform: uppercase;

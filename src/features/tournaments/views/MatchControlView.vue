@@ -1409,7 +1409,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 
 .stat-card {
   height: 100%;
-  border: 1px solid rgba($border, 0.5);
+  border: 1px solid color-mix(in srgb, $border 50%, transparent);
   position: relative;
   overflow: hidden;
 
@@ -1434,39 +1434,39 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 
   &.stat-primary {
     .stat-icon-wrapper {
-      background: rgba($primary-base, 0.1);
+      background: color-mix(in srgb, $primary-base 10%, transparent);
       color: $primary-base;
     }
   }
 
   &.stat-success {
-    border: 1px solid rgba($success, 0.45);
+    border: 1px solid color-mix(in srgb, $success 45%, transparent);
     .stat-icon-wrapper {
-      background: rgba($success, 0.1);
+      background: color-mix(in srgb, $success 10%, transparent);
       color: $success;
     }
   }
 
   &.stat-warning {
-    border: 1px solid rgba($warning, 0.45);
+    border: 1px solid color-mix(in srgb, $warning 45%, transparent);
     .stat-icon-wrapper {
-      background: rgba($warning, 0.1);
+      background: color-mix(in srgb, $warning 10%, transparent);
       color: $warning;
     }
   }
 
   &.stat-info {
-    border: 1px solid rgba($info, 0.45);
+    border: 1px solid color-mix(in srgb, $info 45%, transparent);
     .stat-icon-wrapper {
-      background: rgba($info, 0.1);
+      background: color-mix(in srgb, $info 10%, transparent);
       color: $info;
     }
   }
   
   &.stat-secondary {
-    border: 1px solid rgba($secondary-base, 0.45);
+    border: 1px solid color-mix(in srgb, $secondary-base 45%, transparent);
     .stat-icon-wrapper {
-      background: rgba($secondary-base, 0.1);
+      background: color-mix(in srgb, $secondary-base 10%, transparent);
       color: $secondary-base;
     }
   }

@@ -839,22 +839,22 @@ function clearFilters() {
   align-items: center;
   justify-content: center;
   margin-bottom: $spacing-sm;
-  background: rgba($success, 0.1);
+  background: color-mix(in srgb, $success 10%, transparent);
   color: $success;
 }
 
 .stat-success .stat-icon-wrapper {
-  background: rgba($success, 0.1);
+  background: color-mix(in srgb, $success 10%, transparent);
   color: $success;
 }
 
 .stat-info .stat-icon-wrapper {
-  background: rgba($info, 0.1);
+  background: color-mix(in srgb, $info 10%, transparent);
   color: $info;
 }
 
 .stat-secondary .stat-icon-wrapper {
-  background: rgba($secondary-base, 0.1);
+  background: color-mix(in srgb, $secondary-base 10%, transparent);
   color: $secondary-base;
 }
 </style>

@@ -1534,7 +1534,7 @@ onUnmounted(() => {
 }
 
 .schedule-shell__metric strong {
-  font-family: 'Barlow Condensed', 'Avenir Next Condensed', sans-serif;
+  font-family: var(--cm-font-display);
   line-height: 1;
 }
 
@@ -1849,7 +1849,7 @@ onUnmounted(() => {
 }
 
 .display-mode__clock {
-  font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  font-family: var(--cm-font-display);
   font-size: 2rem;
   font-weight: 700;
   line-height: 1;
