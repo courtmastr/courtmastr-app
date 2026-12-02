@@ -26,8 +26,10 @@
 //   SCAN_LEAGUE_SESSION   optional session id in that league for the session screen
 //   PW_CHROMIUM_PATH      Chromium binary; defaults to /opt/pw-browsers/chromium when that file exists
 // Credentials are read from the environment only and never written to the report.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { evaluateGate, nextBaseline } from './contrast-gate.mjs';
 
 const env = (name, fallback = '') => (process.env[name] ?? '').trim() || fallback;
 const BASE = env('SCAN_BASE_URL', 'http://localhost:3000').replace(/\/$/, '');
@@ -42,7 +44,7 @@ const NAMED_ROLES = new Set([
 ]);
 
 /** Runs in the page: text contrast, h1 count. Kept self-contained (no closures over Node values). */
-const probePage = () => {
+export const probePage = async () => {
   const parse = (value) => {
     const m = /rgba?\(([^)]+)\)/.exec(value || '');
     if (!m) return null;
@@ -97,11 +99,18 @@ const probePage = () => {
       }
       if (image && image !== 'none') {
         if (/url\(/.test(image)) return { unknown: 'image background' };
-        const stops = (image.match(/rgba?\([^)]+\)/g) ?? []).map(parse).filter(Boolean);
-        if (!stops.length) return { unknown: 'image background' };
-        // The gradient paints over the element's own background colour.
-        layers.push({ stops });
-        opaque = stops.every((s) => s.a >= 1);
+        // Each gradient is its own layer, first listed on top; an opaque one hides the rest and the element colour.
+        const segments = image.match(/(?:repeating-)?(?:linear|radial|conic)-gradient\((?:[^()]|\([^()]*\))*\)/g) ?? [];
+        if (!segments.length) return { unknown: 'image background' };
+        for (const segment of segments) {
+          const stops = (segment.match(/rgba?\([^)]+\)/g) ?? []).map(parse).filter(Boolean);
+          if (!stops.length) continue;
+          layers.push({ stops });
+          if (stops.every((st) => st.a >= 1)) {
+            opaque = true;
+            break;
+          }
+        }
       }
       if (!opaque && color && color.a > 0) {
         layers.push({ stops: [color] });
@@ -185,11 +194,123 @@ const probePage = () => {
     }
   }
 
+  // Non-text contrast (WCAG 1.4.11): focus indicators, control boundaries and selected markers need 3:1 against the
+  // colour beside them. Each check samples the first few visible instances on the page.
+  const nonText = [];
+  const nonTextChecked = { focus: 0, boundary: 0, marker: 0 };
+  const visible = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest('.v-overlay:not(.v-overlay--active)') && el.getBoundingClientRect().width > 0;
+  const firstVisible = (selector, n = 3) => Array.from(document.querySelectorAll(selector)).filter((el) => visible(el) && !isDisabled(el)).slice(0, n);
+  const worstAgainst = (color, behindEl) => {
+    const bg = backgrounds(behindEl);
+    if (bg.unknown) return null;
+    let worst = null;
+    for (const b of bg.colors) {
+      const solid = over(color, b);
+      const value = ratio(solid, b);
+      if (!worst || value < worst.value) worst = { value, fg: solid, bg: b };
+    }
+    return worst;
+  };
+  const record = (check, el, color, behindEl, sample) => {
+    const w = color ? worstAgainst(color, behindEl) : null;
+    if (color && !w) return; // background unknown (image): not judged
+    nonTextChecked[check] += 1;
+    if (!color || w.value + 1e-6 < 3) {
+      nonText.push({
+        check,
+        where: describe(el),
+        sample: (sample || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+        fg: color ? hex(w.fg) : 'none',
+        bg: color ? hex(w.bg) : '-',
+        ratio: color ? Math.round(w.value * 100) / 100 : 0,
+        need: 3,
+      });
+    }
+  };
+  const withOpacity = (color, opacity) => (color ? { ...color, a: color.a * Number(opacity || 1) } : null);
+  const fieldBorder = (field) => {
+    const edge = field.querySelector('.v-field__outline__start') ?? field.querySelector('.v-field__outline');
+    if (!edge) return null;
+    const st = getComputedStyle(edge);
+    const width = Math.max(...['Top', 'Right', 'Bottom', 'Left'].map((sd) => parseFloat(st[`border${sd}Width`]) || 0));
+    if (!width) return null;
+    const side = ['Top', 'Bottom', 'Left'].find((sd) => (parseFloat(st[`border${sd}Width`]) || 0) > 0);
+    return withOpacity(parse(st[`border${side}Color`]), st.opacity);
+  };
+
+  // Focus indicator on a focused button, text field, chip and nav item.
+  const focusTargets = [
+    ['button', '.v-btn:not(.v-btn--disabled)'],
+    ['text field', '.v-field input, .v-field textarea'],
+    ['chip', '.v-chip--link, .v-chip[tabindex]'],
+    ['nav item', '.v-navigation-drawer .v-list-item[href], .v-navigation-drawer a.v-list-item'],
+  ];
+  const previouslyFocused = document.activeElement;
+  // With a dialog open, only controls inside it can take focus (the focus trap pulls it back).
+  const focusScope = document.querySelector('.v-overlay--active .v-overlay__content');
+  for (const [label, selector] of focusTargets) {
+    const [el] = firstVisible(selector, 5).filter((x) => !focusScope || focusScope.contains(x));
+    if (!el) continue;
+    const box = el.getBoundingClientRect();
+    if (box.right <= 0 || box.left >= window.innerWidth) continue; // off screen (closed drawer)
+    el.focus({ focusVisible: true, preventScroll: true });
+    if (document.activeElement !== el) continue; // not focusable here (inert or hidden)
+    // Vuetify applies its focused classes on the next render; wait two frames before reading styles.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 30))));
+    if (document.activeElement !== el) continue; // focus moved away (trap or handler); nothing to judge
+    const st = getComputedStyle(el);
+    let color = null;
+    const field = el.closest('.v-field');
+    if (field) color = fieldBorder(field);
+    else if (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 1) color = parse(st.outlineColor);
+    record('focus', el, color, field ? field.parentElement : el.parentElement, `${label}: ${el.textContent || el.getAttribute('aria-label') || ''}`);
+    el.blur();
+  }
+  if (previouslyFocused && previouslyFocused.focus) previouslyFocused.focus({ preventScroll: true });
+
+  // Boundaries: outlined text fields and selects, checkboxes, outlined buttons.
+  for (const field of firstVisible('.v-field--variant-outlined:not(.v-field--focused)')) {
+    record('boundary', field, fieldBorder(field), field.parentElement, field.closest('.v-input')?.querySelector('label')?.textContent || 'field');
+  }
+  for (const icon of firstVisible('.v-checkbox-btn .v-selection-control__input > .v-icon, .v-checkbox .v-selection-control__input > .v-icon')) {
+    const st = getComputedStyle(icon);
+    record('boundary', icon, withOpacity(parse(st.color), st.opacity), icon.closest('.v-selection-control')?.parentElement ?? icon.parentElement, 'checkbox');
+  }
+  for (const btn of firstVisible('.v-btn--variant-outlined')) {
+    const st = getComputedStyle(btn);
+    record('boundary', btn, parse(st.borderTopColor), btn.parentElement, btn.textContent);
+  }
+
+  // Selected tab and selected nav item markers.
+  for (const tab of firstVisible('.v-tab--selected, .v-tab.v-tab-item--selected')) {
+    const slider = tab.querySelector('.v-tab__slider');
+    const st = slider ? getComputedStyle(slider) : null;
+    const color = st && parseFloat(st.height) > 0 ? withOpacity(parse(st.backgroundColor), st.opacity) : null;
+    record('marker', tab, color, tab.parentElement, tab.textContent);
+  }
+  for (const item of firstVisible('.v-navigation-drawer .v-list-item--active', 1)) {
+    // The marker is the item's own outline, border or background, judged against the drawer behind it.
+    const st = getComputedStyle(item);
+    const overlay = item.querySelector(':scope > .v-list-item__overlay');
+    const ov = overlay ? getComputedStyle(overlay) : null;
+    const candidates = [
+      st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 1 ? parse(st.outlineColor) : null,
+      parseFloat(st.borderTopWidth) >= 1 ? parse(st.borderTopColor) : null,
+      parse(st.backgroundColor),
+      ov ? withOpacity(parse(ov.backgroundColor), ov.opacity) : null,
+    ].filter((c) => c && c.a > 0);
+    const drawer = item.closest('.v-navigation-drawer') ?? item.parentElement;
+    const best = candidates.map((c) => ({ c, w: worstAgainst(c, drawer) })).filter((x) => x.w).sort((a, b) => b.w.value - a.w.value)[0];
+    record('marker', item, best ? best.c : null, drawer, item.textContent);
+  }
+
   const h1s = Array.from(document.querySelectorAll('h1, [role="heading"][aria-level="1"]')).filter((h) => h.checkVisibility({ visibilityProperty: true }) || h.matches('.d-sr-only, .sr-only, .v-sr-only'));
   return {
     checked,
     fails,
     notCounted,
+    nonText,
+    nonTextChecked,
     smallTargets,
     h1: h1s.map((h) => h.textContent.trim().replace(/\s+/g, ' ').slice(0, 60)),
     dark: Boolean(document.querySelector('.v-theme--courtmasterDarkTheme')),
@@ -197,7 +318,7 @@ const probePage = () => {
 };
 
 /** Controls Chromium exposes with an empty accessible name (the same tree screen readers read). */
-const unnamedControls = async (page) => {
+export const unnamedControls = async (page) => {
   const cdp = await page.context().newCDPSession(page);
   try {
     const { nodes } = await cdp.send('Accessibility.getFullAXTree');
@@ -305,7 +426,10 @@ const pageList = (id) => {
     ...staff,
     ...league,
     { name: 'Players', path: '/players' },
-    { name: 'Organization staff', path: '/org/profile', tab: 'org-tab-staff' },
+    { name: 'Overview', path: '/dashboard' },
+    ...(id ? [{ name: 'Planner', path: `/tournaments/${id}/planner` }, { name: 'TV board (dark)', path: `/overlay/${id}/board`, as: 'anon' }] : []),
+    { name: 'Platform admin Users', path: '/super/users', optional: true },
+    { name: 'Organization staff', path: '/org/profile', tab: 'org-tab-staff', optional: true },
     { name: 'Account (staff)', path: '/profile' },
     { name: 'Player dashboard', path: '/dashboard', as: 'player' },
     { name: 'Account (player)', path: '/profile', as: 'player' },
@@ -343,7 +467,9 @@ const run = async () => {
         await page.goto(`${BASE}${entry.path}`);
         await settle(page);
         if (entry.tab) {
-          await page.getByTestId(entry.tab).click();
+          const tab = page.getByTestId(entry.tab);
+          if (entry.optional && !(await tab.isVisible().catch(() => false))) continue;
+          await tab.click();
           await settle(page);
         }
         const landed = new URL(page.url()).pathname;
@@ -370,15 +496,15 @@ const run = async () => {
 
 const esc = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
-const report = (results) => {
+export const report = (results) => {
   const lines = [];
   const label = env('SCAN_LABEL', 'scan');
   lines.push(`## ${label}`, '');
   lines.push(`Widths: ${WIDTHS.join(', ')}. Generated by \`node scripts/testing/contrast-scan.mjs\`.`, '');
-  lines.push('| Page | Width | Theme | Text checked | Contrast fails | Not counted | Unnamed controls | h1 count | Tap targets < 44px |', '|---|---|---|---|---|---|---|---|---|');
+  lines.push('| Page | Width | Theme | Text checked | Contrast fails | Non-text checked | Non-text fails | Not counted | Unnamed controls | h1 count | Tap targets < 44px |', '|---|---|---|---|---|---|---|---|---|---|---|');
   for (const r of results) {
     const unnamed = r.unnamed.filter((u) => !u.disabled).length;
-    lines.push(`| ${esc(r.page)} | ${r.width} | ${r.theme} | ${r.checked} | ${r.fails.length} | ${r.notCounted.length} | ${unnamed} | ${r.h1.length}${r.h1.length === 1 ? '' : ' (needs 1)'} | ${r.width < 600 ? (r.smallTargets ?? []).length : '-'} |`);
+    lines.push(`| ${esc(r.page)} | ${r.width} | ${r.theme} | ${r.checked} | ${r.fails.length} | ${Object.values(r.nonTextChecked ?? {}).reduce((a, b) => a + b, 0)} | ${(r.nonText ?? []).length} | ${r.notCounted.length} | ${unnamed} | ${r.h1.length}${r.h1.length === 1 ? '' : ' (needs 1)'} | ${r.width < 600 ? (r.smallTargets ?? []).length : '-'} |`);
   }
   const totals = results.reduce((t, r) => ({ fails: t.fails + r.fails.length, unnamed: t.unnamed + r.unnamed.filter((u) => !u.disabled).length, h1: t.h1 + (r.h1.length === 1 ? 0 : 1) }), { fails: 0, unnamed: 0, h1: 0 });
 
@@ -399,6 +525,20 @@ const report = (results) => {
     for (const s of [...styles.values()].sort((a, b) => b.count - a.count)) {
       lines.push(`| \`${esc(s.where)}\` | ${esc(s.sample)} | ${s.fg} on ${s.bg} | ${s.ratio} (${s.need}) | ${s.size}px${s.bold ? ' bold' : ''} | ${esc([...s.pages].slice(0, 4).join(', '))}${s.pages.size > 4 ? ` +${s.pages.size - 4}` : ''} (${s.count}x) |`);
     }
+    lines.push('');
+  }
+  const nonText = new Map();
+  for (const r of results) {
+    for (const n of r.nonText ?? []) {
+      const key = `${n.check}|${n.where}|${n.fg}|${n.bg}`;
+      const entry = nonText.get(key) ?? { ...n, pages: new Set() };
+      entry.pages.add(`${r.page} @${r.width}`);
+      nonText.set(key, entry);
+    }
+  }
+  if (nonText.size) {
+    lines.push('### Non-text contrast failures (3:1)', '', '| Check | Element | Colour on background | Ratio | Seen on |', '|---|---|---|---|---|');
+    for (const n of nonText.values()) lines.push(`| ${n.check} | \`${esc(n.where)}\` ${esc(n.sample)} | ${n.fg} on ${n.bg} | ${n.ratio} | ${esc([...n.pages].slice(0, 4).join(', '))} |`);
     lines.push('');
   }
   const unnamed = new Map();
@@ -453,10 +593,39 @@ const report = (results) => {
   return lines.join('\n');
 };
 
-const results = await run();
-const markdown = report(results);
-const out = env('SCAN_OUT');
-if (out) writeFileSync(out, `${markdown}\n`);
-const jsonOut = env('SCAN_JSON_OUT');
-if (jsonOut) writeFileSync(jsonOut, JSON.stringify(results, null, 2));
-process.stdout.write(`${markdown}\n`);
+const BASELINE = fileURLToPath(new URL('./contrast-scan.baseline.json', import.meta.url));
+
+export const readBaseline = () => {
+  try {
+    return JSON.parse(readFileSync(BASELINE, 'utf8')).notCounted ?? {};
+  } catch {
+    return {};
+  }
+};
+
+export const writeBaseline = (results) => {
+  const notCounted = nextBaseline(results, readBaseline());
+  writeFileSync(BASELINE, `${JSON.stringify({ $comment: 'Not-counted elements per page view (contrast gate). Lower only.', notCounted }, null, 2)}\n`);
+};
+
+const main = async () => {
+  const results = await run();
+  const markdown = report(results);
+  const out = env('SCAN_OUT');
+  if (out) writeFileSync(out, `${markdown}\n`);
+  const jsonOut = env('SCAN_JSON_OUT');
+  if (jsonOut) writeFileSync(jsonOut, JSON.stringify(results, null, 2));
+  process.stdout.write(`${markdown}\n`);
+  if (process.argv.includes('--update-baseline')) writeBaseline(results);
+  if (process.argv.includes('--gate')) {
+    const gate = evaluateGate(results, readBaseline());
+    for (const k of gate.unbaselined) process.stderr.write(`[contrast gate] no baseline for ${k} (run with --update-baseline to record it)\n`);
+    if (!gate.ok) {
+      process.stderr.write(`[contrast gate] FAIL\n${gate.failures.map((f) => `  ${f}`).join('\n')}\n`);
+      process.exit(1);
+    }
+    process.stderr.write('[contrast gate] pass\n');
+  }
+};
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main();

@@ -749,7 +749,7 @@ onUnmounted(() => {
 .empty-state {
   padding: 22px 0;
   font-size: 1.38rem;
-  color: rgba(224, 238, 248, 0.52);
+  color: var(--cm-dark-ink);
 }
 
 .board-footer {

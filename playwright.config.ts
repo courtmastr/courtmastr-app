@@ -114,6 +114,7 @@ export default defineConfig({
         /p0-search-and-filter\.spec\.ts$/,
         /p0-import-email-validation\.spec\.ts$/,
         /a11y-staff-screens\.spec\.ts$/,
+        /contrast-gate\.spec\.ts$/,
       ],
     },
     {

@@ -228,6 +228,7 @@ onUnmounted(() => {
   <div
     ref="pageRef"
     class="pub-page"
+    data-cm-surface="dark"
   >
     <!-- Loading -->
     <div
