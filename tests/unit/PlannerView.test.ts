@@ -55,6 +55,11 @@ const MoveDialog = defineComponent({
   props: { modelValue: Boolean, match: { type: Object, default: null }, day: { type: String, default: '' } },
   template: '<div data-testid="move-dialog-stub" />',
 });
+const WindowsCard = defineComponent({
+  name: 'CourtWindowsCard',
+  props: { tournamentId: { type: String, default: '' }, day: { type: String, default: '' }, venueDay: { type: Object, default: null } },
+  template: '<div data-testid="windows-stub" />',
+});
 const Item = defineComponent({ props: { title: { type: String, default: '' }, subtitle: { type: String, default: '' } }, template: '<div class="item">{{ title }}|{{ subtitle }}<slot name="append" /></div>' });
 
 const mountView = () =>
@@ -63,7 +68,7 @@ const mountView = () =>
       stubs: {
         'v-container': Pass, 'v-row': Pass, 'v-col': Pass, 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-card-actions': Pass,
         'v-list': Pass, 'v-list-item': Item, 'v-alert': Pass, 'v-chip': Pass, 'v-btn': Btn, 'v-btn-toggle': Pass,
-        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid, ScheduleMatchDialog: MoveDialog,
+        'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid, ScheduleMatchDialog: MoveDialog, CourtWindowsCard: WindowsCard,
       },
     },
   });
@@ -138,6 +143,22 @@ describe('PlannerView', () => {
     expect(wrapper.get('[data-testid="planner-result"]').text()).toContain('version 3');
   });
 
+  it('drops the run result once the day changes after it (a move, take off the plan, or court time)', async () => {
+    const store = deps.store as { venueDay: unknown; generateDay: ReturnType<typeof vi.fn> };
+    store.generateDay.mockResolvedValueOnce({ venueDay: venueDay(3), unscheduled: [{ matchId: 'm9', categoryId: 'ws', reason: 'NO_ELIGIBLE_SLOT' }] });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-testid="planner-apply"]').trigger('click');
+    store.venueDay = venueDay(3);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="planner-result"]').text()).toContain('version 3');
+    expect(wrapper.find('[data-testid="planner-unplaced"]').exists()).toBe(true);
+    store.venueDay = venueDay(4);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="planner-result"]').text()).not.toContain('version 3');
+    expect(wrapper.find('[data-testid="planner-unplaced"]').exists()).toBe(false);
+  });
+
   it('shows the re-check banner from the store and no second toast when a raced apply is refused', async () => {
     const store = deps.store as Record<string, unknown>;
     store.generateDay = vi.fn().mockImplementation(async () => {
@@ -202,6 +223,15 @@ describe('PlannerView', () => {
     expect(dialog().props('modelValue')).toBe(true);
     expect(dialog().props('match')).toMatchObject({ id: 'm2' });
     expect(dialog().props('day')).toBe('2026-12-05');
+  });
+
+  it('edits the court time of the day it shows', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const card = wrapper.getComponent({ name: 'CourtWindowsCard' });
+    expect(card.props('tournamentId')).toBe('t1');
+    expect(card.props('day')).toBe('2026-12-05');
+    expect(card.props('venueDay')).toMatchObject({ version: 2 });
   });
 
   it('exports the day as it stands in the ledger, not the preview', async () => {

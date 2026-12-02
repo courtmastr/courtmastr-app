@@ -67,3 +67,20 @@ export const ledgerRefusal = (error: unknown, day: VenueDay, names: ConflictName
     canMoveAnyway: conflicts.every((c) => c.code === 'PLAYER_REST' && c.overridable),
   };
 };
+
+/** A refused court-window change in plain words, or null when it is not one. */
+export const windowRefusal = (error: unknown, courtName: (courtId: string | null) => string): string | null => {
+  if (!isApiError(error) || error.status !== 409) return null;
+  const problem = (error.problem ?? {}) as { holderName?: unknown; courtId?: unknown; until?: unknown; matchIds?: unknown };
+  if (error.code === 'COURT_WINDOW_CONFLICT') {
+    const court = courtName(typeof problem.courtId === 'string' ? problem.courtId : null);
+    const holder = typeof problem.holderName === 'string' ? problem.holderName : 'someone else';
+    const until = typeof problem.until === 'string' ? ` until ${formatExportTime(new Date(problem.until))}` : '';
+    return `${court} is held by ${holder}${until}.`;
+  }
+  if (error.code === 'OUTSIDE_WINDOW') {
+    const n = Array.isArray(problem.matchIds) ? problem.matchIds.length : 0;
+    return n === 1 ? '1 planned match is in this time. Move it first.' : `${n || 'Some'} planned matches are in this time. Move them first.`;
+  }
+  return null;
+};

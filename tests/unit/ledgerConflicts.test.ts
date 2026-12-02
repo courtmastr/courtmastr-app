@@ -4,7 +4,7 @@ process.env.TZ = 'UTC';
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/services/api';
-import { ledgerRefusal } from '@/features/tournaments/utils/ledgerConflicts';
+import { ledgerRefusal, windowRefusal } from '@/features/tournaments/utils/ledgerConflicts';
 import type { VenueDay } from '@/features/tournaments/utils/venueDayGrid';
 
 const at = (hhmm: string): string => `2026-12-05T${hhmm}:00.000Z`;
@@ -65,5 +65,24 @@ describe('ledgerRefusal', () => {
   it('is null for anything that is not a ledger conflict', () => {
     expect(ledgerRefusal(new ApiError(500, { code: 'INTERNAL' }), day, names)).toBeNull();
     expect(ledgerRefusal(new Error('network'), day, names)).toBeNull();
+  });
+});
+
+describe('windowRefusal', () => {
+  const court = (id: string | null) => (id === 'c1' ? 'Court 1' : 'The court');
+
+  it('names who holds the court and until when', () => {
+    const err = new ApiError(409, { status: 409, code: 'COURT_WINDOW_CONFLICT', ...{ holderName: 'Smash Club', courtId: 'c1', until: at('11:00') } });
+    expect(windowRefusal(err, court)).toBe('Court 1 is held by Smash Club until 11:00.');
+  });
+
+  it('says how many planned matches block removing a window', () => {
+    const err = new ApiError(409, { status: 409, code: 'OUTSIDE_WINDOW', ...{ matchIds: ['m1', 'm2'] } });
+    expect(windowRefusal(err, court)).toBe('2 planned matches are in this time. Move them first.');
+  });
+
+  it('is null for anything else', () => {
+    expect(windowRefusal(new ApiError(409, { code: 'STALE_WRITE' }), court)).toBeNull();
+    expect(windowRefusal(new Error('x'), court)).toBeNull();
   });
 });

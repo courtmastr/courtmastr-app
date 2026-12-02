@@ -15,6 +15,7 @@ import { localDayKey } from '@/utils/dateTime';
 import { logger } from '@/utils/logger';
 import ScheduleGridView from '@/features/tournaments/components/ScheduleGridView.vue';
 import ScheduleMatchDialog from '@/features/tournaments/dialogs/ScheduleMatchDialog.vue';
+import CourtWindowsCard from '@/features/tournaments/components/CourtWindowsCard.vue';
 import { buildDisplayCodeMap, buildGlobalMatchKey } from '@/features/tournaments/utils/matchDisplayIdentity';
 import {
   defaultPlannerDay,
@@ -231,6 +232,13 @@ onBeforeUnmount(() => {
   unwatch?.();
   matchStore.unsubscribeAll();
   registrationStore.unsubscribeAll();
+});
+
+// A run result describes one version of the day; any later change (a move, take off the plan, court time, another
+// organizer) makes it stale.
+watch(() => scheduleStore.venueDay?.version, (version) => {
+  if (applied.value && version !== applied.value.venueDay.version) applied.value = null;
+  if (preview.value && version !== preview.value.basedOnVersion) preview.value = null;
 });
 
 watch(day, () => {
@@ -561,6 +569,15 @@ watch(day, () => {
         </v-card>
       </v-col>
     </v-row>
+
+    <CourtWindowsCard
+      v-if="scheduleStore.venueDay"
+      class="mt-4"
+      :tournament-id="tournamentId"
+      :day="scheduleStore.venueDay.day"
+      :courts="courts"
+      :venue-day="scheduleStore.venueDay"
+    />
 
     <v-card
       v-if="publishRows.length > 0"
