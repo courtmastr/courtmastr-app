@@ -33,8 +33,11 @@ const { execute, loading } = useAsyncOperation();
 function load() {
   return execute(async () => {
     if (authStore.isSuperAdmin) {
-      if (superAdminStore.allOrgs.length === 0) await superAdminStore.fetchAllOrgs();
-      await playersStore.fetchPlayersOfOrgs(superAdminStore.allOrgs.map((o) => o.id));
+      // The club names and the merged player list load side by side: neither waits on the other.
+      await Promise.all([
+        superAdminStore.allOrgs.length === 0 ? superAdminStore.fetchAllOrgs() : Promise.resolve(),
+        playersStore.fetchAllOrgPlayers(),
+      ]);
       return;
     }
     const activeOrgId = orgStore.currentOrg?.id ?? authStore.currentUser?.activeOrgId ?? authStore.orgMemberships[0]?.orgId;

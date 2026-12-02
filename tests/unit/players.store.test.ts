@@ -40,39 +40,37 @@ describe('players store', () => {
     expect(store.players).toHaveLength(1);
   });
 
-  it('carries entries from the roster and adds them up across orgs for a platform admin', async () => {
-    api.GET.mockResolvedValueOnce(apiOk(page([{ id: 'p1', firstName: 'Ann', lastName: 'Baker', tournamentsEntered: 2 }])));
-    api.GET.mockResolvedValueOnce(apiOk(page([{ id: 'p1', firstName: 'Ann', lastName: 'Baker', tournamentsEntered: 1 }, { id: 'p2', firstName: 'Bo', lastName: 'Cole', tournamentsEntered: 1 }])));
+  it('lists every org\'s players for a platform admin in one call, with their orgs and summed entries', async () => {
+    api.GET.mockResolvedValueOnce(apiOk({
+      items: [
+        { player: { id: 'p2', firstName: 'Bo', lastName: 'Cole', tournamentsEntered: 1 }, orgIds: ['org-2'] },
+        { player: { id: 'p1', firstName: 'Ann', lastName: 'Baker', tournamentsEntered: 3 }, orgIds: ['org-1', 'org-2'] },
+      ],
+      failedOrgIds: [],
+    }));
     const store = usePlayersStore();
-    await store.fetchPlayersOfOrgs(['org-1', 'org-2']);
+    await store.fetchAllOrgPlayers();
+    expect(api.GET).toHaveBeenCalledTimes(1);
+    expect(api.GET).toHaveBeenCalledWith('/admin/org-players');
+    expect(store.players.map((p) => p.id)).toEqual(['p1', 'p2']);
     expect(Object.fromEntries(store.players.map((p) => [p.id, p.stats?.overall.tournamentsPlayed]))).toEqual({ p1: 3, p2: 1 });
     expect(store.playerOrgIds.p1).toEqual(['org-1', 'org-2']);
+    expect(store.error).toBeNull();
   });
 
-  it('keeps the other orgs when one org roster fails, and says how many failed', async () => {
-    api.GET.mockImplementation((_path: string, opts: { params: { path: { orgId: string } } }) =>
-      opts.params.path.orgId === 'org-bad'
-        ? Promise.resolve({ data: undefined, error: { status: 503, title: 'Service Unavailable' }, response: new Response(null, { status: 503 }) })
-        : Promise.resolve(apiOk(page([{ id: `p-${opts.params.path.orgId}`, firstName: 'A', lastName: opts.params.path.orgId }]))));
+  it('keeps the listed players when some orgs could not be read, and says how many', async () => {
+    api.GET.mockResolvedValueOnce(apiOk({ items: [{ player: { id: 'p1', firstName: 'A', lastName: 'B' }, orgIds: ['org-1'] }], failedOrgIds: ['org-bad'] }));
     const store = usePlayersStore();
-    await store.fetchPlayersOfOrgs(['org-1', 'org-bad', 'org-2']);
-    expect(store.players.map((p) => p.id).sort()).toEqual(['p-org-1', 'p-org-2']);
-    expect(store.error).toBe('Could not load players for 1 of 3 organizations');
+    await store.fetchAllOrgPlayers();
+    expect(store.players.map((p) => p.id)).toEqual(['p1']);
+    expect(store.error).toBe('Could not load players for 1 organization');
   });
 
-  it('asks for at most four org rosters at once', async () => {
-    let inFlight = 0;
-    let peak = 0;
-    api.GET.mockImplementation(async () => {
-      inFlight += 1;
-      peak = Math.max(peak, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      inFlight -= 1;
-      return apiOk(page([]));
-    });
+  it('reports a failed platform list without throwing', async () => {
+    api.GET.mockResolvedValueOnce({ data: undefined, error: { status: 503, title: 'Service Unavailable' }, response: new Response(null, { status: 503 }) });
     const store = usePlayersStore();
-    await store.fetchPlayersOfOrgs(Array.from({ length: 10 }, (_, i) => `org-${i}`));
-    expect(api.GET).toHaveBeenCalledTimes(10);
-    expect(peak).toBe(4);
+    await store.fetchAllOrgPlayers();
+    expect(store.players).toEqual([]);
+    expect(store.error).toBe('Failed to fetch players');
   });
 });

@@ -498,6 +498,22 @@ describe('Projector', () => {
     expect(JSON.stringify(item)).not.toContain(SECRET_PHONE);
   });
 
+  it('an org player index write failure is logged and does not fail the rebuild', async () => {
+    const real = h.runtime.deps.table;
+    const failing = Object.create(real) as typeof real;
+    failing.put = async (input) => {
+      if (String((input.Item as { PK?: string }).PK).endsWith('#PLAYERS')) throw new Error('index down');
+      return real.put(input);
+    };
+    const errors: string[] = [];
+    const logger = { info: () => undefined, warn: () => undefined, error: (msg: string) => { errors.push(msg); } };
+    const [result] = await new Projector({ table: failing, store: new MemoryPublicStore(), logger: logger as never }).handleBatch([
+      { keys: { PK: `TOURN#${tournamentId}`, SK: 'REG#x' }, newImage: { type: 'Registration' } },
+    ]);
+    expect(result.failures).toEqual([]);
+    expect(errors).toContain('org player index write failed');
+  });
+
   it('handleBatch rebuilds once per tournament in the batch', async () => {
     const projector = new Projector({ table: h.runtime.deps.table, store: new MemoryPublicStore() });
     const results = await projector.handleBatch([

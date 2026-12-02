@@ -17,12 +17,10 @@ const splitDisplayName = (displayName: string): Pick<GlobalPlayer, 'firstName' |
 
 /** GET /orgs/{orgId}/players page size: the list is rebuilt from every roster per request, so one large page beats many small ones. */
 export const ORG_PLAYERS_PAGE = 2000;
-/** Platform admin: org rosters requested at once (each one reads every tournament of that org). */
-export const ORG_PLAYERS_CONCURRENCY = 4;
 
 export const usePlayersStore = defineStore('players', () => {
   const players = ref<GlobalPlayer[]>([]);
-  /** Player id -> the org rosters it was loaded from (fetchPlayersOfOrgs only; empty otherwise). */
+  /** Player id -> the org rosters it was loaded from (fetchAllOrgPlayers only; empty otherwise). */
   const playerOrgIds = ref<Record<string, string[]>>({});
   const loading = ref(false);
   const error = ref<string | null>(null);
@@ -155,47 +153,23 @@ export const usePlayersStore = defineStore('players', () => {
   };
 
   /**
-   * Platform admins: the rosters of several orgs in one list, each player tagged with its orgs (T-32). Orgs load a few
-   * at a time and the list fills in as each one answers, so a slow or failing org neither blanks the page nor holds
-   * back the others.
+   * Platform admins: every org's players in one list, each tagged with its orgs (T-32). One request: the server merges
+   * the orgs from the org player index (GET /admin/org-players). Orgs it could not read are counted in the error, and
+   * the rest still list.
    */
-  const fetchPlayersOfOrgs = async (orgIds: readonly string[]): Promise<void> => {
+  const fetchAllOrgPlayers = async (): Promise<void> => {
     loading.value = true;
     error.value = null;
-    const byId = new Map<string, GlobalPlayer>();
-    const orgsById: Record<string, string[]> = {};
-    players.value = [];
-    playerOrgIds.value = {};
-    const failed: string[] = [];
-    const merge = (orgId: string, items: readonly Parameters<typeof mapPlayerSummary>[0][]): void => {
-      for (const item of items) {
-        const player = mapPlayerSummary(item);
-        const seen = byId.get(player.id)?.stats?.overall;
-        // Entries add up across orgs: each roster counts that org's tournaments only.
-        if (seen && player.stats?.overall) player.stats.overall.tournamentsPlayed += seen.tournamentsPlayed;
-        byId.set(player.id, player);
-        orgsById[player.id] = [...(orgsById[player.id] ?? []), orgId];
-      }
-      players.value = sortByName([...byId.values()]);
-      playerOrgIds.value = { ...orgsById };
-    };
-    const queue = [...orgIds];
-    const worker = async (): Promise<void> => {
-      for (let orgId = queue.shift(); orgId !== undefined; orgId = queue.shift()) {
-        try {
-          const items = await collectPages((cursor) =>
-            call(api.GET('/orgs/{orgId}/players', { params: { path: { orgId }, query: { cursor, limit: ORG_PLAYERS_PAGE } } }), { toast: false }),
-          );
-          merge(orgId, items);
-        } catch (err) {
-          failed.push(orgId);
-          logger.error(`Error fetching players of org ${orgId}:`, err);
-        }
-      }
-    };
     try {
-      await Promise.all(Array.from({ length: Math.min(ORG_PLAYERS_CONCURRENCY, orgIds.length) }, worker));
-      if (failed.length > 0) error.value = `Could not load players for ${failed.length} of ${orgIds.length} organizations`;
+      const result = await call(api.GET('/admin/org-players'), { toast: false });
+      players.value = sortByName(result.items.map((row) => mapPlayerSummary(row.player)));
+      playerOrgIds.value = Object.fromEntries(result.items.map((row) => [row.player.id, row.orgIds]));
+      if (result.failedOrgIds.length > 0) {
+        error.value = `Could not load players for ${result.failedOrgIds.length} ${result.failedOrgIds.length === 1 ? 'organization' : 'organizations'}`;
+      }
+    } catch (err) {
+      error.value = 'Failed to fetch players';
+      logger.error('Error fetching players of all orgs:', err);
     } finally {
       loading.value = false;
     }
@@ -213,7 +187,7 @@ export const usePlayersStore = defineStore('players', () => {
     findOrCreateByEmail,
     fetchPlayers,
     fetchOrgPlayers,
-    fetchPlayersOfOrgs,
+    fetchAllOrgPlayers,
     subscribePlayers,
     getPlayerById,
     updatePlayer,

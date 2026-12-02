@@ -6,7 +6,7 @@ import type { GlobalPlayer } from '@/types';
 
 const routerPush = vi.fn();
 const runtime = vi.hoisted(() => ({ isSuperAdmin: false }));
-const fetchPlayersOfOrgs = vi.fn().mockResolvedValue(undefined);
+const fetchAllOrgPlayers = vi.fn().mockResolvedValue(undefined);
 
 const mockOrgIds: Record<string, string[]> = { p1: ['org-1'], p2: ['org-2'] };
 const mockPlayers: GlobalPlayer[] = [
@@ -60,7 +60,7 @@ vi.mock('@/stores/players', () => ({
   usePlayersStore: () => ({
     players: mockPlayers,
     playerOrgIds: mockOrgIds,
-    fetchPlayersOfOrgs,
+    fetchAllOrgPlayers,
     fetchPlayers: vi.fn().mockResolvedValue(undefined),
     fetchOrgPlayers: vi.fn().mockResolvedValue(undefined),
   }),
@@ -104,7 +104,7 @@ describe('PlayersListView', () => {
   beforeEach(() => {
     routerPush.mockReset().mockResolvedValue(undefined);
     runtime.isSuperAdmin = false;
-    fetchPlayersOfOrgs.mockClear();
+    fetchAllOrgPlayers.mockClear();
   });
 
   it('shows platform admins every club roster with the club on each row and a club filter (T-32)', async () => {
@@ -125,7 +125,7 @@ describe('PlayersListView', () => {
     });
     await Promise.resolve();
 
-    expect(fetchPlayersOfOrgs).toHaveBeenCalledWith(['org-1', 'org-2']);
+    expect(fetchAllOrgPlayers).toHaveBeenCalledTimes(1);
     expect(wrapper.find('[data-testid="players-club-filter"]').exists()).toBe(true);
     expect(wrapper.findAll('[data-testid="player-club"]').map((n) => n.text())).toEqual(['Summit Badminton Club', 'Lakeside Club']);
     expect(wrapper.text()).toContain('80% win rate');

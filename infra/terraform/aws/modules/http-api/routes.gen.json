@@ -78,7 +78,7 @@
     },
     "platform-admin": {
       "tag": "Platform admin",
-      "operations": 1,
+      "operations": 2,
       "volunteerSession": false
     },
     "player-stats": {
@@ -361,6 +361,12 @@
       "operationId": "endVolunteerSession",
       "function": "volunteer-access",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "GET /admin/org-players": {
+      "operationId": "listPlatformOrgPlayers",
+      "function": "platform-admin",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "GET /admin/overview": {
