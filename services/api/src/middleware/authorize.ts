@@ -193,6 +193,13 @@ export class AuthzContext {
     return (await this.orgMembership())?.role === 'admin';
   }
 
+  /** platform:admin, or org:admin or org:organizer of the resource's org: who may touch the org's shared courts (spec 03). */
+  async isOrgStaff(): Promise<boolean> {
+    if (this.isPlatformAdmin) return true;
+    const role = (await this.orgMembership())?.role;
+    return role === 'admin' || role === 'organizer';
+  }
+
   /** Owner of the tournament, org:admin or platform:admin: who may manage organizers (SEC-02). */
   async canManageOrganizers(): Promise<boolean> {
     if (await this.isOrgAdminOrPlatformAdmin()) return true;

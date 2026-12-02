@@ -8,11 +8,11 @@ import { errors } from '../../http/problem';
 import { courtToApi } from '../../matches/courts';
 import { etag } from '../../middleware/conditional';
 import { cleanText, mutateItem, tournamentAudit } from '../../workspace/common';
-import { soleVenueOf } from '../../workspace/venues';
+import { maintenanceVenueOf } from '../../workspace/venues';
 
 export default defineHandler('setCourtMaintenance', async (ctx) => {
   const { tournamentId, courtId } = ctx.request.pathParams;
-  const venueId = await soleVenueOf(ctx, tournamentId);
+  const venueId = await maintenanceVenueOf(ctx, tournamentId);
   const reason = cleanText(body<Schema<'CourtMaintenanceRequest'> | undefined>(ctx)?.reason ?? '', 300);
   const { response } = await mutateItem<CourtRecord>(ctx, {
     key: keys.court(venueId, courtId),

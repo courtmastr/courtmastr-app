@@ -30,6 +30,7 @@ This draft captures the known work that exists after the latest recorded product
 - Planner court time: add or remove the tournament's own time on each court for the day. A refused booking says who holds the court and until when.
 - Venue setup on the Courts screen: org admins and organizers see which org venue a tournament plays at, and can move it to another venue or a new one. A refused move says why (a court still holds a match, or matches are still planned).
 - Courts screen at an org venue: adding, renaming and removing courts now goes through the venue, so it works after a tournament moves to an org venue.
+- Court maintenance at an org venue: org admins and organizers can put a court of the tournament's venue into maintenance and back. A tournament organizer from outside the org still cannot, and the refusal no longer shows an API path.
 
 ## API changes (competition core slice 2a)
 
