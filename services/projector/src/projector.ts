@@ -3,7 +3,7 @@
 // arrive), and a change that arrives during a rebuild schedules exactly one more. Each rebuild reads the current
 // state, builds every file with the allow-list serializers, validates them and writes only valid, changed files.
 import { createHash } from 'node:crypto';
-import { keys, TournamentRepository, VenueRepository, venueIdOfPk, type AppLogger, type Table, type TableKey } from '@courtmastr/services-api';
+import { keys, rosterEntries, TournamentRepository, VenueRepository, venueIdOfPk, writeOrgPlayerIndex, type AppLogger, type Table, type TableKey } from '@courtmastr/services-api';
 import { buildOpenTournaments, buildReadModels, validateReadModels, type OpenListOrg, type ReadModelFile, type ValidationFailure } from './build';
 import { writeOrgEvents } from './org-events';
 import { loadTournamentSource } from './source';
@@ -207,6 +207,10 @@ export class Projector {
     if (!source) {
       // A deleted tournament still drops out of the open list.
       if (openFiles.length === 0) return { written: [], unchanged: 0, stale: 0, failures: [], counters };
+    }
+    // The org player index (GET /orgs/{orgId}/players) from the roster this pass already read.
+    if (source?.tournament.orgId) {
+      await writeOrgPlayerIndex(this.options.table, source.tournament.orgId, request.tournamentId, rosterEntries(source.players, source.registrations), this.now().toISOString());
     }
     const files = [...(source ? buildReadModels(source, { now: this.now() }) : []), ...openFiles];
     const failures = validateReadModels(files);
