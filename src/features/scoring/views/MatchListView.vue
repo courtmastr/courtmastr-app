@@ -14,6 +14,7 @@ import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.
 import ScoreCorrectionDialog from '@/features/scoring/components/ScoreCorrectionDialog.vue';
 import type { Match } from '@/types';
 import { resolveMatchScoringConfig } from '@courtmastr/domain';
+import { nameById } from '@/utils/lookups';
 
 const route = useRoute();
 const router = useRouter();
@@ -87,14 +88,12 @@ onUnmounted(() => {
 
 function getCourtName(courtId: string | undefined): string {
   if (!courtId) return 'Not assigned';
-  const court = courts.value.find((c) => c.id === courtId);
-  return court?.name || 'Unknown';
+  return nameById(courts.value, courtId, 'Unknown');
 }
 
 function getCategoryName(categoryId: string | undefined): string {
   if (!categoryId) return 'General';
-  const category = tournamentStore.categories.find((c) => c.id === categoryId);
-  return category?.name || 'Event';
+  return nameById(tournamentStore.categories, categoryId, 'Event');
 }
 
 function openScoreDialog(match: Match): void {

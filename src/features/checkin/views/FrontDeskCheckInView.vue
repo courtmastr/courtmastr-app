@@ -12,6 +12,7 @@ import BulkCheckInPanel from '@/features/checkin/components/BulkCheckInPanel.vue
 import CheckInHistoryPanel from '@/features/checkin/components/CheckInHistoryPanel.vue';
 import RapidCheckInPanel from '@/features/checkin/components/RapidCheckInPanel.vue';
 import { computeFrontDeskStats, useFrontDeskCheckInWorkflow } from '@/features/checkin/composables/useFrontDeskCheckInWorkflow';
+import { nameById } from '@/utils/lookups';
 
 type FrontDeskMode = 'rapid' | 'bulk';
 type FrontDeskTab = 'checkin' | 'history';
@@ -55,10 +56,7 @@ const scanOverlay = ref<{
 } | null>(null);
 let overlayTimer: ReturnType<typeof setTimeout> | null = null;
 
-const getCategoryName = (categoryId: string): string => {
-  const category = categories.value.find((item) => item.id === categoryId);
-  return category?.name ?? 'Unknown Category';
-};
+const getCategoryName = (categoryId: string): string => nameById(categories.value, categoryId, 'Unknown Category');
 
 const workflow = useFrontDeskCheckInWorkflow({
   registrations: computed(() => registrationStore.registrations),

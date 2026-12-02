@@ -22,6 +22,8 @@ import TournamentAnnouncementCardDialog from '../components/TournamentAnnounceme
 import CategoryProgressPanel from '../components/CategoryProgressPanel.vue';
 import PublicPagePanel from '../components/PublicPagePanel.vue';
 import { logger } from '@/utils/logger';
+import { nameById } from '@/utils/lookups';
+import { toDate } from '@/utils/dateTime';
 
 const route = useRoute();
 const router = useRouter();
@@ -55,12 +57,7 @@ const isOrganizer = computed(() => authStore.isOrganizer);
 // Both admins and organizers need Manage controls for their own tournaments.
 const showManageControls = computed(() => isAdmin.value || isOrganizer.value);
 const publicPageLastPushedAt = computed((): Date | null => {
-  const raw = tournament.value?.publicSnapshot?.pushedAt;
-  if (!raw) return null;
-  if (raw instanceof Date) return raw;
-  // Firestore Timestamp
-  if (typeof (raw as any).toDate === 'function') return (raw as any).toDate();
-  return new Date(raw as any);
+  return toDate(tournament.value?.publicSnapshot?.pushedAt);
 });
 const { tournamentLogoUrl } = useTournamentBranding(tournament);
 
@@ -95,8 +92,7 @@ const unfinishedMatches = computed(() =>
 );
 
 function getCategoryName(categoryId: string): string {
-  const category = categories.value.find((item) => item.id === categoryId);
-  return category?.name || 'Unknown Category';
+  return nameById(categories.value, categoryId, 'Unknown Category');
 }
 
 function getCourtName(courtId?: string): string {
