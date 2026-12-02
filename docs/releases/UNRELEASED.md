@@ -72,6 +72,7 @@ This draft captures the known work that exists after the latest recorded product
 - `publishLeagueFixtures` (`POST .../league-sessions/{s}/fixtures`, ledger If-Match of the session day, optional `{startAt, endAt}`) creates a locked session's fixtures and plans them on the league venue's courts, inside the league's court windows, through the venue-day planner. It answers `{fixtures, incomplete, unscheduled, venueDay}`; a retry finds the same fixtures and plans only what is left.
 - League slots and windows now share the `l:<league>` token, so the org cannot release a league window while fixtures are planned inside it (409 `OUTSIDE_WINDOW`), and a window a league books from its own schedule is stored as a league window.
 - `MyLeagueSession.session.categoryId` names the session's hidden category, which its fixtures' matches carry.
+- Staff session page: "Publish onto courts" on a locked session creates the fixtures and plans them on the session day, then says how many are on the courts and how many did not fit in the league's court time. Pressing it again plans only what is left.
 
 ## League re-lock, withdrawal, player view and public table (spec 05 5c)
 

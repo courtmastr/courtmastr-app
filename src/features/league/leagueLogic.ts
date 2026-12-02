@@ -91,3 +91,10 @@ export const closeReadiness = (fixtures: readonly FixtureLike[]): { blockingCour
 /** "3 fixtures were not played and count for nobody", or '' when all were played. */
 export const unplayedWarning = (count: number): string =>
   count === 0 ? '' : `${count} ${count === 1 ? 'fixture was' : 'fixtures were'} not played and ${count === 1 ? 'counts' : 'count'} for nobody.`;
+
+/** What a publish did: fixtures on the courts, and those that did not fit in the league's court time. */
+export const publishSummary = (fixtures: number, unscheduled: number): string => {
+  if (fixtures === 0) return 'No fixtures: the lineup needs four people.';
+  if (unscheduled === 0) return fixtures === 1 ? '1 fixture is on the courts.' : `${fixtures} fixtures are on the courts.`;
+  return `${fixtures - unscheduled} of ${fixtures} fixtures are on the courts. ${unscheduled} did not fit in the league's court time.`;
+};
