@@ -68,7 +68,8 @@ const rowError = (index: number): string | undefined =>
   (touched.value[index] ? validation.value.rowErrors[index] : null) ?? undefined;
 const showMatchError = computed(() => touched.value.some(Boolean) && validation.value.matchError !== null);
 
-watch(() => props.modelValue, (isOpen) => {
+/** Resets the form each time the dialog opens, including a mount that starts open (CP-049). */
+const onOpenChange = (isOpen: boolean): void => {
   if (!isOpen) {
     showWalkoverDialog.value = false;
     return;
@@ -83,7 +84,8 @@ watch(() => props.modelValue, (isOpen) => {
   manualScores.value = rows;
   // Pre-filled rows are checked straight away so a bad stored score is visible.
   touched.value = rows.map((row) => row.score1 !== null || row.score2 !== null);
-});
+};
+watch(() => props.modelValue, onOpenChange, { immediate: true });
 
 const markTouched = (index: number): void => {
   touched.value = touched.value.map((value, i) => (i === index ? true : value));

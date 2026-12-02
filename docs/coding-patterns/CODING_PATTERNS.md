@@ -3142,6 +3142,8 @@ watch(
 
 **Rule:** Any dialog/component that loads data when opened via `watch(() => props.modelValue, ...)` must support initial mount in already-open state (`modelValue=true`) by using `immediate: true` (or equivalent `onMounted` open-state check).
 
+**Fixed 2026-12-01 (issue 158, AUD-057):** WalkoverDialog, ScoringQrDialog, ManualScoreDialog and StateChangeDialog now use `immediate: true`; ManualScoreDialog and ScoringQrDialog have mount-open tests. Still flagged by the detection below, left to the owners of that code: AssignCourtDialog and SelectMatchForCourtDialog (Match Control only) and ScheduleMatchDialog (no importer).
+
 **Detection:**
 ```bash
 for f in $(rg -l "watch\\(\\s*\\(\\) => props\\.modelValue" src/features --glob "*.vue"); do

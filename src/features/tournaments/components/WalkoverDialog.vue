@@ -124,7 +124,7 @@ watch(() => props.modelValue, (open) => {
     selectedWinner.value = '';
     outcome.value = playStarted.value ? 'retired' : 'walkover';
   }
-});
+}, { immediate: true });
 
 function confirm(): void {
   if (selectedWinner.value && outcome.value) {
