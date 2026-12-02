@@ -166,13 +166,12 @@ describe('tournament court routes on a venue the tournament does not have to its
     const calls: [string, string, Record<string, unknown>?][] = [
       ['POST', `/v1/tournaments/${t}/courts`, { name: 'Court 2', number: 2 }],
       ['PATCH', `/v1/tournaments/${t}/courts/${courtId}`, { name: 'Renamed' }],
-      ['PUT', `/v1/tournaments/${t}/courts/${courtId}/maintenance`, { reason: 'leak' }],
-      ['DELETE', `/v1/tournaments/${t}/courts/${courtId}/maintenance`],
       ['DELETE', `/v1/tournaments/${t}/courts/${courtId}`],
     ];
     for (const [method, path, body] of calls) {
       const res = expectStatus(await h.call(method, path, { token: owner.token, ...(body ? { body } : {}), headers: cmd() }), 409);
       expect(res.body).toMatchObject({ code: 'VENUE_SHARED' });
+      expect(JSON.stringify(res.body)).not.toContain('/orgs/');
     }
     // The event's own organizer (not in the org) and the org's partner key are refused the same way.
     const organizer = await h.user(`venue-routes-organizer-${t}`);
@@ -183,6 +182,34 @@ describe('tournament court routes on a venue the tournament does not have to its
       expect(res.body).toMatchObject({ code: 'VENUE_SHARED' });
     }
     expect(await h.runtime.deps.repos.courts.list(venue.id)).toEqual([expect.objectContaining({ id: courtId, name: 'Court 1' })]);
+  });
+
+  it('lets org staff put a court of the tournament\'s org venue into maintenance and back, and no one else', async () => {
+    const venue = await createVenue('Maintenance Hall');
+    const courtId = await addCourt(venue.id, 1);
+    const t = (await h.tournament(owner, orgId)).id;
+    expectStatus(await setVenue(t, venue.id), 200);
+    const path = `/v1/tournaments/${t}/courts/${courtId}/maintenance`;
+    const organizer = await h.user(`venue-maint-organizer-${t}`);
+    expectStatus(await h.addMember(owner, t, organizer, 'organizer'), 201);
+    const partner = (await h.partnerKey(owner, orgId, 'manage')).token;
+    for (const token of [organizer.token, partner]) {
+      const res = expectStatus(await h.call('PUT', path, { token, body: { reason: 'leak' }, headers: cmd() }), 409);
+      expect(res.body).toMatchObject({ code: 'VENUE_SHARED' });
+      expect(JSON.stringify(res.body)).not.toContain('/orgs/');
+    }
+    expect(await h.runtime.deps.repos.courts.get(venue.id, courtId)).toMatchObject({ status: 'available' });
+    expect(expectStatus(await h.call('PUT', path, { token: owner.token, body: { reason: 'leak' }, headers: cmd() }), 200).body).toMatchObject({ status: 'maintenance' });
+    expectStatus(await h.call('DELETE', path, { token: organizer.token, headers: cmd() }), 409);
+    expect(expectStatus(await h.call('DELETE', path, { token: owner.token, headers: cmd() }), 200).body).toMatchObject({ status: 'available' });
+  });
+
+  it('never reaches a court of an org venue the tournament does not play at', async () => {
+    const other = await createVenue('Other Hall');
+    const courtId = await addCourt(other.id, 1);
+    const t = (await h.tournament(owner, orgId)).id;
+    expectStatus(await h.call('PUT', `/v1/tournaments/${t}/courts/${courtId}/maintenance`, { token: owner.token, body: {}, headers: cmd() }), 404);
+    expect(await h.runtime.deps.repos.courts.get(other.id, courtId)).toMatchObject({ status: 'available' });
   });
 
   it('refuses court changes when another tournament also uses its own venue', async () => {

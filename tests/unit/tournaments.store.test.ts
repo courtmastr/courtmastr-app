@@ -178,3 +178,48 @@ describe('tournaments store - updateTournament', () => {
     expect((api.POST.mock.calls[0][1] as { body: { unlock: boolean } }).body.unlock).toBe(true);
   });
 });
+
+describe('tournaments store - courts at an org venue (spec 03)', () => {
+  const venueCourt = (over: Record<string, unknown> = {}) => ({
+    id: 'c-1', venueId: 'v-1', name: 'Court 1', number: 1, status: 'available', createdAt: '2026-03-01T00:00:00.000Z', updatedAt: '2026-03-01T00:00:00.000Z', ...over,
+  });
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    Object.values(api).forEach((fn) => fn.mockReset());
+  });
+
+  const storeAt = async (venueId: string) => {
+    const { useTournamentStore } = await import('@/stores/tournaments');
+    const store = useTournamentStore();
+    store.currentTournament = { ...getBasePayload(), id: 't-1', orgId: 'org-1', venueId, createdAt: new Date(), updatedAt: new Date() };
+    return store;
+  };
+
+  it('adds, renames and removes courts through the org venue, keeping them as the tournament sees them', async () => {
+    const store = await storeAt('v-1');
+    api.POST.mockResolvedValue(apiOk(venueCourt(), 201));
+    api.PATCH.mockResolvedValue(apiOk(venueCourt({ name: 'Centre' })));
+    api.DELETE.mockResolvedValue(apiOk(undefined, 204));
+
+    await store.addCourt('t-1', { name: 'Court 1', number: 1, status: 'available' });
+    expect(api.POST.mock.calls[0][0]).toBe('/orgs/{orgId}/venues/{venueId}/courts');
+    expect((api.POST.mock.calls[0][1] as { params: { path: unknown } }).params.path).toEqual({ orgId: 'org-1', venueId: 'v-1' });
+    expect(store.courts).toEqual([expect.objectContaining({ id: 'c-1', tournamentId: 't-1', name: 'Court 1' })]);
+
+    await store.updateCourt('t-1', 'c-1', { name: 'Centre' });
+    expect(api.PATCH.mock.calls[0][0]).toBe('/orgs/{orgId}/venues/{venueId}/courts/{courtId}');
+    expect(store.courts[0]).toMatchObject({ name: 'Centre', tournamentId: 't-1' });
+
+    await store.deleteCourt('t-1', 'c-1');
+    expect(api.DELETE.mock.calls[0][0]).toBe('/orgs/{orgId}/venues/{venueId}/courts/{courtId}');
+    expect(store.courts).toEqual([]);
+  });
+
+  it('keeps the tournament routes for a tournament on its own courts', async () => {
+    const store = await storeAt('t-1');
+    api.POST.mockResolvedValue(apiOk({ ...venueCourt(), tournamentId: 't-1' }, 201));
+    await store.addCourt('t-1', { name: 'Court 1', number: 1, status: 'available' });
+    expect(api.POST.mock.calls[0][0]).toBe('/tournaments/{tournamentId}/courts');
+  });
+});

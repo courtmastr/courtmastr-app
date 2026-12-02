@@ -710,18 +710,38 @@ export const useTournamentStore = defineStore('tournaments', () => {
     return court;
   };
 
+  /** The org venue a tournament plays at (spec 03). Its own venue has the tournament's id; an org venue's courts change only
+   *  through the venue routes, which the tournament routes refuse with VENUE_SHARED. */
+  const orgVenueOf = (tournamentId: string): { orgId: string; venueId: string } | null => {
+    const t = currentTournament.value;
+    return t?.id === tournamentId && t.orgId && t.venueId && t.venueId !== tournamentId ? { orgId: t.orgId, venueId: t.venueId } : null;
+  };
+
+  /** A venue court as this tournament sees it; the venue view has no match on it, so keep the one already known. */
+  const venueCourtFor = (tournamentId: string, c: Schema<'VenueCourt'>): Court => ({
+    id: c.id,
+    tournamentId,
+    name: c.name,
+    number: c.number,
+    status: c.status,
+    currentMatchId: courts.value.find((known) => known.id === c.id)?.currentMatchId,
+    createdAt: new Date(c.createdAt),
+    updatedAt: new Date(c.updatedAt),
+  });
+
   async function addCourt(
     tournamentId: string,
     courtData: Omit<Court, 'id' | 'tournamentId' | 'createdAt' | 'updatedAt'>
   ): Promise<string> {
     try {
-      const created = await call(
-        api.POST('/tournaments/{tournamentId}/courts', {
-          params: { path: { tournamentId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
-          body: { name: courtData.name, number: courtData.number },
-        }),
-        { toast: false },
-      );
+      const body = { name: courtData.name, number: courtData.number };
+      const header = { 'Idempotency-Key': newIdempotencyKey() };
+      const venue = orgVenueOf(tournamentId);
+      if (venue) {
+        const created = await call(api.POST('/orgs/{orgId}/venues/{venueId}/courts', { params: { path: venue, header }, body }), { toast: false });
+        return rememberCourt(venueCourtFor(tournamentId, created)).id;
+      }
+      const created = await call(api.POST('/tournaments/{tournamentId}/courts', { params: { path: { tournamentId }, header }, body }), { toast: false });
       return rememberCourt(mapCourt(created)).id;
     } catch (err) {
       logger.error('Error adding court:', err);
@@ -740,11 +760,14 @@ export const useTournamentStore = defineStore('tournaments', () => {
       if (updates.name !== undefined) body.name = updates.name;
       if (updates.number !== undefined) body.number = updates.number;
       if (Object.keys(body).length > 0) {
-        const updated = await call(
-          api.PATCH('/tournaments/{tournamentId}/courts/{courtId}', { params: { path: { tournamentId, courtId } }, body }),
-          { toast: false },
-        );
-        rememberCourt(mapCourt(updated));
+        const venue = orgVenueOf(tournamentId);
+        if (venue) {
+          const updated = await call(api.PATCH('/orgs/{orgId}/venues/{venueId}/courts/{courtId}', { params: { path: { ...venue, courtId } }, body }), { toast: false });
+          rememberCourt(venueCourtFor(tournamentId, updated));
+        } else {
+          const updated = await call(api.PATCH('/tournaments/{tournamentId}/courts/{courtId}', { params: { path: { tournamentId, courtId } }, body }), { toast: false });
+          rememberCourt(mapCourt(updated));
+        }
       }
       if (updates.status === 'maintenance') await setCourtMaintenance(tournamentId, courtId);
       else if (updates.status === 'available') await restoreCourtFromMaintenance(tournamentId, courtId);
@@ -807,9 +830,9 @@ export const useTournamentStore = defineStore('tournaments', () => {
 
   async function deleteCourt(tournamentId: string, courtId: string): Promise<void> {
     try {
-      await call(api.DELETE('/tournaments/{tournamentId}/courts/{courtId}', { params: { path: { tournamentId, courtId } } }), {
-        toast: false,
-      });
+      const venue = orgVenueOf(tournamentId);
+      if (venue) await call(api.DELETE('/orgs/{orgId}/venues/{venueId}/courts/{courtId}', { params: { path: { ...venue, courtId } } }), { toast: false });
+      else await call(api.DELETE('/tournaments/{tournamentId}/courts/{courtId}', { params: { path: { tournamentId, courtId } } }), { toast: false });
       courts.value = courts.value.filter((c) => c.id !== courtId);
     } catch (err) {
       logger.error('Error deleting court:', err);

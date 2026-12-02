@@ -170,7 +170,23 @@ export const soleVenueOf = async (ctx: RequestContext, tournamentOrId: Tournamen
   const venueId = await venueOf(ctx, tournament);
   const users = venueId === tournament.id ? await ctx.deps.repos.venues.tournamentIds(venueId) : [];
   if (venueId !== tournament.id || users.some((t) => t !== tournament.id)) {
-    throw errors.conflict('VENUE_SHARED', `This tournament plays at an org venue; change its courts with /orgs/{orgId}/venues/${venueId}/courts.`);
+    throw errors.conflict('VENUE_SHARED', 'This tournament plays at a venue shared with other events. Change its courts from the venue.');
+  }
+  return venueId;
+};
+
+/**
+ * The venue whose court the tournament may put into or take out of maintenance: always its own current venue. When
+ * that venue is an org venue or is shared, only org staff may (a tournament organizer outside the org and a partner key
+ * must not reach shared courts); a court holding any match is refused by the handler itself.
+ */
+export const maintenanceVenueOf = async (ctx: RequestContext, tournamentId: string): Promise<string> => {
+  const tournament = await loadTournament(ctx, tournamentId);
+  const venueId = await venueOf(ctx, tournament);
+  const users = venueId === tournament.id ? await ctx.deps.repos.venues.tournamentIds(venueId) : [];
+  const shared = venueId !== tournament.id || users.some((t) => t !== tournament.id);
+  if (shared && !(await ctx.authz.isOrgStaff())) {
+    throw errors.conflict('VENUE_SHARED', 'This court is shared with other events. Only organization staff can change its maintenance.');
   }
   return venueId;
 };
