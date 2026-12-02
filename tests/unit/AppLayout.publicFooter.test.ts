@@ -202,6 +202,16 @@ describe('AppLayout public footer', () => {
     expect(mountView().find('app-navigation-stub').exists()).toBe(true);
   });
 
+  it('shows the logo once: the app bar leaves it to the side navigation when that is on screen (CP-204)', () => {
+    expect(mountView().find('[data-testid="app-bar-logo"]').exists()).toBe(true);
+    runtime.isAuthenticated = true;
+    runtime.currentUserId = 'u1';
+    runtime.route = { path: '/dashboard', name: 'dashboard', params: {}, meta: { requiresAuth: true } };
+    const staff = mountView();
+    expect(staff.find('app-navigation-stub').exists()).toBe(true);
+    expect(staff.find('[data-testid="app-bar-logo"]').exists()).toBe(false);
+  });
+
   it('exposes Help Center in the authenticated user menu', () => {
     runtime.route = {
       path: '/tournaments',
