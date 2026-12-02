@@ -98,7 +98,6 @@ const mountView = () => shallowMount(AppLayout, {
     stubs: [
       'AppNavigation',
       'BreadcrumbNavigation',
-      'ContextualNavigation',
       'GlobalSearch',
       'BaseDialog',
       'router-link',

@@ -27,7 +27,7 @@ import StatusChip from '@/components/common/StatusChip.vue';
 import type { Tone } from '@/components/common/tones';
 import { logger } from '@/utils/logger';
 import { nameById } from '@/utils/lookups';
-import { formatShortDate, toDate } from '@/utils/dateTime';
+import { formatMatchDay, toDate } from '@/utils/dateTime';
 import { matchProgress } from '../dialogs/stateChangeCopy';
 
 const route = useRoute();
@@ -449,7 +449,7 @@ function handleBackupExport() {
           />
         </template>
         <template #subtitle>
-          <span v-if="tournament.startDate">{{ formatShortDate(tournament.startDate) }}</span>
+          <span v-if="tournament.startDate">{{ formatMatchDay(tournament.startDate) }}</span>
           <template v-if="tournament.location">
             <span class="ec-meta-sep">·</span>
             <span>{{ tournament.location }}</span>
