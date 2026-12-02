@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
+import PageHeader from '@/components/common/PageHeader.vue';
 import VenueDisplaysCard from '@/features/overlay/components/VenueDisplaysCard.vue';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
@@ -142,15 +143,15 @@ onUnmounted(() => {
 
 <template>
   <v-container class="py-6">
+    <PageHeader
+      title="Overlay Links"
+      :context="tournamentStore.currentTournament?.name"
+      :back-to="`/tournaments/${tournamentId}`"
+      back-label="Back to tournament dashboard"
+    />
     <v-row>
       <v-col cols="12">
         <v-card>
-          <v-card-title class="text-h5">
-            Overlay Links
-          </v-card-title>
-          <v-card-subtitle>
-            {{ tournamentStore.currentTournament?.name || 'Tournament' }}
-          </v-card-subtitle>
 
           <v-card-text>
             <v-alert

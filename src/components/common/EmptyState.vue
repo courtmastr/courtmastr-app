@@ -1,10 +1,9 @@
 <script setup lang="ts">
 /**
- * EmptyState Component
- * 
- * Displays an empty state for lists with icon, title, optional message, and optional action.
- * Used when no data is available to display.
+ * EmptyState: icon, title, optional message and optional action for a list with nothing in it.
+ * The action is either `actionLabel` (with `to` for a link, or the `action` event) or the older `action` object.
  */
+import type { RouteLocationRaw } from 'vue-router';
 
 interface ActionConfig {
   label: string;
@@ -18,18 +17,31 @@ interface Props {
   title: string;
   /** Optional message text */
   message?: string;
-  /** Optional action button configuration */
+  /** Older action form: label and handler. */
   action?: ActionConfig;
+  /** Action button label (redesign PR 3). */
+  actionLabel?: string;
+  /** Makes the action a link. */
+  to?: RouteLocationRaw;
   /** Background color */
   color?: string;
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   icon: 'mdi-inbox-outline',
   message: undefined,
   action: undefined,
-  color: 'surface'
+  actionLabel: undefined,
+  to: undefined,
+  color: 'surface',
 });
+
+const emit = defineEmits<{ action: [] }>();
+
+const onAction = (): void => {
+  props.action?.handler();
+  emit('action');
+};
 </script>
 
 <template>
@@ -39,19 +51,16 @@ withDefaults(defineProps<Props>(), {
     class="empty-state-container pa-8"
   >
     <div class="empty-state-content">
-      <!-- Icon -->
       <v-icon
         :icon="icon"
         size="64"
         class="empty-state-icon text-medium-emphasis"
       />
 
-      <!-- Title -->
       <h2 class="empty-state-title">
         {{ title }}
       </h2>
 
-      <!-- Message -->
       <p
         v-if="message"
         class="empty-state-message text-medium-emphasis"
@@ -59,17 +68,17 @@ withDefaults(defineProps<Props>(), {
         {{ message }}
       </p>
 
-      <!-- Action Button -->
       <v-btn
-        v-if="action"
+        v-if="actionLabel || action"
         color="primary"
         class="mt-4"
-        @click="action.handler"
+        :to="to"
+        data-testid="empty-state-action"
+        @click="onAction"
       >
-        {{ action.label }}
+        {{ actionLabel ?? action?.label }}
       </v-btn>
 
-      <!-- Slot for additional content -->
       <slot />
     </div>
   </v-sheet>
@@ -89,18 +98,19 @@ withDefaults(defineProps<Props>(), {
 }
 
 .empty-state-icon {
-  margin-bottom: 1rem;
+  margin-bottom: var(--cm-space-4);
 }
 
 .empty-state-title {
-  font-size: 1.25rem;
-  font-weight: 500;
-  margin: 0 0 0.5rem 0;
+  font-size: var(--cm-text-title);
+  line-height: var(--cm-text-title-lh);
+  font-weight: 600;
+  margin: 0 0 var(--cm-space-2) 0;
 }
 
 .empty-state-message {
-  font-size: 0.875rem;
-  margin: 0.5rem 0 0 0;
-  line-height: 1.5;
+  font-size: var(--cm-text-ui);
+  line-height: var(--cm-text-ui-lh);
+  margin: var(--cm-space-2) 0 0 0;
 }
 </style>
