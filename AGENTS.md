@@ -1,4 +1,4 @@
-READ ~/Projects/agent-scripts/AGENTS.MD BEFORE ANYTHING (skip if missing).
+Optional: the owner's shared rules at `~/Projects/agent-scripts/AGENTS.MD` (skip if missing). This file is self-contained and wins where the two differ.
 
 # AGENTS.md — Agent Authority Contract
 
@@ -167,6 +167,10 @@ Run build verification whenever a change can affect build output.
 - Enable repo hooks once per clone/worktree set: `npm run hooks:enable`.
 - Update `docs/deployment/LAST_DEPLOY.md` only through the CI-owned release flow or by documented post-incident follow-up on already completed deploys.
 - Follow Debug KB Protocol on failures.
+- Bug fix: add a regression test when one fits.
+- Fix or refactor: delete the old path. Keep a shim or fallback only for a named contract (public API, stored data, security boundary, observed prod state); tests alone are not one.
+- Commits use Conventional Commits (`feat|fix|refactor|build|ci|chore|docs|style|perf|test`).
+- UI PRs include before/after screenshots, with no secrets or customer data in them.
 
 **MUST NOT:**
 - Add dependencies unless instructed
@@ -177,6 +181,9 @@ Run build verification whenever a change can affect build output.
 - Let a client read or write DynamoDB directly. Every data access goes through an API route with an `x-courtmastr-authz` rule.
 - Weaken security to "make it work"
 - Use `any` or suppress TypeScript errors
+- Force-push, or amend or rebase pushed commits, unless asked
+- Run `reset --hard`, `clean`, `restore` or bare `stash` without an explicit ask
+- Add AI attribution to git: no AI `Co-Authored-By` trailers, no "Generated with" footers, no AI tool names in commit subjects or PR titles
 
 ---
 
@@ -275,7 +282,7 @@ Load the `agent-browser-testing` skill. Playwright remains the tool for CI.
 
 ## 13. Skills
 
-Skills load by their own descriptions. Do not preload a set.
+Skills load by their own descriptions. Do not preload a set. In this repo these routes replace any global skill routing.
 
 - New or unclear work: `brainstorming`, then `writing-plans`, then `executing-plans`.
 - Bug or regression: `systematic-debugging` first.
