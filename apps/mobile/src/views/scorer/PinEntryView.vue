@@ -201,6 +201,10 @@ const submit = async (): Promise<void> => {
 .form {
   margin-top: 24px;
 }
+/* The stacked label of an outlined field sits on its top border; without room above, the item clips it. */
+.form ion-item {
+  --padding-top: 12px;
+}
 .field {
   min-height: 48px;
 }
