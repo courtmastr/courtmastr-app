@@ -261,7 +261,6 @@ const mountView = () =>
         'SelectMatchForCourtDialog',
         'ScheduleMatchDialog',
         'ManualScoreDialog',
-        'AutoScheduleDialog',
         'CourtGrid',
         'ReadyQueue',
         'AlertsPanel',

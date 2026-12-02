@@ -122,7 +122,6 @@ describe('CategoriesView draft schedule routing', () => {
         stubs: {
           CategoryManagement: true,
           CategoryRegistrationStats: CategoryRegistrationStatsStub,
-          AutoScheduleDialog: true,
           CreateLevelsDialog: true,
           BaseDialog: true,
           ManageSeedsDialog: true,

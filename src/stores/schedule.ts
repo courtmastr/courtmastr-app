@@ -223,22 +223,6 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
     await matchStore.fetchMatches(tournamentId, categoryId);
   }
 
-  /**
-   * Resets the schedule of the given categories (or all): planned times and courts of matches that have not
-   * started are cleared; in-progress and finished matches are kept.
-   */
-  async function resetScheduleForCategory(
-    tournamentId: string,
-    categoryIds: string[] | 'all',
-  ): Promise<{ resetCount: number; skippedCount: number; releasedCourts: string[] }> {
-    const ids = categoryIds === 'all' ? useTournamentStore().categories.map((c) => c.id) : categoryIds;
-    const before = matchStore.matches.filter((m) => ids.includes(m.categoryId));
-    const skipped = before.filter((m) => ['in_progress', 'completed', 'walkover'].includes(m.status)).length;
-    const resettable = before.filter((m) => !['in_progress', 'completed', 'walkover'].includes(m.status) && (m.plannedStartAt || m.courtId || m.scheduledTime)).length;
-    for (const categoryId of ids) await clearSchedule(tournamentId, categoryId, true);
-    return { resetCount: resettable, skippedCount: skipped, releasedCourts: [] };
-  }
-
   /** The current draft schedule version (to publish), from GET /schedule. */
   async function currentScheduleVersion(tournamentId: string, categoryId?: string): Promise<number | null> {
     const page = await call(
@@ -290,7 +274,6 @@ export const useMatchScheduleStore = defineStore('matchSchedule', () => {
     watchVenueDay,
     generateSchedule,
     clearSchedule,
-    resetScheduleForCategory,
     publishSchedule,
   };
 });

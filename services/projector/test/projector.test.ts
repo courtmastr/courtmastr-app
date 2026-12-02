@@ -516,6 +516,8 @@ describe('Projector', () => {
     expect(batch).toHaveLength(1);
     expect([tournamentId, draftId]).toContain(batch[0].tournamentId);
     expect(batch[0].written.some((k) => k.startsWith('public/o/'))).toBe(true);
+    // A suspension or rename also reaches the cross-org open list (issue 261).
+    expect(batch[0].written).toContain('public/open-tournaments.json');
 
     const local = new Projector({ table: h.runtime.deps.table, store: new MemoryPublicStore(), debounceMs: 5 });
     local.notify([orgChange]);
