@@ -24,4 +24,22 @@ describe('useAppUpdate (spec 06 6d)', () => {
     update.dismiss();
     expect(update.updateReady.value).toBe(false);
   });
+
+  it('turns the next navigation into a full page load once a new version is ready', () => {
+    const update = useAppUpdate();
+    const assign = vi.fn();
+    expect(update.fullLoadOnNavigation('/players', assign)).toBe(false);
+
+    markAppUpdateReady();
+    const queued = ref(2);
+    const unregister = registerReloadBlocker(() => queued.value);
+    expect(update.fullLoadOnNavigation('/players', assign)).toBe(false);
+
+    queued.value = 0;
+    expect(update.fullLoadOnNavigation('/players', assign)).toBe(true);
+    expect(assign).toHaveBeenCalledWith('/players');
+
+    unregister();
+    update.dismiss();
+  });
 });

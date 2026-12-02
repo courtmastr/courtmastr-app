@@ -1,6 +1,7 @@
 // "New version, reload" (spec 06 6d). The new service worker takes over at once (skipWaiting + clientsClaim); an open
-// page is told through a snackbar and never reloads by itself. A page with unsent work (the scorer's outbox) registers
-// a blocker, and the reload waits until that work reaches zero.
+// page is told through a snackbar and never reloads mid-screen. The next in-app navigation becomes a full page load
+// instead, so a stale bundle never outlives one click. A page with unsent work (the scorer's outbox) registers a
+// blocker, and both the reload and the full-load navigation wait until that work reaches zero.
 import { computed, ref, type ComputedRef, type Ref } from 'vue';
 
 type PendingCount = () => number;
@@ -27,6 +28,8 @@ export interface AppUpdate {
   /** Reloads unless unsent work remains; returns whether it reloaded. */
   reloadNow: (reload?: () => void) => boolean;
   dismiss: () => void;
+  /** On a pending update with nothing unsent, loads `target` as a full page; returns whether it did. */
+  fullLoadOnNavigation: (target: string, assign?: (url: string) => void) => boolean;
 }
 
 export const useAppUpdate = (): AppUpdate => {
@@ -39,5 +42,13 @@ export const useAppUpdate = (): AppUpdate => {
   const dismiss = (): void => {
     updateReady.value = false;
   };
-  return { updateReady, unsentCount, reloadNow, dismiss };
+  const fullLoadOnNavigation = (
+    target: string,
+    assign: (url: string) => void = (url) => window.location.assign(url),
+  ): boolean => {
+    if (!updateReady.value || unsentCount.value > 0) return false;
+    assign(target);
+    return true;
+  };
+  return { updateReady, unsentCount, reloadNow, dismiss, fullLoadOnNavigation };
 };
