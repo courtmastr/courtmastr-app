@@ -53,6 +53,8 @@ const ROUTES_WITH_OWN_HEADER = new Set([
   // PageHeader with a context label replaces the breadcrumb row (redesign PR 3); other screens follow in their PRs.
   'match-control', 'tournament-courts', 'tournament-audit', 'overlay-links',
   'schedule-planner', 'match-live-view',
+  'registration-management', 'participants', 'tournament-settings', 'tournament-leaderboard', 'category-leaderboard',
+  'league-session', 'tournament-reports', 'tournament-categories', 'tournament-brackets',
 ]);
 const showBreadcrumbs = computed(() => {
   // The scoring screen has its own one-line header with a back button (#244): every pixel goes to the score buttons.

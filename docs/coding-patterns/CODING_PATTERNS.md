@@ -8032,3 +8032,35 @@ grep -n "pair: true" src/composables/useParticipantResolver.ts
 ```
 
 ---
+
+### CP-203: Brand SVGs do not follow the device colour scheme while the app is light only
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Staging walk of Match Control: the logo lockup carried a `prefers-color-scheme: dark` rule, so on a device in dark mode it turned near white on the white sidebar and app bar |
+| **Severity** | Low (logo unreadable for dark-mode devices) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```xml
+<style>
+  .text { fill: #111318; }
+  @media (prefers-color-scheme: dark) { .text { fill: #F2F3F5; } }
+</style>
+```
+
+**Correct Pattern (✅):**
+```xml
+<style>.text { fill: #111318; }</style>
+<!-- dark surfaces use the separate white asset (courtmaster-mark-white.svg) -->
+```
+
+**Rule:** An SVG loaded as an image follows the device, not the page. Pick the asset for the surface it sits on; do not let it switch by itself.
+
+**Detection:**
+```bash
+grep -rln "prefers-color-scheme" src/assets
+```
+
+---

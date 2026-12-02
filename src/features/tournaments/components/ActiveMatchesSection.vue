@@ -70,7 +70,7 @@ function getCurrentScore(match: Match): string {
           >
             Court
           </th>
-          <th class="text-left">
+          <th class="text-left active-matches-table__match">
             Match
           </th>
           <th
@@ -80,7 +80,7 @@ function getCurrentScore(match: Match): string {
             Score
           </th>
           <th
-            class="text-left"
+            class="text-left d-none d-sm-table-cell"
             style="width: 100px"
           >
             Duration
@@ -142,7 +142,7 @@ function getCurrentScore(match: Match): string {
           </td>
 
           <!-- Duration -->
-          <td>
+          <td class="d-none d-sm-table-cell">
             <span
               :class="{
                 'text-error': getMatchDuration(match).isStale,
@@ -230,6 +230,11 @@ function getCurrentScore(match: Match): string {
 :deep(.active-matches-table .v-table__wrapper) {
   max-height: 100%;
   overflow-y: auto;
+}
+
+/* Phone: names keep a readable width; the table scrolls sideways instead of stacking one word per line. */
+.active-matches-table__match {
+  min-width: 180px;
 }
 
 .match-row:hover {

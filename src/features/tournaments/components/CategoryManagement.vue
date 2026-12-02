@@ -4,6 +4,7 @@ import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
 import { useDialogManager } from '@/composables/useDialogManager';
 import BaseDialog from '@/components/common/BaseDialog.vue';
+import PageHeader from '@/components/common/PageHeader.vue';
 import type { Category, CategoryType, CategoryGender, AgeGroup, TournamentFormat, PoolSeedingMethod } from '@/types';
 import { AGE_GROUP_LABELS, FORMAT_LABELS } from '@/types';
 
@@ -13,8 +14,6 @@ const props = defineProps<{
 
 const tournamentStore = useTournamentStore();
 const notificationStore = useNotificationStore();
-
-const categories = computed(() => tournamentStore.categories);
 
 const { dialogs, open, close } = useDialogManager(['category', 'deleteCategory']);
 const editingCategory = ref<Category | null>(null);
@@ -216,20 +215,23 @@ defineExpose({
 
 <template>
   <div>
-    <div class="d-flex justify-space-between align-center mb-4">
-      <!-- The page's only h1 (#303); text-h6 keeps the existing look. -->
-      <h1 class="text-h6">
-        Categories ({{ categories.length }})
-      </h1>
-      <v-btn
-        color="primary"
-        prepend-icon="mdi-plus"
-        data-testid="add-category-btn"
-        @click="openAddDialog"
-      >
-        Add Category
-      </v-btn>
-    </div>
+    <PageHeader
+      title="Categories"
+      :context="tournamentStore.currentTournament?.name"
+      :back-to="`/tournaments/${props.tournamentId}`"
+      back-label="Back to the tournament"
+    >
+      <template #actions>
+        <v-btn
+          color="primary"
+          prepend-icon="mdi-plus"
+          data-testid="add-category-btn"
+          @click="openAddDialog"
+        >
+          Add Category
+        </v-btn>
+      </template>
+    </PageHeader>
 
     <v-dialog
       v-model="dialogs.category"

@@ -4,10 +4,6 @@
       @import url('https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800&amp;display=swap');
       .text { font-family: 'Big Shoulders Display', 'IBM Plex Sans', sans-serif; font-size: 52px; font-weight: 800; letter-spacing: 0; fill: #111318; }
       .mk { stroke: #111318; }
-      @media (prefers-color-scheme: dark) {
-        .text { fill: #F2F3F5; }
-        .mk { stroke: #F2F3F5; }
-      }
     </style>
   </defs>
   <g class="mk" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter">

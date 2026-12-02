@@ -453,6 +453,7 @@ function getBlockedReason(match: Match): string {
 .ready-queue__list {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -471,10 +472,12 @@ function getBlockedReason(match: Match): string {
 }
 
 .ready-queue__blocked-reason {
+  /* Two reasons ("Waiting for check-in • Needs a published time") wrap; the row never scrolls sideways. */
   max-width: 160px;
   text-align: right;
   line-height: 1.2;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Doubles names wrap to two lines instead of being cut mid-pair. */
@@ -508,6 +511,27 @@ function getBlockedReason(match: Match): string {
   align-items: center;
   justify-content: center;
   opacity: 0.7;
+}
+
+/* Phone: category, reason and actions sit under the names so the names keep the full row width. */
+@media (max-width: 599px) {
+  .ready-queue__item {
+    grid-template-areas: "prepend content" "prepend append";
+    grid-template-columns: max-content 1fr;
+  }
+
+  .ready-queue__item :deep(.v-list-item__append) {
+    justify-self: start;
+  }
+
+  .ready-queue__item :deep(.v-list-item__append) > div {
+    align-items: flex-start !important;
+  }
+
+  .ready-queue__blocked-reason {
+    max-width: none;
+    text-align: left;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

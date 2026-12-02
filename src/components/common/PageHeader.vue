@@ -117,6 +117,13 @@ withDefaults(defineProps<{
   min-width: 0;
 }
 
+/* Phone: the title block stays beside the back button; actions wrap below it. */
+@media (max-width: 599px) {
+  .page-header__text {
+    flex-basis: 160px;
+  }
+}
+
 .page-header__context {
   color: var(--cm-muted);
   font-size: var(--cm-text-meta);

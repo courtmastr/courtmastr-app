@@ -428,6 +428,7 @@ async function handleSubmit() {
           <v-stepper
             v-model="currentStep"
             alt-labels
+            class="create-stepper"
           >
             <v-stepper-header>
               <template
@@ -782,6 +783,13 @@ async function handleSubmit() {
 </template>
 
 <style scoped>
+/* Phone: four step labels do not fit side by side, so only the current step shows its label. */
+@media (max-width: 599px) {
+  .create-stepper :deep(.v-stepper-item:not(.v-stepper-item--selected) .v-stepper-item__content) {
+    display: none;
+  }
+}
+
 .action-bar {
   position: sticky;
   bottom: 0;

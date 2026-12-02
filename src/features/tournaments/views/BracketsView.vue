@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
+import PageHeader from '@/components/common/PageHeader.vue';
 import SmartBracketView from '@/features/brackets/components/SmartBracketView.vue';
 import BracketsManagerViewer from '@/features/brackets/components/BracketsManagerViewer.vue';
 import type { LevelDefinition } from '@/types';
@@ -75,9 +76,12 @@ watch(selectedCategory, async (categoryId) => {
 
 <template>
   <v-container fluid>
-    <h1 class="text-h5 font-weight-bold mb-4">
-      Brackets
-    </h1>
+    <PageHeader
+      title="Brackets"
+      :context="tournamentStore.currentTournament?.name"
+      :back-to="`/tournaments/${tournamentId}`"
+      back-label="Back to the tournament"
+    />
     <!-- Selectors row -->
     <v-row class="mb-2">
       <v-col
