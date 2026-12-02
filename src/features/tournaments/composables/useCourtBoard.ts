@@ -74,6 +74,22 @@ export const mapBoard = (board: Schema<'CourtBoard'> | null, live: LiveMatch = (
   };
 };
 
+/**
+ * Free and in-use courts as the court cards show them (QA-05): with the board loaded a court is free only when it is
+ * available with no match on it or called to it, so the summary chips, the assign picker and auto-assign agree with
+ * the cards instead of the court store, which can lag after a score. Maintenance courts are neither.
+ */
+export const floorCourts = (entries: readonly CourtBoardEntry[]): { free: Court[]; inUse: Court[] } => {
+  const free: Court[] = [];
+  const inUse: Court[] = [];
+  for (const { court, currentMatch, onDeckMatch } of entries) {
+    if (court.status === 'maintenance') continue;
+    if ((court.status === 'available' || !court.status) && !currentMatch && !onDeckMatch) free.push(court);
+    else inUse.push(court);
+  }
+  return { free, inUse };
+};
+
 /** What the board cares about in a match: where it is and whether it waits. */
 export interface MatchPlacement {
   status: string;

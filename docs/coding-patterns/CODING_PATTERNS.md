@@ -7864,3 +7864,34 @@ RACE_RUNS=10 npx vitest run services/api/test/league-publish-races.test.ts servi
 ```
 
 ---
+
+### CP-197: Counts on a screen come from the same source as the cards they summarize
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Staging QA-05: Match Control's court cards read the court board while the Free / In Use chips, the assign picker and auto-assign read the court store, which lagged after a score (cards FREE, chips "0 Free / 2 In Use"). QA-10: progress counted cancelled reset finals and bye placeholders as unfinished (30/33) while the completion dialog called all 33 finished |
+| **Severity** | High (staff cannot tell which court is free; a finished event looks unfinished) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+const free = courts.value.filter((c) => c.status === 'available'); // the cards use the board
+const percent = done / matches.value.length;                        // cancelled matches stay in the total
+```
+
+**Correct Pattern (✅):**
+```typescript
+const { free, inUse } = floorCourts(boardCourts.value); // the board the cards render
+const { done, total, percent } = matchProgress(matches.value); // cancelled leaves the total
+```
+
+**Rule:** A summary number derives from the exact list or rule its detail view uses. Use the shared helper; never re-filter a second store.
+
+**Detection:**
+```bash
+grep -rn "status === 'available')" src/features/tournaments/views/MatchControlView.vue
+grep -rn "matches.value.length" src/features/tournaments/views/MatchControlView.vue src/features/tournaments/views/TournamentDashboardView.vue
+```
+
+---

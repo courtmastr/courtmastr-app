@@ -13,7 +13,8 @@ import { useParticipantResolver } from '@/composables/useParticipantResolver';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import { useCategoryStageStatus } from '@/composables/useCategoryStageStatus';
 import { useDialogManager } from '@/composables/useDialogManager';
-import { useCourtBoard } from '@/features/tournaments/composables/useCourtBoard';
+import { floorCourts, useCourtBoard } from '@/features/tournaments/composables/useCourtBoard';
+import { matchProgress } from '@/features/tournaments/dialogs/stateChangeCopy';
 import { isApiError } from '@/services/api';
 import AssignCourtDialog from '@/features/tournaments/dialogs/AssignCourtDialog.vue';
 import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatchForCourtDialog.vue';
@@ -284,13 +285,6 @@ const categoryFilterOptions = computed(() => [
   ...categories.value.map((category) => ({ title: category.name, value: category.id })),
 ]);
 
-const availableCourts = computed(() =>
-  courts.value.filter((c) => c.status === 'available')
-);
-
-const courtsInUse = computed(() =>
-  courts.value.filter((c) => c.status === 'in_use')
-);
 
 const allReadyMatches = computed(() =>
   matches.value.filter((m) => m.status === 'ready')
@@ -300,9 +294,8 @@ const allInProgressMatches = computed(() =>
   matches.value.filter((m) => m.status === 'in_progress')
 );
 
-const allCompletedMatches = computed(() =>
-  matches.value.filter((m) => m.status === 'completed' || m.status === 'walkover')
-);
+// Cancelled matches (unneeded reset finals, placeholders behind a bye) are not counted (QA-10).
+const progress = computed(() => matchProgress(matches.value));
 
 const allScheduledWithCourtMatches = computed(() =>
   matches.value.filter((m) => (m.status === 'scheduled' || m.status === 'ready') && m.courtId)
@@ -313,20 +306,17 @@ const allPendingMatches = computed(() =>
 );
 
 const stats = computed(() => ({
-  total: matches.value.length,
+  total: progress.value.total,
   pending: allPendingMatches.value.length,
   scheduled: allScheduledWithCourtMatches.value.length,
   ready: allReadyMatches.value.length,
   inProgress: allInProgressMatches.value.length,
-  completed: allCompletedMatches.value.length,
+  completed: progress.value.done,
   totalCourts: courts.value.length,
   courtsInUse: courtsInUse.value.length,
 }));
 
-const completionPercent = computed(() => {
-  if (!stats.value.total) return 0;
-  return Math.round((stats.value.completed / stats.value.total) * 100);
-});
+const completionPercent = computed(() => progress.value.percent);
 
 const tournamentHealth = computed(() => {
   const { inProgress, totalCourts, courtsInUse, pending } = stats.value;
@@ -387,6 +377,17 @@ const {
   startCalled,
   isBusy: isBoardBusy,
 } = useCourtBoard(tournamentId, floorRepaired);
+
+// Free and in use as the court cards show them: from the board once it has loaded, else from the court store (QA-05).
+const floor = computed(() => (boardLoaded.value ? floorCourts(boardCourts.value) : null));
+const assignableCourts = computed(() => (boardLoaded.value ? boardCourts.value.map((entry) => entry.court) : courts.value));
+const availableCourts = computed(() =>
+  floor.value?.free ?? courts.value.filter((c) => c.status === 'available')
+);
+
+const courtsInUse = computed(() =>
+  floor.value?.inUse ?? courts.value.filter((c) => c.status === 'in_use')
+);
 const canOverrideBlockers = computed(() => authStore.canManageTournament(tournamentId.value, tournament.value?.orgId));
 const callPicker = ref<{ courtId: string; mode: 'call' | 'replace'; excludeMatchId: string | null } | null>(null);
 const openCallPicker = (courtId: string, mode: 'call' | 'replace', excludeMatchId: string | null = null): void => {
@@ -1221,7 +1222,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       :match="selectedMatch"
       :initial-court-id="selectedCourtId"
       :tournament-id="tournamentId"
-      :courts="courts"
+      :courts="assignableCourts"
       :ignore-check-in-gate="assignIgnoreCheckInGate"
       @assigned="showAssignCourtDialog = false"
     />
