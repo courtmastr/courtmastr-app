@@ -376,6 +376,19 @@ function handleAlertClick(alert: Alert) {
   transition: background-color 0.15s ease;
 }
 
+/* Alert text wraps beside its action so the button never sits over it. */
+.alerts-panel__item :deep(.v-list-item-title),
+.alerts-panel__item :deep(.v-list-item-subtitle) {
+  display: block;
+  white-space: normal;
+  overflow: visible;
+}
+
+.alerts-panel__item :deep(.v-list-item__append) {
+  flex-shrink: 0;
+  margin-inline-start: var(--cm-space-2);
+}
+
 .alerts-panel__item:hover {
   background-color: var(--cm-primary-tint);
 }

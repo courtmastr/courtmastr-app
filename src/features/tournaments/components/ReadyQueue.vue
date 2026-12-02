@@ -453,6 +453,7 @@ function getBlockedReason(match: Match): string {
 .ready-queue__list {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -471,10 +472,12 @@ function getBlockedReason(match: Match): string {
 }
 
 .ready-queue__blocked-reason {
+  /* Two reasons ("Waiting for check-in • Needs a published time") wrap; the row never scrolls sideways. */
   max-width: 160px;
   text-align: right;
   line-height: 1.2;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Doubles names wrap to two lines instead of being cut mid-pair. */
