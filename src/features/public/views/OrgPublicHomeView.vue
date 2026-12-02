@@ -108,11 +108,12 @@ onMounted(async () => {
   <!-- Loading -->
   <div
     v-if="loading"
+    data-cm-surface="dark"
     class="org-public-loading"
   >
     <v-progress-circular
       indeterminate
-      color="#F59E0B"
+      color="var(--cm-primary)"
       size="48"
     />
   </div>
@@ -120,11 +121,12 @@ onMounted(async () => {
   <!-- Not Found -->
   <div
     v-else-if="notFound"
+    data-cm-surface="dark"
     class="org-not-found"
   >
     <v-icon
       size="72"
-      color="#475569"
+      color="var(--cm-muted)"
     >
       mdi-office-building-remove
     </v-icon>
@@ -136,7 +138,7 @@ onMounted(async () => {
     </p>
     <v-btn
       variant="outlined"
-      color="#F59E0B"
+      color="var(--cm-primary)"
       to="/"
       class="mt-4"
     >
@@ -147,6 +149,7 @@ onMounted(async () => {
   <!-- Org Page -->
   <div
     v-else-if="org"
+    data-cm-surface="dark"
     class="org-public"
   >
     <!-- ── Hero ─────────────────────────────────────────────────────────── -->
@@ -337,7 +340,7 @@ onMounted(async () => {
                 >
                   <v-icon
                     size="20"
-                    color="#60A5FA"
+                    color="var(--cm-muted)"
                     class="mr-3"
                   >mdi-web</v-icon>
                   <span class="text-truncate">{{ org.website.replace(/^https?:\/\//, '').replace(/\/$/, '') }}</span>
@@ -350,7 +353,7 @@ onMounted(async () => {
                 >
                   <v-icon
                     size="20"
-                    color="#60A5FA"
+                    color="var(--cm-muted)"
                     class="mr-3"
                   >mdi-email-outline</v-icon>
                   <span class="text-truncate">{{ org.contactEmail }}</span>
@@ -369,11 +372,11 @@ onMounted(async () => {
               </h3>
               <div class="org-stats-grid">
                 <div class="org-stat-box">
-                  <span class="org-stat-value text-primary">{{ totalTournaments }}</span>
+                  <span class="org-stat-value">{{ totalTournaments }}</span>
                   <span class="org-stat-label">Events</span>
                 </div>
                 <div class="org-stat-box">
-                  <span class="org-stat-value text-success">{{ activeTournaments.length }}</span>
+                  <span class="org-stat-value org-tone--live">{{ activeTournaments.length }}</span>
                   <span class="org-stat-label">Live</span>
                 </div>
                 <div class="org-stat-box">
@@ -387,12 +390,11 @@ onMounted(async () => {
           <!-- ── Find Players CTA ──────────────────────────────────────────── -->
           <v-btn
             to="/find"
-            color="#F97316"
             prepend-icon="mdi-account-search"
             block
             size="large"
             class="org-cta-btn mb-6"
-            elevation="4"
+            variant="flat"
           >
             Search All Players
           </v-btn>
@@ -410,7 +412,7 @@ onMounted(async () => {
             v-if="activeTournaments.length"
             class="org-section mb-10"
           >
-            <h2 class="org-section__heading text-success">
+            <h2 class="org-section__heading org-tone--live">
               <span class="org-section__dot org-section__dot--live" />
               Live Now
             </h2>
@@ -462,7 +464,7 @@ onMounted(async () => {
             v-if="upcomingTournaments.length"
             class="org-section mb-10"
           >
-            <h2 class="org-section__heading text-info">
+            <h2 class="org-section__heading">
               <span class="org-section__dot org-section__dot--upcoming" />
               Upcoming &amp; Open
             </h2>
@@ -566,7 +568,7 @@ onMounted(async () => {
           >
             <v-icon
               size="56"
-              color="#475569"
+              color="var(--cm-muted)"
             >
               mdi-calendar-blank
             </v-icon>
@@ -598,7 +600,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   min-height: 60vh;
-  background: #0F172A;
+  background: var(--cm-bg);
 }
 
 .org-not-found {
@@ -607,8 +609,8 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   min-height: 60vh;
-  background: #0F172A;
-  color: #CBD5E1;
+  background: var(--cm-bg);
+  color: var(--cm-ink);
   gap: 12px;
   padding: 32px;
   text-align: center;
@@ -616,29 +618,34 @@ onMounted(async () => {
 .org-not-found__title {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #F1F5F9;
+  color: var(--cm-ink);
 }
 .org-not-found__sub {
-  color: #94A3B8;
+  color: var(--cm-muted);
   font-size: 0.95rem;
 }
 
 .org-public {
   min-height: 100vh;
-  background: #0F172A;
-  color: #F1F5F9;
+  background: var(--cm-bg);
+  color: var(--cm-ink);
   font-family: var(--cm-font-body);
+}
+
+/* State colour from the dark tokens; Vuetify's text-* classes carry the light theme here. */
+.org-tone--live {
+  color: var(--cm-live);
 }
 
 /* ── Hero ─────────────────────────────────────────────────────────────────── */
 .org-hero {
   position: relative;
-  border-bottom: 1px solid #1E293B;
+  border-bottom: 1px solid var(--cm-line);
 }
 
 .org-hero__banner {
   height: 280px;
-  background: linear-gradient(135deg, #1E3A5F 0%, #0F172A 100%);
+  background: var(--cm-surface);
   background-size: cover;
   background-position: center;
   position: absolute;
@@ -651,7 +658,7 @@ onMounted(async () => {
 .org-hero__banner-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to bottom, rgba(15,23,42,0.2) 0%, rgba(15,23,42,1) 100%);
+  background: linear-gradient(to bottom, transparent 0%, var(--cm-bg) 100%);
 }
 
 .org-hero__container {
@@ -672,17 +679,17 @@ onMounted(async () => {
   width: 140px;
   height: 140px;
   border-radius: 24px;
-  border: 4px solid #0F172A;
+  border: 4px solid var(--cm-line);
   overflow: hidden;
-  background: #1E293B;
-  box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+  background: var(--cm-bg);
+  box-shadow: var(--cm-shadow-overlay);
 }
 
 .org-hero__logo-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: white; /* In case of transparent logos */
+  background: var(--cm-ink); /* In case of transparent logos */
 }
 
 .org-hero__logo-initials {
@@ -691,10 +698,10 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #2563EB, #3B82F6);
+  background: var(--cm-primary);
   font-size: 3.5rem;
   font-weight: 800;
-  color: #fff;
+  color: var(--cm-on-primary);
   letter-spacing: -2px;
 }
 
@@ -708,11 +715,11 @@ onMounted(async () => {
   font-family: var(--cm-font-display);
   font-size: 3.5rem;
   font-weight: 800;
-  color: #F8FAFC;
+  color: var(--cm-ink);
   line-height: 1.1;
   margin: 0;
   white-space: normal;
-  text-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  text-shadow: none;
 }
 
 .org-hero__chips {
@@ -723,20 +730,20 @@ onMounted(async () => {
 }
 
 .org-hero__chip {
-  background: #1E293B;
-  border: 1px solid #334155;
+  background: var(--cm-bg);
+  border: 1px solid var(--cm-line);
   border-radius: 20px;
   padding: 6px 14px;
   font-size: 0.85rem;
   font-weight: 600;
-  color: #E2E8F0;
+  color: var(--cm-ink);
   display: inline-flex;
   align-items: center;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  box-shadow: none;
 }
 
 .org-hero__chip--timezone {
-  color: #94A3B8;
+  color: var(--cm-muted);
 }
 .org-hero__chip--sport {
   text-transform: capitalize;
@@ -756,28 +763,28 @@ onMounted(async () => {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: #1E293B;
-  border: 1px solid #334155;
-  color: #64748B;
+  background: var(--cm-bg);
+  border: 1px solid var(--cm-line);
+  color: var(--cm-muted);
   text-decoration: none;
   transition: color 200ms ease, border-color 200ms ease, background 200ms ease;
 }
 .org-hero__social-btn:hover,
 .org-hero__social-btn:focus-visible {
-  color: #E2E8F0;
-  border-color: #475569;
-  background: #263348;
+  color: var(--cm-ink);
+  border-color: var(--cm-line);
+  background: var(--cm-bg);
   outline: none;
 }
 .org-hero__social-btn:focus-visible {
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.5);
+  box-shadow: 0 0 0 2px var(--cm-primary);
 }
 
 /* ── Stats Bar ────────────────────────────────────────────────────────────── */
 .org-stats-bar {
-  background: linear-gradient(90deg, #1A2535 0%, #0F1B2D 50%, #1A2535 100%);
-  border-top: 1px solid #1E293B;
-  border-bottom: 1px solid #1E293B;
+  background: var(--cm-surface);
+  border-top: 1px solid var(--cm-line);
+  border-bottom: 1px solid var(--cm-line);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -808,7 +815,7 @@ onMounted(async () => {
 .org-stats-bar__divider {
   width: 1px;
   height: 40px;
-  background: #1E293B;
+  background: var(--cm-bg);
   flex-shrink: 0;
 }
 
@@ -817,17 +824,17 @@ onMounted(async () => {
   font-size: 2.75rem;
   font-weight: 800;
   line-height: 1;
-  color: #F8FAFC;
+  color: var(--cm-ink);
   letter-spacing: -0.02em;
 }
-.org-stats-bar__value--live   { color: #22C55E; }
-.org-stats-bar__value--blue   { color: #3B82F6; }
-.org-stats-bar__value--muted  { color: #64748B; }
-.org-stats-bar__value--gold   { color: #F59E0B; }
+.org-stats-bar__value--live   { color: var(--cm-live); }
+.org-stats-bar__value--blue   { color: var(--cm-muted); }
+.org-stats-bar__value--muted  { color: var(--cm-muted); }
+.org-stats-bar__value--gold   { color: var(--cm-ready); }
 
 .org-stats-bar__label {
   font-size: 0.68rem;
-  color: #475569;
+  color: var(--cm-muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 700;
@@ -835,16 +842,16 @@ onMounted(async () => {
 
 /* ── Left Sidebar (Cards) ────────────────────────────────────────────────── */
 .org-card {
-  background: #1E293B !important;
-  border: 1px solid #334155;
+  background: var(--cm-bg) !important;
+  border: 1px solid var(--cm-line);
   border-radius: 20px !important;
-  color: #F8FAFC !important;
+  color: var(--cm-ink) !important;
 }
 
 .org-sidebar__heading {
   font-size: 1.15rem;
   font-weight: 800;
-  color: #F8FAFC;
+  color: var(--cm-ink);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -852,7 +859,7 @@ onMounted(async () => {
 .org-about-text {
   font-size: 1rem;
   line-height: 1.6;
-  color: #CBD5E1;
+  color: var(--cm-ink);
   white-space: pre-wrap;
 }
 
@@ -864,7 +871,7 @@ onMounted(async () => {
 .org-link-item {
   display: flex;
   align-items: center;
-  color: #E2E8F0;
+  color: var(--cm-ink);
   text-decoration: none;
   font-size: 0.95rem;
   font-weight: 600;
@@ -872,7 +879,7 @@ onMounted(async () => {
   overflow: hidden;
 }
 .org-link-item:hover, .org-link-item:focus-visible {
-  color: #60A5FA;
+  color: var(--cm-muted);
   outline: none;
 }
 .org-link-item:focus-visible {
@@ -893,10 +900,10 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  background: #0F172A;
+  background: var(--cm-bg);
   padding: 16px 8px;
   border-radius: 12px;
-  border: 1px solid #1E293B;
+  border: 1px solid var(--cm-line);
 }
 
 .org-stat-value {
@@ -908,7 +915,7 @@ onMounted(async () => {
 
 .org-stat-label {
   font-size: 0.7rem;
-  color: #64748B;
+  color: var(--cm-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   font-weight: 700;
@@ -934,19 +941,19 @@ onMounted(async () => {
 }
 
 .org-section__dot--live {
-  background: #22C55E;
-  box-shadow: 0 0 0 4px rgba(34,197,94,0.2);
+  background: var(--cm-live);
+  box-shadow: 0 0 0 4px var(--cm-live-tint);
   animation: livePulse 2s ease-in-out infinite;
 }
 
 .org-section__dot--upcoming {
-  background: #3B82F6;
-  box-shadow: 0 0 0 4px rgba(59,130,246,0.2);
+  background: var(--cm-neutral-tint);
+  box-shadow: 0 0 0 4px var(--cm-primary-tint);
 }
 
 @keyframes livePulse {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(34,197,94,0.2); }
-  50%       { box-shadow: 0 0 0 8px rgba(34,197,94,0.1); }
+  0%, 100% { box-shadow: 0 0 0 4px var(--cm-live-tint); }
+  50%       { box-shadow: 0 0 0 8px var(--cm-live-tint); }
 }
 
 .org-tournaments-grid {
@@ -959,12 +966,12 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 24px;
-  background: #1E293B;
+  background: var(--cm-bg);
   border-radius: 20px;
   padding: 24px;
   text-decoration: none;
   color: inherit;
-  border: 1px solid #334155;
+  border: 1px solid var(--cm-line);
   transition: background-color 200ms cubic-bezier(0.4, 0, 0.2, 1), transform 200ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 200ms cubic-bezier(0.4, 0, 0.2, 1), border-color 200ms cubic-bezier(0.4, 0, 0.2, 1);
   min-height: 112px;
 }
@@ -974,28 +981,28 @@ onMounted(async () => {
 }
 
 .org-tournament-card:hover, .org-tournament-card:focus-visible {
-  background: #263348;
+  background: var(--cm-bg);
   transform: translateY(-4px);
-  box-shadow: 0 16px 40px rgba(0,0,0,0.4);
-  border-color: #475569;
+  box-shadow: none;
+  border-color: var(--cm-line);
   outline: none;
 }
 .org-tournament-card:focus-visible {
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.5);
+  box-shadow: 0 0 0 3px var(--cm-primary);
 }
 
 .org-tournament-card__sport {
   font-size: 2.5rem;
   flex-shrink: 0;
   line-height: 1;
-  background: #0F172A;
+  background: var(--cm-bg);
   width: 72px;
   height: 72px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  box-shadow: inset 0 2px 8px rgba(0,0,0,0.3);
+  box-shadow: none;
 }
 
 .org-tournament-card__body {
@@ -1014,7 +1021,7 @@ onMounted(async () => {
 .org-tournament-card__name {
   font-size: 1.4rem;
   font-weight: 800;
-  color: #F8FAFC;
+  color: var(--cm-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1034,7 +1041,7 @@ onMounted(async () => {
 
 .org-tournament-card__date {
   font-size: 1rem;
-  color: #94A3B8;
+  color: var(--cm-muted);
   font-weight: 500;
 }
 
@@ -1042,20 +1049,20 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   font-size: 0.95rem;
-  color: #64748B;
+  color: var(--cm-muted);
   margin-top: 8px;
   font-weight: 500;
 }
 
 .org-tournament-card__chevron {
-  color: #64748B;
+  color: var(--cm-muted);
   flex-shrink: 0;
   transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1), color 200ms ease;
 }
 
 .org-tournament-card:hover .org-tournament-card__chevron,
 .org-tournament-card:focus-visible .org-tournament-card__chevron {
-  color: #F97316;
+  color: var(--cm-ready);
   transform: translateX(6px);
 }
 
@@ -1067,6 +1074,8 @@ onMounted(async () => {
   border-radius: 16px !important;
   text-transform: uppercase !important;
   font-size: 1.05rem !important;
+  background: var(--cm-primary);
+  color: var(--cm-on-primary);
 }
 
 /* ── Empty & Footer ──────────────────────────────────────────────────────── */
@@ -1077,12 +1086,12 @@ onMounted(async () => {
   gap: 16px;
   padding: 64px 24px;
   text-align: center;
-  background: #1E293B;
+  background: var(--cm-bg);
   border-radius: 20px;
-  border: 2px dashed #334155;
+  border: 2px dashed var(--cm-line);
 }
 .org-empty__text {
-  color: #94A3B8;
+  color: var(--cm-muted);
   font-size: 1.1rem;
   max-width: 300px;
   line-height: 1.5;
@@ -1092,7 +1101,7 @@ onMounted(async () => {
 .org-footer {
   text-align: center;
   padding: 40px 24px;
-  color: #64748B;
+  color: var(--cm-muted);
   font-size: 0.95rem;
   font-weight: 600;
 }
@@ -1147,6 +1156,19 @@ onMounted(async () => {
 }
 
 @media (max-width: 599px) {
+  .org-stats-bar__inner {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 12px !important;
+  }
+  .org-stats-bar__tile {
+    flex: 0 0 33.33%;
+    min-width: 0;
+  }
+  .org-stats-bar__divider {
+    display: none;
+  }
+
   .org-hero__banner {
     height: 240px;
   }

@@ -272,7 +272,7 @@ watch(
   border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
   border-radius: 24px;
   background: rgba(var(--v-theme-surface), 0.94);
-  box-shadow: 0 18px 34px rgba(15, 23, 42, 0.06);
+  box-shadow: none;
 }
 
 .hall-of-champions__intro-eyebrow,

@@ -208,7 +208,7 @@ watch(
   border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
   border-radius: 24px;
   background: rgba(var(--v-theme-surface), 0.94);
-  box-shadow: 0 18px 34px rgba(15, 23, 42, 0.07);
+  box-shadow: none;
 }
 
 .landing-template__hero-card {
@@ -259,17 +259,17 @@ watch(
 .landing-template--event-night .landing-template__surface-card {
   background:
     linear-gradient(145deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.93));
-  color: #f8fafc;
-  border-color: rgba(148, 163, 184, 0.24);
-  box-shadow: 0 18px 40px rgba(2, 6, 23, 0.38);
+  color: var(--cm-ink);
+  border-color: var(--cm-line);
+  box-shadow: none;
 }
 
 .landing-template--event-night .landing-template__tournament-meta {
-  color: rgba(226, 232, 240, 0.8);
+  color: var(--cm-ink);
 }
 
 .landing-template--event-night :deep(.v-btn.v-btn--variant-flat) {
-  background-color: #2563eb;
+  background-color: var(--cm-neutral-tint);
 }
 
 .landing-template--minimal .landing-template__surface-card {

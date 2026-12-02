@@ -256,14 +256,22 @@ onUnmounted(() => {
       >
         mdi-calendar-remove
       </v-icon>
-      <h2 class="pub-page__state-title">
+      <h1 class="pub-page__state-title">
         {{ publicStore.notFound ? 'Tournament not found' : 'Not published yet' }}
-      </h2>
+      </h1>
       <p class="pub-page__state-sub">
         {{ publicStore.notFound
           ? 'Check the link, or ask the organizer for the tournament page.'
           : "The organizer hasn't published this tournament's schedule yet. Check back soon." }}
       </p>
+      <v-btn
+        to="/"
+        variant="outlined"
+        class="mt-4"
+        data-testid="public-not-found-home"
+      >
+        Home
+      </v-btn>
     </div>
 
     <!-- Error -->
