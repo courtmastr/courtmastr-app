@@ -257,7 +257,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/self-checkin',
     name: 'self-check-in',
     component: () => import('@/features/checkin/views/SelfCheckInView.vue'),
-    meta: { requiresAuth: false },
+    meta: { requiresAuth: false, publicViewPage: true },
   },
   {
     path: '/tournaments/:tournamentId/schedule',
@@ -270,7 +270,7 @@ const routes: RouteRecordRaw[] = [
     path: '/tournaments/:tournamentId/player',
     name: 'public-player',
     component: PublicPlayer,
-    meta: { requiresAuth: false },
+    meta: { requiresAuth: false, publicViewPage: true },
   },
   {
     path: '/tournaments/:tournamentId/landing',
@@ -581,7 +581,7 @@ const routes: RouteRecordRaw[] = [
     path: '/find',
     name: 'player-search',
     component: PlayerSearchView,
-    meta: { requiresAuth: false },
+    meta: { requiresAuth: false, publicViewPage: true },
   },
 
   // Public tournament page — short URL for QR codes and sharing
