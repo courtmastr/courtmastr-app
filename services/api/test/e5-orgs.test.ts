@@ -243,6 +243,19 @@ describe('suspension and lists', () => {
       repo.listByOrg = listByOrg;
     }
 
+    // Paged: one row per page walks the same rows; past the cap is refused.
+    const walked: Row[] = [];
+    let cursor: string | null = null;
+    do {
+      const query: string = cursor ? `?limit=1&cursor=${cursor}` : '?limit=1';
+      const page = expectStatus(await h.call<{ items: Row[]; nextCursor: string | null }>('GET', `/v1/admin/org-players${query}`, { token: admin.token }), 200).body;
+      expect(page.items.length).toBeLessThanOrEqual(1);
+      walked.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(walked.map((r) => r.player.id)).toEqual(all.items.map((r) => r.player.id));
+    expectStatus(await h.call('GET', '/v1/admin/org-players?limit=5001', { token: admin.token }), 400);
+
     expectStatus(await h.call('GET', '/v1/admin/org-players', { token: orgAdmin.token }), 403);
   });
 

@@ -3,7 +3,7 @@
 // arrive), and a change that arrives during a rebuild schedules exactly one more. Each rebuild reads the current
 // state, builds every file with the allow-list serializers, validates them and writes only valid, changed files.
 import { createHash } from 'node:crypto';
-import { keys, rosterEntries, TournamentRepository, VenueRepository, venueIdOfPk, writeOrgPlayerIndex, type AppLogger, type Table, type TableKey } from '@courtmastr/services-api';
+import { invalidateOrgPlayerIndex, keys, rosterEntries, TournamentRepository, VenueRepository, venueIdOfPk, writeOrgPlayerIndex, type AppLogger, type MetricsSink, type Table, type TableKey } from '@courtmastr/services-api';
 import { buildOpenTournaments, buildReadModels, validateReadModels, type OpenListOrg, type ReadModelFile, type ValidationFailure } from './build';
 import { writeOrgEvents } from './org-events';
 import { loadTournamentSource } from './source';
@@ -120,6 +120,8 @@ export interface ProjectorOptions {
   readonly table: Table;
   readonly store: PublicObjectStore;
   readonly logger?: AppLogger;
+  /** EMF counters (OrgPlayerIndexWriteFailed); none in tests unless given. */
+  readonly metrics?: MetricsSink;
   readonly clock?: { now(): Date };
   /** Debounce window per tournament for notify() (ms). The Lambda path rebuilds per batch instead. */
   readonly debounceMs?: number;
@@ -222,18 +224,32 @@ export class Projector {
       });
     const outcomes = await mapLimited(objects, WRITE_CONCURRENCY, (o) => this.options.store.put(o));
     const keysWith = (outcome: string): string[] => objects.filter((_, i) => outcomes[i] === outcome).map((o) => o.key);
-    // The org player index (GET /orgs/{orgId}/players) from the roster this pass already read, after the public files:
-    // an index failure is logged and never fails the rebuild (the API reads a missing tournament live).
+    // The org player index (GET /orgs/{orgId}/players) from the roster this pass already read, after the public files.
+    // An index failure never fails the rebuild: it is counted (EMF OrgPlayerIndexWriteFailed) and the now-stale item is
+    // deleted, so the API reads that tournament live and backfills it instead of serving an old roster.
     if (source?.tournament.orgId) {
-      try {
-        await writeOrgPlayerIndex(this.options.table, source.tournament.orgId, request.tournamentId, rosterEntries(source.players, source.registrations), this.now().toISOString(), tournament.generation);
-      } catch (err) {
-        this.options.logger?.error('org player index write failed', { tournamentId: request.tournamentId, error: err instanceof Error ? err.message : String(err) });
-      }
+      await this.writePlayerIndex(source.tournament.orgId, request.tournamentId, rosterEntries(source.players, source.registrations), tournament.generation);
     }
     const staleKeys = keysWith('stale');
     if (staleKeys.length > 0) this.options.logger?.info('projector skipped stale writes', { tournamentId: request.tournamentId, generations: counters.map((c) => c.generation), stale: staleKeys.length, keys: staleKeys });
     return { written: keysWith('written'), unchanged: keysWith('unchanged').length, stale: staleKeys.length, failures, counters };
+  }
+
+  private async writePlayerIndex(orgId: string, tournamentId: string, entries: ReturnType<typeof rosterEntries>, generation: number): Promise<void> {
+    const { table, logger, metrics } = this.options;
+    try {
+      await writeOrgPlayerIndex(table, orgId, tournamentId, entries, this.now().toISOString(), generation);
+      return;
+    } catch (err) {
+      metrics?.count({ OrgPlayerIndexWriteFailed: 1 });
+      logger?.error('org player index write failed', { tournamentId, error: err instanceof Error ? err.message : String(err) });
+    }
+    try {
+      const dropped = await invalidateOrgPlayerIndex(table, orgId, tournamentId, generation);
+      logger?.warn('org player index item dropped after a failed write', { tournamentId, dropped });
+    } catch (err) {
+      logger?.error('org player index invalidation failed; the API may serve an older roster until the next rebuild', { tournamentId, error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   /** The open-for-registration list (issue 261): AP4 on the registration status, plus each org's slug and name. */

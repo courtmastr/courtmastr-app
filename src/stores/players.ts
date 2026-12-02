@@ -17,6 +17,8 @@ const splitDisplayName = (displayName: string): Pick<GlobalPlayer, 'firstName' |
 
 /** GET /orgs/{orgId}/players page size: the list is rebuilt from every roster per request, so one large page beats many small ones. */
 export const ORG_PLAYERS_PAGE = 2000;
+/** GET /admin/org-players page size: the contract's maximum, so today's whole list is one request. */
+export const PLATFORM_PLAYERS_PAGE = 5000;
 
 export const usePlayersStore = defineStore('players', () => {
   const players = ref<GlobalPlayer[]>([]);
@@ -161,11 +163,17 @@ export const usePlayersStore = defineStore('players', () => {
     loading.value = true;
     error.value = null;
     try {
-      const result = await call(api.GET('/admin/org-players'), { toast: false });
-      players.value = sortByName(result.items.map((row) => mapPlayerSummary(row.player)));
-      playerOrgIds.value = Object.fromEntries(result.items.map((row) => [row.player.id, row.orgIds]));
-      if (result.failedOrgIds.length > 0) {
-        error.value = `Could not load players for ${result.failedOrgIds.length} ${result.failedOrgIds.length === 1 ? 'organization' : 'organizations'}`;
+      // One page holds today's whole list (5000 cap); later pages follow the cursor if it grows past that.
+      const failed = new Set<string>();
+      const rows = await collectPages(async (cursor) => {
+        const page = await call(api.GET('/admin/org-players', { params: { query: { cursor, limit: PLATFORM_PLAYERS_PAGE } } }), { toast: false });
+        page.failedOrgIds.forEach((id) => failed.add(id));
+        return page;
+      });
+      players.value = sortByName(rows.map((row) => mapPlayerSummary(row.player)));
+      playerOrgIds.value = Object.fromEntries(rows.map((row) => [row.player.id, row.orgIds]));
+      if (failed.size > 0) {
+        error.value = `Could not load players for ${failed.size} ${failed.size === 1 ? 'organization' : 'organizations'}`;
       }
     } catch (err) {
       error.value = 'Failed to fetch players';

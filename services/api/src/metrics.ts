@@ -12,7 +12,8 @@ export type MetricName =
   | 'PreconditionRequired428'
   | 'IdempotentReplay'
   | 'RateLimited'
-  | 'ClientError';
+  | 'ClientError'
+  | 'OrgPlayerIndexWriteFailed';
 
 export type MetricCounts = Partial<Record<MetricName, number>>;
 

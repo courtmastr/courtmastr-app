@@ -3270,7 +3270,7 @@ export interface paths {
         };
         /**
          * Every org's players in one list (super admin players page)
-         * @description The org player lists of every organization, merged in one response, each player tagged with the orgs it plays in. The server reads the orgs in parallel from the org player index, so the page loads in one round trip instead of one request per org. An org that cannot be read is listed in failedOrgIds and left out. Names only, no contact data (SEC-09).
+         * @description The org player lists of every organization, merged in one response, each player tagged with the orgs it plays in. The server reads the orgs in parallel from the org player index, so the page loads in one round trip instead of one request per org. Paged (up to 5000 per page) and rate limited per caller. An org that cannot be read is listed in failedOrgIds and left out. Names only, no contact data (SEC-09).
          */
         get: operations["listPlatformOrgPlayers"];
         put?: never;
@@ -7171,9 +7171,11 @@ export interface components {
             player: components["schemas"]["PlayerSummary"];
             orgIds: components["schemas"]["Id"][];
         };
-        /** @description Every org's players, merged (listPlatformOrgPlayers). Not paged; tournamentsEntered sums across orgs. */
+        /** @description Every org's players, merged (listPlatformOrgPlayers), a cursor page at a time; tournamentsEntered sums across orgs. */
         PlatformOrgPlayerList: {
             items: components["schemas"]["PlatformOrgPlayer"][];
+            /** @description Opaque cursor for the next page; null when there are no more items. */
+            nextCursor: string | null;
             /** @description Orgs whose players could not be read this time; the client says how many are missing. */
             failedOrgIds: components["schemas"]["Id"][];
         };
@@ -7620,6 +7622,8 @@ export interface components {
         VolunteerRolePath: components["schemas"]["VolunteerRole"];
         Cursor: components["schemas"]["Cursor"];
         Limit: number;
+        /** @description Page size of the merged platform player list. The list is rebuilt from every org's index per request, so the Players screen asks for one large page; the cap bounds the response size. */
+        PlatformOrgPlayersLimit: number;
         /** @description Page size. The org player list is built per request from every tournament roster, so a client loads the whole list in one or two pages (up to 2000) instead of many small ones. */
         OrgPlayersLimit: number;
         /** @description Client-generated UUID. The first response is stored for 72h and replayed for retries with the same key and body; a different body returns 422 IDEMPOTENCY_KEY_REUSED, a concurrent in-flight retry returns 409. */
@@ -15493,7 +15497,11 @@ export interface operations {
     };
     listPlatformOrgPlayers: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size of the merged platform player list. The list is rebuilt from every org's index per request, so the Players screen asks for one large page; the cap bounds the response size. */
+                limit?: components["parameters"]["PlatformOrgPlayersLimit"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -15509,6 +15517,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformOrgPlayerList"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];

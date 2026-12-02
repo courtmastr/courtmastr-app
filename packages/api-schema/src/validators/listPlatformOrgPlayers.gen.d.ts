@@ -5,6 +5,6 @@ export declare const operationId: 'listPlatformOrgPlayers';
 export declare const bodyRequired: false;
 export declare const queryArrays: readonly string[];
 export declare const path: null;
-export declare const query: null;
+export declare const query: RequestValidator;
 export declare const headers: null;
 export declare const body: null;
