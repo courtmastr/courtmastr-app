@@ -166,13 +166,13 @@ const onTouchEnd = (event: TouchEvent): void => {
 .bracket-tab__empty {
   text-align: center;
   padding: 40px 16px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--cm-muted);
   font-size: 13px;
 }
 .bracket-tab__empty-title {
   font-size: 15px;
   font-weight: 700;
-  color: #e6edf3;
+  color: var(--cm-ink);
   margin: 8px 0 4px;
 }
 
@@ -182,11 +182,11 @@ const onTouchEnd = (event: TouchEvent): void => {
 }
 .bracket-picker__chip {
   min-height: 44px;
-  color: rgba(255, 255, 255, 0.82);
+  color: var(--cm-ink);
 }
 .bracket-picker__chip--active {
-  background: rgba(96, 165, 250, 0.18);
-  color: #bfdbfe;
+  background: var(--cm-primary-tint);
+  color: var(--cm-primary);
 }
 
 /* ── Tree: desktop ────────────────────────────── */
@@ -212,7 +212,7 @@ const onTouchEnd = (event: TouchEvent): void => {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: rgba(255, 255, 255, 0.82);
+  color: var(--cm-ink);
 }
 .bracket-col__body {
   flex: 1;
@@ -234,26 +234,26 @@ const onTouchEnd = (event: TouchEvent): void => {
 }
 .bracket-box {
   width: 100%;
-  background: #1e293b;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
   border-radius: 8px;
   padding: 8px 10px;
 }
 .bracket-box--live {
-  border-color: rgba(245, 158, 11, 0.55);
+  border-color: var(--cm-ready);
 }
 .bracket-box__status {
   font-size: 11px;
   margin-bottom: 4px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--cm-muted);
   font-variant-numeric: tabular-nums;
 }
 .bracket-box__status--live {
-  color: #f59e0b;
+  color: var(--cm-ready);
   font-weight: 700;
 }
 .bracket-box__status--final {
-  color: rgba(255, 255, 255, 0.82);
+  color: var(--cm-ink);
   font-weight: 600;
 }
 
@@ -264,7 +264,7 @@ const onTouchEnd = (event: TouchEvent): void => {
   position: absolute;
   top: 50%;
   width: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid var(--cm-line);
 }
 .bracket-slot--out::after { right: -16px; }
 .bracket-slot--in::before { left: -16px; }
@@ -274,7 +274,7 @@ const onTouchEnd = (event: TouchEvent): void => {
   right: -16px;
   top: 25%;
   bottom: 25%;
-  border-right: 1px solid rgba(255, 255, 255, 0.2);
+  border-right: 1px solid var(--cm-line);
 }
 
 /* ── Phone: one round at a time ───────────────── */

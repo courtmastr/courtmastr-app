@@ -252,7 +252,7 @@ function timeAgo(isoDate: string, at: number): string {
 
 <style scoped>
 .pub-header {
-  background: linear-gradient(160deg, #0a1628 0%, #0f2340 55%, #0a1628 100%);
+  background: var(--cm-bg);
   /* env(safe-area-inset-top) pads the notch/Dynamic Island when viewport-fit=cover is set */
   padding: calc(20px + env(safe-area-inset-top)) 16px 16px;
   position: relative;
@@ -270,7 +270,7 @@ function timeAgo(isoDate: string, at: number): string {
   position: absolute;
   top: 0; bottom: 0;
   width: 1.5px;
-  background: rgba(255,255,255,0.12);
+  background: var(--cm-line);
   visibility: hidden; /* GSAP autoAlpha manages visibility */
 }
 .court-line--center { left: 50%; transform: translateX(-50%); }
@@ -303,13 +303,13 @@ function timeAgo(isoDate: string, at: number): string {
   height: 48px;
   border-radius: 8px;
   object-fit: contain;
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--cm-line);
   padding: 4px;
 }
 .pub-header__eyebrow {
   font-size: 11px;
   font-weight: 700;
-  color: #f59e0b;
+  color: var(--cm-ready);
   text-transform: uppercase;
   letter-spacing: 1.5px;
   margin-bottom: 4px;
@@ -321,14 +321,14 @@ function timeAgo(isoDate: string, at: number): string {
   font-size: clamp(26px, 7vw, 40px);
   font-weight: 700;
   letter-spacing: 0.2px;
-  color: #fff;
+  color: var(--cm-ink);
   margin: 0 0 4px;
   line-height: 1.2;
   word-break: break-word;
 }
 .pub-header__meta {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--cm-ink);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -351,35 +351,35 @@ function timeAgo(isoDate: string, at: number): string {
   letter-spacing: 0.4px;
 }
 .pub-badge--live {
-  background: rgba(22,163,74,0.22);
-  color: #4ade80;
-  border: 1px solid rgba(74,222,128,0.32);
+  background: var(--cm-live-tint);
+  color: var(--cm-live);
+  border: 1px solid var(--cm-live);
 }
 .pub-badge--done {
-  background: rgba(255,255,255,0.12);
-  color: rgba(255,255,255,0.88);
-  border: 1px solid rgba(255,255,255,0.24);
+  background: var(--cm-line);
+  color: var(--cm-ink);
+  border: 1px solid var(--cm-line);
 }
 .pub-badge--upcoming {
-  background: rgba(96,165,250,0.18);
-  color: #bfdbfe;
-  border: 1px solid rgba(147,197,253,0.32);
+  background: var(--cm-primary-tint);
+  color: var(--cm-primary);
+  border: 1px solid var(--cm-primary);
 }
 .pub-badge__dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #4ade80;
+  background: var(--cm-live);
   flex-shrink: 0;
   animation: livePulse 1.4s ease-in-out infinite;
 }
 .pub-badge--updated {
-  background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.7);
+  background: var(--cm-neutral-tint);
+  color: var(--cm-muted);
 }
 .pub-badge--stale {
-  color: #F59E0B;
-  background: rgba(245,158,11,0.12);
+  color: var(--cm-ready);
+  background: var(--cm-ready-tint);
 }
 
 /* ── Register row (#292) ─────────────────────── */
@@ -391,8 +391,8 @@ function timeAgo(isoDate: string, at: number): string {
   margin-top: 12px;
 }
 .pub-header__register {
-  background: #F59E0B !important;
-  color: #0F172A !important;
+  background: var(--cm-ready) !important;
+  color: var(--cm-bg) !important;
   font-family: var(--cm-font-display);
   font-weight: 600;
   font-size: 18px;
@@ -400,21 +400,21 @@ function timeAgo(isoDate: string, at: number): string {
   text-transform: none;
 }
 .pub-header__register:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--cm-ink);
   outline-offset: 2px;
 }
 .pub-header__deadline {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.82);
+  color: var(--cm-ink);
 }
 .pub-header__deadline--soon {
-  color: #F59E0B;
+  color: var(--cm-ready);
   font-weight: 600;
 }
 .pub-header__closed {
   margin: 12px 0 0;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.82);
+  color: var(--cm-ink);
 }
 @media (max-width: 599px) {
   .pub-header__actions { flex-direction: column; align-items: stretch; }

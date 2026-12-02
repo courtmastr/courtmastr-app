@@ -488,9 +488,9 @@ onUnmounted(() => {
 <style scoped>
 /* ── Page ──────────────────────────────────────── */
 .pub-page {
-  background-color: #0f172a;
+  background-color: var(--cm-bg);
   min-height: 100dvh;
-  color: #f8fafc;
+  color: var(--cm-ink);
   overflow-x: hidden;
   /* subtle court-line grid in background */
   background-image:
@@ -507,25 +507,25 @@ onUnmounted(() => {
   min-height: 60vh;
   padding: 24px 16px;
   text-align: center;
-  color: rgba(255,255,255,0.72);
+  color: var(--cm-muted);
 }
 .pub-page__state-title {
   font-size: 18px;
   font-weight: 600;
-  color: #e6edf3;
+  color: var(--cm-ink);
   margin: 12px 0 6px;
 }
 .pub-page__state-sub {
   font-size: 13px;
-  color: rgba(255,255,255,0.72);
+  color: var(--cm-muted);
   max-width: 280px;
 }
 
 /* ── Tab bar ───────────────────────────────────── */
 .pub-tabs {
   display: flex;
-  background: #1e293b;
-  border-bottom: 1px solid rgba(255,255,255,0.07);
+  background: var(--cm-surface);
+  border-bottom: 1px solid var(--cm-line);
   position: sticky;
   top: 0;
   z-index: 10;
@@ -540,7 +540,7 @@ onUnmounted(() => {
   min-height: 56px;
   border: none;
   background: transparent;
-  color: rgba(255,255,255,0.7);
+  color: var(--cm-muted);
   font-family: var(--cm-font-display);
   font-size: 15px;
   font-weight: 600;
@@ -551,13 +551,13 @@ onUnmounted(() => {
   position: relative;
 }
 .pub-tab:active {
-  background: rgba(255,255,255,0.04);
+  background: var(--cm-neutral-tint);
 }
 .pub-tab--active {
-  color: #93c5fd;
+  color: var(--cm-primary);
 }
 .pub-tab:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--cm-primary);
   outline-offset: -3px;
   border-radius: 4px;
 }
@@ -569,7 +569,7 @@ onUnmounted(() => {
   left: 0;
   width: 25%;
   height: 3px;
-  background: #60a5fa;
+  background: var(--cm-primary);
   border-radius: 2px 2px 0 0;
   pointer-events: none;
 }
@@ -599,18 +599,18 @@ onUnmounted(() => {
 
 /* ── Footer ────────────────────────────────────── */
 .pub-footer {
-  border-top: 1px solid rgba(255,255,255,0.06);
+  border-top: 1px solid var(--cm-line);
   padding: 20px 16px;
   text-align: center;
   font-size: 11px;
-  color: rgba(255,255,255,0.62);
+  color: var(--cm-muted);
   display: flex;
   align-items: center;
   justify-content: center;
   letter-spacing: 0.3px;
 }
 .pub-footer strong {
-  color: #93c5fd;
+  color: var(--cm-primary);
   font-weight: 700;
   margin-left: 3px;
 }

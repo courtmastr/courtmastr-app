@@ -95,11 +95,11 @@ const rows = computed(() =>
   min-width: 0;
   font-size: 14px;
   line-height: 1.4;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--cm-ink);
 }
 .score-row--won {
   font-weight: 700;
-  color: #fff;
+  color: var(--cm-ink);
 }
 .score-row--lost {
   opacity: 0.7;

@@ -123,7 +123,7 @@ watch(() => props.slug, load);
 .league-table__empty {
   text-align: center;
   padding: 40px 16px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--cm-muted);
   font-size: 13px;
 }
 .league-table__switch {
@@ -136,41 +136,41 @@ watch(() => props.slug, load);
   min-height: 44px;
   padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #1e293b;
-  color: #e6edf3;
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
+  color: var(--cm-ink);
   font-size: 14px;
   cursor: pointer;
   touch-action: manipulation;
 }
 .league-table__chip--on {
-  background: #e6edf3;
-  color: #0f172a;
-  border-color: #e6edf3;
+  background: var(--cm-ink);
+  color: var(--cm-bg);
+  border-color: var(--cm-ink);
 }
 .league-table__chip:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--cm-primary);
   outline-offset: 2px;
 }
 .league-table__grid {
   width: 100%;
   border-collapse: collapse;
-  color: #e6edf3;
+  color: var(--cm-ink);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 .league-table__grid th {
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--cm-muted);
   font-weight: 600;
   font-size: 12px;
   text-align: right;
   padding: 8px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid var(--cm-line);
 }
 .league-table__grid td {
   text-align: right;
   padding: 10px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--cm-line);
 }
 .league-table__grid .league-table__name {
   text-align: left;

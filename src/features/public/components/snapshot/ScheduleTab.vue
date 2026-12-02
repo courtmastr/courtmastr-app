@@ -264,8 +264,8 @@ const metaParts = (m: MatchSnapshot): string[] => {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #1e293b;
-  border: 1px solid rgba(255,255,255,0.08);
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
   border-radius: 10px;
   padding: 0 12px;
   margin-bottom: 14px;
@@ -273,21 +273,21 @@ const metaParts = (m: MatchSnapshot): string[] => {
   transition: border-color 0.15s;
 }
 .schedule-search:focus-within {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59,130,246,0.6);
+  border-color: var(--cm-primary);
+  box-shadow: 0 0 0 2px var(--cm-primary);
 }
-.schedule-search__icon { color: rgba(255,255,255,0.7); flex-shrink: 0; }
+.schedule-search__icon { color: var(--cm-muted); flex-shrink: 0; }
 .schedule-search__input {
   flex: 1;
   background: transparent;
   border: none;
   outline: none;
-  color: #e6edf3;
+  color: var(--cm-ink);
   font-size: 16px; /* ≥16px prevents iOS auto-zoom on focus */
   min-width: 0;
   padding: 0;
 }
-.schedule-search__input::placeholder { color: rgba(255,255,255,0.7); }
+.schedule-search__input::placeholder { color: var(--cm-muted); }
 .schedule-search__clear {
   background: none;
   border: none;
@@ -295,7 +295,7 @@ const metaParts = (m: MatchSnapshot): string[] => {
   min-width: 44px;
   min-height: 44px;
   cursor: pointer;
-  color: rgba(255,255,255,0.7);
+  color: var(--cm-muted);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -303,7 +303,7 @@ const metaParts = (m: MatchSnapshot): string[] => {
   border-radius: 6px;
 }
 .schedule-search__clear:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--cm-primary);
   outline-offset: 1px;
 }
 
@@ -311,7 +311,7 @@ const metaParts = (m: MatchSnapshot): string[] => {
 .schedule-empty {
   text-align: center;
   padding: 48px 16px;
-  color: rgba(255,255,255,0.7);
+  color: var(--cm-muted);
   font-size: 13px;
   display: flex;
   flex-direction: column;
@@ -327,7 +327,7 @@ const metaParts = (m: MatchSnapshot): string[] => {
   align-items: center;
   justify-content: space-between;
   padding: 0 4px 6px;
-  border-bottom: 1px solid rgba(255,255,255,0.07);
+  border-bottom: 1px solid var(--cm-line);
   margin-bottom: 8px;
 }
 .schedule-day__date {
@@ -336,11 +336,11 @@ const metaParts = (m: MatchSnapshot): string[] => {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: #93c5fd;
+  color: var(--cm-primary);
 }
 .schedule-day__count {
   font-size: 10px;
-  color: rgba(255,255,255,0.7);
+  color: var(--cm-muted);
 }
 
 /* ── Match card ──────────────────────────────────────── */
@@ -350,25 +350,25 @@ const metaParts = (m: MatchSnapshot): string[] => {
   height: 100%;
   border-radius: 10px;
   overflow: hidden;
-  background: #1e293b;
-  border: 1px solid rgba(255,255,255,0.06);
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
   transition: border-color 0.15s, transform 0.15s;
 }
 .match-card:hover {
-  border-color: rgba(255,255,255,0.14);
+  border-color: var(--cm-line);
   transform: translateY(-1px);
 }
 
 .match-card--live {
-  border-color: rgba(255,152,0,0.45);
-  background: linear-gradient(135deg, rgba(255,152,0,0.06) 0%, #1a160d 40%);
+  border-color: var(--cm-ready);
+  background: var(--cm-ready-tint);
 }
 .match-card--done {
   opacity: 0.9;
 }
 .match-card--tbd {
-  background: #16130a;
-  border: 1.5px dashed rgba(245,158,11,0.5);
+  background: var(--cm-bg);
+  border: 1.5px dashed var(--cm-ready);
 }
 
 .match-card__inner {
@@ -388,7 +388,7 @@ const metaParts = (m: MatchSnapshot): string[] => {
   flex: 1;
   min-width: 0;
   font-size: 11px;
-  color: rgba(255,255,255,0.7);
+  color: var(--cm-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -399,7 +399,7 @@ const metaParts = (m: MatchSnapshot): string[] => {
 .schedule-empty__title {
   font-size: 15px;
   font-weight: 700;
-  color: #e6edf3;
+  color: var(--cm-ink);
 }
 
 /* Status pills */
@@ -414,14 +414,14 @@ const metaParts = (m: MatchSnapshot): string[] => {
   margin-left: auto;
 }
 .status-pill--live {
-  background: rgba(255,152,0,0.2);
-  color: #ff9800;
-  border: 1px solid rgba(255,152,0,0.4);
+  background: var(--cm-ready-tint);
+  color: var(--cm-ready);
+  border: 1px solid var(--cm-ready);
 }
 .status-pill--done {
-  background: rgba(76,175,80,0.15);
-  color: #81c784;
-  border: 1px solid rgba(76,175,80,0.3);
+  background: var(--cm-live-tint);
+  color: var(--cm-live);
+  border: 1px solid var(--cm-live);
 }
 
 /* Live pulsing dot */
@@ -429,7 +429,7 @@ const metaParts = (m: MatchSnapshot): string[] => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #ff9800;
+  background: var(--cm-ready);
   margin-right: 5px;
   animation: pulse 1.2s infinite;
 }
@@ -450,12 +450,12 @@ const metaParts = (m: MatchSnapshot): string[] => {
 .match-card__tbd-title {
   font-size: 13px;
   font-weight: 800;
-  color: #f59e0b;
+  color: var(--cm-ready);
   letter-spacing: 0.3px;
 }
 .match-card__tbd-sub {
   font-size: 10px;
-  color: rgba(245,158,11,0.8);
+  color: var(--cm-ready);
   margin-left: 2px;
 }
 </style>

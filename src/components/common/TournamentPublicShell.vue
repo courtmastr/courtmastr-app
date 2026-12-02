@@ -290,8 +290,8 @@ onUnmounted(() => {
 .tournament-public-shell {
   position: relative;
   min-height: 100vh;
-  background: #0f172a;
-  color: #f8fafc;
+  background: var(--cm-bg);
+  color: var(--cm-ink);
 }
 
 .tournament-public-shell__container {
@@ -307,7 +307,7 @@ onUnmounted(() => {
 
 .tournament-public-shell__hero {
   padding-bottom: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid var(--cm-line);
 }
 
 .tournament-public-shell__hero-main {
@@ -337,7 +337,7 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.64);
+  color: var(--cm-muted);
 }
 
 .tournament-public-shell__page-title {
@@ -374,9 +374,9 @@ onUnmounted(() => {
 }
 
 .tournament-public-shell__review-prompt {
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--cm-line);
   border-radius: 8px;
-  background: #1e293b;
+  background: var(--cm-surface);
 }
 
 .tournament-public-shell__powered-by {

@@ -115,8 +115,8 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   z-index: 100;
-  background: rgba(10, 22, 40, 0.97);
-  border-top: 1px solid rgba(59, 130, 246, 0.2);
+  background: var(--cm-bg);
+  border-top: 1px solid var(--cm-primary);
   padding: 12px 16px;
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
   -webkit-backdrop-filter: blur(12px);
@@ -132,33 +132,33 @@ onUnmounted(() => {
 }
 
 .a2hs-banner__sport {
-  color: #3b82f6;
+  color: var(--cm-primary);
   flex-shrink: 0;
 }
 
 .a2hs-banner__msg {
   flex: 1;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--cm-muted);
   line-height: 1.4;
   margin: 0;
 }
 
 .a2hs-banner__msg b {
-  color: #fff;
+  color: var(--cm-ink);
   font-weight: 600;
 }
 
 .a2hs-banner__share-icon {
-  color: #3b82f6 !important;
+  color: var(--cm-primary) !important;
   vertical-align: middle;
   margin: 0 1px;
 }
 
 .a2hs-banner__btn {
   flex-shrink: 0;
-  background: #3b82f6;
-  color: #fff;
+  background: var(--cm-primary);
+  color: var(--cm-on-primary);
   border: none;
   border-radius: 8px;
   padding: 10px 16px;
@@ -170,14 +170,14 @@ onUnmounted(() => {
 }
 
 .a2hs-banner__btn:active {
-  background: #2563eb;
+  background: var(--cm-primary);
 }
 
 .a2hs-banner__dismiss {
   flex-shrink: 0;
   background: none;
   border: none;
-  color: rgba(255,255,255,0.7);
+  color: var(--cm-muted);
   cursor: pointer;
   min-width: 44px;
   min-height: 44px;
@@ -190,7 +190,7 @@ onUnmounted(() => {
 }
 
 .a2hs-banner__dismiss:active {
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--cm-muted);
 }
 
 .a2hs-enter-active {
