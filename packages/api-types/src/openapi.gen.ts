@@ -5501,6 +5501,8 @@ export interface components {
                 name: string;
                 day: components["schemas"]["DateKey"];
                 state: components["schemas"]["LeagueSessionState"];
+                /** @description The session's hidden league category, which its fixtures' matches carry. */
+                categoryId: components["schemas"]["Id"];
             };
             inLineup: boolean;
             /** @description Present that day and not in the lineup (no fixtures this session). */

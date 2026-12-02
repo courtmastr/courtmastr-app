@@ -313,11 +313,12 @@ describe('league re-lock, withdrawal and player view (spec 05, 5c)', () => {
     for (const [user, who] of [[eve, 'eve'], [ana, 'ana']] as const) {
       await h.runtime.deps.table.update({ Key: keys.player(leagueId, people[who].playerId), UpdateExpression: 'SET userId = :u', ExpressionAttributeValues: { ':u': user.id } });
     }
-    type Mine = { items: { session: { id: string; state: string }; inLineup: boolean; standby: boolean; late: boolean }[] };
+    type Mine = { items: { session: { id: string; state: string; categoryId: string }; inLineup: boolean; standby: boolean; late: boolean }[] };
     const mine = async (user: TestUser) => expectStatus(await h.call<Mine>('GET', '/v1/me/league-sessions', { token: user.token }), 200).body.items;
     const eveWeek2 = (await mine(eve)).find((i) => i.session.id === s2.id);
     const anaWeek2 = (await mine(ana)).find((i) => i.session.id === s2.id);
     expect(anaWeek2).toMatchObject({ inLineup: true, standby: false, late: false });
+    expect(anaWeek2?.session.categoryId).toBe((await loadSession(ctxFor(), leagueId, s2.id)).categoryId);
     expect(await mine(stray)).toEqual([]);
     // Eve is in the lineup but left over (no fixtures); Week 1 is closed and not today, so it is not listed.
     expect(eveWeek2).toMatchObject({ inLineup: true, standby: false });

@@ -17163,6 +17163,7 @@ components:
           - name
           - day
           - state
+          - categoryId
           properties:
             id:
               $ref: '#/components/schemas/Id'
@@ -17172,6 +17173,9 @@ components:
               $ref: '#/components/schemas/DateKey'
             state:
               $ref: '#/components/schemas/LeagueSessionState'
+            categoryId:
+              description: The session's hidden league category, which its fixtures' matches carry.
+              $ref: '#/components/schemas/Id'
           additionalProperties: false
         inLineup:
           type: boolean
