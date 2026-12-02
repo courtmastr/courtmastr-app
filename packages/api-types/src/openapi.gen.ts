@@ -5253,6 +5253,8 @@ export interface components {
             lastName: string;
             identityStatus?: components["schemas"]["PlayerIdentityStatus"];
             isVerified?: boolean;
+            /** @description How many of the org's tournaments the player entered (listOrgPlayers only). Contact data stays off lists (SEC-09). */
+            tournamentsEntered?: number;
         };
         GlobalPlayerCreate: {
             firstName: string;

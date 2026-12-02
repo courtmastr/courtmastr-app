@@ -1,6 +1,6 @@
 // GET /orgs/{orgId}/players (AP31): players registered in the org's tournaments (AP2, then each tournament's
-// registrations and roster), one entry per global identity (or per roster player without one). Names only: no
-// contact data (SEC-09).
+// registrations and roster), one entry per global identity (or per roster player without one), with how many of the
+// org's tournaments it entered. Names only: no contact data (SEC-09).
 import type { Schema } from '@courtmastr/api-types';
 import { defineHandler } from '../../context';
 import { json, pageLimit, queryString } from '../../handler-support';
@@ -12,14 +12,16 @@ export default defineHandler('listOrgPlayers', async (ctx) => {
   const { orgId } = ctx.request.pathParams;
   await requireOrgProfile(ctx, orgId);
   const tournaments = await ctx.deps.repos.tournaments.listByOrg(orgId);
-  const byKey = new Map<string, Schema<'PlayerSummary'> & { globalPlayerId?: string }>();
+  const byKey = new Map<string, Schema<'PlayerSummary'> & { globalPlayerId?: string; tournamentsEntered: number }>();
   for (const t of tournaments) {
     const [players, registrations] = await Promise.all([ctx.deps.repos.players.list(t.id), ctx.deps.repos.registrations.list(t.id)]);
     const registered = new Set(registrations.flatMap((r) => [r.playerId, r.partnerPlayerId].filter((p): p is string => Boolean(p))));
     for (const p of players) {
       if (!registered.has(p.id)) continue;
       const key = p.globalPlayerId ? `G#${p.globalPlayerId}` : `T#${p.id}`;
-      if (!byKey.has(key)) byKey.set(key, { id: p.globalPlayerId ?? p.id, firstName: p.firstName, lastName: p.lastName, ...(p.globalPlayerId ? { globalPlayerId: p.globalPlayerId } : {}) });
+      const seen = byKey.get(key);
+      if (seen) seen.tournamentsEntered += 1;
+      else byKey.set(key, { id: p.globalPlayerId ?? p.id, firstName: p.firstName, lastName: p.lastName, tournamentsEntered: 1, ...(p.globalPlayerId ? { globalPlayerId: p.globalPlayerId } : {}) });
     }
   }
   const q = searchText(queryString(ctx, 'q') ?? '');
