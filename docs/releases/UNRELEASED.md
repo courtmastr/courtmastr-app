@@ -74,6 +74,11 @@ This draft captures the known work that exists after the latest recorded product
 - `MyLeagueSession.session.categoryId` names the session's hidden category, which its fixtures' matches carry.
 - Staff session page: "Publish onto courts" on a locked session creates the fixtures and plans them on the session day, then says how many are on the courts and how many did not fit in the league's court time. Pressing it again plans only what is left.
 
+## League fixtures stay off court unless the session is locked (spec 05 5a-2c)
+
+- Assign, call, replace call and start of a league fixture answer 409 `LINEUP_NOT_LOCKED` while its lineup is unlocked, so a fixture can no longer be called with pairs the re-lock is about to change.
+- The floor write of a placement (assign, call, replace call, start, auto-assign, promote) now holds the fixture's session `locked` in the same transaction. A close or unlock that lands between the guard read and the write makes the command retry and refuse, so a closed session never gets a fixture in progress. Completion and the consistency repair are left out: completion already updates the session in its own transaction.
+
 ## League re-lock, withdrawal, player view and public table (spec 05 5c)
 
 - `unlockLeagueLineup` (`DELETE .../league-sessions/{s}/lineup`, If-Match) opens a locked lineup again; refused with 409 `FIXTURES_IN_PLAY` while a fixture is called, on court or in progress. The next lock refuses with 409 `FIXTURE_STARTED` (`fixtureKeys`) a lineup that changes the pairs of a started or final fixture. Results wait while the lineup is open.
@@ -82,7 +87,7 @@ This draft captures the known work that exists after the latest recorded product
 - The projector writes `public/t/{slug}/league-standings.json` for a league (`getPublicLeagueStandings`: season and latest closed session, names and numbers only); `PublicTournament` gains `kind`. The public page shows the league table instead of division tabs. The projector now reacts to `LeagueSession` changes (stream filter updated).
 - Staff session page: "Change lineup" unlocks; incomplete fixtures are marked.
 - When a league stops being public (back to draft, or archived) the projector overwrites its table with an empty one, so names do not stay readable. A lineup too large for one transaction (about 56 people with fixtures) is refused with 422 `LINEUP_TOO_LARGE` instead of a 500. The player view reads at most the 20 newest leagues and only player records that still name the caller.
-- Known gaps for 5a-2: after an unlock, `assertFixtureOpen` still allows assign, call and start, so a fixture called while the lineup is open keeps its old pairs through the re-lock (`checkRelock` counts only in-progress and final fixtures as started). Fix: refuse floor commands while the session is open, or count `isInPlay` as started in `checkRelock`. The session name is staff free text and is now public on the league table.
+- Known gap: the session name is staff free text and is now public on the league table.
 
 ## League staff screens (spec 05 5b)
 
@@ -101,7 +106,7 @@ This draft captures the known work that exists after the latest recorded product
 - The category, registration and import routes refuse a league session's category and fixture sides (409 `LEAGUE_CATEGORY`). Public read models leave out session categories, fixtures and fixture sides. A lineup holds at most 90 people.
 - `Match` gains `fixtureKey` and `group`.
 - Status changes (approve, reject, withdraw, reinstate, no-show), check-in, seeds and the check-in window also refuse league data (409 `LEAGUE_CATEGORY`). Realtime never sends a league fixture, its court card match or its standings to a public ticket, and replay skips them. Player history and stats leave out fixture sides.
-- Known gaps for 5a-2: the closed-session check on assign, call, replace call and start is a read before the write, not a condition in the same transaction, so a close that lands between them can let one floor write through (the result hook stays conditioned). A close that loses a fixture version check reports `FIXTURES_IN_PLAY` for that fixture, even when the concurrent write was not a call or start (retrying the close is then correct). `late` compares the attendance `updatedAt` with `lockedAt`, so re-recording an early arrival after the lock shows them as late.
+- Known gaps: a close that loses a fixture version check reports `FIXTURES_IN_PLAY` for that fixture, even when the concurrent write was not a call or start (retrying the close is then correct). `late` compares the attendance `updatedAt` with `lockedAt`, so re-recording an early arrival after the lock shows them as late.
 
 ## API additions (venue court calendar, spec 03 3b-2)
 
@@ -112,7 +117,6 @@ This draft captures the known work that exists after the latest recorded product
 - A venue day holds at most 500 windows and 1000 planned matches (409 `VENUE_DAY_FULL`). Removing is always allowed.
 - `getMatch` no longer answers 304: plan copies change a match without bumping its version.
 - Venue days must be calendar dates (400 `INVALID_VENUE_DAY` for `2026-02-31`). The org venue-day routes do not serve a tournament's own transition venue (404).
-- Known gap until 5a-2: league windows are held as `l:<id>` while league fixtures plan as their tournament (`t:<id>`), so releasing a league window does not yet check the league's planned matches (`OUTSIDE_WINDOW`).
 
 ## Verification
 

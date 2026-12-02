@@ -209,7 +209,7 @@ const resultIssues = async (ctx: RequestContext, tournamentId: string, states: r
 
 /** MISSING_PERSON_CLAIM (created on repair) and PERSON_CLAIM_CONFLICT (report only: the person is live elsewhere). */
 const repairPersonClaims = async (ctx: RequestContext, tournament: TournamentRecord, ms: MatchStateRecord, repair: boolean): Promise<Issue[]> => {
-  const floor = await Floor.load(ctx, tournament, { matches: [ms], place: [ms.apiMatchId] });
+  const floor = await Floor.load(ctx, tournament, { matches: [ms], place: [ms.apiMatchId], guardSession: false });
   const people = floor.peopleOf(ms.apiMatchId);
   const missing = people.filter((p) => !(ms.personIds ?? []).includes(p) || floor.state.persons[p]?.matchId !== ms.apiMatchId);
   if (missing.length === 0) return [];
