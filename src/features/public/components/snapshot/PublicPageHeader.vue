@@ -15,9 +15,21 @@ interface Props {
   registerTo?: RouteLocationRaw | null;
   /** The signed-in player already entered: the button reads "View my entry" and leads here instead. */
   myEntryTo?: RouteLocationRaw | null;
+  /** The club that runs the tournament (redesign PR 6): its mark and name lead the header. */
+  org?: PublicOrg | null;
 }
 
-const props = withDefaults(defineProps<Props>(), { status: null, registrationDeadline: null, registerTo: null, myEntryTo: null });
+export interface PublicOrg {
+  name: string;
+  slug: string;
+  logoUrl?: string | null;
+}
+
+const props = withDefaults(defineProps<Props>(), { status: null, registrationDeadline: null, registerTo: null, myEntryTo: null, org: null });
+
+/** Up to two initials for a club without a logo ("Lakeside Badminton Club" -> "LB"). */
+const orgInitials = computed((): string =>
+  (props.org?.name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join(''));
 
 /** "Now", ticking every 30 seconds, so "Updated" and the deadline line stay true while the page is open. */
 const now = ref(Date.now());
@@ -154,15 +166,25 @@ function timeAgo(isoDate: string, at: number): string {
         >
       </div>
       <div class="pub-header__text">
-        <div class="pub-header__eyebrow">
-          <v-icon
-            size="14"
-            class="mr-1"
+        <router-link
+          v-if="org"
+          :to="`/${org.slug}`"
+          class="pub-header__eyebrow pub-header__club"
+          data-testid="public-club"
+        >
+          <img
+            v-if="org.logoUrl"
+            :src="org.logoUrl"
+            alt=""
+            class="pub-header__club-mark"
           >
-            mdi-badminton
-          </v-icon>
-          CourtMastr
-        </div>
+          <span
+            v-else
+            class="pub-header__club-mark pub-header__club-mark--initials"
+            aria-hidden="true"
+          >{{ orgInitials }}</span>
+          <span>{{ org.name }}</span>
+        </router-link>
         <h1 class="pub-header__title">
           {{ meta.name }}
         </h1>
@@ -315,6 +337,39 @@ function timeAgo(isoDate: string, at: number): string {
   margin-bottom: 4px;
   display: flex;
   align-items: center;
+}
+.pub-header__club {
+  gap: 8px;
+  color: var(--cm-ink);
+  text-decoration: none;
+  letter-spacing: 0.08em;
+}
+.pub-header__club:hover,
+.pub-header__club:focus-visible {
+  text-decoration: underline;
+}
+.pub-header__club-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--cm-radius-control);
+  object-fit: contain;
+  background: var(--cm-surface);
+  flex-shrink: 0;
+}
+.pub-header__club-mark--initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--cm-line);
+  color: var(--cm-primary);
+  font-size: var(--cm-text-meta);
+  letter-spacing: 0;
+}
+@media (min-width: 768px) {
+  .pub-header__inner {
+    max-width: 960px;
+    margin-inline: auto;
+  }
 }
 .pub-header__title {
   font-family: var(--cm-font-display);

@@ -389,105 +389,100 @@ onUnmounted(() => {
         :registration-deadline="publicTournament?.registrationDeadline ?? null"
         :register-to="registerTo"
         :my-entry-to="myEntryTo"
+        :org="publicTournament?.org ?? null"
       />
-
-      <CategorySelector
-        v-if="!isLeague && snapshot.categories.length > 1"
-        v-model="selectedCategoryId"
-        :categories="snapshot.categories"
-        :entry-counts="entryCounts"
-      />
-
-      <!-- Tab bar -->
-      <nav
-        v-if="!isLeague"
-        class="pub-tabs"
-        aria-label="Tournament sections"
-      >
-        <button
-          v-for="tab in visibleTabs"
-          :key="tab.label"
-          type="button"
-          class="pub-tab"
-          :class="{ 'pub-tab--active': activeTab === tab.index }"
-          :aria-current="activeTab === tab.index ? 'page' : undefined"
-          @click="switchTab(tab.index)"
-        >
-          <v-icon size="18">
-            {{ tab.icon }}
-          </v-icon>
-          <span>{{ tab.label }}</span>
-        </button>
-        <div
-          ref="indicatorRef"
-          class="pub-tab__indicator"
-          :style="{ width: `${100 / visibleTabs.length}%` }"
-          aria-hidden="true"
+      <div class="pub-page__column">
+        <CategorySelector
+          v-if="!isLeague && snapshot.categories.length > 1"
+          v-model="selectedCategoryId"
+          :categories="snapshot.categories"
+          :entry-counts="entryCounts"
         />
-      </nav>
 
-      <LeagueTableTab
-        v-if="isLeague"
-        :slug="String(route.params.slug ?? '')"
-      />
-      <!-- Tab content -->
-      <template v-else-if="selectedCategory">
-        <Transition
-          :name="tabTransitionName"
-          mode="out-in"
+        <!-- Tab bar -->
+        <nav
+          v-if="!isLeague"
+          class="pub-tabs"
+          aria-label="Tournament sections"
         >
-          <div
-            :key="activeTab"
-            class="tab-pane"
+          <button
+            v-for="tab in visibleTabs"
+            :key="tab.label"
+            type="button"
+            class="pub-tab"
+            :class="{ 'pub-tab--active': activeTab === tab.index }"
+            :aria-current="activeTab === tab.index ? 'page' : undefined"
+            @click="switchTab(tab.index)"
           >
-            <ScheduleTab
-              v-if="activeTab === 0"
-              :matches="selectedCategory.schedule"
-              :registration-open="registrationOpen"
-            />
-            <PoolsTab
-              v-else-if="activeTab === 1"
-              :pools="selectedCategory.pools"
-              :standings="selectedCategory.standings"
-            />
-            <StandingsTab
-              v-else-if="activeTab === 2"
-              :standings="selectedCategory.standings"
-              :provisional="provisional"
-            />
-            <BracketTab
-              v-else-if="activeTab === 3"
-              :bracket="selectedCategory.bracket"
-              :has-pools="playsPools"
-            />
-          </div>
-        </Transition>
-      </template>
-      <div
-        v-else
-        class="pub-page__state"
-      >
-        <v-icon
-          size="32"
-          color="grey"
+            <v-icon size="18">
+              {{ tab.icon }}
+            </v-icon>
+            <span>{{ tab.label }}</span>
+          </button>
+          <div
+            ref="indicatorRef"
+            class="pub-tab__indicator"
+            :style="{ width: `${100 / visibleTabs.length}%` }"
+            aria-hidden="true"
+          />
+        </nav>
+
+        <LeagueTableTab
+          v-if="isLeague"
+          :slug="String(route.params.slug ?? '')"
+        />
+        <!-- Tab content -->
+        <template v-else-if="selectedCategory">
+          <Transition
+            :name="tabTransitionName"
+            mode="out-in"
+          >
+            <div
+              :key="activeTab"
+              class="tab-pane"
+            >
+              <ScheduleTab
+                v-if="activeTab === 0"
+                :matches="selectedCategory.schedule"
+                :registration-open="registrationOpen"
+              />
+              <PoolsTab
+                v-else-if="activeTab === 1"
+                :pools="selectedCategory.pools"
+                :standings="selectedCategory.standings"
+              />
+              <StandingsTab
+                v-else-if="activeTab === 2"
+                :standings="selectedCategory.standings"
+                :provisional="provisional"
+              />
+              <BracketTab
+                v-else-if="activeTab === 3"
+                :bracket="selectedCategory.bracket"
+                :has-pools="playsPools"
+              />
+            </div>
+          </Transition>
+        </template>
+        <div
+          v-else
+          class="pub-page__state"
         >
-          mdi-information
-        </v-icon>
-        <p>Select a division above</p>
+          <v-icon
+            size="32"
+            color="grey"
+          >
+            mdi-information
+          </v-icon>
+          <p>Select a division above</p>
+        </div>
       </div>
 
       <AddToHomeScreen />
 
       <!-- Footer -->
       <footer class="pub-footer">
-        <v-icon
-          size="13"
-          class="mr-1"
-          style="color:#93c5fd"
-        >
-          mdi-badminton
-        </v-icon>
-        Powered by <strong>CourtMastr</strong>
+        Scores by <strong>CourtMastr</strong>
       </footer>
     </template>
   </div>
@@ -605,12 +600,22 @@ onUnmounted(() => {
   visibility: hidden; /* GSAP autoAlpha will unhide it */
 }
 
+/* ── Content column (redesign PR 6): 960px wide and 16px text from 768 up ── */
+@media (min-width: 768px) {
+  .pub-page__column {
+    max-width: 960px;
+    margin-inline: auto;
+    font-size: var(--cm-text-body);
+    line-height: var(--cm-text-body-lh);
+  }
+}
+
 /* ── Footer ────────────────────────────────────── */
 .pub-footer {
   border-top: 1px solid var(--cm-line);
   padding: 20px 16px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--cm-text-meta);
   color: var(--cm-muted);
   display: flex;
   align-items: center;
