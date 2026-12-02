@@ -7832,3 +7832,36 @@ grep -rn "fetchOrgById" -A2 src/features | grep "router.push('/org"
 ```
 
 ---
+
+---
+
+### CP-195: A "create or find" step reconciles what changed since the first create
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Rehearsal B step 3.4: after a re-lock reordered the lineup, publishing again kept the old pairs on the unstarted fixtures, because `ensureRegistration` treated "already there" as done. /hunt: the publish read the session once and no write held that read, so a close or unlock in between still planned the fixtures |
+| **Severity** | High (wrong pairs play and count; fixtures planned into a closed session) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```typescript
+try { await repo.create(record); }
+catch (err) { if (!(await repo.get(id))) throw err; } // found: assumed equal to what we wanted
+```
+
+**Correct Pattern (✅):**
+```typescript
+// found but different: rewrite it, conditioned on the match not having changed (and not started), and on the
+// session read (state = locked AND lockedAt) — every write of the command holds that read (CP-193)
+if (!samePlayers(existing, wanted)) rewriteSides(tx, existing, wanted, match, session);
+```
+
+**Rule:** An idempotent create compares what it finds with what it would create now. Where the inputs can change between runs (a re-lock), it updates the found item under a condition, or refuses by name.
+
+**Detection:**
+```bash
+RACE_RUNS=10 npx vitest run services/api/test/league-publish-races.test.ts services/api/test/league-publish.test.ts
+```
+
+---
