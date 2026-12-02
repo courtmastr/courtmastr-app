@@ -36,6 +36,8 @@ export interface ReadModelFile {
   readonly operationId: ReadModelOperationId | null;
   /** Org-level file (public/o/*): ordered by the org's generation counter, not the tournament's. */
   readonly orgLevel?: true;
+  /** The cross-org open-for-registration list: ordered by its own generation counter. */
+  readonly openList?: true;
 }
 
 export interface ValidationFailure {
@@ -87,6 +89,33 @@ const orgFiles = (source: TournamentSource, nowIso: string): ReadModelFile[] => 
     file('getPublicOrganization', { orgSlug: org.slug }, toPublicOrganization(org, upcoming)),
     ...ORG_LIST_WHEN.map((when) => file('listPublicOrgTournaments', { orgSlug: org.slug, when }, { items: lists[when].map(toTournamentSummary), nextCursor: null })),
   ].map((f) => ({ ...f, orgLevel: true as const }));
+};
+
+/** The org fields the open list shows; a suspended org's tournaments are left out. */
+export interface OpenListOrg {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly suspended?: boolean;
+}
+
+/**
+ * Issue 261: public tournaments open for entries (REG_OPEN) across orgs, soonest first, each with its org. Leagues and
+ * tournaments without an org (or of a suspended org) are left out.
+ */
+export const buildOpenTournaments = (tournaments: readonly TournamentRecord[], orgs: ReadonlyMap<string, OpenListOrg>): ReadModelFile => {
+  const items = tournaments
+    // `registration` status also covers REG_CLOSED, SEEDING and BRACKET_GENERATED: only REG_OPEN takes entries.
+    .filter((t) => t.status === 'registration' && t.state === 'REG_OPEN' && isPubliclyVisible(t) && t.kind !== 'league' && Boolean(t.slug))
+    .flatMap((t) => {
+      const org = t.orgId ? orgs.get(t.orgId) : undefined;
+      if (!org || org.suspended === true) return [];
+      const { status: _status, ...summary } = toTournamentSummary(t);
+      return [{ ...summary, org: { slug: org.slug, name: org.name } }];
+    })
+    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id))
+    .slice(0, 500);
+  return { ...file('listPublicOpenTournaments', {}, { items, nextCursor: null }), openList: true };
 };
 
 /**

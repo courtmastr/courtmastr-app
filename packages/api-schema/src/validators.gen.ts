@@ -157,6 +157,7 @@ export const requestValidators = {
   listOrgTournaments: () => import('./validators/listOrgTournaments.gen.js'),
   listPartnerCredentials: () => import('./validators/listPartnerCredentials.gen.js'),
   listPublicAnnouncements: () => import('./validators/listPublicAnnouncements.gen.js'),
+  listPublicOpenTournaments: () => import('./validators/listPublicOpenTournaments.gen.js'),
   listPublicOrgTournaments: () => import('./validators/listPublicOrgTournaments.gen.js'),
   listPublicParticipants: () => import('./validators/listPublicParticipants.gen.js'),
   listPublicReviews: () => import('./validators/listPublicReviews.gen.js'),

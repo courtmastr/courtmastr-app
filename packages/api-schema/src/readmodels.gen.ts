@@ -27,6 +27,7 @@ export const READ_MODEL_ROUTES = {
   getPublicStandings: {"operationId":"getPublicStandings","path":"/public/tournaments/{slug}/categories/{categoryId}/standings","objectKey":"public/t/{slug}/standings-{categoryId}[-{levelId}].json","maxAgeSeconds":15,"staleWhileRevalidateSeconds":60,"query":["levelId"]},
   getPublicTournament: {"operationId":"getPublicTournament","path":"/public/tournaments/{slug}","objectKey":"public/t/{slug}/tournament.json","maxAgeSeconds":30,"staleWhileRevalidateSeconds":60,"query":[]},
   listPublicAnnouncements: {"operationId":"listPublicAnnouncements","path":"/public/tournaments/{slug}/announcements","objectKey":"public/t/{slug}/announcements.json","maxAgeSeconds":30,"staleWhileRevalidateSeconds":60,"query":[]},
+  listPublicOpenTournaments: {"operationId":"listPublicOpenTournaments","path":"/public/open-tournaments","objectKey":"public/open-tournaments.json","maxAgeSeconds":120,"staleWhileRevalidateSeconds":60,"query":[]},
   listPublicOrgTournaments: {"operationId":"listPublicOrgTournaments","path":"/public/orgs/{orgSlug}/tournaments","objectKey":"public/o/{orgSlug}/tournaments-{when}.json","maxAgeSeconds":120,"staleWhileRevalidateSeconds":60,"query":["when"]},
   listPublicParticipants: {"operationId":"listPublicParticipants","path":"/public/tournaments/{slug}/participants","objectKey":"public/t/{slug}/participants.json","maxAgeSeconds":60,"staleWhileRevalidateSeconds":60,"query":[]},
 } as const satisfies Record<string, ReadModelRoute>;

@@ -110,6 +110,7 @@ describe('CloudFront read-model rewrite (modules/cdn/readmodel-rewrite.gen.js)',
     getPublicStandings: { slug: 'tnf-2026', categoryId: 'cat1' },
     getPublicTournament: { slug: 'tnf-2026' },
     listPublicAnnouncements: { slug: 'tnf-2026' },
+    listPublicOpenTournaments: {},
     listPublicOrgTournaments: { orgSlug: 'tnf', when: 'upcoming' },
     listPublicParticipants: { slug: 'tnf-2026' },
   };

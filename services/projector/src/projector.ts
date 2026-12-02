@@ -4,7 +4,7 @@
 // state, builds every file with the allow-list serializers, validates them and writes only valid, changed files.
 import { createHash } from 'node:crypto';
 import { keys, TournamentRepository, VenueRepository, venueIdOfPk, type AppLogger, type Table, type TableKey } from '@courtmastr/services-api';
-import { buildReadModels, validateReadModels, type ValidationFailure } from './build';
+import { buildOpenTournaments, buildReadModels, validateReadModels, type OpenListOrg, type ReadModelFile, type ValidationFailure } from './build';
 import { writeOrgEvents } from './org-events';
 import { loadTournamentSource } from './source';
 import type { PublicObject, PublicObjectStore } from './store';
@@ -27,6 +27,8 @@ export interface ProjectionRequest {
   readonly tournamentId: string;
   /** The organizer pushed to public (publicSnapshot.version went up). Every rebuild writes snapshot.json (#282). */
   readonly snapshot: boolean;
+  /** A tournament entered, left or changed in the registration state: rebuild the cross-org open list (issue 261). */
+  readonly openList?: boolean;
 }
 
 const TOURNAMENT_PK = /^TOURN#([A-Za-z0-9_-]{1,64})(?:#BRKT)?$/;
@@ -43,7 +45,8 @@ export const projectionRequestOf = (change: TableChange): ProjectionRequest | nu
   const match = TOURNAMENT_PK.exec(String(change.keys.PK ?? ''));
   if (!match) return null;
   const snapshot = type === 'Tournament' && snapshotVersion(change.newImage) > snapshotVersion(change.oldImage);
-  return { tournamentId: match[1], snapshot };
+  const openList = type === 'Tournament' && [change.newImage?.status, change.oldImage?.status].includes('registration');
+  return { tournamentId: match[1], snapshot, ...(openList ? { openList } : {}) };
 };
 
 /** The venue of a court change (slice 3: courts live under their venue), or null. */
@@ -75,7 +78,8 @@ export const coalesceRequests = (changes: readonly TableChange[]): ProjectionReq
     const request = projectionRequestOf(change);
     if (!request) continue;
     const previous = byTournament.get(request.tournamentId);
-    byTournament.set(request.tournamentId, { tournamentId: request.tournamentId, snapshot: (previous?.snapshot ?? false) || request.snapshot });
+    const openList = (previous?.openList ?? false) || request.openList === true;
+    byTournament.set(request.tournamentId, { tournamentId: request.tournamentId, snapshot: (previous?.snapshot ?? false) || request.snapshot, ...(openList ? { openList } : {}) });
   }
   return [...byTournament.values()];
 };
@@ -123,6 +127,7 @@ export interface ProjectorOptions {
 
 interface Pending {
   snapshot: boolean;
+  openList: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   running: Promise<void> | null;
   again: boolean;
@@ -196,9 +201,14 @@ export class Projector {
         org.current = { key, generation: await this.nextGeneration(key), scope: `ORG#${orgId}` };
       },
     });
-    const counters = [tournament, ...(org.current ? [org.current] : [])];
-    if (!source) return { written: [], unchanged: 0, stale: 0, failures: [], counters };
-    const files = buildReadModels(source, { now: this.now() });
+    const open = request.openList ? { key: keys.openTournamentsProjectionGeneration(), generation: await this.nextGeneration(keys.openTournamentsProjectionGeneration()), scope: 'OPEN' } : undefined;
+    const counters = [tournament, ...(org.current ? [org.current] : []), ...(open ? [open] : [])];
+    const openFiles = open ? [await this.openTournamentsFile()] : [];
+    if (!source) {
+      // A deleted tournament still drops out of the open list.
+      if (openFiles.length === 0) return { written: [], unchanged: 0, stale: 0, failures: [], counters };
+    }
+    const files = [...(source ? buildReadModels(source, { now: this.now() }) : []), ...openFiles];
     const failures = validateReadModels(files);
     const invalid = new Set(failures.map((f) => f.key));
     for (const failure of failures) this.options.logger?.error('read model failed validation; not written', { key: failure.key, operationId: failure.operationId, errors: failure.errors });
@@ -207,7 +217,7 @@ export class Projector {
       .map((f) => {
         const body = JSON.stringify(f.body);
         const hash = createHash('sha256').update(f.cacheControl).update('\n').update(body).digest('base64url');
-        const { generation, scope } = f.orgLevel && org.current ? org.current : tournament;
+        const { generation, scope } = f.openList && open ? open : f.orgLevel && org.current ? org.current : tournament;
         return { key: f.key, body, cacheControl: f.cacheControl, contentType: 'application/json', generation, hash, scope };
       });
     const outcomes = await mapLimited(objects, WRITE_CONCURRENCY, (o) => this.options.store.put(o));
@@ -215,6 +225,17 @@ export class Projector {
     const staleKeys = keysWith('stale');
     if (staleKeys.length > 0) this.options.logger?.info('projector skipped stale writes', { tournamentId: request.tournamentId, generations: counters.map((c) => c.generation), stale: staleKeys.length, keys: staleKeys });
     return { written: keysWith('written'), unchanged: keysWith('unchanged').length, stale: staleKeys.length, failures, counters };
+  }
+
+  /** The open-for-registration list (issue 261): AP4 on the registration status, plus each org's slug and name. */
+  private async openTournamentsFile(): Promise<ReadModelFile> {
+    const listed = await new TournamentRepository(this.options.table).listByStatus('registration');
+    const orgs = new Map<string, OpenListOrg>();
+    for (const orgId of new Set(listed.map((t) => t.orgId).filter((id): id is string => typeof id === 'string' && id.length > 0))) {
+      const item = await this.options.table.get(keys.org(orgId), { consistent: true });
+      if (item && typeof item.slug === 'string' && typeof item.name === 'string') orgs.set(orgId, { id: orgId, slug: item.slug, name: item.name, suspended: item.suspended === true });
+    }
+    return buildOpenTournaments(listed, orgs);
   }
 
   /**
@@ -335,8 +356,9 @@ export class Projector {
   }
 
   private schedule(request: ProjectionRequest): void {
-    const entry = this.pending.get(request.tournamentId) ?? { snapshot: false, timer: null, running: null, again: false };
+    const entry = this.pending.get(request.tournamentId) ?? { snapshot: false, openList: false, timer: null, running: null, again: false };
     entry.snapshot = entry.snapshot || request.snapshot;
+    entry.openList = entry.openList || request.openList === true;
     this.pending.set(request.tournamentId, entry);
     if (entry.running) {
       entry.again = true;
@@ -350,16 +372,17 @@ export class Projector {
     const entry = this.pending.get(tournamentId);
     if (!entry) return;
     entry.timer = null;
-    const snapshot = entry.snapshot;
+    const { snapshot, openList } = entry;
     entry.snapshot = false;
-    entry.running = this.rebuild({ tournamentId, snapshot })
+    entry.openList = false;
+    entry.running = this.rebuild({ tournamentId, snapshot, ...(openList ? { openList } : {}) })
       .then(() => undefined)
       .catch((err: unknown) => this.options.logger?.error('projector rebuild failed', { tournamentId, error: (err as Error).message }))
       .finally(() => {
         entry.running = null;
         if (entry.again) {
           entry.again = false;
-          this.schedule({ tournamentId, snapshot: entry.snapshot });
+          this.schedule({ tournamentId, snapshot: entry.snapshot, openList: entry.openList });
         } else if (!entry.timer) this.pending.delete(tournamentId);
       });
   }

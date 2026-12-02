@@ -325,6 +325,8 @@ export const keys = {
   projectionGeneration: (t: string): TableKey => ({ PK: `PROJGEN#${id(t)}`, SK: 'META' }),
   /** The org-level public files' generation counter (every tournament of the org writes them). */
   orgProjectionGeneration: (o: string): TableKey => ({ PK: `PROJGEN#ORG#${id(o)}`, SK: 'META' }),
+  /** The cross-org "open for registration" list's generation counter (issue 261). */
+  openTournamentsProjectionGeneration: (): TableKey => ({ PK: 'PROJGEN#OPEN', SK: 'META' }),
 
   // ---- realtime (DDB section 7): connections, topic subscriptions and public ticket counters, all with TTL
   wsConnection: (connectionId: string): TableKey => ({ PK: `WSCONN#${wsConnectionId(connectionId)}`, SK: 'META' }),
