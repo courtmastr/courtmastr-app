@@ -8095,3 +8095,36 @@ grep -n "BrandLogo" src/components/layout/AppLayout.vue src/components/navigatio
 ```
 
 ---
+
+### CP-205: An idempotent "already exists" path must not trust a half-visible commit
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-02 |
+| **Source Bug** | Slice 7d staging dry run r6, Rehearsal B race 3: 1 of 50 concurrent fixture publishes returned 500 FIXTURE_NOT_CREATED. The loser's scope Query saw the winner's stage record but not its match records yet |
+| **Severity** | Medium (a 5xx on a normal race between two organizers publishing the same session) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+const existing = session.store.records('stage').find((s) => s.name === input.name);
+if (existing) return matchOfStage(String(existing.id)) as string; // undefined on a torn read
+```
+
+**Correct Pattern (✅):**
+```ts
+if (existing) {
+  const found = matchOfStage(String(existing.id));
+  if (!found) throw new TransactionConflictError(-1, ['fixture stage read before its match']); // withScopeRetry reloads
+  return found;
+}
+```
+
+**Rule:** A DynamoDB Query, even strongly consistent, is isolated per item, not per transaction. When an "already exists" branch reads related records from one Query, a missing companion record means a concurrent commit is half visible: retry the load instead of returning or casting a partial result.
+
+**Detection:**
+```bash
+grep -rn "as string;" services/api/src/matches/bracket-service.ts
+```
+
+---
