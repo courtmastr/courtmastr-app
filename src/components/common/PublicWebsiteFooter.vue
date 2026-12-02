@@ -60,9 +60,8 @@ const isActiveLink = (path: string): boolean =>
 
 <style scoped>
 .public-website-footer {
-  border-top: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  background:
-    linear-gradient(180deg, rgba(var(--v-theme-surface), 0.96) 0%, rgba(239, 246, 255, 0.92) 100%);
+  border-top: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .public-website-footer__container {

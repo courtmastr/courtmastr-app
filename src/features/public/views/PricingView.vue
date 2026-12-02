@@ -115,9 +115,9 @@ const betaFeatures: BetaFeature[] = [
 
 <style scoped>
 .pricing-view__surface {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 18px;
-  background: rgba(var(--v-theme-surface), 0.98);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
 }
 
 .pricing-view__feature-list {

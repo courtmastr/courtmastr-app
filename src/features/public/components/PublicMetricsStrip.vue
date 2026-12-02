@@ -48,8 +48,8 @@ defineProps<PublicMetricsStripProps>();
 }
 
 .public-metrics-strip__item {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 14px;
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
 }
 
 .public-metrics-strip__value {

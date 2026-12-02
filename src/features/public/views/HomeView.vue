@@ -184,17 +184,17 @@ onUnmounted(() => {
 
 <style scoped>
 .home-view {
-  background: #f8fafc;
   min-height: 100vh;
 }
 
 .home-view__container {
-  max-width: 1120px;
+  max-width: 1080px;
 }
 
 .home-view__cta {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 20px;
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
 }
 
 .home-view__cta-title {
