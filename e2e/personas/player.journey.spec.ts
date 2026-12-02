@@ -54,7 +54,8 @@ test('player: self-register, then see own schedule', async ({ page }) => {
   const draft = await t.client.send<{ scheduleVersion: number }>('POST', '/schedule', {
     categoryIds: [t.categoryId],
     courtIds: t.courtIds,
-    startTime: new Date(Date.now() + 30 * 60_000).toISOString(),
+    // 09:00 today, not "now": late in the evening a start of now + 30 min leaves the venue day and no draft is made.
+    startTime: new Date(new Date().setHours(9, 0, 0, 0)).toISOString(),
     respectLockedTimes: true,
   }, {}, [200, 201, 202]);
   await t.client.send('POST', '/schedule/publish', { categoryIds: [t.categoryId], scheduleVersion: draft.scheduleVersion }, {}, [200]);
