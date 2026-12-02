@@ -54,7 +54,7 @@ const ROUTES_WITH_OWN_HEADER = new Set([
   'match-control', 'tournament-courts', 'tournament-audit', 'overlay-links',
   'schedule-planner', 'match-live-view',
   'registration-management', 'participants', 'tournament-settings', 'tournament-leaderboard', 'category-leaderboard',
-  'league-session', 'tournament-reports',
+  'league-session', 'tournament-reports', 'tournament-categories', 'tournament-brackets',
 ]);
 const showBreadcrumbs = computed(() => {
   // The scoring screen has its own one-line header with a back button (#244): every pixel goes to the score buttons.
