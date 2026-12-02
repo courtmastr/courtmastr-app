@@ -618,13 +618,6 @@ async function recordEarlyEnd(winnerId: string, outcome: EarlyEndOutcome): Promi
   }
 }
 
-function getScoreColor(score1: number, score2: number, forPlayer1: boolean): string {
-  if (forPlayer1) {
-    return score1 > score2 ? 'success' : score1 < score2 ? 'error' : '';
-  }
-  return score2 > score1 ? 'success' : score2 < score1 ? 'error' : '';
-}
-
 function onScoreCorrected() {
   showCorrectionDialog.value = false;
 }
@@ -948,6 +941,7 @@ const goBack = (): void => {
         <v-card
           v-else-if="match.status === 'in_progress' && currentGame"
           class="scoring-shell__live"
+          theme="courtmasterDarkTheme"
           elevation="0"
         >
           <v-card-text>
@@ -1091,8 +1085,7 @@ const goBack = (): void => {
                       </div>
                     </div>
                     <div
-                      class="text-h1 font-weight-bold score-card__score"
-                      :class="getScoreColor(currentGame.score1, currentGame.score2, side === 'participant1')"
+                      class="score-card__score"
                     >
                       {{ sideScore(side) }}
                     </div>
@@ -1479,10 +1472,9 @@ const goBack = (): void => {
 .scoring-shell__start,
 .scoring-shell__live,
 .scoring-shell__complete {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 20px;
-  background: rgba(var(--v-theme-surface), 0.95);
-  box-shadow: 0 18px 30px rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
 }
 
 .scoring-shell__header {
@@ -1557,30 +1549,39 @@ const goBack = (): void => {
   letter-spacing: 0.03em;
 }
 
+/* The rally pad sits on the dark surface (gym glare): inside the dark theme the --cm-* tokens carry dark values. */
+.scoring-shell__live {
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-bg);
+  color: var(--cm-ink);
+  box-shadow: none;
+}
+
 .score-card {
   cursor: pointer;
-  transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  transition: background-color 150ms ease, border-color 150ms ease;
   min-height: 220px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  border-radius: 18px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
-  background: rgba(var(--v-theme-surface), 0.9);
+  border-radius: var(--cm-radius-card);
+  border: 2px solid var(--cm-line);
+  background: var(--cm-surface);
+  color: var(--cm-ink);
 }
 
 .score-card:hover {
-  transform: translateY(-2px) scale(1.01);
-  border-color: rgba(var(--v-theme-primary), 0.72);
-  box-shadow: 0 14px 24px rgba(15, 23, 42, 0.11);
+  border-color: var(--cm-muted);
 }
 
 .score-card:active {
-  transform: scale(0.99);
+  background: var(--cm-primary-tint);
 }
 
-.score-serving {
-  border: 2px solid rgb(var(--v-theme-primary));
+/* The accent outline marks the serving side only, never the side that is ahead. */
+.score-card.score-serving {
+  border-color: var(--cm-primary);
 }
 
 .score-card__top {
@@ -1592,11 +1593,11 @@ const goBack = (): void => {
 .score-card__court {
   min-height: 20px;
   margin-top: 4px;
-  color: rgba(var(--v-theme-on-surface), 0.72);
+  color: var(--cm-muted);
 }
 
 .score-card:focus-visible {
-  outline: 3px solid rgb(var(--v-theme-primary));
+  outline: 3px solid var(--cm-primary);
   outline-offset: 2px;
 }
 
@@ -1642,17 +1643,10 @@ const goBack = (): void => {
   border: 0;
 }
 
-.score-card--locked {
-  border-color: rgba(var(--v-theme-warning), 0.45);
-  background-color: rgba(var(--v-theme-warning), 0.1);
-}
-
-.text-success {
-  color: rgb(var(--v-theme-success));
-}
-
-.text-error {
-  color: rgb(var(--v-theme-error));
+.score-card.score-card--locked {
+  border-color: var(--cm-ready);
+  background-color: var(--cm-ready-tint);
+  cursor: default;
 }
 
 .centered-input :deep(input) {
@@ -1662,14 +1656,15 @@ const goBack = (): void => {
 }
 
 .manual-entry-button {
-  opacity: 0.96;
   min-height: 40px;
-  border-radius: 10px;
 }
 
 .score-card__score {
+  font-family: var(--cm-font-display);
+  font-weight: 800;
+  font-size: 6rem;
   line-height: 1;
-  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
 }
 
 .score-divider {
@@ -1679,6 +1674,7 @@ const goBack = (): void => {
 @media (max-width: 599px) {
   .scoring-shell {
     padding-top: 8px;
+    padding-inline: 4px;
   }
 
   .scoring-shell__row {
@@ -1689,7 +1685,8 @@ const goBack = (): void => {
     width: 100%;
   }
 
-  .scoring-shell__row > .v-col {
+  /* Vuetify columns carry v-col-* classes and no bare v-col, so match on the prefix. */
+  .scoring-shell__row > [class*='v-col-'] {
     padding: 0;
     min-width: 0;
   }
@@ -1700,7 +1697,7 @@ const goBack = (): void => {
   .scoring-shell__start,
   .scoring-shell__live,
   .scoring-shell__complete {
-    border-radius: 14px;
+    border-radius: var(--cm-radius-card);
   }
 
   .scoring-shell__header-body {
@@ -1733,7 +1730,11 @@ const goBack = (): void => {
     padding: 8px;
   }
 
-  .score-tiles > .v-col {
+  .score-tiles {
+    margin-inline: -4px;
+  }
+
+  .score-tiles > [class*='v-col-'] {
     padding-inline: 4px;
   }
 
@@ -1742,15 +1743,22 @@ const goBack = (): void => {
   }
 
   .score-card__score {
-    font-size: 4.5rem !important;
+    font-size: clamp(4.5rem, 24vw, 6rem);
   }
 
   .scoring-shell__live :deep(.v-card-text) {
     padding: 8px;
   }
 
-  .scoring-shell__live .v-col {
+  .scoring-shell__live [class*='v-col-'] {
     padding-block: 4px;
+  }
+
+  /* Long doubles names: the two "who is serving" buttons stack full width and stay aligned. */
+  .scoring-ready__toggle {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
   }
 
   .manual-entry-button {
