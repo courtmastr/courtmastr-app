@@ -1,13 +1,13 @@
 // Persona journey: tournament organizer (a tournament member with the organizer role, not an org member). Builds a
-// category, approves the sign-ups, generates the bracket, schedules and publishes the matches, and puts a match
-// on a court.
+// category, approves the sign-ups, generates the bracket, schedules and publishes the matches, puts a match on a
+// court, starts the tournament and opens the rally pad from the court.
 import { test, expect } from '@playwright/test';
 import { createTournament, tokenFor } from '../utils/api-scenarios';
-import { api, devUser, signIn, uniqueStamp } from './support';
+import { api, devUser, signIn, stateOf, stepToLive, uniqueStamp } from './support';
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
-test('tournament organizer: categories, registrations, bracket, schedule, court assignment', async ({ page }) => {
+test('tournament organizer: categories, registrations, bracket, schedule, court assignment, start, score', async ({ page }) => {
   const stamp = uniqueStamp();
   const director = await devUser(`director.${stamp}@e2e.local`, 'Tournament Director');
   const t = await createTournament({ label: `Director Journey ${stamp}`, type: 'singles', courts: 2, checkIn: false, teams: [] });
@@ -48,6 +48,9 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
     await api('POST', `${base}/registrations`, admin, { categoryId, participantType: 'player', playerId: player.id, status: 'pending' });
   }
   await page.goto(`/tournaments/${t.tournamentId}/registrations`);
+  // The Registrations header carries the tournament state and its next step (redesign PR 3).
+  const stateChip = page.getByTestId('state-header').getByTestId('state-header-chip');
+  await expect(stateChip).toHaveText('Registration Open');
   for (const full of names) {
     const row = page.locator('tr', { hasText: full });
     await expect(row).toContainText('Pending');
@@ -66,6 +69,7 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
   await closeDialog.getByRole('button', { name: 'Close registration', exact: true }).click();
   await expect(closeDialog).toBeHidden();
   await expect.poll(async () => (await api<{ state?: string }>('GET', base, admin)).state).toBe('REG_CLOSED');
+  await expect(stateChip).toHaveText('Registration Closed');
   await page.goto(`/tournaments/${t.tournamentId}/categories`);
   const card = page.locator('.category-card', { hasText: categoryName }).first();
   await expect(card).toBeVisible();
@@ -95,6 +99,9 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
   await page.goto(`/tournaments/${t.tournamentId}/match-control`);
   const autoAssign = page.getByRole('checkbox', { name: 'Auto-assign' });
   await expect(page.getByText('Waiting for check-in').first()).toBeVisible();
+  // No match can be called yet, so the free courts show Call next greyed out and say why (redesign PR 4).
+  await expect(page.getByTestId('court-call-blocked').first()).toHaveText('Waiting for check-in');
+  await expect(page.getByTestId('court-call-next').first()).toBeDisabled();
   await autoAssign.uncheck();
   await expect(autoAssign).not.toBeChecked();
 
@@ -121,4 +128,25 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
   await expect.poll(async () => (await matchesOf()).filter((m) => m.courtId === court1).map((m) => ({ status: m.status, matchNumber: String(m.matchNumber) })))
     .toEqual([{ status: 'ready', matchNumber }]);
   await expect(page.getByText('No match assigned')).toHaveCount(1);
+
+  // 6. Start the tournament from the Event Center's Manage menu: Match Control's confirmed steps take it to Live.
+  await page.goto(`/tournaments/${t.tournamentId}`);
+  await page.getByRole('button', { name: 'Manage' }).click();
+  await page.getByTestId('manage-start-tournament').click();
+  await expect(page).toHaveURL(new RegExp(`/tournaments/${t.tournamentId}/match-control`));
+  await stepToLive(page, t.tournamentId);
+  expect(await stateOf(t.tournamentId)).toBe('LIVE');
+
+  // 7. Once the match is in play (the scorekeeper starts it; over the API here), "Score" on the court opens the
+  //    rally pad for that match and Back returns to Match Control (redesign PR 5b).
+  const onCourt = (await matchesOf()).find((m) => m.courtId === court1);
+  if (!onCourt) throw new Error('no match on Court 1');
+  await t.client.command('POST', onCourt.id, '/start', {});
+  await page.reload();
+  const liveCard = page.locator('.court-card', { hasText: 'Court 1' }).first();
+  await expect(liveCard.getByTestId('court-enter-final-score')).toBeVisible({ timeout: 30_000 });
+  await liveCard.getByRole('button', { name: 'Score', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/matches/${onCourt.id}/score\\?category=${categoryId}`));
+  await page.getByRole('button', { name: 'Back to match list' }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/tournaments/${t.tournamentId}/match-control`));
 });

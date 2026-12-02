@@ -22,7 +22,8 @@ interface Props {
   busy?: boolean;
   /** Staff may type the final score of a match in play ("Enter final score"); Score itself opens the rally pad. */
   canEnterFinalScore?: boolean;
-  /** Why no waiting match can be called (same text as the queue and Alerts); Call next is not offered while set. */
+  /** Why no waiting match can be called (same text as the queue and Alerts). While set, Call next is disabled; a free
+   *  court shows this reason under it. */
   callBlockedReason?: string;
 }
 
@@ -313,12 +314,13 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
             Release
           </v-btn>
           <v-btn
-            v-if="showCallNext && !callBlockedReason"
+            v-if="showCallNext"
             variant="tonal"
             color="primary"
             size="small"
             prepend-icon="mdi-bullhorn-outline"
-            :disabled="busy"
+            :disabled="busy || !!callBlockedReason"
+            :title="callBlockedReason || undefined"
             data-testid="court-call-next"
             @click="emit('call', court.id)"
           >
@@ -377,14 +379,14 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
           Assign
         </v-btn>
         <v-btn
-          v-if="showCallNext && !callBlockedReason"
+          v-if="showCallNext"
           variant="tonal"
           color="primary"
           size="small"
           block
           class="ml-0 mt-1"
           prepend-icon="mdi-bullhorn-outline"
-          :disabled="busy"
+          :disabled="busy || !!callBlockedReason"
           data-testid="court-call-next"
           @click="emit('call', court.id)"
         >
