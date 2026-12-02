@@ -284,6 +284,12 @@ export class Projector {
     const requests = coalesceRequests(changes);
     const venue = await this.venueRequests(changes, requests);
     const org = await this.orgRequests(changes, [...requests, ...venue]);
+    // An org change (suspension, rename, new slug) changes the cross-org open list too. The list is global, so any
+    // rebuild in the batch can carry it.
+    if (changes.some((c) => orgIdOf(c) !== null) && ![...requests, ...venue, ...org].some((r) => r.openList === true)) {
+      const carrier = org[0] ? org : requests[0] ? requests : venue;
+      if (carrier[0]) carrier[0] = { ...carrier[0], openList: true };
+    }
     return { requests, venue, org };
   }
 
