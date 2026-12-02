@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import { gsap } from 'gsap';
+import ScoreLine from '@/components/common/ScoreLine.vue';
 import MatchScoreRows from '@/features/public/components/snapshot/MatchScoreRows.vue';
-import { finalLabel, matchAriaLabel } from '@/features/public/utils/publicMatch';
+import { finalLabel, matchAriaLabel, scoreGames, sideName } from '@/features/public/utils/publicMatch';
 import { formatMatchDay, formatMatchTime, localDayKey } from '@/utils/dateTime';
 import type { MatchSnapshot } from '@/types';
 
@@ -61,6 +62,10 @@ const STATUS_GROUPS: Record<MatchSnapshot['status'], string> = {
   completed: 'Completed',
 };
 const STATUS_GROUP_ORDER = ['Live', 'Up next', 'Completed'];
+// Inside a day the live matches come first, then the day in time order (redesign PR 6).
+const STATUS_RANK: Record<MatchSnapshot['status'], number> = { in_progress: 0, upcoming: 1, completed: 2 };
+const byLiveThenTime = (a: MatchSnapshot, b: MatchSnapshot): number =>
+  (STATUS_RANK[a.status] - STATUS_RANK[b.status]) || (a.time ?? '').localeCompare(b.time ?? '');
 
 // Group by the viewer's local day ("Sat 28 Nov", rule R1); then the status groups, in order
 const groupedByDate = computed((): [string, MatchSnapshot[]][] => {
@@ -77,14 +82,15 @@ const groupedByDate = computed((): [string, MatchSnapshot[]][] => {
     const key = STATUS_GROUPS[m.status] ?? 'Up next';
     byStatus.set(key, [...(byStatus.get(key) ?? []), m]);
   }
-  const days = [...dated.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, g]): [string, MatchSnapshot[]] => [g.label, [...g.matches].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''))]);
+  const days = [...dated.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, g]): [string, MatchSnapshot[]] => [g.label, [...g.matches].sort(byLiveThenTime)]);
   const statusEntries = STATUS_GROUP_ORDER.filter((k) => byStatus.has(k)).map((k): [string, MatchSnapshot[]] => [k, byStatus.get(k)!]);
   return [...days, ...statusEntries];
 });
 
 /**
- * The card's top line after the time: the court while live, then one scope (the pool, else the round). Nothing
- * else (design review item 7, the `/distill` note).
+ * The card's top line: the court while live, then one scope (the pool, else the round). Nothing else (design
+ * review item 7, the `/distill` note). The time leads the line, except on an upcoming match, where time and court
+ * sit on the right instead (redesign PR 6).
  */
 const metaParts = (m: MatchSnapshot): string[] => {
   const parts: string[] = [];
@@ -92,6 +98,16 @@ const metaParts = (m: MatchSnapshot): string[] => {
   const scope = m.poolLabel ?? m.round;
   if (scope && !m.isTbd) parts.push(scope);
   return parts;
+};
+
+const showsWhen = (m: MatchSnapshot): boolean => m.status === 'upcoming' && Boolean(m.time || m.court);
+
+const liveSides = (m: MatchSnapshot): [string, string] => [sideName(m.player1), sideName(m.player2)];
+
+/** The games so far; a live match with no points yet shows 0-0 in game 1. */
+const liveGames = (m: MatchSnapshot): [number, number][] => {
+  const games = scoreGames(m.score);
+  return games.length > 0 ? games : [[0, 0]];
 };
 </script>
 
@@ -206,18 +222,30 @@ const metaParts = (m: MatchSnapshot): string[] => {
             data-testid="schedule-match-card"
           >
             <div class="match-card__inner">
-              <!-- Top line: time, court (live only), pool or round; then one status chip -->
+              <!-- Top line: time, court (live only), pool or round; then one status chip, or time and court -->
               <div class="match-card__meta">
                 <span class="match-card__line">
                   <time
-                    v-if="match.time"
+                    v-if="match.time && !showsWhen(match)"
                     :datetime="match.time"
                     class="match-card__time"
                   >{{ formatMatchTime(match.time) }}</time>
                   <template
                     v-for="(part, pi) in metaParts(match)"
                     :key="pi"
-                  >{{ pi > 0 || match.time ? ' · ' : '' }}{{ part }}</template>
+                  >{{ pi > 0 || (match.time && !showsWhen(match)) ? ' · ' : '' }}{{ part }}</template>
+                </span>
+                <span
+                  v-if="showsWhen(match)"
+                  class="match-card__when"
+                  data-testid="schedule-match-when"
+                >
+                  <time
+                    v-if="match.time"
+                    :datetime="match.time"
+                    class="match-card__time"
+                  >{{ formatMatchTime(match.time) }}</time>
+                  <span v-if="match.court">{{ match.time ? ' · ' : '' }}{{ match.court }}</span>
                 </span>
                 <span
                   v-if="match.status === 'in_progress'"
@@ -239,6 +267,13 @@ const metaParts = (m: MatchSnapshot): string[] => {
                 <span class="match-card__tbd-title">{{ match.round ?? 'Match' }}</span>
                 <span class="match-card__tbd-sub">To be decided</span>
               </div>
+              <ScoreLine
+                v-else-if="match.status === 'in_progress'"
+                :sides="liveSides(match)"
+                :games="liveGames(match)"
+                live
+                size="sm"
+              />
               <MatchScoreRows
                 v-else
                 :match="match"
@@ -395,6 +430,13 @@ const metaParts = (m: MatchSnapshot): string[] => {
 }
 .match-card__time {
   font-variant-numeric: tabular-nums;
+}
+.match-card__when {
+  margin-left: auto;
+  font-size: var(--cm-text-ui);
+  font-weight: 700;
+  color: var(--cm-ink);
+  white-space: nowrap;
 }
 .schedule-empty__title {
   font-size: 15px;
