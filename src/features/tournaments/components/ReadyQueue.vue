@@ -174,7 +174,7 @@ function getBlockedReason(match: Match): string {
       </v-icon>
       <span
         class="font-weight-bold"
-        style="font-size:13px;color:#0f172a;"
+        style="font-size:13px;color: var(--cm-ink);"
       >Ready Queue</span>
       <v-spacer />
       <v-chip
@@ -442,7 +442,7 @@ function getBlockedReason(match: Match): string {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--cm-surface);
   overflow: hidden;
 }
 
@@ -463,11 +463,11 @@ function getBlockedReason(match: Match): string {
 }
 
 .ready-queue__item:hover {
-  background-color: rgba(var(--v-theme-primary), 0.05);
+  background-color: var(--cm-primary-tint);
 }
 
 .ready-queue__item--selected {
-  background-color: rgba(var(--v-theme-primary), 0.1);
+  background-color: var(--cm-primary-tint);
 }
 
 .ready-queue__blocked-reason {

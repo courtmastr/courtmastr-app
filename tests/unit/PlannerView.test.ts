@@ -63,12 +63,16 @@ const WindowsCard = defineComponent({
 });
 const Item = defineComponent({ props: { title: { type: String, default: '' }, subtitle: { type: String, default: '' } }, template: '<div class="item">{{ title }}|{{ subtitle }}<slot name="append" /></div>' });
 
+const Model = (name: string) => defineComponent({ name, props: { modelValue: { type: [String, Boolean], default: '' } }, emits: ['update:modelValue'], template: '<div><slot /></div>' });
+const RadioGroup = Model('CourtUseRadios');
+const Checkbox = Model('BorrowIdleCheckbox');
+
 const mountView = () =>
   mount(PlannerView, {
     global: {
       stubs: {
         'v-container': Pass, 'v-row': Pass, 'v-col': Pass, 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-card-actions': Pass,
-        'v-list': Pass, 'v-list-item': Item, 'v-alert': Pass, 'v-chip': Pass, 'v-btn': Btn, 'v-btn-toggle': Pass,
+        'v-list': Pass, 'v-list-item': Item, 'v-alert': Pass, 'v-chip': Pass, 'v-btn': Btn, 'v-radio-group': RadioGroup, 'v-radio': true, 'v-checkbox': Checkbox, 'v-icon': true, 'v-menu': true,
         'v-text-field': true, 'v-select': true, 'v-spacer': true, ScheduleGridView: Grid, ScheduleMatchDialog: MoveDialog, CourtWindowsCard: WindowsCard,
       },
     },
@@ -132,6 +136,35 @@ describe('PlannerView', () => {
     expect(result).toMatch(/Women's Singles, \S+\|No free court time left in the plan window/);
     expect(result).not.toContain('NO_ELIGIBLE_SLOT');
     expect(wrapper.findAll('[data-testid="planner-suggestion"]').map((l) => l.text())).toEqual([expect.stringMatching(/^Women's Singles: \S+ could borrow idle courts\|$/)]);
+  });
+
+  it('sends the exact request value for each court-use state (two choices plus Borrow idle courts)', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const previewDay = (deps.store as { previewDay: ReturnType<typeof vi.fn> }).previewDay;
+    const previewedMode = async (): Promise<unknown> => {
+      await wrapper.get('[data-testid="planner-preview"]').trigger('click');
+      await flushPromises();
+      return (previewDay.mock.calls.at(-1) as [string, string, { mode: string }])[2].mode;
+    };
+    expect(wrapper.findComponent(Checkbox).exists()).toBe(false);
+    expect(await previewedMode()).toBe('sequential');
+
+    wrapper.getComponent(RadioGroup).vm.$emit('update:modelValue', 'split');
+    await flushPromises();
+    expect(wrapper.getComponent(Checkbox).props('modelValue')).toBe(false);
+    expect(wrapper.get('[data-testid="planner-mode-hint"]').text()).toBe('Courts are shared out between categories and stay theirs.');
+    expect(await previewedMode()).toBe('parallel_locked');
+
+    wrapper.getComponent(Checkbox).vm.$emit('update:modelValue', true);
+    await flushPromises();
+    expect(wrapper.getComponent(RadioGroup).props('modelValue')).toBe('split');
+    expect(wrapper.get('[data-testid="planner-mode-hint"]').text()).toBe('Courts are shared out; a category may borrow an idle one.');
+    expect(await previewedMode()).toBe('parallel_flexible');
+
+    wrapper.getComponent(RadioGroup).vm.$emit('update:modelValue', 'sequential');
+    await flushPromises();
+    expect(await previewedMode()).toBe('sequential');
   });
 
   it('plans only the category named in ?category= (from the Categories page)', async () => {

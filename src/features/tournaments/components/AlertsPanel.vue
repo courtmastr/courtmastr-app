@@ -256,7 +256,7 @@ function handleAlertClick(alert: Alert) {
       </v-icon>
       <span
         class="font-weight-bold"
-        style="font-size:13px;color:#0f172a;"
+        style="font-size:13px;color: var(--cm-ink);"
       >Alerts</span>
       <v-spacer />
       <v-chip
@@ -359,7 +359,7 @@ function handleAlertClick(alert: Alert) {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--cm-surface);
 }
 
 .alerts-panel__header {
@@ -377,15 +377,15 @@ function handleAlertClick(alert: Alert) {
 }
 
 .alerts-panel__item:hover {
-  background-color: rgba(var(--v-theme-primary), 0.05);
+  background-color: var(--cm-primary-tint);
 }
 
 .alerts-panel__item--error {
-  background-color: rgba(var(--v-theme-error), 0.06);
+  background-color: var(--cm-problem-tint);
 }
 
 .alerts-panel__item--warning {
-  background-color: rgba(var(--v-theme-warning), 0.06);
+  background-color: var(--cm-ready-tint);
 }
 
 .alerts-panel__empty {

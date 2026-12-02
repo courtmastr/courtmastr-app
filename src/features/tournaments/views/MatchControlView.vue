@@ -18,6 +18,7 @@ import { matchProgress } from '@/features/tournaments/dialogs/stateChangeCopy';
 import { isApiError } from '@/services/api';
 import AssignCourtDialog from '@/features/tournaments/dialogs/AssignCourtDialog.vue';
 import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatchForCourtDialog.vue';
+import { callGate } from '@/features/tournaments/utils/callGate';
 import CallMatchDialog from '@/features/tournaments/dialogs/CallMatchDialog.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
@@ -130,10 +131,6 @@ const plannerRoute = computed(() => ({ name: 'schedule-planner', params: { tourn
 // ── Publish the schedule from Match Control (alert row, queue header, empty assign dialog) ──
 const showPublishScheduleConfirm = ref(false);
 const publishScheduleLoading = ref(false);
-
-const hasPublishedSchedule = computed(() =>
-  matches.value.some((match) => getMatchScheduleState(match) === 'published')
-);
 
 const unpublishedPendingMatches = computed(() =>
   pendingMatchAssignmentStates.value
@@ -317,45 +314,6 @@ const stats = computed(() => ({
   courtsInUse: courtsInUse.value.length,
 }));
 
-const completionPercent = computed(() => progress.value.percent);
-
-const tournamentHealth = computed(() => {
-  const { inProgress, totalCourts, courtsInUse, pending } = stats.value;
-  const courtsAvailable = totalCourts - courtsInUse;
-
-  if (inProgress === 0 && pending === 0) {
-    return { label: 'Idle', color: 'default', icon: 'mdi-circle-outline' };
-  }
-  if (courtsAvailable === 0 && inProgress > 0) {
-    return { label: 'Healthy', color: 'success', icon: 'mdi-check-circle' };
-  }
-  if (pending > 8 && courtsAvailable > 0) {
-    return { label: 'Backlog', color: 'error', icon: 'mdi-alert-circle' };
-  }
-  if (pending > 3 && courtsAvailable > 0) {
-    return { label: 'Queue Building', color: 'warning', icon: 'mdi-alert' };
-  }
-  return { label: 'Healthy', color: 'success', icon: 'mdi-check-circle' };
-});
-
-const healthTooltip = computed(() => {
-  const { label } = tournamentHealth.value;
-  const blocked = stats.value.pending - assignablePendingMatches.value.length;
-
-  if (label === 'Backlog') {
-    if (blocked > 0 && assignablePendingMatches.value.length === 0) {
-      return `${stats.value.pending} matches waiting - all blocked (players not checked in). Go to Check-in to mark players as present, or use "Assign Anyway (Admin)" from a match row's dropdown.`;
-    }
-    return `${stats.value.pending} matches ready to play but courts are idle. Assign matches to courts to keep pace.`;
-  }
-  if (label === 'Queue Building') {
-    return `Queue is growing (${stats.value.pending} waiting). Assign matches to available courts.`;
-  }
-  if (label === 'Healthy') return 'Good flow - courts are active and matches are progressing.';
-  if (label === 'Idle') return 'No matches are currently queued or in progress.';
-  return '';
-});
-
 /** Auto-assign waits for the repair: it claims the people of matches placed before person claims existed (slice 2a). */
 const floorRepaired = ref(false);
 const repairFloor = async (): Promise<void> => {
@@ -399,6 +357,12 @@ const onCallPicked = (matchId: string): void => {
   if (!picker) return;
   void (picker.mode === 'replace' ? replaceCall(picker.courtId, matchId) : callMatch(picker.courtId, matchId));
 };
+
+// One "can call" answer for the court cards and the picker, so a match never shows a blocker in the queue and an
+// enabled call elsewhere.
+const gate = computed(() => callGate(boardWaiting.value, canAssignCourtToMatch, getQueueBlockedReason));
+const callableWaiting = computed(() => gate.value.callable);
+const callBlockedReason = computed<string>(() => (boardLoaded.value ? gate.value.blockedReason : ''));
 
 onMounted(async () => {
   void repairFloor();
@@ -891,25 +855,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 
 <template>
   <div class="match-control-container h-100 d-flex flex-column bg-background">
-    <StateBanner
-      v-if="tournament"
-      :state="tournament.state || 'DRAFT'"
-      :next-state="getNextState(tournament.state || 'DRAFT')"
-      :is-admin="isAdmin"
-      :tournament-id="tournamentId"
-      :transition-loading="transitioning"
-      :live-stats="{
-        inProgress: stats.inProgress,
-        remaining: stats.total - stats.completed - stats.inProgress,
-        courtsFree: stats.totalCourts - stats.courtsInUse,
-        completed: stats.completed,
-        total: stats.total
-      }"
-      @advance="advanceState"
-      @unlock="showUnlockDialog = true"
-      @revert="transitionTo('LIVE')"
-    />
-
     <v-alert
       v-for="cat in levelGenerationCategories"
       :key="cat.categoryId"
@@ -950,149 +895,73 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
         :back-to="`/tournaments/${tournamentId}`"
         back-label="Back to tournament dashboard"
       >
-        <template #actions>
-
-      <v-tooltip
-        :text="healthTooltip"
-        location="bottom"
-        max-width="320"
-      >
-        <template #activator="{ props: tooltipProps }">
-          <v-chip
-            v-bind="tooltipProps"
-            :color="tournamentHealth.color"
-            size="small"
-            variant="tonal"
-            class="mc-health-chip hidden-sm-and-down"
-            :prepend-icon="tournamentHealth.icon"
+        <template #status>
+          <div
+            class="mc-header-chips"
+            data-testid="mc-header-chips"
           >
-            {{ tournamentHealth.label }}
-            <span
-              class="ml-1 text-caption"
-              style="opacity: 0.7"
-            >{{ stats.courtsInUse }}/{{ stats.totalCourts }}</span>
-          </v-chip>
+            <span class="mc-header-chips__item">{{ stats.inProgress }} live</span>
+            <span class="mc-header-chips__item">{{ availableCourts.length }} courts free</span>
+            <span class="mc-header-chips__item">{{ pendingMatches.length }} in queue</span>
+            <span class="mc-header-chips__item">{{ stats.completed }} of {{ stats.total }} done</span>
+          </div>
         </template>
-      </v-tooltip>
+        <template #actions>
+          <StateBanner
+            v-if="tournament"
+            variant="header"
+            :state="tournament.state || 'DRAFT'"
+            :next-state="getNextState(tournament.state || 'DRAFT')"
+            :is-admin="isAdmin"
+            :tournament-id="tournamentId"
+            :transition-loading="transitioning"
+            :live-stats="{
+              inProgress: stats.inProgress,
+              remaining: stats.total - stats.completed - stats.inProgress,
+              courtsFree: stats.totalCourts - stats.courtsInUse,
+              completed: stats.completed,
+              total: stats.total
+            }"
+            @advance="advanceState"
+            @unlock="showUnlockDialog = true"
+            @revert="transitionTo('LIVE')"
+          />
 
-      <div
-        style="width: 180px"
-        class="mr-2"
-      >
-        <v-select
-          v-model="selectedCategory"
-          :items="categoryFilterOptions"
-          item-title="title"
-          item-value="value"
-          density="compact"
-          variant="outlined"
-          hide-details
-          bg-color="surface"
-          prepend-inner-icon="mdi-filter-variant"
-          label="Category"
-          class="category-select"
-        />
-      </div>
+          <div
+            style="width: 180px"
+            class="mr-2"
+          >
+            <v-select
+              v-model="selectedCategory"
+              :items="categoryFilterOptions"
+              item-title="title"
+              item-value="value"
+              density="compact"
+              variant="outlined"
+              hide-details
+              bg-color="surface"
+              prepend-inner-icon="mdi-filter-variant"
+              label="Category"
+              class="category-select"
+            />
+          </div>
 
-      <v-btn
-        :to="{ name: 'schedule-planner', params: { tournamentId } }"
-        variant="tonal"
-        density="compact"
-        prepend-icon="mdi-calendar-edit"
-        aria-label="Open the schedule planner"
-        data-testid="open-schedule-planner"
-      >
-        <span class="hidden-sm-and-down">Planner</span>
-      </v-btn>
+          <v-btn
+            :to="{ name: 'schedule-planner', params: { tournamentId } }"
+            variant="tonal"
+            density="compact"
+            prepend-icon="mdi-calendar-edit"
+            aria-label="Open the schedule planner"
+            data-testid="open-schedule-planner"
+          >
+            <span class="hidden-sm-and-down">Planner</span>
+          </v-btn>
         </template>
       </PageHeader>
     </div>
 
-    <!-- Progress strip -->
-    <div class="mc-progress-strip">
-      <span class="mc-progress-strip__label">{{ stats.completed }}/{{ stats.total }} complete</span>
-      <div class="mc-progress-strip__track-wrap">
-        <v-progress-linear
-          :model-value="completionPercent"
-          color="success"
-          bg-color="#e2e8f0"
-          rounded
-          height="5"
-        />
-      </div>
-      <span class="mc-progress-strip__pct">{{ completionPercent }}%</span>
-    </div>
-
-    <!-- Stat bar -->
-    <div class="mc-stat-bar">
-      <div class="mc-stat-bar__cell">
-        <div class="mc-stat-bar__num">
-          {{ stats.totalCourts }}
-        </div>
-        <div class="mc-stat-bar__label">
-          Courts
-        </div>
-      </div>
-      <div class="mc-stat-bar__cell mc-stat-bar__cell--orange">
-        <div class="mc-stat-bar__num">
-          {{ stats.inProgress }}
-        </div>
-        <div class="mc-stat-bar__label">
-          Live Now
-        </div>
-      </div>
-      <div class="mc-stat-bar__cell mc-stat-bar__cell--green">
-        <div class="mc-stat-bar__num">
-          {{ availableCourts.length }}
-        </div>
-        <div class="mc-stat-bar__label">
-          Free Courts
-        </div>
-      </div>
-      <div class="mc-stat-bar__cell mc-stat-bar__cell--blue">
-        <div class="mc-stat-bar__num">
-          {{ pendingMatches.length }}
-        </div>
-        <div class="mc-stat-bar__label">
-          In Queue
-        </div>
-      </div>
-      <div class="mc-stat-bar__cell mc-stat-bar__cell--slate">
-        <div class="mc-stat-bar__num">
-          {{ completionPercent }}<span class="mc-stat-bar__unit">%</span>
-        </div>
-        <div class="mc-stat-bar__label">
-          Complete
-        </div>
-      </div>
-    </div>
-
     <div class="flex-grow-1 overflow-hidden">
       <div class="fill-height d-flex flex-column">
-        <!-- Command strip: auto-assign toggle + re-schedule -->
-        <div class="mc-command-strip">
-          <v-switch
-            :model-value="autoAssignEnabled"
-            density="compact"
-            hide-details
-            inset
-            color="primary"
-            label="Auto-assign"
-            @update:model-value="toggleAutoAssign(!!$event)"
-          />
-          <v-spacer />
-          <v-btn
-            variant="flat"
-            size="small"
-            color="primary"
-            prepend-icon="mdi-calendar-clock"
-            class="mc-reschedule-btn"
-            :to="plannerRoute"
-          >
-            {{ hasPublishedSchedule ? 'Re-schedule' : 'Schedule' }}
-          </v-btn>
-        </div>
-
         <!-- Body: courts left + sidebar right -->
         <div class="mc-body flex-grow-1 overflow-y-auto">
           <!-- Courts panel -->
@@ -1107,21 +976,17 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
               </v-icon>
               <span class="mc-panel__title">Courts</span>
               <v-spacer />
-              <v-chip
-                size="x-small"
-                variant="tonal"
-                color="success"
-                class="mr-1"
-              >
-                {{ availableCourts.length }} Free
-              </v-chip>
-              <v-chip
-                size="x-small"
-                variant="tonal"
+              <v-switch
+                :model-value="autoAssignEnabled"
+                density="compact"
+                hide-details
+                inset
                 color="primary"
-              >
-                {{ courtsInUse.length }} In Use
-              </v-chip>
+                label="Auto-assign"
+                class="mc-auto-assign"
+                data-testid="auto-assign-switch"
+                @update:model-value="toggleAutoAssign(!!$event)"
+              />
             </div>
             <div class="mc-panel__body">
               <court-grid
@@ -1130,6 +995,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
                 :get-category-name="getCategoryName"
                 :board="boardLoaded ? boardCourts : null"
                 :is-busy="isBoardBusy"
+                :call-blocked-reason="callBlockedReason"
                 @assign="openAssignCourtDialogForCourt"
                 @score="openScoreDialog"
                 @release="releaseCourt"
@@ -1229,7 +1095,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       :model-value="Boolean(callPicker)"
       :court-name="boardCourts.find((c) => c.court.id === callPicker?.courtId)?.court.name ?? ''"
       :mode="callPicker?.mode ?? 'call'"
-      :waiting="boardWaiting"
+      :waiting="callableWaiting"
       :exclude-match-id="callPicker?.excludeMatchId ?? null"
       :get-participant-name="getParticipantName"
       :get-category-name="getCategoryName"
@@ -1498,7 +1364,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
   &__title {
     font-weight: 700;
     font-size: 15px;
-    color: #0f172a;
+    color: var(--cm-ink);
     white-space: nowrap;
   }
 
@@ -1510,7 +1376,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
 
   &__sub {
     font-size: 12px;
-    color: #64748b;
+    color: var(--cm-muted);
     margin-left: 4px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1518,99 +1384,26 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
   }
 }
 
-.mc-health-chip {
-  border-radius: 20px !important;
-}
-
-// ── Progress strip ────────────────────────────────────────────────────
-.mc-progress-strip {
-  background: #fff;
-  border-bottom: 1px solid #e2e8f0;
+.mc-header-chips {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 5px 16px;
-  height: 28px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: var(--cm-space-2);
 
-  &__label {
-    font-size: 11px;
-    color: #64748b;
+  &__item {
+    padding: 2px var(--cm-space-2);
+    border: 1px solid var(--cm-line);
+    border-radius: var(--cm-radius-pill);
+    color: var(--cm-ink);
+    font-size: var(--cm-text-meta);
+    line-height: var(--cm-text-meta-lh);
+    font-weight: 600;
     white-space: nowrap;
   }
-
-  &__track-wrap {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  &__pct {
-    font-size: 11px;
-    font-weight: 700;
-    color: $success;
-    min-width: 32px;
-    text-align: right;
-  }
 }
 
-// ── Stat bar ──────────────────────────────────────────────────────────
-.mc-stat-bar {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  background: #fff;
-  border-bottom: 1px solid #e2e8f0;
-  flex-shrink: 0;
-
-  &__cell {
-    padding: 10px 16px;
-    border-right: 1px solid #e2e8f0;
-
-    &:last-child { border-right: none; }
-
-    &--orange { background: #fff7ed; }
-    &--green  { background: #f0fdf4; }
-    &--blue   { background: #eff6ff; }
-    &--slate  { background: #f8fafc; }
-  }
-
-  &__num {
-    font-size: 22px;
-    font-weight: 800;
-    line-height: 1;
-    color: #0f172a;
-    font-variant-numeric: tabular-nums;
-
-    .mc-stat-bar__cell--orange & { color: #ea580c; }
-    .mc-stat-bar__cell--green  & { color: #16a34a; }
-    .mc-stat-bar__cell--blue   & { color: #1d4ed8; }
-  }
-
-  &__unit {
-    font-size: 15px;
-  }
-
-  &__label {
-    font-size: 10px;
-    color: #475569;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    margin-top: 3px;
-  }
-}
-
-// ── Command strip ─────────────────────────────────────────────────────
-.mc-command-strip {
-  background: #fff;
-  border-bottom: 1px solid #e2e8f0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  flex-shrink: 0;
-}
-
-.mc-reschedule-btn {
-  box-shadow: 0 4px 14px rgba(29, 78, 216, 0.32) !important;
+.mc-auto-assign {
+  flex: 0 0 auto;
 }
 
 // ── Body layout ───────────────────────────────────────────────────────
@@ -1619,29 +1412,29 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
   grid-template-columns: 1fr 420px;
   gap: 12px;
   padding: 12px;
-  background: #f1f5f9;
+  background: var(--cm-bg);
   align-items: stretch;
 }
 
 // ── Panels ────────────────────────────────────────────────────────────
 .mc-panel {
-  background: #fff;
+  background: var(--cm-surface);
   border-radius: 10px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--cm-line);
   overflow: hidden;
 
   &__header {
     display: flex;
     align-items: center;
     padding: 10px 14px;
-    border-bottom: 1px solid #e2e8f0;
-    background: #fff;
+    border-bottom: 1px solid var(--cm-line);
+    background: var(--cm-surface);
   }
 
   &__title {
     font-weight: 700;
     font-size: 13px;
-    color: #0f172a;
+    color: var(--cm-ink);
     flex: 1;
   }
 
@@ -1683,24 +1476,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
     grid-template-columns: 1fr;
   }
 
-  .mc-stat-bar {
-    grid-template-columns: repeat(3, 1fr);
-
-    &__cell:nth-child(4),
-    &__cell:nth-child(5) {
-      border-top: 1px solid #e2e8f0;
-    }
-  }
-}
-
-@media (max-width: 600px) {
-  .mc-command-strip .v-switch {
-    width: 100%;
-  }
-
-  .mc-stat-bar {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

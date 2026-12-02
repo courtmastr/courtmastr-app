@@ -277,7 +277,6 @@ function clearFilters() {
     fluid
     class="scorer-match-list pa-0"
   >
-
     <div class="scorer-match-list__content px-3 px-sm-6 py-5">
       <!-- One title line and one row of counts (#254, #256); the first scorable match follows. -->
       <div class="scorer-match-list__header d-flex align-center ga-2 mb-2">

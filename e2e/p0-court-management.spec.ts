@@ -55,7 +55,8 @@ test.describe('P0 - Court Management', () => {
     const courtCard = page.locator('.court-card', { hasText: courtName }).first();
     await expect(courtCard).toBeVisible({ timeout: 10000 });
 
-    await courtCard.getByTestId('delete-court-btn').first().click();
+    await courtCard.getByTestId('court-menu-btn').click();
+    await page.getByTestId('delete-court-btn').click();
 
     const dialog = page.locator('.v-dialog').filter({ hasText: 'Delete Court?' }).last();
     await dialog.waitFor({ state: 'visible' });
@@ -86,7 +87,8 @@ test.describe('P0 - Court Management', () => {
     await addCourt(page, second);
     const names = page.getByTestId('court-card').locator('.v-card-title');
     await expect(page.locator('.court-card', { hasText: second })).toBeVisible({ timeout: 10000 });
-    await page.locator('.court-card', { hasText: second }).getByTestId('court-move-earlier').click();
+    await page.locator('.court-card', { hasText: second }).getByTestId('court-menu-btn').click();
+    await page.getByTestId('court-move-earlier').click();
     await expect(async () => {
       const order = await names.allTextContents();
       expect(order.indexOf(second)).toBeLessThan(order.indexOf(first));

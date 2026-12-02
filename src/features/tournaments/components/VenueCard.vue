@@ -25,6 +25,7 @@ const selected = ref<string | null>(null);
 const newName = ref('');
 const busy = ref(false);
 const refusal = ref<string | null>(null);
+const editing = ref(false);
 
 const moveTo = async (resolve: () => Promise<{ id: string; name: string }>): Promise<void> => {
   busy.value = true;
@@ -35,6 +36,7 @@ const moveTo = async (resolve: () => Promise<{ id: string; name: string }>): Pro
     notificationStore.showToast('success', `Now playing at ${target.name}`);
     selected.value = null;
     newName.value = '';
+    editing.value = false;
     await tournamentStore.fetchTournament(props.tournamentId);
   } catch (err) {
     console.error('Error changing venue:', err);
@@ -64,70 +66,112 @@ onMounted(() => {
 </script>
 
 <template>
-  <v-card
+  <div
     v-if="canMove"
-    variant="outlined"
-    class="mb-4"
+    class="venue-line"
     data-testid="venue-card"
   >
-    <v-card-title class="text-subtitle-1">
-      Venue
-    </v-card-title>
-    <v-card-text>
-      <p
-        class="text-body-2 mb-3"
-        data-testid="venue-current"
-      >
-        {{ current ? `Plays at ${current.name}` : 'Plays on its own courts' }}
-      </p>
-      <div class="d-flex flex-wrap ga-2 align-center">
-        <v-select
-          v-model="selected"
-          :items="items"
-          label="Org venue"
-          density="compact"
-          hide-details
-          style="min-width: 200px"
-          data-testid="venue-select"
-        />
-        <v-btn
-          variant="tonal"
-          :disabled="!selected || selected === currentId || busy"
-          :loading="busy"
-          @click="moveToSelected"
-        >
-          Move here
-        </v-btn>
-      </div>
-      <div class="d-flex flex-wrap ga-2 align-center mt-2">
-        <v-text-field
-          v-model="newName"
-          label="New venue name"
-          density="compact"
-          hide-details
-          maxlength="200"
-          style="min-width: 200px"
-          data-testid="venue-new-name"
-        />
-        <v-btn
-          variant="tonal"
-          :disabled="!newName.trim() || busy"
-          :loading="busy"
-          @click="createAndMove"
-        >
-          Create and move
-        </v-btn>
-      </div>
-      <v-alert
-        v-if="refusal"
-        type="warning"
-        variant="tonal"
-        density="compact"
-        class="mt-3"
-        data-testid="venue-refusal"
-      >
-        {{ refusal }}
-      </v-alert>
-    </v-card-text>
-  </v-card>
+    <span data-testid="venue-current">Plays on: {{ current ? current.name : 'Own courts' }}</span>
+    <v-btn
+      variant="text"
+      size="small"
+      data-testid="venue-edit"
+      @click="editing = true"
+    >
+      Edit
+    </v-btn>
+
+    <v-dialog
+      v-model="editing"
+      max-width="480"
+    >
+      <v-card>
+        <v-card-title>Venue</v-card-title>
+        <v-card-text>
+          <p class="venue-line__hint">
+            Courts follow the venue. Moving is refused while matches are planned or on court.
+          </p>
+          <div class="d-flex flex-wrap ga-2 align-center">
+            <v-select
+              v-model="selected"
+              :items="items"
+              label="Org venue"
+              density="compact"
+              hide-details
+              class="venue-line__field"
+              data-testid="venue-select"
+            />
+            <v-btn
+              variant="tonal"
+              :disabled="!selected || selected === currentId || busy"
+              :loading="busy"
+              @click="moveToSelected"
+            >
+              Move here
+            </v-btn>
+          </div>
+          <div class="d-flex flex-wrap ga-2 align-center mt-3">
+            <v-text-field
+              v-model="newName"
+              label="New venue name"
+              density="compact"
+              hide-details
+              maxlength="200"
+              class="venue-line__field"
+              data-testid="venue-new-name"
+            />
+            <v-btn
+              variant="tonal"
+              :disabled="!newName.trim() || busy"
+              :loading="busy"
+              @click="createAndMove"
+            >
+              Create and move
+            </v-btn>
+          </div>
+          <v-alert
+            v-if="refusal"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mt-3"
+            data-testid="venue-refusal"
+          >
+            {{ refusal }}
+          </v-alert>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn
+            variant="text"
+            @click="editing = false"
+          >
+            Close
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </div>
 </template>
+
+<style scoped>
+.venue-line {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-space-2);
+  margin-bottom: var(--cm-space-4);
+  font-size: var(--cm-text-ui);
+  color: var(--cm-ink);
+}
+
+.venue-line__hint {
+  margin-bottom: var(--cm-space-3);
+  font-size: var(--cm-text-ui);
+  color: var(--cm-muted);
+}
+
+.venue-line__field {
+  flex: 1 1 200px;
+  min-width: 200px;
+}
+</style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ScoreLine from '@/components/common/ScoreLine.vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
@@ -19,6 +20,8 @@ interface Props {
   callEnabled?: boolean;
   /** A command for this court is running: its buttons wait. */
   busy?: boolean;
+  /** Why no waiting match can be called (same text as the queue and Alerts); Call next is not offered while set. */
+  callBlockedReason?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -55,32 +58,16 @@ const hasMatch = computed(() => !!props.match);
 const participant1Name = computed(() => props.match ? getParticipantName(props.match.participant1Id) : 'TBD');
 const participant2Name = computed(() => props.match ? getParticipantName(props.match.participant2Id) : 'TBD');
 
-// Current live score: latest game in scores array
-const currentScore = computed(() => {
-  const scores = props.match?.scores;
-  if (!scores || scores.length === 0) return null;
-  const game = scores[scores.length - 1];
-  return {
-    score1: game.score1,
-    score2: game.score2,
-    gameNumber: game.gameNumber,
-    totalGames: scores.length,
-    isComplete: game.isComplete,
-  };
+// Live score for ScoreLine: every game as [side 1, side 2]. Between games the last one is finished, so the next game
+// is shown at 0-0 and the finished game counts toward "Games".
+const liveGames = computed<Array<readonly [number, number]>>(() => {
+  const scores = props.match?.scores ?? [];
+  const games = scores.map((game) => [game.score1, game.score2] as const);
+  if (scores.length > 0 && scores[scores.length - 1].isComplete) games.push([0, 0] as const);
+  return games;
 });
 
-// Games won so far (finished games only), shown before the current points.
-const gamesWon = computed(() => {
-  const won = { p1: 0, p2: 0 };
-  for (const game of props.match?.scores ?? []) {
-    if (!game.isComplete) continue;
-    if (game.score1 > game.score2) won.p1 += 1;
-    else if (game.score2 > game.score1) won.p2 += 1;
-  }
-  return won;
-});
-
-const showLiveScore = computed(() => Boolean(currentScore.value) && props.match?.status === 'in_progress');
+const showLiveScore = computed(() => liveGames.value.length > 0 && props.match?.status === 'in_progress');
 
 const onDeck1Name = computed(() => (props.onDeckMatch ? getParticipantName(props.onDeckMatch.participant1Id) : ''));
 const onDeck2Name = computed(() => (props.onDeckMatch ? getParticipantName(props.onDeckMatch.participant2Id) : ''));
@@ -164,36 +151,26 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
           </span>
         </div>
 
-        <!-- Players + Live Score: games won ("G") before the current points ("Pts") -->
-        <div class="players text-body-2">
-          <div
-            v-if="showLiveScore"
-            class="score-row score-row--header text-caption text-medium-emphasis"
-          >
-            <span class="flex-grow-1" />
-            <span class="score-games">G</span>
-            <span class="score-points">Pts</span>
-          </div>
-          <div class="score-row">
-            <div class="player-name font-weight-medium flex-grow-1">
-              {{ participant1Name }}
-            </div>
-            <template v-if="showLiveScore">
-              <span class="score-games">{{ gamesWon.p1 }}</span>
-              <span class="score-display score-points">{{ currentScore?.score1 }}</span>
-            </template>
+        <!-- Players + live score: labelled "Games" and "Game n pts" columns (redesign PR 4) -->
+        <ScoreLine
+          v-if="showLiveScore"
+          :sides="[participant1Name, participant2Name]"
+          :games="liveGames"
+          size="sm"
+          live
+        />
+        <div
+          v-else
+          class="players text-body-2"
+        >
+          <div class="player-name font-weight-medium">
+            {{ participant1Name }}
           </div>
           <div class="vs text-caption text-medium-emphasis">
             vs
           </div>
-          <div class="score-row">
-            <div class="player-name font-weight-medium flex-grow-1">
-              {{ participant2Name }}
-            </div>
-            <template v-if="showLiveScore">
-              <span class="score-games">{{ gamesWon.p2 }}</span>
-              <span class="score-display score-points">{{ currentScore?.score2 }}</span>
-            </template>
+          <div class="player-name font-weight-medium">
+            {{ participant2Name }}
           </div>
         </div>
 
@@ -323,7 +300,7 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
             Release
           </v-btn>
           <v-btn
-            v-if="showCallNext"
+            v-if="showCallNext && !callBlockedReason"
             variant="tonal"
             color="primary"
             size="small"
@@ -387,7 +364,7 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
           Assign
         </v-btn>
         <v-btn
-          v-if="showCallNext"
+          v-if="showCallNext && !callBlockedReason"
           variant="tonal"
           color="primary"
           size="small"
@@ -400,6 +377,13 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
         >
           Call next
         </v-btn>
+        <div
+          v-if="showCallNext && callBlockedReason"
+          class="court-card__call-blocked"
+          data-testid="court-call-blocked"
+        >
+          {{ callBlockedReason }}
+        </div>
       </div>
       <template v-else-if="court.status === 'in_use' && !hasMatch">
         <v-btn
@@ -431,33 +415,33 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
   min-height: 160px;
   border-left-width: 6px !important;
   border-left-style: solid !important;
-  background: rgb(var(--v-theme-surface)) !important;
+  background: var(--cm-surface) !important;
 }
 
 .court-card--live {
-  border-left-color: rgb(var(--v-theme-success)) !important;
+  border-left-color: var(--cm-live) !important;
 }
 
 .court-card--ready {
-  border-left-color: rgb(var(--v-theme-info)) !important;
+  border-left-color: var(--cm-neutral) !important;
 }
 
 .court-card--called {
-  border-left-color: #b45309 !important; /* amber 700: 5.0:1 on white */
+  border-left-color: var(--cm-ready) !important; /* amber 700: 5.0:1 on white */
 }
 
 .court-card--free {
-  border-left-color: #94a3b8 !important;
-  background: #fafafa !important;
+  border-left-color: var(--cm-neutral) !important;
+  background: var(--cm-bg) !important;
 }
 
 .court-card--closed {
-  border-left-color: rgb(var(--v-theme-warning)) !important;
-  background: #fff7ed !important;
+  border-left-color: var(--cm-ready) !important;
+  background: var(--cm-ready-tint) !important;
 }
 
 .on-deck {
-  border-top: 1px dashed #cbd5e1;
+  border-top: 1px dashed var(--cm-line);
 }
 
 .on-deck__names {
@@ -489,36 +473,17 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
   overflow: hidden;
 }
 
-.score-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.score-row--header {
-  font-size: 11px;
-  line-height: 1;
-}
-
-.score-games {
-  min-width: 16px;
-  text-align: right;
-  flex-shrink: 0;
-  font-size: 12px;
-  color: #475569;
-  font-variant-numeric: tabular-nums;
-}
-
-.score-points {
-  min-width: 24px;
-  text-align: right;
-  flex-shrink: 0;
+/* Court cards show both sides' full names: wrap instead of cutting them. */
+.court-card :deep(.score-line__name) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
 }
 
 .vs {
   text-align: center;
   font-size: 11px;
-  color: #64748b;
+  color: var(--cm-muted);
   padding: 1px 0;
 }
 
@@ -530,13 +495,11 @@ const showCallNext = computed(() => props.callEnabled && courtOpen.value && !pro
   gap: 8px;
 }
 
-.score-display {
-  min-width: 24px;
-  text-align: right;
-  color: #15803d;
-  line-height: 1.2;
-  font-size: 17px !important;
-  font-weight: 800 !important;
-  font-variant-numeric: tabular-nums;
+.court-card__call-blocked {
+  margin-top: var(--cm-space-1);
+  font-size: var(--cm-text-meta);
+  line-height: var(--cm-text-meta-lh);
+  color: var(--cm-muted);
+  text-align: center;
 }
 </style>

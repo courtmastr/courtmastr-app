@@ -39,7 +39,7 @@ const Field = defineComponent({
 const mountCard = async () => {
   const wrapper = mount(VenueCard, {
     props: { tournamentId: 't1' },
-    global: { stubs: { 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-alert': Pass, 'v-btn': Btn, 'v-select': Field, 'v-text-field': Field } },
+    global: { stubs: { 'v-dialog': Pass, 'v-card-actions': Pass, 'v-spacer': Pass, 'v-card': Pass, 'v-card-title': Pass, 'v-card-text': Pass, 'v-alert': Pass, 'v-btn': Btn, 'v-select': Field, 'v-text-field': Field } },
   });
   await flushPromises();
   return wrapper;
@@ -61,13 +61,13 @@ describe('VenueCard', () => {
   it('shows the org venue the tournament plays at', async () => {
     const wrapper = await mountCard();
     expect(deps.loadVenues).toHaveBeenCalledWith('o1');
-    expect(wrapper.get('[data-testid="venue-current"]').text()).toBe('Plays at Main Hall');
+    expect(wrapper.get('[data-testid="venue-current"]').text()).toBe('Plays on: Main Hall');
   });
 
   it('says the tournament has its own courts when it is not at an org venue', async () => {
     deps.tournament = { id: 't1', orgId: 'o1', venueId: 't1' };
     const wrapper = await mountCard();
-    expect(wrapper.get('[data-testid="venue-current"]').text()).toBe('Plays on its own courts');
+    expect(wrapper.get('[data-testid="venue-current"]').text()).toBe('Plays on: Own courts');
   });
 
   it('moves to another org venue and reloads the tournament so its courts follow', async () => {

@@ -55,6 +55,15 @@ describe('CourtCard states', () => {
     expect(wrapper.find('.label').text()).toBe(label);
   });
 
+  it('offers no Call next and shows the queue blocker when no waiting match can be called', () => {
+    const wrapper = mountCard({ callBlockedReason: 'Needs a published time' });
+    expect(wrapper.find('[data-testid="court-call-next"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="court-call-blocked"]').text()).toBe('Needs a published time');
+    expect(mountCard({ match: match('m1', 'in_progress'), callBlockedReason: 'Needs a published time' }).find('[data-testid="court-call-next"]').exists()).toBe(false);
+    expect(mountCard({}).find('[data-testid="court-call-blocked"]').exists()).toBe(false);
+    expect(mountCard({}).find('[data-testid="court-call-next"]').exists()).toBe(true);
+  });
+
   it('a live court with a match on deck shows the on-deck row with a ticking timer, Undo and Replace', async () => {
     const onDeck = match('m2', 'scheduled');
     const wrapper = mountCard({ match: match('m1', 'in_progress'), onDeckMatch: onDeck, calledAt: new Date('2026-12-01T09:58:55Z') });

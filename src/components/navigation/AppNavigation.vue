@@ -205,63 +205,63 @@
 
         <!-- ── DAY OF ─────────────────────────────────── -->
         <template v-if="showDayOf">
-        <v-divider class="my-2" />
-        <div
-          v-if="!isRail"
-          class="nav-section-header"
-          role="button"
-          tabindex="0"
-          :aria-expanded="sections.dayOf"
-          @click="toggleSection('dayOf')"
-          @keydown.enter.prevent="toggleSection('dayOf')"
-          @keydown.space.prevent="toggleSection('dayOf')"
-        >
-          <span class="nav-section-label">Day Of</span>
-          <v-icon
-            icon="mdi-chevron-down"
-            size="14"
-            class="nav-section-arrow"
-            :class="{ 'nav-section-arrow--collapsed': !sections.dayOf }"
-          />
-        </div>
-        <template v-if="isRail || sections.dayOf">
-          <v-list-item
-            v-if="isLeague"
-            :to="`/tournaments/${currentTournamentId}/league`"
-            prepend-icon="mdi-account-group"
-            title="League"
-            class="nav-item nav-item--league"
-            rounded="lg"
-            :ripple="false"
-          />
-          <v-list-item
-            v-if="isOrganizer"
-            :to="`/tournaments/${currentTournamentId}/match-control`"
-            :prepend-icon="NAVIGATION_ICONS.matchControl"
-            title="Match Control"
-            class="nav-item nav-item--match-control"
-            rounded="lg"
-            :ripple="false"
-          />
-          <v-list-item
-            v-if="isOrganizer || isCheckinHere"
-            :to="`/tournaments/${currentTournamentId}/checkin`"
-            :prepend-icon="NAVIGATION_ICONS.checkIn"
-            title="Check-in"
-            class="nav-item nav-item--check-in"
-            rounded="lg"
-            :ripple="false"
-          />
-          <v-list-item
-            v-if="isOrganizer && isTournamentLive"
-            :to="`/tournaments/${currentTournamentId}/live-view`"
-            :prepend-icon="NAVIGATION_ICONS.liveView"
-            title="Live View"
-            class="nav-item nav-item--live-view"
-            rounded="lg"
-            :ripple="false"
-          />
-        </template>
+          <v-divider class="my-2" />
+          <div
+            v-if="!isRail"
+            class="nav-section-header"
+            role="button"
+            tabindex="0"
+            :aria-expanded="sections.dayOf"
+            @click="toggleSection('dayOf')"
+            @keydown.enter.prevent="toggleSection('dayOf')"
+            @keydown.space.prevent="toggleSection('dayOf')"
+          >
+            <span class="nav-section-label">Day Of</span>
+            <v-icon
+              icon="mdi-chevron-down"
+              size="14"
+              class="nav-section-arrow"
+              :class="{ 'nav-section-arrow--collapsed': !sections.dayOf }"
+            />
+          </div>
+          <template v-if="isRail || sections.dayOf">
+            <v-list-item
+              v-if="isLeague"
+              :to="`/tournaments/${currentTournamentId}/league`"
+              prepend-icon="mdi-account-group"
+              title="League"
+              class="nav-item nav-item--league"
+              rounded="lg"
+              :ripple="false"
+            />
+            <v-list-item
+              v-if="isOrganizer"
+              :to="`/tournaments/${currentTournamentId}/match-control`"
+              :prepend-icon="NAVIGATION_ICONS.matchControl"
+              title="Match Control"
+              class="nav-item nav-item--match-control"
+              rounded="lg"
+              :ripple="false"
+            />
+            <v-list-item
+              v-if="isOrganizer || isCheckinHere"
+              :to="`/tournaments/${currentTournamentId}/checkin`"
+              :prepend-icon="NAVIGATION_ICONS.checkIn"
+              title="Check-in"
+              class="nav-item nav-item--check-in"
+              rounded="lg"
+              :ripple="false"
+            />
+            <v-list-item
+              v-if="isOrganizer && isTournamentLive"
+              :to="`/tournaments/${currentTournamentId}/live-view`"
+              :prepend-icon="NAVIGATION_ICONS.liveView"
+              title="Live View"
+              class="nav-item nav-item--live-view"
+              rounded="lg"
+              :ripple="false"
+            />
+          </template>
         </template>
 
         <!-- ── RESULTS ────────────────────────────────── -->
@@ -306,54 +306,54 @@
 
         <!-- ── PREPARE (organizers only: every item is) ── -->
         <template v-if="isOrganizer">
-        <v-divider class="my-2" />
-        <div
-          v-if="!isRail"
-          class="nav-section-header"
-          role="button"
-          tabindex="0"
-          :aria-expanded="sections.prepare"
-          @click="toggleSection('prepare')"
-          @keydown.enter.prevent="toggleSection('prepare')"
-          @keydown.space.prevent="toggleSection('prepare')"
-        >
-          <span class="nav-section-label">Prepare</span>
-          <v-icon
-            icon="mdi-chevron-down"
-            size="14"
-            class="nav-section-arrow"
-            :class="{ 'nav-section-arrow--collapsed': !sections.prepare }"
-          />
-        </div>
-        <template v-if="isRail || sections.prepare">
-          <v-list-item
-            v-if="isOrganizer && !isLeague"
-            :to="`/tournaments/${currentTournamentId}/categories`"
-            :prepend-icon="NAVIGATION_ICONS.categories"
-            title="Categories"
-            class="nav-item nav-item--categories"
-            rounded="lg"
-            :ripple="false"
-          />
-          <v-list-item
-            v-if="isOrganizer"
-            :to="`/tournaments/${currentTournamentId}/courts`"
-            :prepend-icon="NAVIGATION_ICONS.courts"
-            title="Courts"
-            class="nav-item nav-item--courts"
-            rounded="lg"
-            :ripple="false"
-          />
-          <v-list-item
-            v-if="isOrganizer && !isLeague"
-            :to="`/tournaments/${currentTournamentId}/registrations`"
-            :prepend-icon="NAVIGATION_ICONS.registrations"
-            title="Registrations"
-            class="nav-item nav-item--registrations"
-            rounded="lg"
-            :ripple="false"
-          />
-        </template>
+          <v-divider class="my-2" />
+          <div
+            v-if="!isRail"
+            class="nav-section-header"
+            role="button"
+            tabindex="0"
+            :aria-expanded="sections.prepare"
+            @click="toggleSection('prepare')"
+            @keydown.enter.prevent="toggleSection('prepare')"
+            @keydown.space.prevent="toggleSection('prepare')"
+          >
+            <span class="nav-section-label">Prepare</span>
+            <v-icon
+              icon="mdi-chevron-down"
+              size="14"
+              class="nav-section-arrow"
+              :class="{ 'nav-section-arrow--collapsed': !sections.prepare }"
+            />
+          </div>
+          <template v-if="isRail || sections.prepare">
+            <v-list-item
+              v-if="isOrganizer && !isLeague"
+              :to="`/tournaments/${currentTournamentId}/categories`"
+              :prepend-icon="NAVIGATION_ICONS.categories"
+              title="Categories"
+              class="nav-item nav-item--categories"
+              rounded="lg"
+              :ripple="false"
+            />
+            <v-list-item
+              v-if="isOrganizer"
+              :to="`/tournaments/${currentTournamentId}/courts`"
+              :prepend-icon="NAVIGATION_ICONS.courts"
+              title="Courts"
+              class="nav-item nav-item--courts"
+              rounded="lg"
+              :ripple="false"
+            />
+            <v-list-item
+              v-if="isOrganizer && !isLeague"
+              :to="`/tournaments/${currentTournamentId}/registrations`"
+              :prepend-icon="NAVIGATION_ICONS.registrations"
+              title="Registrations"
+              class="nav-item nav-item--registrations"
+              rounded="lg"
+              :ripple="false"
+            />
+          </template>
         </template>
 
         <!-- ── SHARE & STREAM ──────────────────────────── -->
