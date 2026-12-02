@@ -57,6 +57,9 @@ const categories = computed(() => tournamentStore.categories);
 const registrations = computed(() => registrationStore.registrations);
 const players = computed(() => registrationStore.players);
 const loading = computed(() => registrationStore.loading);
+// True until the first registrations load of this visit ends, so counts and the table never flash 0 or "no data".
+const listLoaded = ref(false);
+const listLoading = computed(() => !listLoaded.value || loading.value);
 
 // Tab state
 const tab = ref('registrations');
@@ -339,13 +342,18 @@ const selectedCategoryDetails = computed(() => {
 
 // Initialize from URL query params
 onMounted(async () => {
-  await tournamentStore.fetchTournament(tournamentId.value);
-  registrationStore.subscribeRegistrations(tournamentId.value);
-  registrationStore.subscribePlayers(tournamentId.value);
+  try {
+    await tournamentStore.fetchTournament(tournamentId.value);
+    const lists = registrationStore.fetchRegistrations(tournamentId.value);
+    registrationStore.subscribePlayers(tournamentId.value);
 
-  // Check for category filter in URL
-  if (route.query.category) {
-    filterCategory.value = route.query.category as string;
+    // Check for category filter in URL
+    if (route.query.category) {
+      filterCategory.value = route.query.category as string;
+    }
+    await lists;
+  } finally {
+    listLoaded.value = true;
   }
 });
 
@@ -1220,6 +1228,7 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
     <CountChipStrip
       v-model="statusChip"
       :items="statusChips"
+      :loading="listLoading"
       class="mb-4"
     />
 
@@ -1341,7 +1350,7 @@ const { advanceState, getNextState, transitionTo, transitioning } = useTournamen
               { title: 'Status', key: 'status', sortable: true },
               { title: 'Actions', key: 'actions', sortable: false },
             ]"
-            :loading="loading"
+            :loading="listLoading"
             class="elevation-1 registrations-table"
             show-expand
             item-value="id"
