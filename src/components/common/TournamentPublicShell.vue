@@ -19,6 +19,8 @@ import type { Tournament } from '@/types';
 
 interface TournamentPublicShellProps {
   tournament?: Tournament | null;
+  /** The name to show when the full tournament is not loaded (a signed-in player's check-in reads only its name). */
+  tournamentName?: string;
   eyebrow?: string;
   pageTitle: string;
   pageSubtitle?: string;
@@ -30,6 +32,7 @@ interface TournamentPublicShellProps {
 
 const props = withDefaults(defineProps<TournamentPublicShellProps>(), {
   tournament: null,
+  tournamentName: '',
   eyebrow: 'Tournament Experience',
   pageSubtitle: '',
   fallbackIcon: 'mdi-trophy',
@@ -43,7 +46,7 @@ const reviewStore = useReviewStore();
 const showReviewDialog = ref(false);
 const showReviews = computed(() => props.showReviews);
 const tournamentRef = computed(() => props.tournament);
-const tournamentName = computed(() => props.tournament?.name?.trim() || 'Tournament');
+const tournamentName = computed(() => props.tournament?.name?.trim() || props.tournamentName.trim() || 'Tournament');
 const tournamentIdForReviews = computed(() => {
   if (props.tournament?.id) return props.tournament.id;
   const routeId = route.params.tournamentId;

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import SelfCheckInView from '@/features/checkin/views/SelfCheckInView.vue';
+import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
 import type { SelfCheckInCandidate } from '@/features/checkin/composables/useSelfCheckIn';
 
 const mockDeps = vi.hoisted(() => ({
@@ -189,12 +190,16 @@ describe('SelfCheckInView', () => {
     expect(wrapper.text()).not.toContain('not allowed');
   });
 
-  it('loads tournament metadata for branded header rendering', async () => {
+  it('renders inside the public shell, one header with the tournament name (redesign PR 6)', async () => {
     const wrapper = mountView();
     await flushPromises();
 
     expect(mockDeps.fetchTournament).toHaveBeenCalledWith('t1');
-    expect(wrapper.text()).toContain('CourtMastr');
+    const shell = wrapper.findComponent(TournamentPublicShell);
+    expect(shell.exists()).toBe(true);
+    expect(shell.props('tournamentName')).toBe('Spring Open');
+    expect(shell.props('pageTitle')).toBe('Check-in');
+    expect(shell.props('showReviews')).toBe(false);
   });
 
   it('asks for the front-desk PIN on an unattended kiosk and starts a kiosk-mode session', async () => {

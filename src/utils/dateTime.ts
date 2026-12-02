@@ -55,6 +55,14 @@ export const toDateTimeLocalValue = (value: DateInput): string => {
 };
 
 /** "Nov 28, 2026" in the viewer's time zone; `empty` when the value is not a date. */
+/** "Mar 14, 2026", or "Mar 14, 2026 – Mar 15, 2026" across days, in the viewer's locale. */
+export const formatDateSpan = (startIso: string, endIso: string): string => {
+  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+  const start = new Date(startIso).toLocaleDateString(undefined, options);
+  const end = new Date(endIso).toLocaleDateString(undefined, options);
+  return start === end ? start : `${start} – ${end}`;
+};
+
 export const formatShortDate = (value: DateInput, empty = '', locale = 'en'): string => {
   const date = toDate(value);
   return date ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(date) : empty;

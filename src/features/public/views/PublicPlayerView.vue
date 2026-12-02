@@ -508,9 +508,10 @@ onUnmounted(() => {
         <v-btn
           :to="`/tournaments/${tournamentId}/schedule`"
           variant="text"
-          class="mt-4"
+          class="mt-4 public-player__schedule-link"
           prepend-icon="mdi-calendar-clock"
           color="grey"
+          data-testid="player-schedule-full-link"
         >
           View full tournament schedule instead
         </v-btn>
@@ -520,6 +521,19 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* Lets the long link wrap on phones instead of being cut off. */
+.public-player__schedule-link {
+  height: auto;
+  min-height: 36px;
+  max-width: 100%;
+  padding-block: 6px;
+}
+
+.public-player__schedule-link :deep(.v-btn__content) {
+  white-space: normal;
+  text-align: center;
+}
+
 .opacity-80 {
   opacity: 0.8;
 }

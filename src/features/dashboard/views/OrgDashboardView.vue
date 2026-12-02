@@ -8,7 +8,7 @@ import { useAsyncOperation } from '@/composables/useAsyncOperation';
 import { useMyRegistrations } from '@/composables/useMyRegistrations';
 import { useOpenTournaments } from '@/composables/useOpenTournaments';
 import { registrationStatusLabel, tournamentStatusLabel } from '@/constants/statusLabels';
-import { formatMatchDay, formatMatchTime, localDayKey } from '@/utils/dateTime';
+import { formatDateSpan, formatMatchDay, formatMatchTime, localDayKey } from '@/utils/dateTime';
 import type { Tournament } from '@/types';
 
 const router = useRouter();
@@ -41,12 +41,6 @@ const openToEnter = computed(() => {
   const entered = new Set(myRegistrations.items.value.map((t) => t.tournamentId));
   return openTournaments.items.value.filter((t) => !entered.has(t.id));
 });
-
-const formatOpenDates = (startIso: string, endIso: string): string => {
-  const start = formatMatchDay(startIso);
-  const end = formatMatchDay(endIso);
-  return start === end ? start : `${start} – ${end}`;
-};
 
 interface ActivityDay {
   key: string;
@@ -195,7 +189,7 @@ onMounted(async () => {
               {{ t.name }}
             </div>
             <div class="org-dashboard__row-meta">
-              {{ t.org.name }} · {{ formatOpenDates(t.startDate, t.endDate) }}<span v-if="t.location"> · {{ t.location }}</span>
+              {{ t.org.name }} · {{ formatDateSpan(t.startDate, t.endDate) }}<span v-if="t.location"> · {{ t.location }}</span>
             </div>
           </div>
           <v-btn

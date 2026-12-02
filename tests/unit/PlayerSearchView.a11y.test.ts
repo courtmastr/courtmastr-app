@@ -26,6 +26,11 @@ vi.mock('@/stores/players', () => ({
   }),
 }));
 
+vi.mock('@/composables/useOpenTournaments', async () => {
+  const { ref } = await import('vue');
+  return { useOpenTournaments: () => ({ items: ref([]), load: vi.fn().mockResolvedValue(undefined) }) };
+});
+
 vi.mock('@/composables/useAsyncOperation', () => ({
   useAsyncOperation: () => ({
     execute: (fn: () => Promise<void>) => fn(),
@@ -40,7 +45,7 @@ describe('PlayerSearchView row accessibility', () => {
 
   it('renders each player row as a keyboard-operable link', async () => {
     const wrapper = mount(PlayerSearchView, {
-      global: { stubs: { 'v-icon': true, 'v-text-field': true, 'v-progress-circular': true, 'v-btn': true, 'v-chip': true, 'v-container': { template: '<div><slot /></div>' } } },
+      global: { stubs: { 'v-icon': true, 'v-text-field': true, 'v-progress-circular': true, 'v-btn': true, 'v-chip': true, 'v-container': { template: '<div><slot /></div>' }, 'v-theme-provider': { template: '<section><slot /></section>' } } },
     });
 
     const rows = wrapper.findAll('[role="link"]');

@@ -10,8 +10,7 @@ import { formatMatchDateTime, formatMatchTime } from '@/utils/dateTime';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useAuthStore } from '@/stores/auth';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
-import BrandLogo from '@/components/common/BrandLogo.vue';
-import { BRAND_NAME } from '@/constants/branding';
+import TournamentPublicShell from '@/components/common/TournamentPublicShell.vue';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { logger } from '@/utils/logger';
 
@@ -290,26 +289,16 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="self-checkin-page">
-    <header class="self-checkin-page__header">
-      <BrandLogo
-        variant="mark"
-        :width="32"
-        :height="32"
-        :alt="BRAND_NAME"
-        class-name="self-checkin-page__app-logo"
-      />
-      <div class="self-checkin-page__header-text">
-        <span class="self-checkin-page__app-name">{{ BRAND_NAME }}</span>
-        <span
-          v-if="headerTournamentName"
-          class="self-checkin-page__tournament-name"
-        >
-          {{ headerTournamentName }}
-        </span>
-      </div>
-    </header>
-
+  <TournamentPublicShell
+    :tournament="tournament"
+    :tournament-name="headerTournamentName"
+    eyebrow="Check-in"
+    page-title="Check-in"
+    fallback-icon="mdi-account-check"
+    :max-width="960"
+    :show-sponsors="false"
+    :show-reviews="false"
+  >
     <v-container
       class="self-checkin-view py-6"
       fluid
@@ -348,9 +337,9 @@ onUnmounted(() => {
                     size="64"
                     class="mb-3"
                   />
-                  <h1 class="text-h5 font-weight-bold mb-2">
+                  <h2 class="text-h5 font-weight-bold mb-2">
                     You are checked in.
-                  </h1>
+                  </h2>
                   <p
                     v-if="checkedInAtLabel"
                     class="text-body-1 mb-1"
@@ -379,27 +368,27 @@ onUnmounted(() => {
               </template>
 
               <template v-else-if="playerState === 'noEntry'">
-                <h1 class="text-h5 font-weight-bold mb-2">
+                <h2 class="text-h5 font-weight-bold mb-2">
                   No entry found
-                </h1>
+                </h2>
                 <p class="text-body-1">
                   We could not find an entry for {{ playerEmail }} in this tournament. See the front desk.
                 </p>
               </template>
 
               <template v-else-if="playerState === 'unavailable'">
-                <h1 class="text-h5 font-weight-bold mb-2">
+                <h2 class="text-h5 font-weight-bold mb-2">
                   Check-in is not available
-                </h1>
+                </h2>
                 <p class="text-body-1">
                   Check-in is not available right now. See the front desk.
                 </p>
               </template>
 
               <template v-else>
-                <h1 class="text-h5 font-weight-bold mb-4">
+                <h2 class="text-h5 font-weight-bold mb-4">
                   Check in to {{ playerData?.tournament.name || 'this tournament' }}
-                </h1>
+                </h2>
                 <v-list
                   density="comfortable"
                   class="mb-4"
@@ -702,51 +691,10 @@ onUnmounted(() => {
         </v-col>
       </v-row>
     </v-container>
-  </div>
+  </TournamentPublicShell>
 </template>
 
 <style scoped>
-.self-checkin-page {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.self-checkin-page__header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 24px;
-  background-color: #0f172a;
-  border-bottom: 2px solid #1d4ed8;
-}
-
-.self-checkin-page__app-logo {
-  flex-shrink: 0;
-}
-
-.self-checkin-page__header-text {
-  display: flex;
-  flex-direction: column;
-}
-
-.self-checkin-page__app-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: #ffffff;
-  letter-spacing: 0.05em;
-}
-
-.self-checkin-page__tournament-name {
-  font-size: 12px;
-  color: #94a3b8;
-  margin-top: 1px;
-}
-
-.self-checkin-view {
-  flex: 1;
-}
-
 .self-checkin-player {
   max-width: 480px;
   margin: 0 auto;
