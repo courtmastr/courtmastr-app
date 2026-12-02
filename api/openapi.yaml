@@ -19847,6 +19847,8 @@ components:
           type: boolean
           const: true
           description: Bracket rounds only. A BYE; the present side advances without playing and the other side is empty.
+        servingSide:
+          $ref: '#/components/schemas/PublicServingSide'
         version:
           type: integer
           description: Same meaning as PublicMatch.version.
@@ -20236,12 +20238,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GameScore'
+        servingSide:
+          $ref: '#/components/schemas/PublicServingSide'
         updatedAt:
           type: string
           format: date-time
         version:
           type: integer
       additionalProperties: false
+    PublicServingSide:
+      type: string
+      enum:
+      - participant1
+      - participant2
+      description: In-play matches only. The side serving now, derived on the server from the last rally point (its winner serves next) or, at 0-0
+        of a later game, from the previous game's winner. Absent when unknown (first serve of the match, after an undo or a score replacement).
     PublicSchedule:
       type: object
       required:

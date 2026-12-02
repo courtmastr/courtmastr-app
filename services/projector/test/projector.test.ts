@@ -4,7 +4,7 @@
 // are debounced, skip unchanged files and never replace a newer generation, and DynamoDB Streams records decode to the same changes as the local feed.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cmd, completeWith, createCourt, expectStatus, generate, playable, workspace } from '../../api/test/support/workspace';
-import { startHarness, type Harness, type TestUser } from '../../api/test/support/harness';
+import { startHarness, uuid, type Harness, type TestUser } from '../../api/test/support/harness';
 import { bracketKeys, scopeOf } from '../../api/src/data/bracket/scope';
 import { MemoryMetrics } from '../../api/src/metrics';
 import {
@@ -158,6 +158,33 @@ describe('court board on deck (slice 2a)', () => {
       courts: { id: string; currentMatch: { id: string } | null; onDeckMatch: { id: string } | null; calledAt: string | null }[];
     };
     expect(board.courts.find((c) => c.id === court)).toMatchObject({ currentMatch: null, onDeckMatch: { id: match.id }, calledAt: expect.any(String) });
+  });
+});
+
+describe('server dot (redesign PR 6)', () => {
+  it('shows the side serving on an in-play match: the last rally winner, unknown after an undo', async () => {
+    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 0 } })).id;
+    expectStatus(await h.call('POST', `/v1/tournaments/${t}/state-transitions`, { token: owner.token, body: { to: 'REG_OPEN' }, headers: cmd() }), 200);
+    const match = (await generate(h, owner, await workspace(h, owner, t, 2))).matches[0];
+    const court = await createCourt(h, owner, t, 1);
+    expectStatus(await h.call('PUT', `/v1/tournaments/${t}/matches/${match.id}/court-assignment`, { token: owner.token, body: { courtId: court }, headers: cmd(match.version) }), 200);
+    const point = async (seq: number, side: 'participant1' | 'participant2', delta: 1 | -1 = 1): Promise<void> => {
+      expectStatus(await h.call('POST', `/v1/tournaments/${t}/matches/${match.id}/points`, { token: owner.token, body: { seq, side, delta, gameNumber: 1 }, headers: { 'idempotency-key': uuid() } }), 200);
+    };
+    const servingOf = async (): Promise<string | undefined> => {
+      const board = (await build(t)).find((f) => f.operationId === 'getPublicCourtBoard')?.body as { courts: { id: string; currentMatch: { id: string; servingSide?: string } | null }[] };
+      const current = board.courts.find((c) => c.id === court)?.currentMatch;
+      expect(current?.id).toBe(match.id);
+      return current?.servingSide;
+    };
+
+    await point(1, 'participant1');
+    await point(2, 'participant2');
+    expect(await servingOf()).toBe('participant2');
+    await point(3, 'participant2', -1);
+    expect(await servingOf()).toBeUndefined();
+    await point(4, 'participant1');
+    expect(await servingOf()).toBe('participant1');
   });
 });
 

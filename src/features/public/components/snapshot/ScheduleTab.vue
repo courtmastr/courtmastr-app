@@ -104,6 +104,10 @@ const showsWhen = (m: MatchSnapshot): boolean => m.status === 'upcoming' && Bool
 
 const liveSides = (m: MatchSnapshot): [string, string] => [sideName(m.player1), sideName(m.player2)];
 
+/** The server dot: ScoreLine counts sides from 0; unknown leaves the dot off. */
+const servingOf = (m: MatchSnapshot): 0 | 1 | undefined =>
+  m.servingSide === 'participant1' ? 0 : m.servingSide === 'participant2' ? 1 : undefined;
+
 /** The games so far; a live match with no points yet shows 0-0 in game 1. */
 const liveGames = (m: MatchSnapshot): [number, number][] => {
   const games = scoreGames(m.score);
@@ -271,6 +275,7 @@ const liveGames = (m: MatchSnapshot): [number, number][] => {
                 v-else-if="match.status === 'in_progress'"
                 :sides="liveSides(match)"
                 :games="liveGames(match)"
+                :serving="servingOf(match)"
                 live
                 size="sm"
               />

@@ -6514,6 +6514,7 @@ export interface components {
              * @constant
              */
             bye?: true;
+            servingSide?: components["schemas"]["PublicServingSide"];
             /** @description Same meaning as PublicMatch.version. */
             version?: number;
         };
@@ -6664,10 +6665,16 @@ export interface components {
             categoryName?: string;
             courtId?: components["schemas"]["Id"] | null;
             games?: components["schemas"]["GameScore"][];
+            servingSide?: components["schemas"]["PublicServingSide"];
             /** Format: date-time */
             updatedAt?: string;
             version?: number;
         };
+        /**
+         * @description In-play matches only. The side serving now, derived on the server from the last rally point (its winner serves next) or, at 0-0 of a later game, from the previous game's winner. Absent when unknown (first serve of the match, after an undo or a score replacement).
+         * @enum {string}
+         */
+        PublicServingSide: "participant1" | "participant2";
         PublicSchedule: {
             tournamentId: components["schemas"]["Id"];
             items: components["schemas"]["PublicMatch"][];

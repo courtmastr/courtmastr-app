@@ -154,3 +154,31 @@ export const reachedInterval = (
 /** Whether this game is the last one the match can have (where players change ends at the interval). */
 export const isDecidingGame = (gameNumber: number, config: Pick<ScoringConfig, 'gamesPerMatch'>): boolean =>
   config.gamesPerMatch > 1 && gameNumber === config.gamesPerMatch;
+
+/**
+ * The score a rally point left behind and the side that won it, kept with the match (the server keeps no rally
+ * order). Valid only while the current game still shows exactly this score.
+ */
+export interface ServeMark {
+  readonly gameNumber: number;
+  readonly score1: number;
+  readonly score2: number;
+  readonly side: RallySide;
+}
+
+/**
+ * Who serves now, as far as the server can tell: the rally winner serves next (BWF Law 10), so the side of the last
+ * point while the game still shows the score it left; at 0-0 of a later game, the winner of the game before (Law 7).
+ * Null when it cannot be known: 0-0 of the first game (the toss), after an undo, a score replacement or a correction.
+ */
+export const servingSideOf = (games: readonly GameScore[], mark?: ServeMark | null): RallySide | null => {
+  const game = games.find((g) => !g.isComplete);
+  if (!game) return null;
+  if (game.score1 === 0 && game.score2 === 0) {
+    const previous = games.find((g) => g.gameNumber === game.gameNumber - 1 && g.isComplete);
+    if (!previous || previous.score1 === previous.score2) return null;
+    return previous.score1 > previous.score2 ? 'participant1' : 'participant2';
+  }
+  if (!mark || mark.gameNumber !== game.gameNumber || mark.score1 !== game.score1 || mark.score2 !== game.score2) return null;
+  return mark.side;
+};

@@ -2,7 +2,7 @@
 // it writes, taken from the spec's Public* schemas (additionalProperties: false); nothing is ever spread from a raw
 // record. Players appear as display names only: no emails, phones, user ids, payment notes or check-in data.
 import type { Schema } from '@courtmastr/api-types';
-import { formatResultLine } from '@courtmastr/domain';
+import { formatResultLine, servingSideOf } from '@courtmastr/domain';
 import { computeStandings, heldElsewhere, holderNameOf, holderOf, visibleHolderNames, liveScoresEnabled, outcomeOf, registrationName, type CategoryRecord, type MatchStateRecord, type TournamentRecord } from '@courtmastr/services-api';
 import type { OrgSource, TbdSource, TournamentSource } from './source';
 
@@ -97,6 +97,9 @@ export const toPublicMatch = (index: ProjectionIndex, ms: MatchStateRecord): Pub
   // "21-18, 11-9 ret." for a retirement and "W/O" for a walkover (Item 5); the plain score line otherwise.
   const score = formatResultLine(ms.scores, outcomeOf(ms));
   const pool = ms.groupId !== null ? index.poolLabels.get(`${ms.scope}|${ms.groupId}`) : undefined;
+  const status = publicStatus(ms);
+  // The server dot: who serves now, only while the match is in play and the server can tell.
+  const servingSide = status === 'in_progress' ? servingSideOf(ms.scores, ms.serve) : null;
   return {
     id: ms.apiMatchId,
     ...optional('time', slot.start),
@@ -104,7 +107,7 @@ export const toPublicMatch = (index: ProjectionIndex, ms: MatchStateRecord): Pub
     ...optional('court', court?.name),
     player1: displayName(index, ms.participant1Id),
     player2: displayName(index, ms.participant2Id),
-    status: publicStatus(ms),
+    status,
     ...(score ? { score } : {}),
     ...(ms.winnerId && ID.test(ms.winnerId) ? { winnerId: ms.winnerId } : {}),
     ...optional('poolLabel', pool),
@@ -119,6 +122,7 @@ export const toPublicMatch = (index: ProjectionIndex, ms: MatchStateRecord): Pub
       isComplete: g.isComplete,
       ...(g.winnerId && ID.test(g.winnerId) ? { winnerId: g.winnerId } : {}),
     })),
+    ...(servingSide ? { servingSide } : {}),
     updatedAt: isoDateTime(ms.updatedAt),
     version: ms.ver,
   };
@@ -137,6 +141,7 @@ export const toMatchSnapshot = (m: PublicMatch): MatchSnapshot => ({
   ...optional('winnerId', m.winnerId),
   ...optional('poolLabel', m.poolLabel),
   ...optional('round', m.round),
+  ...optional('servingSide', m.servingSide),
   ...optional('version', m.version),
 });
 

@@ -35,6 +35,7 @@ export const toSnapshot = (m: PublicMatch): MatchSnapshot => ({
   ...optional('winnerId', m.winnerId),
   ...optional('poolLabel', m.poolLabel),
   ...optional('round', m.round),
+  ...optional('servingSide', m.servingSide),
   ...optional('version', m.version),
 });
 
