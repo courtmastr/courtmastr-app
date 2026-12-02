@@ -2371,6 +2371,55 @@ paths:
           $ref: '#/components/responses/UnprocessableContent'
         default:
           $ref: '#/components/responses/Error'
+  /orgs/{orgId}/venues/{venueId}/courts/order:
+    put:
+      operationId: reorderVenueCourts
+      summary: Reorder the courts of a venue
+      description: 'Renumbers the venue''s courts 1 to n in the order given (spec 06 6b), in one transaction. `courtIds` must list every court of the venue exactly once (422 ORDER_MISMATCH). 409 when a court changed or was added meanwhile; read the courts again.'
+      tags:
+      - Courts
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - org:organizer
+        resource: org:{orgId}
+      parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/VenueId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourtOrder'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VenueCourt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /orgs/{orgId}/venues/{venueId}/courts/{courtId}:
     patch:
       operationId: updateVenueCourt
@@ -4829,6 +4878,54 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+  /tournaments/{tournamentId}/courts/order:
+    put:
+      operationId: reorderCourts
+      summary: Reorder the tournament courts
+      description: 'Renumbers the tournament''s own courts 1 to n in the order given (spec 06 6b), in one transaction. `courtIds` must list every court exactly once (422 ORDER_MISMATCH). 409 VENUE_SHARED when the tournament plays at an org or shared venue (reorder there through the venue); 409 when a court changed or was added meanwhile.'
+      tags:
+      - Courts
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - platform:admin
+        - org:admin
+        - tournament:organizer
+        resource: tournament:{tournamentId}
+      parameters:
+      - $ref: '#/components/parameters/TournamentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourtOrder'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Court'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -16237,6 +16334,19 @@ components:
           minimum: 0
       additionalProperties: false
       minProperties: 1
+    CourtOrder:
+      type: object
+      required:
+      - courtIds
+      properties:
+        courtIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+          minItems: 1
+          maxItems: 90
+          uniqueItems: true
+      additionalProperties: false
     CourtMaintenanceRequest:
       type: object
       properties:

@@ -392,6 +392,7 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     path: `/v1/tournaments/${f.tournamentId}/categories/${f.categoryId}/level-assignments/${f.registrationIds[0]}`,
     body: { levelId: 'no-level' },
   }),
+  reorderCourts: async (f) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/courts/order`, body: { courtIds: ['no-court'] } }),
   updateCourt: async (f, h) => ({ method: 'PATCH', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}`, body: { name: 'Matrix renamed' } }),
   deleteCourt: async (f, h) => ({ method: 'DELETE', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}` }),
   setCourtMaintenance: async (f, h) => ({ method: 'PUT', path: `/v1/tournaments/${f.tournamentId}/courts/${await matrixCourt(f, h)}/maintenance`, body: { reason: 'matrix' } }),
@@ -469,6 +470,8 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
     const { venueId, courtId } = await matrixVenue(f, h);
     return { method: 'PATCH', path: `/v1/orgs/${f.orgId}/venues/${venueId}/courts/${courtId}`, body: { name: 'Matrix renamed' } };
   },
+  // A list that misses the venue's court: an allowed caller gets 422 ORDER_MISMATCH and nothing is written.
+  reorderVenueCourts: async (f, h) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/venues/${(await matrixVenue(f, h)).venueId}/courts/order`, body: { courtIds: ['no-court'] } }),
   deleteVenueCourt: async (f, h) => {
     const { venueId, courtId } = await matrixVenue(f, h);
     return { method: 'DELETE', path: `/v1/orgs/${f.orgId}/venues/${venueId}/courts/${courtId}` };

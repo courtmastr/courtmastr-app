@@ -69,8 +69,31 @@ test.describe('P0 - Court Management', () => {
     await addCourt(page, courtName);
     const courtCard = page.locator('.court-card', { hasText: courtName }).first();
     await expect(courtCard).toBeVisible({ timeout: 10000 });
-    await courtCard.getByRole('button', { name: /Set Maintenance|Set Available/ }).first().click();
+    await courtCard.getByTestId('court-maintenance-btn').click();
+    // Spec 06 6b: maintenance asks for a reason in a dialog.
+    const dialog = page.locator('.v-dialog').last();
+    await dialog.getByTestId('maintenance-reason').locator('input').fill('Wet floor');
+    await dialog.getByTestId('maintenance-confirm').click();
 
-    await expect(courtCard.getByRole('button', { name: 'Set Available' })).toBeVisible();
+    await expect(courtCard.getByRole('button', { name: 'Set available' })).toBeVisible();
+    await expect(courtCard.getByTestId('court-band')).toHaveText('CLOSED');
+  });
+
+  test('should keep a new court order after reload', async ({ page }) => {
+    const first = `Order A ${Date.now()}`;
+    const second = `Order B ${Date.now()}`;
+    await addCourt(page, first);
+    await addCourt(page, second);
+    const names = page.getByTestId('court-card').locator('.v-card-title');
+    await expect(page.locator('.court-card', { hasText: second })).toBeVisible({ timeout: 10000 });
+    await page.locator('.court-card', { hasText: second }).getByTestId('court-move-earlier').click();
+    await expect(async () => {
+      const order = await names.allTextContents();
+      expect(order.indexOf(second)).toBeLessThan(order.indexOf(first));
+    }).toPass({ timeout: 10000 });
+    await page.reload();
+    await expect(page.locator('.court-card', { hasText: second })).toBeVisible({ timeout: 10000 });
+    const order = await names.allTextContents();
+    expect(order.indexOf(second)).toBeLessThan(order.indexOf(first));
   });
 });
