@@ -447,6 +447,11 @@ onMounted(async () => {
   text-transform: uppercase;
 }
 
+/* Results are never cut: a long line wraps instead of ending in an ellipsis. */
+.org-dashboard__activity :deep(.v-list-item-title) {
+  white-space: normal;
+}
+
 .org-dashboard__activity-time {
   color: var(--cm-muted);
   font-size: var(--cm-text-ui);

@@ -164,7 +164,7 @@ function getBlockedReason(match: Match): string {
 <template>
   <div class="ready-queue">
     <!-- Header -->
-    <div class="ready-queue__header d-flex align-center px-3 py-2 border-b">
+    <div class="ready-queue__header d-flex align-center flex-wrap px-3 py-2 border-b">
       <v-icon
         size="16"
         class="mr-2"
@@ -181,7 +181,7 @@ function getBlockedReason(match: Match): string {
         size="x-small"
         variant="tonal"
         color="warning"
-        class="mr-1"
+        class="mr-1 flex-shrink-0"
       >
         {{ readyCount }} ready
       </v-chip>
@@ -190,6 +190,7 @@ function getBlockedReason(match: Match): string {
         size="x-small"
         variant="tonal"
         color="primary"
+        class="flex-shrink-0"
       >
         {{ scheduledCount }} scheduled
       </v-chip>
