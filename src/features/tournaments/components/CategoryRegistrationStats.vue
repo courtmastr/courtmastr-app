@@ -634,11 +634,17 @@ async function handleOpenCheckin(stats: CategoryStats): Promise<void> {
 function getPrimaryAction(stats: CategoryStats): PrimaryAction | null {
   switch (stats.currentPhase) {
     case 'setup':
+      // QA-08: once the draw can be made, the primary button makes it; Edit Category stays in the menu.
+      if (canGenerateBracket(stats)) {
+        return {
+          label: isPoolFormat(stats) ? 'Generate Pools' : 'Generate Bracket',
+          icon: 'mdi-tournament',
+          color: 'primary',
+          event: 'generate-bracket',
+        };
+      }
       return {
-        label:
-          stats.resolvedFormat === 'pool_to_elimination' || stats.resolvedFormat === 'round_robin'
-            ? 'Setup & Generate Pools'
-            : 'Setup Category',
+        label: 'Setup Category',
         icon: 'mdi-cog',
         color: 'primary',
         event: 'setup-category',

@@ -226,9 +226,16 @@ const canGenerate = computed(
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
+// QA-13: a knockout needs two entrants; one per pool is still valid when there are several pools.
+const minCount = computed(() => (cutMode.value === 'global_top_n' ? 2 : 1));
+
+watch(minCount, (min) => {
+  if (qualifierCount.value < min) qualifierCount.value = min;
+});
+
 function adjustCount(delta: number) {
   qualifierCount.value = Math.min(
-    Math.max(1, qualifierCount.value + delta),
+    Math.max(minCount.value, qualifierCount.value + delta),
     totalPlayers.value
   );
 }
@@ -344,6 +351,7 @@ async function generate() {
             aria-label="Decrease count"
             size="small"
             variant="tonal"
+            :disabled="qualifierCount <= minCount"
             @click="adjustCount(-1)"
           />
           <div
@@ -359,6 +367,14 @@ async function generate() {
             variant="tonal"
             @click="adjustCount(1)"
           />
+        </div>
+
+        <div
+          v-if="isPoolComplete && serverRanks.size > 0 && advancingRows.length < 2"
+          class="text-caption text-error mb-2"
+          data-testid="qualifier-minimum-hint"
+        >
+          A knockout draw needs at least two qualifiers.
         </div>
 
         <!-- Quick-pick chips -->
