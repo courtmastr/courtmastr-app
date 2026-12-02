@@ -1,12 +1,12 @@
 {
   "$comment": "Per-file literal counts. Lower only: node scripts/testing/token-scan.mjs --update",
   "totals": {
-    "hex": 233,
-    "radius": 124,
-    "rgb": 51,
+    "hex": 139,
+    "radius": 119,
+    "rgb": 41,
     "gradient": 22,
-    "fontSize": 346,
-    "shadow": 33
+    "fontSize": 323,
+    "shadow": 28
   },
   "files": {
     "apps/mobile/src/components/MatchCard.vue": {
@@ -96,10 +96,6 @@
       "radius": 2,
       "shadow": 1
     },
-    "src/components/layout/SuperAdminBanner.vue": {
-      "hex": 1,
-      "fontSize": 1
-    },
     "src/components/leaderboard/LeaderboardSummary.vue": {
       "fontSize": 1,
       "hex": 1
@@ -109,10 +105,6 @@
       "hex": 3
     },
     "src/components/leaderboard/TiebreakerTooltip.vue": {
-      "rgb": 1
-    },
-    "src/components/navigation/ContextualNavigation.vue": {
-      "fontSize": 1,
       "rgb": 1
     },
     "src/components/navigation/GlobalSearch.vue": {
@@ -144,7 +136,7 @@
     },
     "src/features/dashboard/views/OrgDashboardView.vue": {
       "fontSize": 3,
-      "radius": 2
+      "radius": 1
     },
     "src/features/help/components/HelpRoleFilter.vue": {
       "fontSize": 1
@@ -153,25 +145,14 @@
       "fontSize": 1
     },
     "src/features/help/components/HelpTopicCard.vue": {
-      "shadow": 1,
-      "fontSize": 1
-    },
-    "src/features/help/views/HelpCenterView.vue": {
       "fontSize": 1
     },
     "src/features/help/views/HelpTopicView.vue": {
       "fontSize": 5,
-      "radius": 2,
-      "rgb": 1,
-      "hex": 1
-    },
-    "src/features/org/components/PartnerKeysPanel.vue": {
-      "hex": 4
+      "radius": 2
     },
     "src/features/org/views/OrgProfileView.vue": {
-      "rgb": 1,
-      "radius": 2,
-      "hex": 6
+      "radius": 2
     },
     "src/features/overlay/views/OverlayBoardView.vue": {
       "fontSize": 16,
@@ -182,7 +163,7 @@
       "fontSize": 15
     },
     "src/features/overlay/views/OverlayLinksView.vue": {
-      "fontSize": 3
+      "fontSize": 2
     },
     "src/features/overlay/views/OverlayTickerView.vue": {
       "radius": 1,
@@ -281,9 +262,8 @@
     },
     "src/features/public/views/TournamentPublicPageView.vue": {
       "rgb": 8,
-      "hex": 1,
       "gradient": 2,
-      "fontSize": 4,
+      "fontSize": 3,
       "radius": 2
     },
     "src/features/registration/views/SelfRegistrationView.vue": {
@@ -291,19 +271,13 @@
     },
     "src/features/reviews/components/ReviewCard.vue": {
       "radius": 1,
-      "hex": 1,
       "fontSize": 3
     },
     "src/features/reviews/components/ReviewFloatingCta.vue": {
-      "radius": 1,
-      "rgb": 1,
-      "shadow": 1
+      "radius": 1
     },
     "src/features/reviews/components/ReviewList.vue": {
       "fontSize": 1,
-      "radius": 1
-    },
-    "src/features/reviews/views/AdminReviewsView.vue": {
       "radius": 1
     },
     "src/features/scoring/views/ScoringInterfaceView.vue": {
@@ -311,11 +285,9 @@
     },
     "src/features/tournaments/components/ActiveMatchesSection.vue": {
       "radius": 1,
-      "rgb": 3,
       "shadow": 3
     },
     "src/features/tournaments/components/AlertsPanel.vue": {
-      "hex": 2,
       "fontSize": 1
     },
     "src/features/tournaments/components/CategoryProgressPanel.vue": {
@@ -324,17 +296,11 @@
       "fontSize": 4
     },
     "src/features/tournaments/components/CategoryRegistrationStats.vue": {
-      "hex": 1,
-      "radius": 1,
       "shadow": 1,
       "fontSize": 1
     },
     "src/features/tournaments/components/CourtCard.vue": {
-      "fontSize": 6,
-      "hex": 8
-    },
-    "src/features/tournaments/components/CourtManagement.vue": {
-      "hex": 2
+      "fontSize": 3
     },
     "src/features/tournaments/components/PublicPagePanel.vue": {
       "hex": 2,
@@ -343,7 +309,6 @@
       "radius": 4
     },
     "src/features/tournaments/components/ReadyQueue.vue": {
-      "hex": 2,
       "fontSize": 1
     },
     "src/features/tournaments/components/ScheduleGridView.vue": {
@@ -366,26 +331,12 @@
     "src/features/tournaments/components/TournamentBrandingCard.vue": {
       "radius": 3
     },
-    "src/features/tournaments/views/LeaderboardView.vue": {
-      "fontSize": 1
-    },
     "src/features/tournaments/views/MatchControlView.vue": {
-      "hex": 27,
-      "radius": 3,
-      "fontSize": 9,
-      "rgb": 1,
-      "shadow": 1
+      "radius": 2,
+      "fontSize": 4
     },
     "src/features/tournaments/views/TournamentDashboardView.vue": {
-      "hex": 39,
-      "fontSize": 9,
-      "radius": 1,
-      "rgb": 1,
-      "shadow": 1
-    },
-    "src/features/tournaments/views/TournamentListView.vue": {
-      "rgb": 1,
-      "shadow": 1
+      "hex": 1
     },
     "src/features/tournaments/views/TournamentSettingsView.vue": {
       "fontSize": 1
