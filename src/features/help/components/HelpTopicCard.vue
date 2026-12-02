@@ -56,13 +56,13 @@ const getRoleLabel = (role: HelpRole): string =>
 
 <style scoped>
 .help-topic-card {
-  border-color: rgba(var(--v-theme-on-surface), 0.12);
+  border-color: var(--cm-line);
   transition: border-color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out;
 }
 
 .help-topic-card:hover {
-  border-color: rgba(var(--v-theme-primary), 0.4);
-  box-shadow: 0 10px 24px rgba(var(--v-theme-on-surface), 0.1);
+  border-color: var(--cm-ink);
+  box-shadow: var(--cm-shadow-overlay);
   transform: translateY(-1px);
 }
 
@@ -75,13 +75,13 @@ const getRoleLabel = (role: HelpRole): string =>
   font-size: 1.05rem;
   line-height: 1.3;
   font-weight: 700;
-  color: rgba(var(--v-theme-on-surface), 0.92);
+  color: var(--cm-ink);
 }
 
 .help-topic-card__summary {
   margin: 0;
   line-height: 1.55;
-  color: rgba(var(--v-theme-on-surface), 0.72);
+  color: var(--cm-muted);
 }
 
 .help-topic-card__roles {

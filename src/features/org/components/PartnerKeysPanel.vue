@@ -547,12 +547,12 @@ watch(() => props.orgId, () => {
 
 /* Status chips: tinted background, 700-shade text (R5). */
 .partner-key-status--active {
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--cm-live-tint);
+  color: var(--cm-live);
 }
 
 .partner-key-status--revoked {
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--cm-neutral-tint);
+  color: var(--cm-muted);
 }
 </style>

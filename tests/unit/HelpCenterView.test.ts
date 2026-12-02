@@ -34,7 +34,7 @@ describe('HelpCenterView', () => {
     const wrapper = mountView();
     const vm = wrapper.vm as unknown as { searchQuery: string };
 
-    expect(wrapper.text()).toContain('CourtMastr Help Center');
+    expect(wrapper.find('page-header-stub').attributes('title')).toBe('CourtMastr Help Center');
     expect(wrapper.findAll('help-topic-card-stub').length).toBeGreaterThan(0);
 
     vm.searchQuery = 'score';

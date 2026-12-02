@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/common/PageHeader.vue';
 import { onMounted, computed } from 'vue'
 import { useSuperAdminStore } from '@/stores/superAdmin'
 
@@ -35,17 +36,10 @@ onMounted(async () => {
     fluid
     class="pa-6"
   >
-    <div class="d-flex align-center mb-6">
-      <v-icon
-        icon="mdi-shield-crown"
-        color="purple"
-        class="mr-3"
-        size="28"
-      />
-      <h1 class="text-h5 font-weight-bold">
-        Platform Admin
-      </h1>
-    </div>
+    <PageHeader
+      title="Platform admin"
+      context="Admin"
+    />
 
     <!-- Stat tiles -->
     <v-row class="mb-6">
@@ -63,7 +57,6 @@ onMounted(async () => {
           <v-card-text class="d-flex align-center pa-5">
             <v-icon
               :icon="tile.icon"
-              color="purple"
               size="36"
               class="mr-4"
             />
@@ -101,7 +94,6 @@ onMounted(async () => {
                 <v-btn
                   size="small"
                   variant="text"
-                  color="purple"
                   @click="superAdminStore.enterOrg(org.id)"
                 >
                   Enter →
@@ -117,7 +109,6 @@ onMounted(async () => {
           <v-card-actions>
             <v-btn
               variant="text"
-              color="purple"
               to="/super/orgs"
               size="small"
             >
@@ -140,7 +131,6 @@ onMounted(async () => {
             <v-btn
               block
               variant="outlined"
-              color="purple"
               prepend-icon="mdi-domain"
               to="/super/orgs"
               class="mb-3"

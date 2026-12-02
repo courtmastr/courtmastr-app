@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import PageHeader from '@/components/common/PageHeader.vue';
 import { computed, onMounted, onUnmounted, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useMatchStore } from '@/stores/matches';
 import { useRegistrationStore } from '@/stores/registrations';
@@ -10,7 +11,6 @@ import { logger } from '@/utils/logger';
 
 
 const route = useRoute();
-const router = useRouter();
 const tournamentStore = useTournamentStore();
 const matchStore = useMatchStore();
 const registrationStore = useRegistrationStore();
@@ -214,32 +214,13 @@ function exportSummaryCsv(): void {
 
 <template>
   <v-container fluid>
-    <div class="d-flex align-center justify-space-between flex-wrap ga-3 mb-4">
-      <div>
-        <div class="text-caption text-grey-darken-1">
-          {{ tournament?.name }}
-        </div>
-        <h1 class="text-h4 font-weight-bold">
-          Tournament Reports
-        </h1>
-      </div>
-      <div class="d-flex ga-2">
-        <v-btn
-          variant="outlined"
-          prepend-icon="mdi-file-delimited"
-          @click="exportSummaryCsv"
-        >
-          Export CSV
-        </v-btn>
-        <v-btn
-          variant="text"
-          prepend-icon="mdi-arrow-left"
-          @click="router.push(`/tournaments/${tournamentId}`)"
-        >
-          Back to Tournament
-        </v-btn>
-      </div>
-    </div>
+    <PageHeader
+      title="Tournament Reports"
+      :context="tournament?.name"
+      :back-to="`/tournaments/${tournamentId}`"
+      back-label="Back to the tournament"
+      :primary-action="{ label: 'Export CSV', icon: 'mdi-file-delimited', handler: exportSummaryCsv }"
+    />
 
     <v-row class="mb-2">
       <v-col
@@ -248,7 +229,7 @@ function exportSummaryCsv(): void {
       >
         <v-card>
           <v-card-text>
-            <div class="text-caption text-grey d-flex align-center">
+            <div class="text-caption text-medium-emphasis d-flex align-center">
               Registrations
               <v-tooltip
                 text="Total number of players/teams registered for this tournament"
@@ -269,7 +250,7 @@ function exportSummaryCsv(): void {
             <div class="text-h5 font-weight-bold">
               {{ summary.totalRegistrations }}
             </div>
-            <div class="text-caption text-grey mt-1">
+            <div class="text-caption text-medium-emphasis mt-1">
               Checked In: {{ summary.checkedInCount }} · No Show: {{ summary.noShowCount }}
             </div>
           </v-card-text>
@@ -282,7 +263,7 @@ function exportSummaryCsv(): void {
       >
         <v-card>
           <v-card-text>
-            <div class="text-caption text-grey d-flex align-center">
+            <div class="text-caption text-medium-emphasis d-flex align-center">
               Participation Rate
               <v-tooltip
                 text="Percentage of approved registrants who checked in to the tournament"
@@ -313,7 +294,7 @@ function exportSummaryCsv(): void {
       >
         <v-card>
           <v-card-text>
-            <div class="text-caption text-grey d-flex align-center">
+            <div class="text-caption text-medium-emphasis d-flex align-center">
               Match Completion
               <v-tooltip
                 text="Percentage of all matches that have been completed or won by walkover"
@@ -334,7 +315,7 @@ function exportSummaryCsv(): void {
             <div class="text-h5 font-weight-bold">
               {{ summary.completionRate }}%
             </div>
-            <div class="text-caption text-grey mt-1">
+            <div class="text-caption text-medium-emphasis mt-1">
               {{ summary.completedMatches }}/{{ summary.totalMatches }} completed
             </div>
           </v-card-text>
@@ -347,7 +328,7 @@ function exportSummaryCsv(): void {
       >
         <v-card>
           <v-card-text>
-            <div class="text-caption text-grey d-flex align-center">
+            <div class="text-caption text-medium-emphasis d-flex align-center">
               Court Utilization
               <v-tooltip
                 text="Percentage of available courts that have been used for at least one match"
@@ -368,7 +349,7 @@ function exportSummaryCsv(): void {
             <div class="text-h5 font-weight-bold">
               {{ summary.courtUtilizationRate }}%
             </div>
-            <div class="text-caption text-grey mt-1">
+            <div class="text-caption text-medium-emphasis mt-1">
               Avg match: {{ summary.averageMatchDuration === null ? 'Not enough data yet' : `${summary.averageMatchDuration} min` }}
             </div>
           </v-card-text>

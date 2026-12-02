@@ -4,9 +4,17 @@ import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
 import { AuthProviderError, MIN_PASSWORD_LENGTH } from '@/services/auth';
 import { logger } from '@/utils/logger';
+import { useI18n, type SupportedLocale } from '@/i18n';
+import PageHeader from '@/components/common/PageHeader.vue';
 
 const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
+const { locale, setLocale } = useI18n();
+
+const selectedLocale = computed<SupportedLocale>({
+  get: () => locale.value,
+  set: (next) => { setLocale(next); },
+});
 
 const firstName = ref('');
 const lastName = ref('');
@@ -106,9 +114,7 @@ const savePassword = async (): Promise<void> => {
 
 <template>
   <v-container class="account-view">
-    <h1 class="text-h5 font-weight-bold mb-4">
-      Account
-    </h1>
+    <PageHeader title="Account" />
 
     <v-card
       class="mb-4"
@@ -277,6 +283,38 @@ const savePassword = async (): Promise<void> => {
         />
         <p class="text-body-2 text-medium-emphasis mt-2 mb-0">
           Set alerts in the CourtMastr app, Me tab.
+        </p>
+      </v-card-text>
+    </v-card>
+
+    <v-card
+      class="mt-4"
+      rounded="lg"
+    >
+      <v-card-title>Language</v-card-title>
+      <v-card-text>
+        <v-btn-toggle
+          v-model="selectedLocale"
+          mandatory
+          variant="outlined"
+          aria-label="Language"
+          data-testid="account-language"
+        >
+          <v-btn
+            value="en"
+            class="account-view__button"
+          >
+            English
+          </v-btn>
+          <v-btn
+            value="es"
+            class="account-view__button"
+          >
+            Español
+          </v-btn>
+        </v-btn-toggle>
+        <p class="text-body-2 text-medium-emphasis mt-2 mb-0">
+          Applies to the pages that are translated. It is saved on this device.
         </p>
       </v-card-text>
     </v-card>

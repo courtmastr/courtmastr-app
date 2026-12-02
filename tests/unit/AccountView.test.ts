@@ -43,6 +43,8 @@ const mountView = () => shallowMount(AccountView, {
       'v-text-field': true,
       'v-switch': true,
       'v-spacer': true,
+      'v-btn-toggle': true,
+      PageHeader: true,
       'v-alert': { template: '<div class="v-alert-stub"><slot /></div>' },
       'v-dialog': { props: ['modelValue'], template: '<div v-if="modelValue" class="v-dialog-stub"><slot /></div>' },
       'v-btn': VBtnStub,

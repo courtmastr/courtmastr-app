@@ -17,6 +17,7 @@ export const STAFF_PAGE_TITLES: Readonly<Record<string, string>> = {
   'league-home': 'League',
   'league-session': 'League session',
   'match-control': 'Match Control',
+  'schedule-planner': 'Planner',
   'tournament-checkin': 'Check-in',
   'match-live-view': 'Live view',
   'tournament-categories': 'Categories',
@@ -43,6 +44,11 @@ export const STAFF_PAGE_TITLES: Readonly<Record<string, string>> = {
   'players-list': 'Players',
   'player-profile': 'Player',
   'player-merge': 'Merge players',
+  account: 'Account',
+  'help-center': 'Help',
+  'help-topic': 'Help',
+  'player-search': 'Find a player',
+  'org-public-home': 'Club home',
   'not-found': 'Page not found',
 };
 

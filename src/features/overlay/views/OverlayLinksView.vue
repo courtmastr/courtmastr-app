@@ -5,6 +5,8 @@ import { useMatchStore } from '@/stores/matches';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useNotificationStore } from '@/stores/notifications';
 import PageHeader from '@/components/common/PageHeader.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
+import type { Tone } from '@/components/common/tones';
 import VenueDisplaysCard from '@/features/overlay/components/VenueDisplaysCard.vue';
 import type { Match } from '@/types';
 import { logger } from '@/utils/logger';
@@ -103,21 +105,25 @@ const getReadyMatchOnCourt = (courtId: string): Match | null =>
     (match) => match.courtId === courtId && match.status === 'ready'
   ) ?? null;
 
-const getCourtBadge = (courtId: string): { label: string; color: string } => {
+const getCourtBadge = (courtId: string): { label: string; tone: Tone } => {
   if (getLiveMatchOnCourt(courtId)) {
-    return { label: '● LIVE', color: 'success' };
+    return { label: 'Live', tone: 'live' };
   }
 
   if (getReadyMatchOnCourt(courtId)) {
-    return { label: 'UP NEXT', color: 'warning' };
+    return { label: 'Up next', tone: 'ready' };
   }
 
-  return { label: 'IDLE', color: 'grey' };
+  return { label: 'Idle', tone: 'neutral' };
 };
+
+// The table no longer lists URLs; the one just copied shows above it, so it can be checked or selected by hand.
+const copiedUrl = ref('');
 
 const copyUrl = async (url: string): Promise<void> => {
   try {
     await navigator.clipboard.writeText(url);
+    copiedUrl.value = url;
     notificationStore.showToast('success', 'Link copied!');
   } catch (err) {
     logger.error('Error copying overlay link:', err);
@@ -152,24 +158,24 @@ onUnmounted(() => {
     <v-row>
       <v-col cols="12">
         <v-card>
-
           <v-card-text>
-            <v-alert
-              type="info"
-              variant="tonal"
-              class="mb-4"
+            <p class="text-body-2 text-medium-emphasis mb-3">
+              Copy a link and paste it into an OBS Browser Source, or open Preview on the display.
+            </p>
+            <p
+              v-if="copiedUrl"
+              class="overlay-links__copied mb-3"
+              role="status"
+              data-testid="overlay-copied-url"
             >
-              Use these URLs in OBS Browser Sources for live overlays.
-            </v-alert>
+              Copied: <span class="overlay-links__url">{{ copiedUrl }}</span>
+            </p>
 
             <v-table density="comfortable">
               <thead>
                 <tr>
                   <th class="text-left">
                     Name
-                  </th>
-                  <th class="text-left">
-                    URL
                   </th>
                   <th class="text-right">
                     Actions
@@ -179,9 +185,6 @@ onUnmounted(() => {
               <tbody>
                 <tr>
                   <td>Tournament Board</td>
-                  <td class="overlay-url-cell">
-                    {{ boardUrl }}
-                  </td>
                   <td class="text-right">
                     <v-btn
                       size="small"
@@ -201,9 +204,6 @@ onUnmounted(() => {
                 </tr>
                 <tr>
                   <td>All Courts Ticker</td>
-                  <td class="overlay-url-cell">
-                    {{ tickerUrl }}
-                  </td>
                   <td class="text-right">
                     <v-btn
                       size="small"
@@ -249,9 +249,6 @@ onUnmounted(() => {
                   <th class="text-left">
                     Status
                   </th>
-                  <th class="text-left">
-                    URL
-                  </th>
                   <th class="text-right">
                     Actions
                   </th>
@@ -264,16 +261,10 @@ onUnmounted(() => {
                 >
                   <td>{{ link.courtName }}</td>
                   <td>
-                    <v-chip
-                      :color="getCourtBadge(link.courtId).color"
-                      size="small"
-                      variant="flat"
-                    >
-                      {{ getCourtBadge(link.courtId).label }}
-                    </v-chip>
-                  </td>
-                  <td class="overlay-url-cell">
-                    {{ link.url }}
+                    <StatusChip
+                      :tone="getCourtBadge(link.courtId).tone"
+                      :label="getCourtBadge(link.courtId).label"
+                    />
                   </td>
                   <td class="text-right">
                     <v-btn
@@ -413,9 +404,6 @@ onUnmounted(() => {
                   <th class="text-left">
                     Court
                   </th>
-                  <th class="text-left">
-                    URL
-                  </th>
                   <th class="text-right">
                     Actions
                   </th>
@@ -427,9 +415,6 @@ onUnmounted(() => {
                   :key="link.courtId"
                 >
                   <td>{{ link.courtName }}</td>
-                  <td class="overlay-url-cell">
-                    {{ link.url }}
-                  </td>
                   <td class="text-right">
                     <v-btn
                       size="small"
@@ -468,20 +453,17 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.overlay-url-cell {
-  max-width: min(700px, 46vw);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: monospace;
-  font-size: 0.82rem;
-  display: inline-block;
+.overlay-links__copied {
+  padding: var(--cm-space-2) var(--cm-space-3);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-control);
+  background-color: var(--cm-neutral-tint);
+  font-size: var(--cm-text-ui);
 }
 
-@media (max-width: 960px) {
-  .overlay-url-cell {
-    max-width: 220px;
-  }
+.overlay-links__url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
 }
 
 .obs-steps {

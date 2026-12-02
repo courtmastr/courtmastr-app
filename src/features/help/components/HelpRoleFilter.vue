@@ -46,7 +46,7 @@ const selectedRole = defineModel<HelpRole | null>({ default: null });
   margin: 0 0 8px;
   font-size: 0.875rem;
   font-weight: 700;
-  color: rgba(var(--v-theme-on-surface), 0.76);
+  color: var(--cm-muted);
 }
 
 .help-role-filter__toggle {

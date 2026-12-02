@@ -342,7 +342,7 @@ const closeScreenshot = (): void => {
   margin: 0;
   font-size: 1.08rem;
   line-height: 1.65;
-  color: rgba(var(--v-theme-on-surface), 0.72);
+  color: var(--cm-muted);
 }
 
 .help-topic__list {
@@ -388,7 +388,7 @@ const closeScreenshot = (): void => {
 }
 
 .help-topic__screenshot-button:focus-visible {
-  outline: 3px solid rgb(var(--v-theme-primary));
+  outline: 3px solid var(--cm-ink);
   outline-offset: 3px;
 }
 
@@ -401,8 +401,8 @@ const closeScreenshot = (): void => {
   gap: 6px;
   padding: 6px 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.78);
-  color: #fff;
+  background: var(--cm-ink);
+  color: var(--cm-surface);
   font-size: 0.78rem;
   font-weight: 700;
 }

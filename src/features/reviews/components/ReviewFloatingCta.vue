@@ -28,7 +28,7 @@ defineEmits<{
   font-weight: 600;
   letter-spacing: 0.01em;
   text-transform: none;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+  box-shadow: var(--cm-shadow-overlay);
   opacity: 0.94;
   transition: transform 180ms ease-out, opacity 180ms ease-out;
 }

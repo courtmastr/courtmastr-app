@@ -121,10 +121,10 @@ const marqueeReviews = computed(() => {
 .review-list__marquee {
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  border: 1px solid var(--cm-line);
   border-radius: 16px;
   padding: 12px;
-  background: rgba(var(--v-theme-surface), 0.94);
+  background: var(--cm-surface);
 }
 
 .review-list__marquee-track {

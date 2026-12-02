@@ -31,7 +31,7 @@ defineProps<Props>();
 
 <style scoped>
 .help-empty-state {
-  border-color: rgba(var(--v-theme-on-surface), 0.12);
+  border-color: var(--cm-line);
 }
 
 .help-empty-state__title {
@@ -44,6 +44,6 @@ defineProps<Props>();
   max-width: 640px;
   margin: 0 auto;
   line-height: 1.6;
-  color: rgba(var(--v-theme-on-surface), 0.72);
+  color: var(--cm-muted);
 }
 </style>
