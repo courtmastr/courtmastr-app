@@ -20,11 +20,6 @@ const containerStyle = computed(() => ({
 
 <template>
   <section class="public-marketing-page-shell">
-    <div
-      class="public-marketing-page-shell__ambient"
-      aria-hidden="true"
-    />
-
     <v-container
       class="public-marketing-page-shell__container py-8 py-md-10"
       :style="containerStyle"
@@ -65,38 +60,18 @@ const containerStyle = computed(() => ({
 
 <style scoped>
 .public-marketing-page-shell {
-  position: relative;
   min-height: 100%;
-  background:
-    linear-gradient(152deg, #f8fbff 0%, #eef4ff 32%, #fefcf8 63%, #edf8f2 100%);
-  isolation: isolate;
-}
-
-.public-marketing-page-shell__ambient {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 12% 8%, rgba(var(--v-theme-primary), 0.18), transparent 34%),
-    radial-gradient(circle at 88% 14%, rgba(var(--v-theme-secondary), 0.17), transparent 32%),
-    radial-gradient(circle at 50% 100%, rgba(var(--v-theme-success), 0.08), transparent 30%);
-}
-
-.public-marketing-page-shell__container {
-  position: relative;
 }
 
 .public-marketing-page-shell__hero {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: 24px;
-  background:
-    linear-gradient(135deg, rgba(var(--v-theme-surface), 0.97) 0%, rgba(var(--v-theme-surface), 0.92) 100%);
-  backdrop-filter: blur(4px);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
 }
 
 .public-marketing-page-shell__eyebrow {
   letter-spacing: 0.14em;
-  color: rgba(var(--v-theme-primary), 0.9);
+  color: var(--cm-muted);
 }
 
 .public-marketing-page-shell__title {
@@ -120,14 +95,7 @@ const containerStyle = computed(() => ({
 }
 
 .public-marketing-page-shell__content {
-  position: relative;
   display: grid;
   gap: 16px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .public-marketing-page-shell__hero {
-    backdrop-filter: none;
-  }
 }
 </style>

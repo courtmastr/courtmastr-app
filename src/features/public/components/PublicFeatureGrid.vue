@@ -80,8 +80,8 @@ defineProps<PublicFeatureGridProps>();
 }
 
 .public-feature-grid__item {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 16px;
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
 }
 
 .public-feature-grid__item-title {
