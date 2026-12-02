@@ -85,6 +85,11 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
   await page.getByRole('button', { name: `Schedule Matches for ${categoryName}` }).click();
   const scheduleDialog = page.getByRole('dialog', { name: /^Schedule matches/ });
   await expect(scheduleDialog).toBeVisible();
+  // The dialog starts at "now"; late in the evening seven matches run past midnight and leave the venue day. Start at
+  // 09:00 today so the run does not depend on the clock.
+  const today = new Date();
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  await scheduleDialog.getByLabel('Start time').fill(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}T09:00`);
   await scheduleDialog.getByRole('button', { name: 'Create draft' }).click();
   await expect(scheduleDialog.getByText('Draft Ready')).toBeVisible();
   await expect.poll(async () => (await matchesOf()).filter((m) => m.plannedStartAt).length).toBe(7);
