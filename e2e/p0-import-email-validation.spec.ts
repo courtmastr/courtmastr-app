@@ -25,9 +25,9 @@ test.describe("P0 - Import Email Validation", () => {
     await page.goto(`/tournaments/${tournamentId}/registrations`);
     await page.waitForLoadState('domcontentloaded');
 
-    // Open the import dialog
-    const importBtn = page.getByRole('button', { name: /import/i }).first();
-    await importBtn.click();
+    // Open the import dialog from the page header's More actions menu
+    await page.getByTestId('page-header-overflow').click();
+    await page.getByRole('listitem').filter({ hasText: 'Import File' }).click();
     await page.locator('.v-dialog').last().waitFor({ state: 'visible', timeout: 10000 });
   });
 

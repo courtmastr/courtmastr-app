@@ -122,6 +122,10 @@ const mockRegistrations: Registration[] = [
   },
 ];
 
+vi.mock('vuetify', () => ({
+  useDisplay: () => ({ xs: { value: false } }),
+}));
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     params: { tournamentId: 't1' },
@@ -211,7 +215,9 @@ const mountView = () => shallowMount(ParticipantsView, {
       'v-spacer',
       'filter-bar',
       'FilterBar',
-      'StateBanner',
+      'PageHeader',
+      'CountChipStrip',
+      'StatusChip',
       'PlayerCandidateSuggestions',
     ],
   },

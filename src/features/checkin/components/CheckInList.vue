@@ -245,15 +245,15 @@ onUnmounted(() => {
 
 .checkin-list__shortcuts {
   flex-shrink: 0;
-  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  background: rgb(var(--v-theme-surface));
+  border-top: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .checkin-list__shortcuts kbd {
-  background: rgba(var(--v-theme-on-surface), 0.1);
+  background: var(--cm-neutral-tint);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--cm-radius-control);
   font-family: inherit;
-  font-size: 0.75rem;
+  font-size: var(--cm-text-meta);
 }
 </style>

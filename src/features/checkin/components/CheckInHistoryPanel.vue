@@ -180,26 +180,26 @@ onMounted(() => {
 
 <style scoped>
 .checkin-history-panel {
-  background: rgb(var(--v-theme-surface));
+  background: var(--cm-surface);
 }
 
 .checkin-history-panel__nav {
-  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  background: rgb(var(--v-theme-surface));
+  border-bottom: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 /* Row tint instead of a coloured side stripe (D-01). */
 .checkin-history-panel__row {
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  background: rgb(var(--v-theme-surface));
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
 }
 
 .checkin-history-panel__row--full {
-  background: rgba(var(--v-theme-success), 0.05);
+  background: var(--cm-live-tint);
 }
 
 .checkin-history-panel__row--partial {
-  background: rgba(var(--v-theme-warning), 0.07);
+  background: var(--cm-ready-tint);
 }
 
 .checkin-history-panel__empty {
