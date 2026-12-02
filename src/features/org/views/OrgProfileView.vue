@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, computed } from 'vue';
+import { useRoute } from 'vue-router';
 import { useOrganizationsStore } from '@/stores/organizations';
 import { useAuthStore } from '@/stores/auth';
 import { useUserStore } from '@/stores/users';
@@ -87,8 +88,10 @@ async function loadVolunteers(): Promise<void> {
 // Only org admins manage partner keys (the API grants org:admin only), so platform admins do not get the tab.
 const canManagePartnerKeys = computed(() => Boolean(org.value && authStore.orgRole(org.value.id) === 'admin'));
 
-// T-32: a platform admin picks the club to view.
-const viewingOrgId = ref<string | null>(null);
+// T-32: a platform admin picks the club to view. A link names it with ?orgId= (All Organizations > Profile), which
+// wins over the viewer's own active org.
+const route = useRoute();
+const viewingOrgId = ref<string | null>(typeof route.query.orgId === 'string' && route.query.orgId ? route.query.orgId : null);
 const clubOptions = computed(() => superAdminStore.allOrgs.map((o) => ({ title: o.name, value: o.id })));
 function selectClub(orgId: string | null): void {
   if (!orgId || orgId === org.value?.id) return;
