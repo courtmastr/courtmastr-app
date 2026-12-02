@@ -5,6 +5,7 @@ import { defineComponent, reactive } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 
 const deps = vi.hoisted(() => ({
+  query: {} as Record<string, string>,
   store: null as null | Record<string, unknown>,
   showToast: vi.fn(),
   unwatch: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('@/features/tournaments/utils/scheduleExport', async (importOriginal) =>
   ...(await importOriginal<typeof import('@/features/tournaments/utils/scheduleExport')>()),
   downloadScheduleAsExcel: download,
 }));
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { tournamentId: 't1' } }) }));
+vi.mock('vue-router', () => ({ useRoute: () => ({ params: { tournamentId: 't1' }, query: deps.query }) }));
 vi.mock('@/stores/schedule', () => ({ useMatchScheduleStore: () => deps.store }));
 vi.mock('@/stores/matches', () => ({ useMatchStore: () => deps.matchStore }));
 vi.mock('@/stores/registrations', () => ({
@@ -131,6 +132,17 @@ describe('PlannerView', () => {
     expect(result).toMatch(/Women's Singles, \S+\|No free court time left in the plan window/);
     expect(result).not.toContain('NO_ELIGIBLE_SLOT');
     expect(wrapper.findAll('[data-testid="planner-suggestion"]').map((l) => l.text())).toEqual([expect.stringMatching(/^Women's Singles: \S+ could borrow idle courts\|$/)]);
+  });
+
+  it('plans only the category named in ?category= (from the Categories page)', async () => {
+    deps.query = { category: 'ws' };
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-testid="planner-preview"]').trigger('click');
+    await flushPromises();
+    const previewDay = (deps.store as { previewDay: ReturnType<typeof vi.fn> }).previewDay;
+    expect(previewDay).toHaveBeenCalledWith('t1', '2026-12-05', expect.objectContaining({ categoryIds: ['ws'] }));
+    deps.query = {};
   });
 
   it('applies the plan and says so', async () => {

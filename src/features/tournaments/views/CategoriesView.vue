@@ -8,7 +8,6 @@ import { useTournamentStore } from '@/stores/tournaments';
 import { useBracketStore } from '@/stores/brackets';
 import { useMatchScheduleStore } from '@/stores/schedule';
 import BaseDialog from '@/components/common/BaseDialog.vue';
-import AutoScheduleDialog from '../dialogs/AutoScheduleDialog.vue';
 import CategoryManagement from '../components/CategoryManagement.vue';
 import CategoryRegistrationStats from '../components/CategoryRegistrationStats.vue';
 import CreateLevelsDialog from '../components/CreateLevelsDialog.vue';
@@ -279,11 +278,8 @@ watch(showAdvanceToEliminationDialog, (isOpen) => {
 });
 
 // Time scheduling / publish actions
-const showScheduleDialog = ref(false);
-const scheduleDialogInitialCategoryIds = ref<string[]>([]);
 function openScheduleDialog(category: Category): void {
-  scheduleDialogInitialCategoryIds.value = [category.id];
-  showScheduleDialog.value = true;
+  void router.push({ name: 'schedule-planner', params: { tournamentId: tournamentId.value }, query: { category: category.id } });
 }
 
 async function publishCategorySchedule(category: Category, force = false): Promise<void> {
@@ -392,15 +388,6 @@ function openSeedingDialog(categoryId: string): void {
       @publish-schedule="publishCategorySchedule"
       @republish-schedule="(category) => publishCategorySchedule(category, true)"
       @unpublish-schedule="unpublishCategorySchedule"
-    />
-
-    <AutoScheduleDialog
-      v-model="showScheduleDialog"
-      dialog-context="schedule"
-      :initial-category-ids="scheduleDialogInitialCategoryIds"
-      :tournament-id="tournamentId"
-      :categories="categories"
-      :courts="tournamentStore.courts"
     />
 
     <CreateLevelsDialog

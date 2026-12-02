@@ -80,21 +80,14 @@ test('tournament organizer: categories, registrations, bracket, schedule, court 
   expect(firstRound).toHaveLength(2);
   for (const m of firstRound) expect(m.participant1Id && m.participant2Id).toBeTruthy();
 
-  // 4. Schedule the matches and publish the times (round 2 copy: "Schedule matches", "Create draft", "Publish N matches").
+  // 4. Schedule the matches and publish the times. "Schedule Matches" on the category opens the planner for it.
   await page.goto(`/tournaments/${t.tournamentId}/categories`);
   await page.getByRole('button', { name: `Schedule Matches for ${categoryName}` }).click();
-  const scheduleDialog = page.getByRole('dialog', { name: /^Schedule matches/ });
-  await expect(scheduleDialog).toBeVisible();
-  // The dialog starts at "now"; late in the evening seven matches run past midnight and leave the venue day. Start at
-  // 09:00 today so the run does not depend on the clock.
-  const today = new Date();
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  await scheduleDialog.getByLabel('Start time').fill(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}T09:00`);
-  await scheduleDialog.getByRole('button', { name: 'Create draft' }).click();
-  await expect(scheduleDialog.getByText('Draft Ready')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/planner\\?category=${categoryId}`));
+  await expect(page.getByTestId('planner-categories')).toContainText(categoryName);
+  await page.getByTestId('planner-apply').click();
   await expect.poll(async () => (await matchesOf()).filter((m) => m.plannedStartAt).length).toBe(7);
-  await scheduleDialog.getByRole('button', { name: 'Publish 7 matches' }).click();
-  await expect(scheduleDialog).toBeHidden();
+  await page.getByTestId(`publish-row-${categoryId}`).getByTestId('publish-btn').click();
   await expect.poll(async () => (await matchesOf()).filter((m) => m.scheduleStatus === 'published').length).toBe(7);
 
   // 5. Court assignment from Match Control. Auto-assign off, so the organizer picks the court; the players check in

@@ -216,7 +216,9 @@ onMounted(async () => {
   }
   const start = tournamentStore.currentTournament?.startDate;
   day.value = defaultPlannerDay(start ? localDayKey(start) : '', localDayKey(new Date()));
-  categoryIds.value = categories.value.map((c) => c.id);
+  // ?category=<id> (from the Categories page) plans that category alone.
+  const only = categories.value.find((c) => c.id === route.query.category);
+  categoryIds.value = only ? [only.id] : categories.value.map((c) => c.id);
   unwatch = scheduleStore.watchVenueDay(tournamentId.value);
   try {
     await matchStore.fetchMatches(tournamentId.value);

@@ -74,6 +74,11 @@ This draft captures the known work that exists after the latest recorded product
 - `MyLeagueSession.session.categoryId` names the session's hidden category, which its fixtures' matches carry.
 - Staff session page: "Publish onto courts" on a locked session creates the fixtures and plans them on the session day, then says how many are on the courts and how many did not fit in the league's court time. Pressing it again plans only what is left.
 
+## One schedule tool: the planner (spec 03 3c cleanup)
+
+- "Schedule Matches" on a category opens the planner for that category alone; Match Control's Schedule button and its publish prompt (when times are missing) open the planner too.
+- The old schedule dialog ("Create draft", "Publish N matches") is gone, with its client-side helpers. Match Control's unreachable "Reset Schedule" dialog is removed.
+
 ## League fixtures stay off court unless the session is locked (spec 05 5a-2c)
 
 - Assign, call, replace call and start of a league fixture answer 409 `LINEUP_NOT_LOCKED` while its lineup is unlocked, so a fixture can no longer be called with pairs the re-lock is about to change.

@@ -19,7 +19,6 @@ import AssignCourtDialog from '@/features/tournaments/dialogs/AssignCourtDialog.
 import SelectMatchForCourtDialog from '@/features/tournaments/dialogs/SelectMatchForCourtDialog.vue';
 import CallMatchDialog from '@/features/tournaments/dialogs/CallMatchDialog.vue';
 import ManualScoreDialog from '@/features/tournaments/dialogs/ManualScoreDialog.vue';
-import AutoScheduleDialog from '@/features/tournaments/dialogs/AutoScheduleDialog.vue';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import CourtGrid from '@/features/tournaments/components/CourtGrid.vue';
 import ReadyQueue from '@/features/tournaments/components/ReadyQueue.vue';
@@ -27,7 +26,6 @@ import AlertsPanel from '@/features/tournaments/components/AlertsPanel.vue';
 import { useTournamentStateAdvance } from '@/composables/useTournamentStateAdvance';
 import type { Match, LevelDefinition, TournamentSettings } from '@/types';
 import StateBanner from '@/features/tournaments/components/StateBanner.vue';
-import type { ScheduleResult } from '@/scheduling/types';
 import {
   buildDisplayCodeMap,
   buildGlobalMatchKey,
@@ -47,7 +45,7 @@ const authStore = useAuthStore();
 const { getParticipantName } = useParticipantResolver();
 const { getMatchDisplayName } = useMatchDisplay();
 const { open: openDialog, close: closeDialog, isOpen: isDialogOpen } = useDialogManager([
-  'assignCourt', 'selectMatchForCourt', 'score', 'autoSchedule', 'release', 'reset', 'share'
+  'assignCourt', 'selectMatchForCourt', 'score', 'release', 'share'
 ]);
 
 const isAdmin = computed(() => authStore.isAdmin);
@@ -56,7 +54,6 @@ const showUnlockDialog = ref(false);
 
 const tournamentId = computed(() => route.params.tournamentId as string);
 
-const autoScheduleResult = ref<ScheduleResult | null>(null);
 const tournament = computed(() => tournamentStore.currentTournament);
 const categories = computed(() => tournamentStore.categories);
 const courts = computed(() => tournamentStore.courts);
@@ -124,21 +121,9 @@ function dialogModel(name: string): ReturnType<typeof computed<boolean>> {
 const showAssignCourtDialog = dialogModel('assignCourt');
 const showSelectMatchForCourtDialog = dialogModel('selectMatchForCourt');
 const showManualScoreDialog = dialogModel('score');
-const showAutoScheduleDialog = dialogModel('autoSchedule');
 const showReleaseDialog = dialogModel('release');
-const showResetDialog = dialogModel('reset');
 
-const selectedCategoryIds = ref<string[]>([]);
-
-const autoScheduleInitialCategoryIds = ref<string[]>([]);
-
-function openAutoScheduleDialog(): void {
-  if (categories.value.length > 0) {
-    selectedCategoryIds.value = categories.value.map(c => c.id);
-  }
-  autoScheduleInitialCategoryIds.value = [];
-  openDialog('autoSchedule');
-}
+const plannerRoute = computed(() => ({ name: 'schedule-planner', params: { tournamentId: tournamentId.value } }));
 
 // ── Publish the schedule from Match Control (alert row, queue header, empty assign dialog) ──
 const showPublishScheduleConfirm = ref(false);
@@ -173,7 +158,7 @@ const queueAllNeedPublish = computed(() =>
   && unpublishedPendingMatches.value.length === pendingMatchAssignmentStates.value.length
 );
 
-/** A draft exists for every waiting match: publish after a confirm. Otherwise open the schedule dialog. */
+/** A draft exists for every waiting match: publish after a confirm. Otherwise plan the times in the planner. */
 function requestPublishSchedule(): void {
   const waiting = unpublishedPendingMatches.value;
   if (waiting.length > 0 && waiting.every((match) => Boolean(getMatchScheduleTime(match)))) {
@@ -182,8 +167,7 @@ function requestPublishSchedule(): void {
     return;
   }
   closeDialog('selectMatchForCourt');
-  autoScheduleInitialCategoryIds.value = unpublishedCategoryIds.value;
-  openDialog('autoSchedule');
+  void router.push(plannerRoute.value);
 }
 
 async function confirmPublishSchedule(): Promise<void> {
@@ -200,13 +184,6 @@ async function confirmPublishSchedule(): Promise<void> {
     publishScheduleLoading.value = false;
   }
 }
-
-watch(() => isDialogOpen('autoSchedule'), (open) => {
-  if (!open) {
-    selectedCategoryIds.value = [];
-    autoScheduleResult.value = null;
-  }
-});
 
 watch(showAssignCourtDialog, (open) => {
   if (!open) {
@@ -725,39 +702,6 @@ function openManualScoreDialog(match: Match): void {
   openDialog('score');
 }
 
-const resettingSchedule = ref(false);
-
-async function confirmResetSchedule(): Promise<void> {
-  closeDialog('reset');
-  const categoryIdsToReset = selectedCategoryIds.value;
-
-  resettingSchedule.value = true;
-  try {
-    const result = await scheduleStore.resetScheduleForCategory(
-      tournamentId.value,
-      categoryIdsToReset
-    );
-
-    if (result.resetCount === 0) {
-      notificationStore.showToast('info', 'No matches to reset');
-    } else {
-      let message = `Reset ${result.resetCount} match(es)`;
-      if (result.skippedCount > 0) {
-        message += ` (${result.skippedCount} in-progress/completed skipped)`;
-      }
-      if (result.releasedCourts.length > 0) {
-        message += `. Released: ${result.releasedCourts.join(', ')}`;
-      }
-      notificationStore.showToast('success', message);
-    }
-  } catch (error) {
-    logger.error('Reset schedule error:', error);
-    notificationStore.showToast('error', 'Failed to reset schedule');
-  } finally {
-    resettingSchedule.value = false;
-  }
-}
-
 const autoAssignEnabled = ref(true);
 
 /** Matches the organizer put on hold: auto-assign (here and on the server) skips them until resumed. */
@@ -1144,7 +1088,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
             color="primary"
             prepend-icon="mdi-calendar-clock"
             class="mc-reschedule-btn"
-            @click="openAutoScheduleDialog"
+            :to="plannerRoute"
           >
             {{ hasPublishedSchedule ? 'Re-schedule' : 'Schedule' }}
           </v-btn>
@@ -1309,15 +1253,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
       @publish-schedule="requestPublishSchedule"
     />
 
-    <AutoScheduleDialog
-      v-model="showAutoScheduleDialog"
-      :tournament-id="tournamentId"
-      :categories="categories"
-      :courts="courts"
-      :initial-category-ids="autoScheduleInitialCategoryIds"
-      @scheduled="autoScheduleResult = $event"
-    />
-
     <BaseDialog
       v-model="showPublishScheduleConfirm"
       title="Publish schedule?"
@@ -1422,34 +1357,6 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
           @click="confirmReleaseCourt"
         >
           Release
-        </v-btn>
-      </template>
-    </BaseDialog>
-
-    <BaseDialog
-      v-model="showResetDialog"
-      title="Reset Schedule?"
-      max-width="420"
-      @cancel="showResetDialog = false"
-    >
-      <p class="text-body-1">
-        This will unschedule queued/ready matches for selected categories and release assigned courts. In-progress and completed matches are not changed.
-      </p>
-      <template #actions>
-        <v-spacer />
-        <v-btn
-          variant="text"
-          :disabled="resettingSchedule"
-          @click="showResetDialog = false"
-        >
-          Cancel
-        </v-btn>
-        <v-btn
-          color="warning"
-          :loading="resettingSchedule"
-          @click="confirmResetSchedule"
-        >
-          Reset
         </v-btn>
       </template>
     </BaseDialog>
