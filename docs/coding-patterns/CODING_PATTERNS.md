@@ -10,6 +10,7 @@
 1. **Before writing code** — scan the relevant category below for anti-patterns to avoid.
 2. **After fixing a bug** — add a new pattern entry using `TEMPLATE.md` in this directory.
 3. **During code review** — use the "Detection" commands to scan for violations.
+4. **Ids are unique.** Issue 202 (2026-12-01) renumbered duplicated headings: the earliest-added entry kept its id, the others moved to CP-176 to CP-191. CP-178 had no body (a Firebase build check) and was removed. Retired entries stay for history; their detection is a no-op.
 
 ---
 
@@ -81,7 +82,7 @@ grep -rn "alert(" src/ --include="*.vue" --include="*.ts" | grep -v "//.*alert"
 
 ---
 
-### CP-014: Court Cards Must Show One Authoritative Status Chip
+### CP-176: Court Cards Must Show One Authoritative Status Chip
 
 | Field | Value |
 |-------|-------|
@@ -118,7 +119,7 @@ if rg -q "statusLabel" src/features/tournaments/components/CourtCard.vue && rg -
 fi
 ```
 
-### CP-074: Fire-and-Forget Router Helpers Must Return `void`, Not `Promise<void>`
+### CP-184: Fire-and-Forget Router Helpers Must Return `void`, Not `Promise<void>`
 
 | Field | Value |
 |-------|-------|
@@ -147,7 +148,7 @@ const openMerge = (playerId: string): void => {
 rg -n "Promise<void>\\s*=>\\s*router\\.push|Promise<void>\\s*=\\s*\\([^)]*\\)\\s*=>\\s*router\\.push" src --glob "*.vue" --glob "*.ts"
 ```
 
-### CP-071: Queue, Alerts, and Auto-Assign Must Share the Same Assignment Gate
+### CP-181: Queue, Alerts, and Auto-Assign Must Share the Same Assignment Gate
 
 | Field | Value |
 |-------|-------|
@@ -236,14 +237,14 @@ await QRCode.toDataURL(scoringUrl);
 
 **Detection:**
 ```bash
-rg -n "QRCode\\.toDataURL\\([^\\n]*`/tournaments/.*/score|clipboard\\.writeText\\([^\\n]*`/tournaments/.*/score|window\\.location\\.origin\\}/tournaments/\\$\\{.*\\}/score" src --glob "*.vue" --glob "*.ts"
+rg -n 'QRCode\.toDataURL\([^\n]*`/tournaments/.*/score|clipboard\.writeText\([^\n]*`/tournaments/.*/score|window\.location\.origin\}/tournaments/\$\{.*\}/score' src --glob '*.vue' --glob '*.ts'
 ```
 
 ---
 
 ## Category: Data Integrity
 
-### CP-075: Workbook Seed Imports Must Apply Authoritative Corrections Before Dedupe And Persist Registration Seeds
+### CP-185: Workbook Seed Imports Must Apply Authoritative Corrections Before Dedupe And Persist Registration Seeds
 
 | Field | Value |
 |-------|-------|
@@ -300,7 +301,7 @@ await addDoc(collection(db, 'tournaments', tournamentId, 'registrations'), {
 rg -n "buildAuthoritativeWomenDoublesRegistrations|seed: registration.seed|seed: registration.seed,|seed: null" scripts/seed/tnf2026-core.ts
 ```
 
-### CP-076: Bracket Viewer Inputs Must Be Sorted By Stored `round.number`
+### CP-186: Bracket Viewer Inputs Must Be Sorted By Stored `round.number`
 
 | Field | Value |
 |-------|-------|
@@ -385,9 +386,7 @@ rg -n "mount\\(AppLayout|shallowMount\\(AppLayout" tests/unit --glob "*.test.ts"
 rg -n "vi\\.mock\\('vuetify'|createVuetify\\(" tests/unit/AppLayout*.test.ts
 ```
 
-### CP-068: Validate Firebase Web Env Before Production Build/Deploy
-
-### CP-072: Playwright Login Assertions Must Follow Real Post-Login Routing
+### CP-182: Playwright Login Assertions Must Follow Real Post-Login Routing
 
 | Field | Value |
 |-------|-------|
@@ -423,7 +422,7 @@ export const waitForPostLoginLanding = async (page: Page, timeout = 15000): Prom
 rg -n "waitForURL\\('/dashboard'|waitForURL\\(\"/dashboard\"" e2e
 ```
 
-### CP-073: Workflow E2E Must Seed Exact Match State Instead of Skipping on Generic Data
+### CP-183: Workflow E2E Must Seed Exact Match State Instead of Skipping on Generic Data
 
 | Field | Value |
 |-------|-------|
@@ -537,7 +536,7 @@ rg -n "runGuard\\('/overlay|runGuard\\('/obs" tests/unit/router-guards-auth.test
 rg -n "ROUTER_GUARD_TEST_TIMEOUT_MS|, ROUTER_GUARD_TEST_TIMEOUT_MS\\)" tests/unit/router-guards-auth.test.ts
 ```
 
-### CP-070: Schedule Workflow Must React To Publish Eligibility, Not Just Draft State
+### CP-180: Schedule Workflow Must React To Publish Eligibility, Not Just Draft State
 
 | Field | Value |
 |-------|-------|
@@ -807,8 +806,8 @@ try {
 
 **Detection:**
 ```bash
-# Find catch blocks that only console.error without showing user feedback
-grep -rn "catch" src/ --include="*.vue" --include="*.ts" -A 3 | grep "console.error" | grep -v "showToast"
+# Find catch blocks that only log without showing user feedback (the app logs through the shared logger)
+grep -rn "catch" src/ --include="*.vue" --include="*.ts" -A 3 | grep -E "logger\.error|console\.error" | grep -v "showToast"
 ```
 
 ---
@@ -1107,7 +1106,7 @@ grep -rn ":to=.*matches.*score" src/features/ --include="*.vue" | grep -v "categ
 
 ---
 
-### CP-104: Match Control Scoring Actions Must Carry Full Match Context
+### CP-188: Match Control Scoring Actions Must Carry Full Match Context
 
 | Field | Value |
 |-------|-------|
@@ -1279,8 +1278,8 @@ grep -rn "tournaments/.*categories.*match_scores" src/ --include="*.ts" --includ
 
 **Detection:**
 ```bash
-rg -n "<filter-bar" src/features/registration/views/RegistrationManagementView.vue src/features/registration/views/ParticipantsView.vue src/features/checkin/views/CheckInDashboardView.vue src/features/scoring/views/MatchListView.vue src/features/tournaments/views/MatchControlView.vue
-rg -n "Search participants|Filter by Category|Filter by Court|Clear Filters" src/features/registration/views/RegistrationManagementView.vue src/features/registration/views/ParticipantsView.vue src/features/checkin/views/CheckInDashboardView.vue src/features/scoring/views/MatchListView.vue src/features/tournaments/views/MatchControlView.vue
+rg -n "<filter-bar" src/features/registration/views/RegistrationManagementView.vue src/features/registration/views/ParticipantsView.vue src/features/scoring/views/MatchListView.vue src/features/tournaments/views/MatchControlView.vue
+rg -n "Search participants|Filter by Category|Filter by Court|Clear Filters" src/features/registration/views/RegistrationManagementView.vue src/features/registration/views/ParticipantsView.vue src/features/scoring/views/MatchListView.vue src/features/tournaments/views/MatchControlView.vue
 ```
 
 ---
@@ -1294,7 +1293,7 @@ rg -n "Search participants|Filter by Category|Filter by Court|Clear Filters" src
 | **Added** | 2026-02-16 |
 | **Source Bug** | Match Control command center had fixed 3-column widths and could not be resized for venue/operator preference |
 | **Severity** | High |
-| **Status** | ✅ Active |
+| **Status** | 🗄️ Retired 2026-12-01 (code removed) |
 
 **Anti-Pattern (❌):**
 ```vue
@@ -1322,8 +1321,8 @@ rg -n "Search participants|Filter by Category|Filter by Court|Clear Filters" src
 
 **Detection:**
 ```bash
-rg -n "v-else-if=\"viewMode === 'command'\" -A 120 src/features/tournaments/views/MatchControlView.vue | rg "v-col|md=\"6\"|lg=\"7\"|md=\"3\"|lg=\"2\"|lg=\"3\""
-rg -n "command-layout|command-resizer|beginCommandResize" src/features/tournaments/views/MatchControlView.vue
+# Retired 2026-12-01 (issue 202): the code this pattern guarded was removed, so there is nothing to scan.
+true
 ```
 
 ---
@@ -1363,12 +1362,12 @@ rg -n "command-layout|command-resizer|beginCommandResize" src/features/tournamen
 **Detection:**
 ```bash
 rg -n "<PublicWebsiteFooter|</v-main>" src/components/layout/AppLayout.vue
-awk '/<PublicWebsiteFooter/{f=NR} /<\\/v-main>/{m=NR} END { if (f && m && f < m) print "OK: footer inside v-main"; else print "Violation: footer outside v-main"; }' src/components/layout/AppLayout.vue
+awk '/<PublicWebsiteFooter/{f=NR} /<\/v-main>/{m=NR} END { if (f && m && f < m) print "OK: footer inside v-main"; else print "Violation: footer outside v-main"; }' src/components/layout/AppLayout.vue
 ```
 
 ---
 
-### CP-069: `PrimaryActionEvent` Literals Must Match the Union Exactly
+### CP-179: `PrimaryActionEvent` Literals Must Match the Union Exactly
 
 | Field | Value |
 |-------|-------|
@@ -1407,8 +1406,8 @@ return {
 
 **Detection:**
 ```bash
-rg -n "type PrimaryActionEvent|event:\\s*'publish-schedule'|event:\\s*'unpublish-schedule'" src/features/tournaments/components/CategoryRegistrationStats.vue
-npm run build:log
+rg -n "type PrimaryActionEvent|event:\s*'publish-schedule'|event:\s*'unpublish-schedule'" src/features/tournaments/components/CategoryRegistrationStats.vue
+# Then type-check: npm run type-check (a literal outside the union fails there).
 ```
 
 ---
@@ -1584,8 +1583,8 @@ If a view uses `useDialogManager`, every dialog used in template `v-model` must 
 
 **Detection:**
 ```bash
-rg -n "router.push\\(\\{\\s*path:\\s*`/tournaments/\\$\\{.*\\}/matches/\\$\\{.*\\}/score`" src/features/scoring/views src/features/tournaments/views --glob "*.vue"
-rg -n "title=\\\"Manual Score Entry\\\"|manualScores" src/features/scoring/views src/features/tournaments/views --glob "*.vue" | grep -v "ManualScoreDialog.vue"
+rg -n 'router\.push\(\{\s*path:\s*`/tournaments/\$\{.*\}/matches/\$\{.*\}/score`' src/features/scoring/views src/features/tournaments/views --glob '*.vue'
+rg -n 'title="Manual Score Entry"|manualScores' src/features/scoring/views src/features/tournaments/views --glob '*.vue' | grep -v "ManualScoreDialog.vue"
 rg -n 'v-model="show[A-Za-z]+Dialog"|const show[A-Za-z]+Dialog = computed<boolean>' src/features/tournaments/views/MatchControlView.vue
 ```
 
@@ -1939,7 +1938,7 @@ teamName: formatTeamName(p1, p2);
 
 **Detection:**
 ```bash
-rg -n "teamName:\\s*`\\$\\{\\w+\\.last\\}\\s*/\\s*\\$\\{\\w+\\.last\\}`" scripts --glob "seed*.ts"
+rg -n 'teamName:\s*`\$\{\w+\.last\}\s*/\s*\$\{\w+\.last\}`' scripts --glob 'seed*.ts'
 ```
 
 ---
@@ -1992,7 +1991,7 @@ rg -n "useCategoryStageStatus" src/features/tournaments/views/TournamentDashboar
 | **Added** | 2026-02-19 |
 | **Source Bug** | Level brackets were generated under `levels/{levelId}/match` but `levels/{levelId}/match_scores` stayed empty, causing missing operational context for level workflows |
 | **Severity** | High |
-| **Status** | ✅ Active |
+| **Status** | 🗄️ Retired 2026-12-01 (code removed) |
 
 **Anti-Pattern (❌):**
 ```typescript
@@ -2017,7 +2016,8 @@ await initializeLevelMatchScores(
 
 **Detection:**
 ```bash
-rg -n "generateLevelBracket|initializeLevelMatchScores|levels',\\s*levelId,\\s*'match_scores'" src/composables/useBracketGenerator.ts
+# Retired 2026-12-01 (issue 202): the code this pattern guarded was removed, so there is nothing to scan.
+true
 ```
 
 ---
@@ -2323,7 +2323,7 @@ rg -n "<v-card-actions>[\\s\\S]*Manage[\\s\\S]*Seeds[\\s\\S]*Open Check-in" src/
 | **Added** | 2026-02-22 |
 | **Source Bug** | Pool schedule table displayed `W` values like `600/333/133` instead of win counts |
 | **Severity** | High |
-| **Status** | ✅ Active |
+| **Status** | 🗄️ Retired 2026-12-01 (code removed) |
 
 **Anti-Pattern (❌):**
 ```vue
@@ -2345,13 +2345,13 @@ participant.matchesWon = entry.matchesWon;
 
 **Detection:**
 ```bash
-rg -n "winRate\\s*\\*\\s*p\\.matchPoints|winRate\\s*\\*\\s*participant\\.matchPoints" src/features/tournaments/components/PoolSchedulePanel.vue
-rg -n "matchesWon" src/composables/usePoolLeveling.ts
+# Retired 2026-12-01 (issue 202): the code this pattern guarded was removed, so there is nothing to scan.
+true
 ```
 
 ---
 
-### CP-104: Pool Standings And Pool-To-Elimination Seeding Must Share One Canonical Ranking Helper
+### CP-189: Pool Standings And Pool-To-Elimination Seeding Must Share One Canonical Ranking Helper
 
 | Field | Value |
 |-------|-------|
@@ -2434,7 +2434,7 @@ const standings = buildPoolStandingsEntries(
 
 **Detection:**
 ```bash
-rg -n "sortWithBWFTiebreaker|aggregateStats|extractPoolQualifiers|winRate[^\\n]*pointDifference|pointDifference[^\\n]*pointsFor" src/composables/usePoolLeveling.ts src/composables/useBracketGenerator.ts src/stores/tournaments.ts functions/src/bracket.ts functions/src/bracketHelpers.ts --glob "*.ts"
+rg -n "sortWithBWFTiebreaker|aggregateStats|extractPoolQualifiers|winRate[^\n]*pointDifference|pointDifference[^\n]*pointsFor" src/composables/usePoolLeveling.ts src/stores/tournaments.ts --glob "*.ts"
 rg -n "buildPoolStandingsEntries" packages/domain/src/standings/poolStandings.ts packages/domain/src/pools/leveling.ts src/composables/usePoolLeveling.ts src/composables/usePublishSnapshot.ts src/features/brackets/components/RoundRobinStandings.vue src/features/brackets/components/PoolDrawView.vue --glob "*.ts" --glob "*.vue"
 rg -n "toPoolStandingsParticipants" src/composables/usePoolLeveling.ts src/composables/usePublishSnapshot.ts src/features/brackets/components/RoundRobinStandings.vue src/features/brackets/components/PoolDrawView.vue --glob "*.ts" --glob "*.vue"
 rg -n "useLeaderboard|generateSnapshot|aggregateStats|sortWithBWFTiebreaker" src/features/brackets/components/SmartBracketView.vue src/features/brackets/components/StandingsTab.vue --glob "*.vue" --glob "*.ts"
@@ -3213,7 +3213,7 @@ fi
 | **Added** | 2026-02-27 |
 | **Source Bug** | Re-running schedule could place a category into already occupied time windows from other categories, producing `0 matches scheduled` or overlapping drafts instead of shifting to next available time |
 | **Severity** | High |
-| **Status** | ✅ Active |
+| **Status** | 🗄️ Retired 2026-12-01 (code removed) |
 
 **Anti-Pattern (❌):**
 ```typescript
@@ -3259,12 +3259,8 @@ await scheduler.scheduleMatches(tournamentId, {
 
 **Detection:**
 ```bash
-if ! rg -n "buildOccupiedWindows\\(|extractScheduledWindows\\(|findCapacityConflict\\(" src/features/tournaments/dialogs/AutoScheduleDialog.vue >/dev/null; then
-  echo "Violation: AutoScheduleDialog missing capacity preflight guard"
-fi
-if ! rg -n "dryRun\\?: boolean|options\\.dryRun === true" src/composables/useMatchScheduler.ts >/dev/null; then
-  echo "Violation: useMatchScheduler missing dryRun support for capacity preflight"
-fi
+# Retired 2026-12-01 (issue 202): the code this pattern guarded was removed, so there is nothing to scan.
+true
 ```
 
 ---
@@ -3322,11 +3318,7 @@ matches = adaptedMatches.filter((m) => {
 
 **Detection:**
 ```bash
-rg -n "function isBye\\(|return 'BYE'|return 'TBD'" src/features/brackets/components/BracketView.vue src/features/brackets/components/DoubleEliminationBracket.vue
-
-if rg -n "includeTBD: true" src/composables/useMatchScheduler.ts >/dev/null && ! rg -n "isSchedulableMatch\\(m\\)" src/composables/useMatchScheduler.ts >/dev/null; then
-  echo "Violation: scheduler includes TBD placeholders but lacks centralized BYE exclusion gate"
-fi
+rg -n "function isBye\(|return 'BYE'|return 'TBD'" src/features/brackets/components/BracketView.vue src/features/brackets/components/DoubleEliminationBracket.vue
 ```
 
 ---
@@ -3405,16 +3397,15 @@ if (format === 'pool_to_elimination' || format === 'round_robin') {
 
 **Detection:**
 ```bash
-if rg -n "function hasEliminationBracket\\(category: Category\\): boolean[\\s\\S]*category\\.eliminationStageId != null \\|\\| category\\.stageId != null" src/features/tournaments/components/CategoryRegistrationStats.vue; then
+if rg -n "function hasEliminationBracket\(category: Category\): boolean[\s\S]*category\.eliminationStageId != null \|\| category\.stageId != null" src/features/tournaments/components/CategoryRegistrationStats.vue; then
   echo "Violation: pool formats may misclassify pool stageId as elimination bracket"
 fi
-rg -n "function hasEliminationBracket\\(category: Category, format: TournamentFormat\\)" src/features/tournaments/components/CategoryRegistrationStats.vue
-rg -n "stageId: result.stageId,\\s*poolStageId: result.stageId" src/composables/useBracketGenerator.ts
+rg -n "function hasEliminationBracket\(category: Category, format: TournamentFormat\)" src/features/tournaments/components/CategoryRegistrationStats.vue
 ```
 
 ---
 
-### CP-055: Pool Stage Bracket View Must Use Round-Robin-Only Split Layout Guard
+### CP-177: Pool Stage Bracket View Must Use Round-Robin-Only Split Layout Guard
 
 | Field | Value |
 |-------|-------|
@@ -3520,7 +3511,7 @@ rg -n "hasVisibleScheduleActivity|shouldShowUnpublishedScheduleAlert" src/featur
 | **Added** | 2026-03-03 |
 | **Source Bug** | Match queue rows could render `Waited` with no duration when `queuedAt` was missing, blocking manual urgency-threshold validation |
 | **Severity** | Medium |
-| **Status** | ✅ Active |
+| **Status** | 🗄️ Retired 2026-12-01 (code removed) |
 
 **Anti-Pattern (❌):**
 ```typescript
@@ -3555,10 +3546,8 @@ function getWaitTime(match: Match): string {
 
 **Detection:**
 ```bash
-if rg -n "if \\(!match\\.queuedAt\\) return '';" src/features/tournaments/components/MatchQueueList.vue; then
-  echo "Violation: queue wait label can render blank text"
-fi
-rg -n "getQueueTimestamp|plannedStartAt \\?\\? match\\.scheduledTime|Math.max\\(0, differenceInMinutes\\(" src/features/tournaments/components/MatchQueueList.vue
+# Retired 2026-12-01 (issue 202): the code this pattern guarded was removed, so there is nothing to scan.
+true
 ```
 
 ---
@@ -3971,7 +3960,7 @@ rg -n "getCompletedMatchesCount\\(db, scenario\\)|Recent Results|Games 1 - 0" e2
 | **Added** | 2026-03-15 |
 | **Source Bug** | Homepage credibility strip showed raw failure copy ("Unable to load featured tournament metrics.") and placeholder `--` values when live data fetch failed |
 | **Severity** | Medium |
-| **Status** | ✅ Active |
+| **Status** | 🗄️ Retired 2026-12-01 (code removed) |
 
 **Anti-Pattern (❌):**
 ```typescript
@@ -4008,7 +3997,8 @@ return 'Live featured tournament metrics are temporarily unavailable. Showing co
 
 **Detection:**
 ```bash
-rg -n "Unable to load featured tournament metrics\\.|Set VITE_MARKETING_FEATURED_TOURNAMENT_ID|value: '--'" src/features/public/views/HomeView.vue src/composables/useFeaturedTournamentMetrics.ts
+# Retired 2026-12-01 (issue 202): the code this pattern guarded was removed, so there is nothing to scan.
+true
 ```
 
 ---
@@ -5331,8 +5321,8 @@ logger.error('[fetchMatches] Failed to fetch matches:', err);
 
 **Detection:**
 ```bash
-rg -n "console\\.(log|debug|info|warn|error)" src --glob "*.ts" --glob "*.vue" --glob "!src/utils/logger.ts"
-rg -n "logger\\.debug.*\\[fetchMatches\\]|logger\\.debug.*\\[adaptBracketsMatch\\]" src/stores/matches.ts src/stores/bracketMatchAdapter.ts
+rg -n "console\.(log|debug|info|warn|error)" src --glob "*.ts" --glob "*.vue" --glob "!src/utils/logger.ts"
+rg -n "logger\.debug.*\[fetchMatches\]" src/stores/matches.ts
 ```
 
 ---
@@ -5415,7 +5405,7 @@ rg -n '"source": "!/assets/\\*\\*"|"source": "/assets/\\*\\*"' firebase.json
 
 ---
 
-### CP-103: Firestore Bracket Stage References Must Be Compared As Normalized Strings
+### CP-187: Firestore Bracket Stage References Must Be Compared As Normalized Strings
 
 | Field | Value |
 |-------|-------|
@@ -5613,7 +5603,7 @@ rg -n "match\\.scoringConfig|selectedMatch\\?\\.scoringConfig|\\|\\| BADMINTON_C
 | **Added** | 2026-04-18 |
 | **Source Bug** | Court scorer route resolved `matchId=3` to the wrong category because multiple categories reused the same bracket match id and the resolver returned the first `/match/{id}` document it found |
 | **Severity** | High |
-| **Status** | ✅ Active |
+| **Status** | 🗄️ Retired 2026-12-01 (code removed) |
 
 **Anti-Pattern (❌):**
 ```ts
@@ -5644,7 +5634,8 @@ return bestCandidate
 
 **Detection:**
 ```bash
-rg -n "getDoc\\(doc\\(db, `tournaments/\\$\\{tournamentId\\.value\\}/categories/\\$\\{category\\.id\\}/match/\\$\\{matchId\\}`\\)\\)|courtMatches|statusRank|updatedAtMs" src/features/scoring/views/CourtScorerView.vue
+# Retired 2026-12-01 (issue 202): the code this pattern guarded was removed, so there is nothing to scan.
+true
 ```
 
 ---
@@ -5712,7 +5703,7 @@ fi
 
 ---
 
-### CP-109: Published Standings Snapshots Must Serialize Match Points, Not Matches Played
+### CP-190: Published Standings Snapshots Must Serialize Match Points, Not Matches Played
 
 | Field | Value |
 |-------|-------|
@@ -5750,7 +5741,7 @@ rg -n "mp:\\s*entry\\.played" src/composables/usePublishSnapshot.ts tests
 
 ---
 
-### CP-109: Tournament Stat Rollups Must Expand Team Registrations Without Depending On Collection-Group Match Score Indexes
+### CP-191: Tournament Stat Rollups Must Expand Team Registrations Without Depending On Collection-Group Match Score Indexes
 
 | Field | Value |
 |-------|-------|

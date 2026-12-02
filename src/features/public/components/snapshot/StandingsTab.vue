@@ -388,7 +388,7 @@ onUnmounted(() => { ctx?.revert(); });
 
 /* Columns */
 .s-col { font-size: 12px; color: rgba(255,255,255,0.7); text-align: right; white-space: nowrap; }
-.s-col--rank { width: 32px; text-align: left; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.7); font-variant-numeric: tabular-nums; }
+.s-col--rank { width: 32px; text-align: left; font-family: 'Barlow Condensed', 'Inter', sans-serif; font-size: 14px; font-weight: 700; color: rgba(255,255,255,0.7); font-variant-numeric: tabular-nums; }
 .s-col--gold  { color: #f0c040; }
 .s-col--silver { color: #b0bec5; }
 .s-col--bronze { color: #cd7f32; }
@@ -402,7 +402,7 @@ onUnmounted(() => { ctx?.revert(); });
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.s-col--val { color: rgba(255,255,255,0.75); font-variant-numeric: tabular-nums; }
+.s-col--val { font-family: 'Barlow Condensed', 'Inter', sans-serif; font-size: 15px; color: rgba(255,255,255,0.75); font-variant-numeric: tabular-nums; }
 
 /* W–L inline */
 .s-col--wl, .s-col--setwl {

@@ -540,8 +540,10 @@ onUnmounted(() => {
   border: none;
   background: transparent;
   color: rgba(255,255,255,0.7);
-  font-size: 12px;
-  font-weight: 500;
+  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
   cursor: pointer;
   transition: color 0.2s ease, background 0.2s ease;
   touch-action: manipulation;

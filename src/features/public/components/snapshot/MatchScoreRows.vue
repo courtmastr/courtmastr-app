@@ -131,8 +131,10 @@ const rows = computed(() =>
 .score-row__game {
   width: 28px;
   text-align: right;
+  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-size: 1.1em;
   font-variant-numeric: tabular-nums;
-  font-weight: 400;
+  font-weight: 600;
 }
 .score-row__game--won {
   font-weight: 700;

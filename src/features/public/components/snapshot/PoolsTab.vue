@@ -238,12 +238,10 @@ const poolsWithMeta = computed(() =>
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid rgba(255,255,255,0.06);
-  box-shadow: 0 0 0 0 var(--glow);
-  transition: box-shadow 0.2s, border-color 0.2s;
+  transition: border-color 0.2s;
 }
 .pool-card:hover {
   border-color: var(--accent);
-  box-shadow: 0 0 18px 2px var(--glow);
 }
 
 /* Coloured top bar */
@@ -270,11 +268,11 @@ const poolsWithMeta = computed(() =>
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 6px 1px var(--accent);
   flex-shrink: 0;
 }
 .pool-card__name {
-  font-size: 13px;
+  font-family: 'Barlow Condensed', 'Inter', sans-serif;
+  font-size: 17px;
   font-weight: 800;
   color: var(--text);
   letter-spacing: 0.4px;
@@ -322,7 +320,7 @@ const poolsWithMeta = computed(() =>
 
 /* Columns */
 .col-r { width: 34px; font-size: 11px; color: rgba(255,255,255,0.7); text-align: center; font-variant-numeric: tabular-nums; }
-.col-r--val { font-weight: 700; }
+.col-r--val { font-family: 'Barlow Condensed', 'Inter', sans-serif; font-size: 14px; font-weight: 700; }
 .col-r--leader { color: var(--text); }
 .col-n { width: 100%; font-size: 10px; color: rgba(255,255,255,0.7); text-align: left; }
 .col-n--val {
@@ -339,10 +337,10 @@ const poolsWithMeta = computed(() =>
   font-weight: 700;
 }
 .col-s { min-width: 30px; font-size: 10px; color: rgba(255,255,255,0.7); text-align: right; font-variant-numeric: tabular-nums; }
-.col-s--w  { font-size: 12px; color: #4ade80; font-weight: 700; text-align: right; }
-.col-s--l  { font-size: 12px; color: #fca5a5; font-weight: 700; text-align: right; }
-.col-s--pos { font-size: 12px; color: #4ade80; font-weight: 600; text-align: right; }
-.col-s--neg { font-size: 12px; color: #f87171; font-weight: 600; text-align: right; }
+.col-s--w  { font-family: 'Barlow Condensed', 'Inter', sans-serif; font-size: 15px; color: #4ade80; font-weight: 700; text-align: right; }
+.col-s--l  { font-family: 'Barlow Condensed', 'Inter', sans-serif; font-size: 15px; color: #fca5a5; font-weight: 700; text-align: right; }
+.col-s--pos { font-family: 'Barlow Condensed', 'Inter', sans-serif; font-size: 15px; color: #4ade80; font-weight: 600; text-align: right; }
+.col-s--neg { font-family: 'Barlow Condensed', 'Inter', sans-serif; font-size: 15px; color: #f87171; font-weight: 600; text-align: right; }
 
 /* ── Upcoming ──────────────────────────── */
 .pool-upcoming {
