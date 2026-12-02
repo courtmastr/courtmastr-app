@@ -2,6 +2,7 @@
 import { ref, computed, toRaw } from 'vue';
 import { useRouter } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
+import PageHeader from '@/components/common/PageHeader.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useNotificationStore } from '@/stores/notifications';
 import { CATEGORY_TEMPLATES, CATEGORY_TYPE_LABELS, CATEGORY_GENDER_LABELS, SCORING_PRESETS, type TournamentFormat, type TournamentSettings } from '@/types';
@@ -405,23 +406,12 @@ async function handleSubmit() {
         cols="12"
         lg="8"
       >
-        <!-- Header -->
-        <div class="d-flex align-center mb-6">
-          <v-btn
-            icon="mdi-arrow-left"
-            variant="text"
-            aria-label="Back to tournament list"
-            @click="router.back()"
-          />
-          <div class="ml-2">
-            <h1 class="text-h5 font-weight-bold">
-              Create Tournament
-            </h1>
-            <p class="text-body-2 text-grey">
-              Set up a new badminton tournament
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          title="Create Tournament"
+          subtitle="Set up a new badminton tournament"
+          back-to="/tournaments"
+          back-label="Back to tournament list"
+        />
 
         <!-- Stepper -->
         <form @submit.prevent="handleSubmit">

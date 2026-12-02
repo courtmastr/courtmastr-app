@@ -665,7 +665,7 @@ function clearFilters() {
           >
             <template #prepend>
               <v-avatar
-                color="grey"
+                color="grey-darken-2"
                 size="48"
               >
                 <span class="text-caption font-weight-bold">#{{ match.matchNumber }}</span>

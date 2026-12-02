@@ -480,6 +480,13 @@ function exportSummaryCsv(): void {
             <span class="text-caption text-success">{{ item.completedMatches }} completed</span>
           </div>
         </template>
+        <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
+          <v-btn
+            v-bind="expandProps"
+            :aria-label="`Details for ${item.categoryName}`"
+            :aria-expanded="isExpanded(internalItem)"
+          />
+        </template>
         <template #expanded-row="{ columns, item }">
           <tr>
             <td
