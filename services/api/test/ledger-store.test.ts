@@ -4,7 +4,8 @@
 import { createLedger, type VenueDayLedger } from '@courtmastr/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { keys } from '../src/data/keys';
-import { transaction } from '../src/data/transaction';
+import type { Table } from '../src/data/table';
+import { transaction, TransactionConflictError } from '../src/data/transaction';
 import { loadLedger, reconcilePlanCopies, saveLedger, tournamentToken, venueDayStart, writePlanCopies, type StoredLedger } from '../src/schedule/ledger-store';
 import { startHarness, type Harness, type TestUser } from './support/harness';
 import { cmd, createCourt, expectStatus, generate, getMatch, playable, workspace } from './support/workspace';
@@ -248,5 +249,30 @@ describe('saveLedger size guard', () => {
     expect(() => saveLedger(tx, read, moved, {}, now())).toThrow(expect.objectContaining({ code: 'VENUE_DAY_FULL' }));
     const { m0: _gone, ...fewer } = slots;
     expect(() => saveLedger(tx, read, { ...read.ledger, version: 4, slots: fewer }, {}, now())).not.toThrow();
+  });
+});
+
+describe('saveLedger under a simultaneous commit', () => {
+  // DynamoDB cancels both writers with TransactionConflict when they hit the ledger at the same instant; the loser must
+  // still get STALE_WRITE (reload and retry), not the generic CONCURRENT_MODIFICATION (rehearsal B step 1.race).
+  const cancelling = (codes: string[]): Table =>
+    Object.assign(Object.create(h.runtime.deps.table) as Table, {
+      transactWrite: async (): Promise<never> => {
+        throw Object.assign(new Error('cancelled'), { name: 'TransactionCanceledException', CancellationReasons: codes.map((Code) => ({ Code })) });
+      },
+    });
+  const read: StoredLedger = { ledger: { ...createLedger('v-race', DAY), version: 2 }, holders: {}, exists: true };
+
+  it('maps a TransactionConflict on the ledger item to STALE_WRITE', async () => {
+    const tx = transaction(cancelling(['TransactionConflict']));
+    saveLedger(tx, read, { ...read.ledger, version: 3 }, {}, now());
+    await expect(tx.commit()).rejects.toMatchObject({ status: 409, code: 'STALE_WRITE' });
+  });
+
+  it('keeps TransactionConflictError for a conflict on an item without a conflict mapping', async () => {
+    const tx = transaction(cancelling(['None', 'TransactionConflict']));
+    saveLedger(tx, read, { ...read.ledger, version: 3 }, {}, now());
+    tx.put({ PK: 'X', SK: 'Y' });
+    await expect(tx.commit()).rejects.toBeInstanceOf(TransactionConflictError);
   });
 });
