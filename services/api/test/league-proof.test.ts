@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Spec 05, decision 5 proof: several two-entry single-elimination stages (league fixtures) in one category scope
 // each give a normal match with no downstream, and the existing commands work on it: complete, correct, reset.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RequestContext } from '../src/context';
 import { addFixtureStage } from '../src/matches/bracket-service';
 import { startHarness, type Harness, type TestUser } from './support/harness';
@@ -36,6 +36,22 @@ const ctxFor = (): RequestContext =>
 const matchPath = (matchId: string, suffix = ''): string => `/v1/tournaments/${tournamentId}/matches/${matchId}${suffix}`;
 
 describe('league fixtures as one-match stages (spec 05 decision 5)', () => {
+  it('a torn read of a concurrently created fixture (stage seen, match not yet) reloads instead of failing', async () => {
+    const ws = await workspace(h, owner, tournamentId, 2);
+    const [a, b] = ws.registrationIds;
+    const m1 = await addFixtureStage(ctxFor(), { tournamentId, categoryId: ws.categoryId, name: 'fx-torn-G1-R1', registrationIds: [a, b] });
+    const table = h.runtime.deps.table;
+    const real = table.queryAll.bind(table);
+    const spy = vi.spyOn(table, 'queryAll').mockImplementationOnce(async (...args: Parameters<typeof table.queryAll>) =>
+      (await real(...args)).filter((item) => item.type !== 'MatchState'),
+    );
+    try {
+      expect(await addFixtureStage(ctxFor(), { tournamentId, categoryId: ws.categoryId, name: 'fx-torn-G1-R1', registrationIds: [a, b] })).toBe(m1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('two fixture stages in one scope: each is one match with no downstream; complete, correct and reset work', async () => {
     const ws = await workspace(h, owner, tournamentId, 4);
     const [a, b, c, d] = ws.registrationIds;

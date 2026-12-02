@@ -35,7 +35,7 @@ import type { RequestContext } from '../context';
 import type { CategoryBracketFields, CategoryRecord, RegistrationRecord } from '../data/repositories';
 import { levelsLeaseFree } from '../data/repositories/workspace';
 import { keys } from '../data/keys';
-import type { Transaction } from '../data/transaction';
+import { TransactionConflictError, type Transaction } from '../data/transaction';
 import { bracketKeys, bracketTournamentId, scopeOf } from '../data/bracket/scope';
 import type { BracketId, BracketRecord } from '../data/bracket/uow-storage';
 import { errors } from '../http/problem';
@@ -734,7 +734,13 @@ export const addFixtureStage = async (
     const matchOfStage = (stageId: string): string | undefined =>
       session.matchStates().find((ms) => session.store.records('match').some((m) => String(m.stage_id) === stageId && String(m.id) === String(ms.bracketMatchId)))?.apiMatchId;
     const existing = session.store.records('stage').find((s) => s.name === input.name);
-    if (existing) return matchOfStage(String(existing.id)) as string;
+    if (existing) {
+      const found = matchOfStage(String(existing.id));
+      // A Query is isolated per item, not per transaction: a concurrent creator's commit can show its stage before its
+      // match. Treat that torn read as a lost race and load again.
+      if (!found) throw new TransactionConflictError(-1, ['fixture stage read before its match']);
+      return found;
+    }
     const tournamentKey = bracketTournamentId(category.id, null);
     const ids = insertParticipants(session, tournamentKey, input.registrationIds.map((id) => ({ id })), false);
     const stageId = await createStage(session, { tournamentKey, name: input.name, type: 'single_elimination', seeding: ids, seedOrdering: ['natural'] });
