@@ -160,6 +160,14 @@ This draft captures the known work that exists after the latest recorded product
 - Registrations: the six large tiles become one strip of count chips that filter (All, Bracket ready, Pending, Approved, Checked in, Withdrawn, No show, Rejected), replacing the Status select. The info banner is now a "Participants" link beside the tabs, and the header is compact, so the table starts in the first screen at 1024 by 768.
 - Filter bar: fields get more room at tablet widths so labels are not cut.
 
+## Courts screen (spec 06 6b, part 2)
+
+- Each court card shows the same state band as Match Control (LIVE, READY, CALLED, FREE, CLOSED), the match on or called to the court, and the next match planned there.
+- Courts are put in order by dragging a card by its handle, or with Move earlier and Move later. The order is stored as the court numbers 1 to n, so it holds after a reload and on other screens.
+- New routes: `PUT /tournaments/{tournamentId}/courts/order` for a tournament's own courts (409 `VENUE_SHARED` at an org venue) and `PUT /orgs/{orgId}/venues/{venueId}/courts/order` for an org venue. `courtIds` must list every court once (422 `ORDER_MISMATCH`); a court changed meanwhile answers 409 `COURTS_CHANGED`. One transaction.
+- Maintenance asks for a reason in a dialog, and the reason is sent with the request.
+- Known gap: a court added while someone is reordering keeps its own number and can share it with a reordered court until the next reorder.
+
 ## Bracket and organization screens (spec 06 6c)
 
 - Organizer bracket: each match label shows the format ("M 1.1 · Best of 3"), and an empty later-round slot reads "Winner of M 1.2" instead of a blank.

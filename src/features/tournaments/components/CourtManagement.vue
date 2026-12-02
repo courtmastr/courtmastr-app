@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
+import draggable from 'vuedraggable';
 import { useTournamentStore } from '@/stores/tournaments';
+import { useCourtQueueStore } from '@/stores/courtQueue';
+import { useMatchStore } from '@/stores/matches';
 import { useNotificationStore } from '@/stores/notifications';
 import { useDialogManager } from '@/composables/useDialogManager';
-import type { Court, CourtStatus } from '@/types';
-import { courtStatusLabel } from '@/constants/statusLabels';
+import { mapBoard } from '@/features/tournaments/composables/useCourtBoard';
+import { COURT_BAND, courtBandState, movedCourtIds, nextPlannedMatch } from '@/features/tournaments/utils/courtBand';
+import type { Court, CourtStatus, Match } from '@/types';
 
 const props = defineProps<{
   tournamentId: string;
@@ -13,10 +17,58 @@ const props = defineProps<{
 const tournamentStore = useTournamentStore();
 const notificationStore = useNotificationStore();
 
+const courtQueue = useCourtQueueStore();
+const matchStore = useMatchStore();
+
 const courts = computed(() => tournamentStore.courts);
 
+// Spec 06 6b: the board says what is on or called to each court; its waiting list holds the planned next matches.
+const board = computed(() => (courtQueue.boardTournamentId === props.tournamentId ? mapBoard(courtQueue.board, (id) => matchStore.findMatch(id)) : { courts: [], waiting: [] }));
+const entryOf = (courtId: string) => board.value.courts.find((e) => e.court.id === courtId);
+const waitingMatches = computed(() => board.value.waiting.map((w) => w.match));
+const stateOf = (court: Court) => courtBandState(court, entryOf(court.id)?.currentMatch, entryOf(court.id)?.onDeckMatch);
+const bandOf = (court: Court) => COURT_BAND[stateOf(court)];
+const pairing = (m: Match): string => `${m.participant1Name ?? 'TBD'} vs ${m.participant2Name ?? 'TBD'}`;
+const currentLine = (court: Court): string => {
+  const entry = entryOf(court.id);
+  if (entry?.currentMatch) return `Now: ${pairing(entry.currentMatch)}`;
+  if (entry?.onDeckMatch) return `Called: ${pairing(entry.onDeckMatch)}`;
+  return 'No match on court';
+};
+const nextLine = (court: Court): string | null => {
+  const next = nextPlannedMatch(waitingMatches.value, court.id);
+  if (!next?.plannedStartAt) return null;
+  return `Next: ${pairing(next)} at ${next.plannedStartAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+};
+const loadBoard = (): void => {
+  void courtQueue.loadBoard(props.tournamentId);
+};
+onMounted(loadBoard);
+watch(() => props.tournamentId, loadBoard);
+
+// Drag to reorder, with Move earlier / Move later as the non-drag alternative (WCAG 2.5.7).
+const ordering = ref(false);
+const draggedCourts = computed({
+  get: () => courts.value,
+  set: (next: Court[]) => void saveOrder(next.map((c) => c.id)),
+});
+async function saveOrder(courtIds: string[]): Promise<void> {
+  if (courtIds.join() === courts.value.map((c) => c.id).join()) return;
+  ordering.value = true;
+  try {
+    await tournamentStore.reorderCourts(props.tournamentId, courtIds);
+  } catch (error) {
+    notificationStore.showToast('error', 'Could not save the court order. Reload and try again.');
+  } finally {
+    ordering.value = false;
+  }
+}
+const moveCourt = (index: number, step: -1 | 1): Promise<void> => saveOrder(movedCourtIds(courts.value.map((c) => c.id), index, step));
+
 // Dialog state management
-const { dialogs, open, close } = useDialogManager(['court', 'deleteCourt', 'addMultiple']);
+const { dialogs, open, close } = useDialogManager(['court', 'deleteCourt', 'addMultiple', 'maintenance']);
+const maintenanceCourt = ref<Court | null>(null);
+const maintenanceReason = ref('');
 const editingCourt = ref<Court | null>(null);
 const loading = ref(false);
 const courtToDelete = ref<Court | null>(null);
@@ -105,26 +157,36 @@ async function confirmDeleteCourt() {
   }
 }
 
-async function toggleCourtStatus(court: Court) {
-  try {
-    if (court.status === 'available') {
-      // Setting to maintenance - use special function that reassigns matches
-      const result = await tournamentStore.setCourtMaintenance(props.tournamentId, court.id);
+function openMaintenanceDialog(court: Court) {
+  maintenanceCourt.value = court;
+  maintenanceReason.value = '';
+  open('maintenance');
+}
 
-      // The server records the maintenance and any reassignment in the activity feed.
-      if (result.reassignedMatches.length > 0) {
-        notificationStore.showToast(
-          'success',
-          `${court.name} set to maintenance. ${result.reassignedMatches.length} match(es) reassigned.`
-        );
-      } else {
-        notificationStore.showToast('success', `${court.name} set to maintenance`);
-      }
-    } else {
-      // Restoring from maintenance to available
-      await tournamentStore.restoreCourtFromMaintenance(props.tournamentId, court.id);
-      notificationStore.showToast('success', `${court.name} is now available`);
-    }
+async function confirmMaintenance() {
+  const court = maintenanceCourt.value;
+  const reason = maintenanceReason.value.trim();
+  if (!court || !reason) return;
+  loading.value = true;
+  try {
+    const result = await tournamentStore.setCourtMaintenance(props.tournamentId, court.id, reason);
+    // The server records the maintenance and any reassignment in the activity feed.
+    const moved = result.reassignedMatches.length;
+    notificationStore.showToast('success', moved > 0 ? `${court.name} set to maintenance. ${moved} match(es) reassigned.` : `${court.name} set to maintenance`);
+    close('maintenance');
+    loadBoard();
+  } catch (error) {
+    notificationStore.showToast('error', 'Failed to update court status');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function restoreCourt(court: Court) {
+  try {
+    await tournamentStore.restoreCourtFromMaintenance(props.tournamentId, court.id);
+    notificationStore.showToast('success', `${court.name} is now available`);
+    loadBoard();
   } catch (error) {
     notificationStore.showToast('error', 'Failed to update court status');
   }
@@ -160,10 +222,6 @@ async function confirmAddMultipleCourts() {
     loading.value = false;
   }
 }
-
-function getStatusColor(status: CourtStatus): string {
-  return statusOptions.find(s => s.value === status)?.color || 'grey';
-}
 </script>
 
 <template>
@@ -193,68 +251,130 @@ function getStatusColor(status: CourtStatus): string {
       </div>
     </div>
 
-    <!-- Court Grid -->
-    <v-row v-if="courts.length > 0">
-      <v-col
-        v-for="court in courts"
-        :key="court.id"
-        cols="6"
-        sm="4"
-        md="3"
-      >
-        <v-card
-          :color="getStatusColor(court.status)"
-          variant="tonal"
-          class="court-card"
+    <!-- Court Grid: drag a card by its handle, or use Move earlier / Move later -->
+    <p
+      v-if="courts.length > 1"
+      class="text-body-2 text-medium-emphasis mb-2"
+    >
+      Drag a court by its handle to change the order everyone sees.
+    </p>
+    <draggable
+      v-if="courts.length > 0"
+      v-model="draggedCourts"
+      item-key="id"
+      handle=".court-drag-handle"
+      :disabled="ordering"
+      class="v-row"
+      data-testid="court-grid"
+    >
+      <template #item="{ element: court, index }">
+        <v-col
+          cols="12"
+          sm="6"
+          md="4"
+          lg="3"
         >
-          <v-card-item>
-            <template #prepend>
-              <v-icon size="32">
-                mdi-badminton
-              </v-icon>
-            </template>
-            <v-card-title>{{ court.name }}</v-card-title>
-            <v-card-subtitle>
-              <v-chip
-                :color="getStatusColor(court.status)"
-                size="x-small"
+          <v-card
+            variant="outlined"
+            class="court-card"
+            :class="`court-card--${stateOf(court)}`"
+            data-testid="court-card"
+          >
+            <v-card-item>
+              <template #prepend>
+                <v-icon
+                  class="court-drag-handle"
+                  icon="mdi-drag-vertical"
+                  :aria-label="`Drag ${court.name} to reorder`"
+                />
+              </template>
+              <v-card-title>{{ court.name }}</v-card-title>
+              <template #append>
+                <v-chip
+                  size="small"
+                  variant="tonal"
+                  :color="bandOf(court).color"
+                  data-testid="court-band"
+                >
+                  {{ bandOf(court).label }}
+                </v-chip>
+              </template>
+            </v-card-item>
+            <v-card-text class="pt-0">
+              <div
+                class="text-body-2"
+                data-testid="court-current"
               >
-                {{ courtStatusLabel(court.status) }}
-              </v-chip>
-            </v-card-subtitle>
-          </v-card-item>
-          <v-card-actions>
-            <v-btn
-              v-if="court.status !== 'in_use'"
-              size="small"
-              variant="text"
-              @click="toggleCourtStatus(court)"
-            >
-              {{ court.status === 'available' ? 'Set Maintenance' : 'Set Available' }}
-            </v-btn>
-            <v-spacer />
-            <v-btn
-              icon="mdi-pencil"
-              size="small"
-              variant="text"
-              data-testid="edit-court-btn"
-              :aria-label="`Edit ${court.name}`"
-              @click="openEditDialog(court)"
-            />
-            <v-btn
-              icon="mdi-delete"
-              size="small"
-              variant="text"
-              color="error"
-              data-testid="delete-court-btn"
-              :disabled="court.status === 'in_use'"
-              :aria-label="`Delete ${court.name}`"
-              @click="requestDeleteCourt(court)"
-            />
-          </v-card-actions>
-        </v-card>
-      </v-col>
-    </v-row>
+                {{ currentLine(court) }}
+              </div>
+              <div
+                v-if="nextLine(court)"
+                class="text-body-2 text-medium-emphasis"
+                data-testid="court-next"
+              >
+                {{ nextLine(court) }}
+              </div>
+            </v-card-text>
+            <v-card-actions>
+              <v-btn
+                v-if="court.status === 'available'"
+                size="small"
+                variant="text"
+                data-testid="court-maintenance-btn"
+                @click="openMaintenanceDialog(court)"
+              >
+                Set maintenance
+              </v-btn>
+              <v-btn
+                v-else-if="court.status === 'maintenance'"
+                size="small"
+                variant="text"
+                @click="restoreCourt(court)"
+              >
+                Set available
+              </v-btn>
+              <v-spacer />
+              <v-btn
+                icon="mdi-chevron-left"
+                size="small"
+                variant="text"
+                :disabled="ordering || index === 0"
+                :aria-label="`Move ${court.name} earlier`"
+                data-testid="court-move-earlier"
+                @click="moveCourt(index, -1)"
+              />
+              <v-btn
+                icon="mdi-chevron-right"
+                size="small"
+                variant="text"
+                :disabled="ordering || index === courts.length - 1"
+                :aria-label="`Move ${court.name} later`"
+                data-testid="court-move-later"
+                @click="moveCourt(index, 1)"
+              />
+              <v-btn
+                icon="mdi-pencil"
+                size="small"
+                variant="text"
+                data-testid="edit-court-btn"
+                :aria-label="`Edit ${court.name}`"
+                @click="openEditDialog(court)"
+              />
+              <v-btn
+                icon="mdi-delete"
+                size="small"
+                variant="text"
+                color="error"
+                data-testid="delete-court-btn"
+                :disabled="court.status === 'in_use'"
+                :aria-label="`Delete ${court.name}`"
+                @click="requestDeleteCourt(court)"
+              />
+            </v-card-actions>
+          </v-card>
+        </v-col>
+      </template>
+    </draggable>
 
     <!-- Empty State -->
     <v-card
@@ -371,6 +491,50 @@ function getStatusColor(status: CourtStatus): string {
       </v-card>
     </v-dialog>
 
+    <!-- Maintenance reason (never a browser pop-up) -->
+    <v-dialog
+      v-model="dialogs.maintenance"
+      max-width="420"
+      persistent
+    >
+      <v-card>
+        <v-card-title>Put {{ maintenanceCourt?.name }} into maintenance?</v-card-title>
+        <v-card-text>
+          <p class="text-body-2 mb-3">
+            A match waiting for this court moves to another one.
+          </p>
+          <v-text-field
+            v-model="maintenanceReason"
+            label="Reason"
+            placeholder="e.g. Wet floor, broken net"
+            counter="300"
+            maxlength="300"
+            autofocus
+            data-testid="maintenance-reason"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn
+            variant="text"
+            @click="close('maintenance')"
+          >
+            Cancel
+          </v-btn>
+          <v-btn
+            color="warning"
+            variant="flat"
+            :loading="loading"
+            :disabled="!maintenanceReason.trim()"
+            data-testid="maintenance-confirm"
+            @click="confirmMaintenance"
+          >
+            Set maintenance
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <!-- Add Multiple Courts Dialog -->
     <v-dialog
       v-model="dialogs.addMultiple"
@@ -412,9 +576,15 @@ function getStatusColor(status: CourtStatus): string {
 
 <style scoped>
 .court-card {
-  transition: transform 0.2s;
+  border-left-width: 6px;
+  height: 100%;
 }
-.court-card:hover {
-  transform: translateY(-2px);
+.court-card--live { border-left-color: rgb(var(--v-theme-success)); }
+.court-card--ready { border-left-color: rgb(var(--v-theme-info)); }
+.court-card--called { border-left-color: #b45309; }
+.court-card--free { border-left-color: #94a3b8; }
+.court-card--closed { border-left-color: rgb(var(--v-theme-warning)); }
+.court-drag-handle {
+  cursor: grab;
 }
 </style>

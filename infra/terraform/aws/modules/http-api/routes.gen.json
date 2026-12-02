@@ -28,7 +28,7 @@
     },
     "courts": {
       "tag": "Courts",
-      "operations": 21,
+      "operations": 23,
       "volunteerSession": true
     },
     "feeds": {
@@ -1551,6 +1551,12 @@
       "authorizer": "jwt",
       "publicWrite": false
     },
+    "PUT /orgs/{orgId}/venues/{venueId}/courts/order": {
+      "operationId": "reorderVenueCourts",
+      "function": "courts",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "PUT /tournaments/{tournamentId}/announcements/order": {
       "operationId": "reorderAnnouncements",
       "function": "announcements",
@@ -1579,6 +1585,12 @@
       "operationId": "setCategorySeeds",
       "function": "registrations",
       "authorizer": "lambda",
+      "publicWrite": false
+    },
+    "PUT /tournaments/{tournamentId}/courts/order": {
+      "operationId": "reorderCourts",
+      "function": "courts",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "PUT /tournaments/{tournamentId}/courts/{courtId}/call": {

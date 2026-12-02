@@ -10,6 +10,8 @@ import { transaction, TransactionConflictError } from '../data/transaction';
 import { errors } from '../http/problem';
 import { loadTournament } from '../matches/support';
 import { isPubliclyVisible } from '../realtime/visibility';
+import type { Transaction } from '../data/transaction';
+import { reorder } from './common';
 
 
 /** Courts moved per transaction: two items each, plus venue, listing, use, marker and the tournament update (limit 100). */
@@ -189,4 +191,32 @@ export const maintenanceVenueOf = async (ctx: RequestContext, tournamentId: stri
     throw errors.conflict('VENUE_SHARED', 'This court is shared with other events. Only organization staff can change its maintenance.');
   }
   return venueId;
+};
+
+/**
+ * Spec 06 6b: renumbers a venue's courts 1 to n in the order given, in one transaction. Each court is conditioned on
+ * the version read, so a rename or renumber in between answers 409 and the caller reads again.
+ * shortcut: a court added after the read keeps its own number (possibly a duplicate); a venue item to condition on would close that.
+ */
+export const reorderVenueCourts = async (
+  ctx: RequestContext,
+  venueId: string,
+  courtIds: readonly string[],
+  decorate: (tx: Transaction) => void,
+): Promise<CourtRecord[]> => {
+  const ordered = reorder(await ctx.deps.repos.courts.list(venueId), courtIds, 'courtIds');
+  const now = ctx.now.toISOString();
+  const tx = transaction(ctx.deps.table);
+  const next = ordered.map((court, i) => ({ ...court, number: i + 1, ver: court.ver + 1, updatedAt: now }));
+  ordered.forEach((court, i) => {
+    tx.update(
+      keys.court(venueId, court.id),
+      'SET #number = :number, updatedAt = :now ADD #ver :one',
+      { condition: '#ver = :ver', names: { '#number': 'number', '#ver': 'ver' }, values: { ':number': i + 1, ':now': now, ':one': 1, ':ver': court.ver } },
+      () => errors.conflict('COURTS_CHANGED', 'A court changed while you reordered. Reload the courts and try again.'),
+    );
+  });
+  decorate(tx);
+  await tx.commit();
+  return next;
 };

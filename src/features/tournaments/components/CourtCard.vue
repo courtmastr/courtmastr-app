@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useMatchDisplay } from '@/composables/useMatchDisplay';
 import { useParticipantResolver } from '@/composables/useParticipantResolver';
+import { COURT_BAND, courtBandState, type CourtBandState } from '@/features/tournaments/utils/courtBand';
 import type { Court, Match } from '@/types';
 
 interface Props {
@@ -41,26 +42,9 @@ const emit = defineEmits<{
 const { formatMatchDuration } = useMatchDisplay();
 const { getParticipantName } = useParticipantResolver();
 
-type CourtBandState = 'closed' | 'live' | 'ready' | 'called' | 'free';
+const bandState = computed<CourtBandState>(() => courtBandState(props.court, props.match, props.onDeckMatch));
 
-// One state per card (spec 02 section 4.2): a band down the left edge plus a text label; colour is never the only signal.
-const BAND: Record<CourtBandState, { label: string; color: string }> = {
-  closed: { label: 'CLOSED', color: 'warning' },
-  live: { label: 'LIVE', color: 'success' },
-  ready: { label: 'READY', color: 'info' },
-  called: { label: 'CALLED', color: '#b45309' },
-  free: { label: 'FREE', color: 'default' },
-};
-
-const bandState = computed<CourtBandState>(() => {
-  if (props.court.status === 'maintenance') return 'closed';
-  // Match presence is the source of truth: court.status can lag behind.
-  if (props.match) return props.match.status === 'in_progress' ? 'live' : 'ready';
-  if (props.onDeckMatch) return 'called';
-  return 'free';
-});
-
-const visualState = computed(() => ({ ...BAND[bandState.value], borderClass: `court-card--${bandState.value}` }));
+const visualState = computed(() => ({ ...COURT_BAND[bandState.value], borderClass: `court-card--${bandState.value}` }));
 
 // Keep these as aliases for template use
 const statusColor = computed(() => visualState.value.color);

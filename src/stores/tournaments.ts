@@ -777,6 +777,21 @@ export const useTournamentStore = defineStore('tournaments', () => {
     }
   }
 
+  /** Stores the dragged order as court numbers 1 to n (spec 06 6b), through the venue route at an org venue. */
+  async function reorderCourts(tournamentId: string, courtIds: string[]): Promise<void> {
+    try {
+      const body = { courtIds };
+      const venue = orgVenueOf(tournamentId);
+      const numbered = venue
+        ? (await call(api.PUT('/orgs/{orgId}/venues/{venueId}/courts/order', { params: { path: venue }, body }), { toast: false })).map((c) => venueCourtFor(tournamentId, c))
+        : (await call(api.PUT('/tournaments/{tournamentId}/courts/order', { params: { path: { tournamentId } }, body }), { toast: false })).map(mapCourt);
+      courts.value = numbered.sort((a, b) => a.number - b.number);
+    } catch (err) {
+      logger.error('Error reordering courts:', err);
+      throw err;
+    }
+  }
+
   /** The server moves any match on the court back to the queue. */
   async function setCourtMaintenance(
     tournamentId: string,
@@ -897,6 +912,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
     toggleCategoryCheckin,
     addCourt,
     updateCourt,
+    reorderCourts,
     deleteCourt,
     setCourtMaintenance,
     restoreCourtFromMaintenance,
