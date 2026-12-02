@@ -204,6 +204,8 @@ export interface MatchSnapshot {
   matchNumber?: number;
   /** Bracket rounds only: a BYE; the present side advances and the other side is empty. */
   bye?: true;
+  /** In-play matches only: the side serving now, when the server can tell. */
+  servingSide?: 'participant1' | 'participant2';
 }
 
 export interface PoolSnapshot {

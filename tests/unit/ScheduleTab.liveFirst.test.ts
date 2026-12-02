@@ -27,7 +27,7 @@ describe('ScheduleTab live first (redesign PR 6)', () => {
         matches: [
           match('done', { status: 'completed', time: at(9), score: '21-10, 21-12' }),
           match('next', { time: at(11), court: 'Court 2' }),
-          match('live', { status: 'in_progress', time: at(10), court: 'Court 1', score: '21-18, 7-5' }),
+          match('live', { status: 'in_progress', time: at(10), court: 'Court 1', score: '21-18, 7-5', servingSide: 'participant2' }),
         ],
       },
       global: { stubs },
@@ -40,6 +40,9 @@ describe('ScheduleTab live first (redesign PR 6)', () => {
     expect(live.find('[data-testid="score-line"]').exists()).toBe(true);
     expect(live.text()).toContain('Court 1');
     expect(live.text()).toContain('LIVE');
+    // The server dot sits on the serving side's row only.
+    expect(live.findAll('.score-line__serve--on')).toHaveLength(1);
+    expect(live.find('[aria-label="Serving"]').exists()).toBe(true);
 
     const when = cards[1].get('[data-testid="schedule-match-when"]');
     expect(when.text()).toBe('11:00 AM · Court 2');
@@ -56,6 +59,7 @@ describe('ScheduleTab live first (redesign PR 6)', () => {
       global: { stubs },
     });
     expect(wrapper.get('[data-testid="score-line"]').text()).toContain('Game 1 pts');
+    expect(wrapper.findAll('.score-line__serve--on')).toHaveLength(0);
     wrapper.unmount();
   });
 });

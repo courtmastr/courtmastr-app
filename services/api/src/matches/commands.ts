@@ -14,6 +14,7 @@ import {
   type GameScore,
   type GameScoreInput,
   type ScoringConfig,
+  type ServeMark,
 } from '@courtmastr/domain';
 import type { RequestContext } from '../context';
 import { bracketKeys } from '../data/bracket/scope';
@@ -108,6 +109,11 @@ export const scorePoint = async (ctx: RequestContext, target: MatchTarget, event
     if (!check.ok) throw errors.unprocessable(check.code, check.message);
     const index = ms.scores.indexOf(game);
     const field = request.side === 'participant1' ? 'score1' : 'score2';
+    // A rally point records the score it leaves and its winner, who serves next (the public server dot). An undo
+    // leaves the mark behind; it no longer matches the score, so the server reads as unknown (servingSideOf).
+    const serve: ServeMark | null = request.delta === 1
+      ? { gameNumber: game.gameNumber, score1: game.score1 + (field === 'score1' ? 1 : 0), score2: game.score2 + (field === 'score2' ? 1 : 0), side: request.side }
+      : null;
     try {
       const condition = andNotBulkLeased(
         {
@@ -125,6 +131,7 @@ export const scorePoint = async (ctx: RequestContext, target: MatchTarget, event
             ':one': 1,
             ':expectedVer': ms.ver,
             ':previousSeq': ms.lastSeq,
+            ...(serve ? { ':serve': serve } : {}),
           },
         },
         now,
@@ -134,7 +141,7 @@ export const scorePoint = async (ctx: RequestContext, target: MatchTarget, event
         // Atomic increment of one side of one game (COR-05); a point never closes a game. Still one UpdateItem: the
         // bulk-lease fence is an attribute of this same item (DDB 4.2, 5.3).
         // The first point pins the scoring rules (spec 04 decision 10).
-        UpdateExpression: `SET scores[${index}].#side = scores[${index}].#side + :delta, lastSeq = :seq, recentEvents = :events, #status = :inProgress, startedAt = if_not_exists(startedAt, :now), scoringRules = if_not_exists(scoringRules, :rules), scoringBy = :by, updatedAt = :now, #ver = #ver + :one`,
+        UpdateExpression: `SET scores[${index}].#side = scores[${index}].#side + :delta, lastSeq = :seq, recentEvents = :events, #status = :inProgress, startedAt = if_not_exists(startedAt, :now), scoringRules = if_not_exists(scoringRules, :rules), scoringBy = :by, updatedAt = :now, #ver = #ver + :one${serve ? ', serve = :serve' : ''}`,
         ConditionExpression: condition.condition,
         ExpressionAttributeNames: condition.names,
         ExpressionAttributeValues: condition.values,

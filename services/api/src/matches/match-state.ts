@@ -1,7 +1,7 @@
 // MatchState (`<scope>#MS#<bracketMatchId>`): the operational match the UI trusts (DDB 1, 4.1). Status is the
 // string enum; the numeric brackets-manager status never leaves the server.
 import type { Schema } from '@courtmastr/api-types';
-import { formatResultLine, type EarlyEndOutcome, type GameScore, type ScoringConfig } from '@courtmastr/domain';
+import { formatResultLine, type EarlyEndOutcome, type GameScore, type ScoringConfig, type ServeMark } from '@courtmastr/domain';
 import { gsiKeys, keys } from '../data/keys';
 import { bracketKeys } from '../data/bracket/scope';
 import type { Item } from '../data/table';
@@ -41,6 +41,8 @@ export interface MatchStateRecord {
   status: MatchStatus;
   courtId?: string;
   scores: GameScore[];
+  /** The score the last rally point left and the side that won it; the public server dot reads it (servingSideOf). */
+  serve?: ServeMark;
   lastSeq: number;
   recentEvents: string[];
   ver: number;
@@ -114,6 +116,7 @@ const MATCH_STATE_FIELDS: readonly (keyof MatchStateRecord)[] = [
   'status',
   'courtId',
   'scores',
+  'serve',
   'lastSeq',
   'recentEvents',
   'ver',

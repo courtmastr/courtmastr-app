@@ -6,6 +6,7 @@ import {
   isDecidingGame,
   nextGameAnchor,
   pointCues,
+  servingSideOf,
   reachedInterval,
   reconcileRallies,
   serveState,
@@ -84,5 +85,29 @@ describe('formatResultLine', () => {
     expect(formatResultLine(games)).toBe('21-18, 11-9');
     expect(hasPlayStarted([{ score1: 0, score2: 0, isComplete: false }])).toBe(false);
     expect(hasPlayStarted(games)).toBe(true);
+  });
+});
+
+describe('servingSideOf (public server dot)', () => {
+  const g = (gameNumber: number, score1: number, score2: number, isComplete = false) => ({ gameNumber, score1, score2, isComplete });
+
+  it('is the side of the last point while the game still shows the score it left', () => {
+    expect(servingSideOf([g(1, 5, 3)], { gameNumber: 1, score1: 5, score2: 3, side: 'participant1' })).toBe('participant1');
+    expect(servingSideOf([g(1, 5, 4)], { gameNumber: 1, score1: 5, score2: 4, side: 'participant2' })).toBe('participant2');
+  });
+
+  it('is unknown at 0-0 of the first game, after an undo, or with no mark', () => {
+    expect(servingSideOf([g(1, 0, 0)], null)).toBeNull();
+    expect(servingSideOf([g(1, 5, 2)], { gameNumber: 1, score1: 5, score2: 3, side: 'participant2' })).toBeNull();
+    expect(servingSideOf([g(1, 5, 3)])).toBeNull();
+  });
+
+  it('is the previous game winner at 0-0 of a later game, and null once the match is over', () => {
+    expect(servingSideOf([g(1, 18, 21, true), g(2, 0, 0)], { gameNumber: 1, score1: 18, score2: 21, side: 'participant2' })).toBe('participant2');
+    expect(servingSideOf([g(1, 21, 18, true), g(2, 21, 15, true)], { gameNumber: 2, score1: 21, score2: 15, side: 'participant1' })).toBeNull();
+  });
+
+  it('ignores a mark from another game', () => {
+    expect(servingSideOf([g(1, 21, 18, true), g(2, 3, 2)], { gameNumber: 1, score1: 3, score2: 2, side: 'participant1' })).toBeNull();
   });
 });
