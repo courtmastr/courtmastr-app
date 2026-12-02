@@ -13,7 +13,8 @@
 //
 // The real clock runs: rest is measured from actual finishes, so the rest rule fires on D1 here (Pat finished SF1
 // moments earlier) where the proposal's 10:00 timeline has Pat rested 30 minutes. Rows say which step they stand for.
-// Not built yet, reported as gaps: one-command schedule generation (spec 03 3b-3).
+// Steps 2.2 and 2.4 (one-command generation, spec 03 3b-3) run on their own fresh copy so the hand placements of the
+// main tournament keep the proposal's timeline.
 // Player phones (Pat, Lee, Rae, Quinn): checked through the player routes with each player's own sign-in, linked by
 // verified email. Fresh runs give those roster entries an email; locally a dev token is minted per player. On another
 // stack pass "player:<Name>" and "player:<Name>:email" in the tokens JSON, or the phone steps report as skipped.
@@ -25,7 +26,6 @@ const TZ = 'America/Chicago';
 const ROLES = ['admin', 'organizer', 'organizer2', 'floor', 'scorer'];
 const SINGLES = ['Pat', 'Quinn', 'Rae', 'Sam'];
 const PAIRS = [['Pat', 'Lee'], ['Tao', 'Uma'], ['Vic', 'Wen']];
-const GENERATE_GAP = 'One-command schedule generation on the venue day is not built yet (spec 03 3b-3).';
 // Phone checks read what the player app reads (GET /me/check-in, /me/matches?status=all, /me/notifications) with the
 // player's own sign-in, linked to the roster by verified email. Data, not wording; the on-screen look stays in the 7d walkthrough.
 const PHONES = ['Pat', 'Lee', 'Rae', 'Quinn'];
@@ -307,7 +307,31 @@ export const runRehearsalA = async (options) => {
     const slot = (res.body.slots ?? []).find((x) => x.matchId === main.d1.id);
     rec.check('2.1', 'D1 locked on C2 at 10:00', { status: res.status, locked: slot?.locked, startAt: slot?.startAt }, ok(res) && slot?.locked === true && slot?.startAt === at('10:00'), res.ms);
   });
-  rec.gap('2.2', 'Generate both divisions from 09:00 in one command; D1 untouched, Pat rested, nothing on C1 after 12:00', GENERATE_GAP);
+  // 2.2 and 2.4 share one fresh copy: D1 locked on C2 at 10:00, then generate, publish doubles, regenerate.
+  let gen = null;
+  const generate = async (copy, categoryIds, from) => {
+    const read = await dayRead(copy);
+    return v1('POST', `/tournaments/${copy.t}/venue-days/${day}/schedule/generate`, { token: organizer, body: { categoryIds, mode: 'parallel_flexible', startAt: at(from) }, version: read.version, key: randomUUID() });
+  };
+  const slotsOf = (res) => res.body?.venueDay?.slots ?? res.body?.slots ?? [];
+  const slotKey = (x) => (x ? `${x.courtId}|${x.startAt}|${x.endAt}|${x.locked === true}|${x.published === true}` : 'none');
+  await rec.step('2.2', 'Generate both divisions from 09:00 in one command; D1 untouched, Pat rested, nothing on C1 after 12:00', async () => {
+    const copy = await seedCopy('generate');
+    must('place D1', await place(copy, copy.d1, copy.c2, '10:00', '10:30'));
+    const read = await dayRead(copy);
+    must('lock D1', await v1('POST', `/tournaments/${copy.t}/venue-days/${day}/schedule/locks`, { token: organizer, body: { matchIds: [copy.d1.id], locked: true }, version: read.version }));
+    const d1Before = (await dayRead(copy)).body.slots?.find((x) => x.matchId === copy.d1.id);
+    const res = await generate(copy, [copy.singles, copy.doubles], '09:00');
+    const slots = slotsOf(res);
+    const d1 = slots.find((x) => x.matchId === copy.d1.id);
+    const late = slots.filter((x) => x.courtId === copy.c1.id && Date.parse(x.endAt) > Date.parse(at('12:00'))).map((x) => x.matchId);
+    // Pat plays SF1, D1 and D2: every pair of those slots is at least the 15-minute rest apart.
+    const pat = [copy.sf1, copy.d1, copy.d2].map((m) => slots.find((x) => x.matchId === m.id)).filter(Boolean).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+    const gaps = pat.slice(1).map((x, i) => (Date.parse(x.startAt) - Date.parse(pat[i].endAt)) / 60000);
+    const planned = [copy.sf1, copy.sf2, copy.d2, copy.d3].filter((m) => slots.some((x) => x.matchId === m.id)).length;
+    gen = { copy, d1: slotKey(d1Before) };
+    rec.check('2.2', 'generated; D1 unchanged; Pat rested 15+ min; nothing on C1 past 12:00', { status: res.status, planned, unscheduled: (res.body?.unscheduled ?? []).length, d1: slotKey(d1) === gen.d1, patGaps: gaps, c1Late: late }, ok(res) && slotKey(d1) === gen.d1 && planned === 4 && gaps.every((g) => g >= 15) && late.length === 0, res.ms);
+  });
   await rec.step('2.3', 'Place D3 and D2 by hand and publish doubles only', async () => {
     must('place D3', await place(main, main.d3, main.c2, '09:05', '09:35'));
     must('place D2', await place(main, main.d2, main.c2, '10:45', '11:15'));
@@ -316,7 +340,19 @@ export const runRehearsalA = async (options) => {
     const published = (res.body.slots ?? []).filter((x) => x.published).map((x) => x.matchId).sort();
     rec.check('2.3', 'D1, D2, D3 published, nothing else', { status: res.status, published: published.length }, ok(res) && JSON.stringify(published) === JSON.stringify([main.d1.id, main.d2.id, main.d3.id].sort()), res.ms);
   });
-  rec.gap('2.4', 'Regenerate doubles, then singles from 09:05: D1 identical, D2 and D3 still published', GENERATE_GAP);
+  await rec.step('2.4', 'Regenerate doubles, then singles from 09:05: D1 identical, D2 and D3 still published', async () => {
+    if (!gen) return rec.gap('2.4', 'regenerate', 'Skipped: step 2.2 did not produce a generated day.');
+    const { copy } = gen;
+    const read = await dayRead(copy);
+    must('publish doubles', await v1('POST', `/tournaments/${copy.t}/venue-days/${day}/schedule/publish`, { token: organizer, body: { categoryId: copy.doubles }, version: read.version }));
+    const before = new Map(((await dayRead(copy)).body.slots ?? []).map((x) => [x.matchId, slotKey(x)]));
+    const a = await generate(copy, [copy.doubles], '09:05');
+    const b = await generate(copy, [copy.singles], '09:05');
+    const after = new Map(slotsOf(b).map((x) => [x.matchId, slotKey(x)]));
+    const doublesSame = [copy.d1, copy.d2, copy.d3].every((m) => after.get(m.id) === before.get(m.id));
+    const published = [copy.d2, copy.d3].every((m) => after.get(m.id)?.endsWith('|true'));
+    rec.check('2.4', 'both regenerations saved; D1, D2, D3 identical; D2 and D3 published', { status: [a.status, b.status], doublesSame, published, d1: after.get(copy.d1.id) === before.get(copy.d1.id) }, ok(a) && ok(b) && doublesSame && published, (a.ms ?? 0) + (b.ms ?? 0));
+  });
   await rec.step('2.5', 'Invalid moves name the rule, the people or court, and the conflicting slot', async () => {
     const overlap = await place(main, main.sf1, main.c1, '10:00', '10:30');
     rec.check('2.5a', 'SF1 on C1 at 10:00: PLAYER_OVERLAP naming Pat and D1', { status: overlap.status, code: codeOf(overlap), people: namesIn(overlap), with: blockers(overlap)[0]?.conflictingMatchId }, overlap.status === 409 && codeOf(overlap) === 'PLAYER_OVERLAP' && blockers(overlap).some((b) => b.conflictingMatchId === main.d1.id && (b.personName ?? nameOf(main, b.personId) ?? '').startsWith('Pat')), overlap.ms);
