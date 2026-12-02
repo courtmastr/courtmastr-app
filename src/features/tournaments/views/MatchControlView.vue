@@ -933,10 +933,7 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
             @revert="transitionTo('LIVE')"
           />
 
-          <div
-            style="width: 180px"
-            class="mr-2"
-          >
+          <div class="mc-header-category">
             <v-select
               v-model="selectedCategory"
               :items="categoryFilterOptions"
@@ -1389,6 +1386,19 @@ const { advanceState, transitionTo, getNextState, transitioning } = useTournamen
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+.mc-header-category {
+  width: 180px;
+}
+
+/* Phone: state, category and Planner share one row so the first court sits higher. */
+@media (max-width: 599px) {
+  .mc-header-category {
+    flex: 1 1 120px;
+    width: auto;
+    min-width: 0;
   }
 }
 
