@@ -195,7 +195,7 @@ export const mapPlayerSummary = (p: Schema<'PlayerSummary'>): GlobalPlayer => ({
   identityStatus: p.identityStatus ?? 'active',
   createdAt: new Date(0),
   updatedAt: new Date(0),
-  stats: { overall: { wins: 0, losses: 0, gamesPlayed: 0, tournamentsPlayed: 0 } },
+  stats: { overall: { wins: 0, losses: 0, gamesPlayed: 0, tournamentsPlayed: p.tournamentsEntered ?? 0 } },
 });
 
 export const mapOrganization = (o: ApiOrganization): Organization => ({

@@ -48,7 +48,7 @@ async function handleViewProfile(org: Organization): Promise<void> {
   viewingProfileOrgId.value = org.id
   try {
     await orgStore.fetchOrgById(org.id)
-    router.push('/org/profile')
+    router.push({ path: '/org/profile', query: { orgId: org.id } })
   } finally {
     viewingProfileOrgId.value = null
   }

@@ -129,6 +129,8 @@ describe('PlayersListView', () => {
     expect(wrapper.find('[data-testid="players-club-filter"]').exists()).toBe(true);
     expect(wrapper.findAll('[data-testid="player-club"]').map((n) => n.text())).toEqual(['Summit Badminton Club', 'Lakeside Club']);
     expect(wrapper.text()).toContain('80% win rate');
+    // Lists carry no contact data (SEC-09), so there is no Contact column to sit empty.
+    expect(wrapper.text()).not.toContain('Contact');
 
     (wrapper.vm as unknown as { clubFilter: string }).clubFilter = 'org-2';
     await wrapper.vm.$nextTick();

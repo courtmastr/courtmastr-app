@@ -39,4 +39,13 @@ describe('players store', () => {
     expect(api.GET).toHaveBeenCalledWith('/orgs/{orgId}/players', expect.objectContaining({ params: expect.objectContaining({ path: { orgId: 'org-1' } }) }));
     expect(store.players).toHaveLength(1);
   });
+
+  it('carries entries from the roster and adds them up across orgs for a platform admin', async () => {
+    api.GET.mockResolvedValueOnce(apiOk(page([{ id: 'p1', firstName: 'Ann', lastName: 'Baker', tournamentsEntered: 2 }])));
+    api.GET.mockResolvedValueOnce(apiOk(page([{ id: 'p1', firstName: 'Ann', lastName: 'Baker', tournamentsEntered: 1 }, { id: 'p2', firstName: 'Bo', lastName: 'Cole', tournamentsEntered: 1 }])));
+    const store = usePlayersStore();
+    await store.fetchPlayersOfOrgs(['org-1', 'org-2']);
+    expect(Object.fromEntries(store.players.map((p) => [p.id, p.stats?.overall.tournamentsPlayed]))).toEqual({ p1: 3, p2: 1 });
+    expect(store.playerOrgIds.p1).toEqual(['org-1', 'org-2']);
+  });
 });

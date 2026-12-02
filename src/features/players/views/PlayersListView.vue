@@ -143,7 +143,7 @@ onMounted(load);
         v-model="search"
         prepend-inner-icon="mdi-magnify"
         label="Search players"
-        placeholder="Search by name or email..."
+        placeholder="Search by name..."
         clearable
         hide-details
         class="players-search"
@@ -194,9 +194,6 @@ onMounted(load);
             <th>Name</th>
             <th class="text-right">
               Entries
-            </th>
-            <th class="players-col-contact">
-              Contact
             </th>
             <th>Status</th>
             <th class="text-right players-col-record">
@@ -253,15 +250,6 @@ onMounted(load);
             <td class="text-right">
               {{ player.stats?.overall?.tournamentsPlayed ?? 0 }}
             </td>
-            <td class="players-col-contact">
-              <div>{{ player.email }}</div>
-              <div
-                v-if="player.phone"
-                class="text-caption text-medium-emphasis"
-              >
-                {{ player.phone }}
-              </div>
-            </td>
             <td>
               <v-chip
                 :color="getPlayerStatusLabel(player) ? 'warning' : 'success'"
@@ -302,9 +290,8 @@ onMounted(load);
   cursor: pointer;
 }
 
-/* Phones: name and status carry the row; contact and record stay on the profile. */
+/* Phones: name and status carry the row; the record stays on the profile. Lists carry no contact data (SEC-09). */
 @media (max-width: 599.98px) {
-  .players-col-contact,
   .players-col-record {
     display: none;
   }
