@@ -240,6 +240,51 @@ describe('useFrontDeskCheckInWorkflow', () => {
     wrapper.unmount();
   });
 
+  it('counts a player in singles and doubles as one person, one bulk row, one bulk check-in (QA-06)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-02-27T18:00:00.000Z'));
+    const todayKey = formatCheckInDateKey(new Date());
+    const base = { tournamentId: 't1', status: 'approved' as const, registeredBy: 'admin-1', registeredAt: new Date('2026-02-27T10:00:00.000Z') };
+    const registrations = ref<Registration[]>([
+      { ...base, id: 'reg-singles', categoryId: 'cat-s', participantType: 'player', playerId: 'eli' },
+      { ...base, id: 'reg-doubles', categoryId: 'cat-d', participantType: 'team', playerId: 'eli', partnerPlayerId: 'june' },
+    ]);
+    const checkInRegistration = vi.fn(async (registrationId: string, participantId?: string): Promise<void> => {
+      const reg = registrations.value.find((r) => r.id === registrationId);
+      if (!reg) return;
+      const ids = participantId ? [participantId] : [reg.playerId, reg.partnerPlayerId].filter((id): id is string => Boolean(id));
+      const current = reg.dailyCheckIns?.[todayKey];
+      const presence = { ...(current?.presence ?? {}) };
+      for (const id of ids) presence[id] = true;
+      reg.dailyCheckIns = { [todayKey]: { checkedInAt: current?.checkedInAt ?? new Date(), source: 'admin', presence } };
+    });
+    const names: Record<string, string> = { eli: 'Eli Alder', june: 'June Juniper' };
+    const categories: Record<string, string> = { 'cat-s': 'Singles', 'cat-d': 'Doubles' };
+    const { wrapper, workflow } = mountWorkflowHarness({
+      registrations,
+      matches: ref<Match[]>([]),
+      getParticipantName: (id) => id,
+      getPlayerName: (id) => names[id] ?? id,
+      getCategoryName: (id) => categories[id] ?? id,
+      checkInRegistration,
+      undoCheckInRegistration: vi.fn(async () => {}),
+      claimBib: vi.fn(async (_playerId: string, from: number) => from),
+    });
+
+    expect(workflow.stats.value.approvedTotal).toBe(2);
+    const eli = workflow.bulkRows.value.filter((r) => r.playerId === 'eli');
+    expect(eli).toHaveLength(1);
+    expect(eli[0].category).toBe('Singles, Doubles');
+
+    // Select all used to send Eli twice: the second send failed with "Already checked in today".
+    const result = await workflow.bulkCheckIn(['eli', 'eli', 'june']);
+    expect(result.failed).toEqual([]);
+    expect(result.successIds).toEqual(['eli', 'june']);
+    expect(workflow.stats.value.checkedIn).toBe(2);
+    expect(workflow.stats.value.ratePercent).toBe(100);
+    wrapper.unmount();
+  });
+
   it('loads Recent Check-ins from today\'s check-ins after a reload', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-02-27T18:00:00.000Z'));

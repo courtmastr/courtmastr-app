@@ -432,12 +432,24 @@ export const useFrontDeskCheckInWorkflow = (
     return result;
   });
 
-  // Counted in people, not entries (item 26): the header, Bulk and History show the same number.
+  // One person per player across their division entries (QA-06): a player in singles and doubles is one arrival.
+  // Here as soon as any entry is checked in (a check-in covers all of them), a no-show only when every entry is.
+  const people = computed(() => {
+    const byPlayer = new Map<string, ParticipantEntry[]>();
+    for (const entry of eligibleParticipants.value) byPlayer.set(entry.playerId, [...(byPlayer.get(entry.playerId) ?? []), entry]);
+    return [...byPlayer.values()].map((entries) => {
+      const status: CheckInStatus = entries.some((e) => e.status === 'checked_in')
+        ? 'checked_in'
+        : entries.every((e) => e.status === 'no_show') ? 'no_show' : 'approved';
+      return { entries, status };
+    });
+  });
+
+  // Counted in people, not entries (item 26, QA-06): the header, Bulk and History show the same number.
   const stats = computed(() => {
-    const people = eligibleParticipants.value;
-    const noShow = people.filter((p) => p.status === 'no_show').length;
-    const checkedIn = people.filter((p) => p.status === 'checked_in').length;
-    const approved = people.filter((p) => p.status === 'approved').length;
+    const noShow = people.value.filter((p) => p.status === 'no_show').length;
+    const checkedIn = people.value.filter((p) => p.status === 'checked_in').length;
+    const approved = people.value.filter((p) => p.status === 'approved').length;
     return computeFrontDeskStats({ approved, checkedIn, noShow });
   });
 
@@ -559,18 +571,24 @@ export const useFrontDeskCheckInWorkflow = (
     });
   });
 
+  // One row per person, their divisions listed together (QA-06): selecting them selects one arrival.
   const bulkRows = computed<FrontDeskBulkRow[]>(() =>
-    eligibleParticipants.value
-      .map((entry) => ({
-        id: entry.id,
-        name: entry.name,
-        partnerName: entry.partnerName ?? null,
-        category: options.getCategoryName(entry.categoryId),
-        bibNumber: entry.bibNumber,
-        status: entry.status,
-        playerId: entry.playerId,
-        pairLabel: entry.pairLabel,
-      }))
+    people.value
+      .map(({ entries, status }) => {
+        const [first] = entries;
+        const distinct = (values: (string | null | undefined)[]): string[] => [...new Set(values.filter((v): v is string => Boolean(v)))];
+        const partners = distinct(entries.map((e) => e.partnerName));
+        return {
+          id: first.id,
+          name: first.name,
+          partnerName: partners.length > 0 ? partners.join(', ') : null,
+          category: distinct(entries.map((e) => options.getCategoryName(e.categoryId))).join(', '),
+          bibNumber: entries.find((e) => e.bibNumber)?.bibNumber ?? first.bibNumber,
+          status,
+          playerId: first.playerId,
+          pairLabel: entries.find((e) => e.status === 'approved' && e.pairLabel)?.pairLabel ?? null,
+        };
+      })
       .sort((a, b) => a.name.localeCompare(b.name))
   );
 
@@ -715,7 +733,8 @@ const assignBibIfNeeded = async (
       await checkInOne(registrationId, bibStartFrom);
     });
 
-    const result = await runBatch(registrationIds);
+    // A person listed twice is one arrival: the first check-in covers all their entries (QA-06).
+    const result = await runBatch([...new Set(registrationIds)]);
     bulkUndoToken.value = result.successIds.length > 0 ? undoState.startBulkUndo(result.successIds, 10000) : null;
 
     return {
