@@ -38,15 +38,23 @@ export interface TransformResult {
 
 const DAY_MS = 86_400_000;
 
-/** PLATFORM/COUNTERS: the stream consumer maintains it with ADD after cutover; the import seeds the absolute values. */
+/**
+ * PLATFORM/COUNTERS: the stream consumer maintains it with ADD after cutover; the import seeds the absolute values.
+ * updatedAt is the newest counted item's timestamp, not the run time, so a rerun on the same data loads as unchanged.
+ */
 const platformCounters = (state: TransformState): Item => {
   let orgs = 0;
   let users = 0;
   let tournaments = 0;
   let players = 0;
   let recent = 0;
+  let newest = '';
   const since = Date.parse(state.options.runAt) - 30 * DAY_MS;
   for (const item of state.items.values()) {
+    if (['Org', 'User', 'GlobalPlayer', 'Tournament'].includes(String(item.type))) {
+      const at = String(item.updatedAt ?? item.createdAt ?? '');
+      if (at > newest) newest = at;
+    }
     if (item.type === 'Org') orgs += 1;
     else if (item.type === 'User') users += 1;
     else if (item.type === 'GlobalPlayer') players += 1;
@@ -55,7 +63,7 @@ const platformCounters = (state: TransformState): Item => {
       if (Date.parse(String(item.createdAt)) >= since) recent += 1;
     }
   }
-  return { ...keys.platformCounters, type: 'PlatformCounters', orgs, users, tournaments, players, tournamentsCreatedLast30d: recent, updatedAt: state.options.runAt };
+  return { ...keys.platformCounters, type: 'PlatformCounters', orgs, users, tournaments, players, tournamentsCreatedLast30d: recent, updatedAt: newest || state.options.runAt };
 };
 
 export const transform = (snapshot: Snapshot, options: TransformOptions): TransformResult => {
