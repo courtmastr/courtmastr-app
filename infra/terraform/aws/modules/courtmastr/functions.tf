@@ -262,6 +262,14 @@ module "projector" {
       resources  = [module.table.arn]
       conditions = [{ test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = ["ORG#*#EVT"] }]
     },
+    # The org player index (GET /orgs/{orgId}/players): one item per tournament, only in ORG#<o>#PLAYERS partitions.
+    # DeleteItem drops a tournament's item when its roster is too large to store (the API then reads it live).
+    {
+      sid        = "OrgPlayerIndexWrite"
+      actions    = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
+      resources  = [module.table.arn]
+      conditions = [{ test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = ["ORG#*#PLAYERS"] }]
+    },
     # The per-tournament projection generation counter (ADD 1 per rebuild pass); reads go through TableRead.
     {
       sid        = "ProjectionGeneration"
