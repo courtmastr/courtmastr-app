@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import PageHeader from '@/components/common/PageHeader.vue';
 import HelpRoleFilter from '@/features/help/components/HelpRoleFilter.vue';
 import HelpSearchEmptyState from '@/features/help/components/HelpSearchEmptyState.vue';
 import HelpTopicCard from '@/features/help/components/HelpTopicCard.vue';
@@ -24,21 +25,10 @@ const resultSummary = computed(() => {
 
 <template>
   <v-container class="help-center py-8 py-md-10">
-    <section class="help-center__intro mb-8">
-      <v-chip
-        color="primary"
-        variant="tonal"
-        class="mb-4"
-      >
-        Help Center
-      </v-chip>
-      <h1 class="help-center__title">
-        CourtMastr Help Center
-      </h1>
-      <p class="help-center__subtitle">
-        Find step-by-step guides for tournament setup, check-in, scoring, public pages, overlays, reports, and platform administration.
-      </p>
-    </section>
+    <PageHeader
+      title="CourtMastr Help Center"
+      subtitle="Find step-by-step guides for tournament setup, check-in, scoring, public pages, overlays, reports, and platform administration."
+    />
 
     <v-card
       class="help-center__controls mb-8"
@@ -117,33 +107,14 @@ const resultSummary = computed(() => {
   max-width: 1240px;
 }
 
-.help-center__intro {
-  max-width: 820px;
-}
-
-.help-center__title {
-  margin: 0 0 12px;
-  font-size: clamp(2rem, 5vw, 3.5rem);
-  line-height: 1.08;
-  font-weight: 800;
-  color: rgba(var(--v-theme-on-surface), 0.94);
-}
-
-.help-center__subtitle {
-  margin: 0;
-  font-size: 1.08rem;
-  line-height: 1.65;
-  color: rgba(var(--v-theme-on-surface), 0.72);
-}
-
 .help-center__controls {
-  border-color: rgba(var(--v-theme-on-surface), 0.12);
+  border-color: var(--cm-line);
 }
 
 .help-center__result-summary,
 .help-center__coverage {
   margin: 0;
-  color: rgba(var(--v-theme-on-surface), 0.68);
+  color: var(--cm-muted);
 }
 
 .help-center__coverage {

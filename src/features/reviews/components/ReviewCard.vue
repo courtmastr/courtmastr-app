@@ -54,15 +54,15 @@ const ratingLabel = computed(() => `Rated ${props.review.rating} out of 5`);
 
 <style scoped>
 .review-card {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  border: 1px solid var(--cm-line);
   border-radius: 18px;
-  background: rgba(var(--v-theme-surface), 0.98);
+  background: var(--cm-surface);
 }
 
 .review-card__rating {
   display: inline-flex;
   gap: 2px;
-  color: #d97706;
+  color: var(--cm-ready);
   margin-bottom: 8px;
 }
 
@@ -70,7 +70,7 @@ const ratingLabel = computed(() => `Rated ${props.review.rating} out of 5`);
   margin: 0;
   font-size: 0.98rem;
   line-height: 1.6;
-  color: rgba(var(--v-theme-on-surface), 0.88);
+  color: var(--cm-ink);
 }
 
 .review-card__meta {
@@ -85,7 +85,7 @@ const ratingLabel = computed(() => `Rated ${props.review.rating} out of 5`);
 .review-card__organization {
   margin: 2px 0 0;
   font-size: 0.84rem;
-  color: rgba(var(--v-theme-on-surface), 0.65);
+  color: var(--cm-muted);
 }
 
 .review-card--compact .review-card__quote {

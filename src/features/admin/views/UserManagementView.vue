@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@/components/common/PageHeader.vue';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useUserStore } from '@/stores/users';
 import { useNotificationStore } from '@/stores/notifications';
@@ -11,7 +11,6 @@ import { USER_ACCESS_ROLE_LABEL, userAccessRoleLabel } from '@/constants/statusL
 import type { User, UserAccessRole } from '@/types';
 import { formatShortDate } from '@/utils/dateTime';
 
-const router = useRouter();
 const authStore = useAuthStore();
 const userStore = useUserStore();
 const notificationStore = useNotificationStore();
@@ -156,23 +155,13 @@ async function confirmStatusChange(): Promise<void> {
 
 <template>
   <v-container fluid>
-    <div class="d-flex align-center justify-space-between flex-wrap ga-3 mb-4">
-      <div>
-        <h1 class="text-h4 font-weight-bold">
-          User Management
-        </h1>
-        <div class="text-body-2 text-medium-emphasis">
-          Manage user access, roles, and account status
-        </div>
-      </div>
-      <v-btn
-        variant="text"
-        prepend-icon="mdi-arrow-left"
-        @click="router.push('/tournaments')"
-      >
-        Back to Dashboard
-      </v-btn>
-    </div>
+    <PageHeader
+      title="Users"
+      context="Admin"
+      subtitle="Manage user access, roles, and account status"
+      back-to="/super/dashboard"
+      back-label="Back to platform admin"
+    />
 
     <filter-bar
       :search="searchQuery"

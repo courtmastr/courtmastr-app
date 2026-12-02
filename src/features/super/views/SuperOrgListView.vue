@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '@/components/common/PageHeader.vue';
 import { onMounted, computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSuperAdminStore } from '@/stores/superAdmin'
@@ -75,32 +76,13 @@ onMounted(() => {
     fluid
     class="pa-6"
   >
-    <div class="d-flex align-center mb-6">
-      <v-btn
-        icon="mdi-arrow-left"
-        aria-label="Back to dashboard"
-        variant="text"
-        class="mr-2"
-        to="/super/dashboard"
-      />
-      <v-icon
-        icon="mdi-domain"
-        color="purple"
-        class="mr-3"
-        size="28"
-      />
-      <h1 class="text-h5 font-weight-bold">
-        All Organizations
-      </h1>
-      <v-spacer />
-      <v-chip
-        color="purple"
-        variant="tonal"
-        size="small"
-      >
-        {{ filteredOrgs.length }} orgs
-      </v-chip>
-    </div>
+    <PageHeader
+      title="All Organizations"
+      context="Admin"
+      :subtitle="`${filteredOrgs.length} organizations`"
+      back-to="/super/dashboard"
+      back-label="Back to platform admin"
+    />
 
     <!-- Filters -->
     <v-row class="mb-4">
@@ -143,7 +125,6 @@ onMounted(() => {
     >
       <v-progress-circular
         indeterminate
-        color="purple"
       />
     </div>
 
@@ -189,7 +170,6 @@ onMounted(() => {
                 :model-value="org.entitlements?.liveScores === true"
                 :loading="savingLiveScoresOrgId === org.id"
                 :disabled="savingLiveScoresOrgId === org.id"
-                color="purple"
                 density="compact"
                 hide-details
                 inset
@@ -205,7 +185,6 @@ onMounted(() => {
                 <v-btn
                   size="small"
                   variant="tonal"
-                  color="purple"
                   :loading="viewingProfileOrgId === org.id"
                   prepend-icon="mdi-pencil-outline"
                   @click="handleViewProfile(org)"
@@ -215,7 +194,6 @@ onMounted(() => {
                 <v-btn
                   size="small"
                   variant="flat"
-                  color="purple"
                   :loading="enteringOrgId === org.id"
                   append-icon="mdi-arrow-right"
                   @click="handleEnter(org)"

@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import PageHeader from '@/components/common/PageHeader.vue';
+import StatusChip from '@/components/common/StatusChip.vue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useReviewStore } from '@/stores/reviews';
 import type { ReviewRecord, ReviewStatus } from '@/types';
-import { NAVIGATION_ICONS } from '@/constants/navigationIcons';
 
 type ModerationFilter = ReviewStatus;
 
@@ -80,31 +81,18 @@ onUnmounted(() => {
           class="pa-5 pa-md-6"
           elevation="0"
         >
-          <div class="d-flex flex-wrap justify-space-between align-center ga-3 mb-5">
-            <div>
-              <p class="text-overline admin-reviews__eyebrow mb-1">
-                Platform admin
-              </p>
-              <h1 class="text-h4 mb-1 d-flex align-center ga-2">
-                <v-icon
-                  :icon="NAVIGATION_ICONS.reviewModeration"
-                  size="26"
-                  color="secondary"
-                />
-                Review Moderation
-              </h1>
-              <p class="text-body-2 text-medium-emphasis mb-0">
-                Manage pending public reviews and curate approved testimonials.
-              </p>
-            </div>
-            <v-chip
-              color="primary"
-              variant="tonal"
-              label
-            >
-              {{ reviewStore.totalPending }} pending
-            </v-chip>
-          </div>
+          <PageHeader
+            title="Reviews"
+            context="Admin"
+            subtitle="Manage pending public reviews and curate approved testimonials."
+          >
+            <template #status>
+              <StatusChip
+                :tone="reviewStore.totalPending > 0 ? 'ready' : 'neutral'"
+                :label="`${reviewStore.totalPending} pending`"
+              />
+            </template>
+          </PageHeader>
 
           <div class="d-flex flex-wrap ga-2 mb-5">
             <v-btn
@@ -231,13 +219,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.admin-reviews__eyebrow {
-  letter-spacing: 0.14em;
-  color: rgba(var(--v-theme-primary), 0.9);
-}
-
 .admin-reviews__item {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
-  border-radius: 14px;
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
 }
 </style>

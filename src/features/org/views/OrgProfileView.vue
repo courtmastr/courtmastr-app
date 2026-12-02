@@ -685,7 +685,7 @@ onMounted(loadOrg);
                   <img
                     :src="org.logoUrl"
                     alt="Current logo"
-                    style="width:64px;height:64px;object-fit:cover;border-radius:12px;border:1px solid rgba(0,0,0,0.1);"
+                    style="width:64px;height:64px;object-fit:cover;border-radius:12px;border:1px solid var(--cm-line);"
                   >
                   <v-btn
                     size="small"
@@ -732,7 +732,7 @@ onMounted(loadOrg);
                   <img
                     :src="org.bannerUrl"
                     alt="Current banner"
-                    style="width:120px;height:40px;object-fit:cover;border-radius:8px;border:1px solid rgba(0,0,0,0.1);"
+                    style="width:120px;height:40px;object-fit:cover;border-radius:8px;border:1px solid var(--cm-line);"
                   >
                   <v-btn
                     size="small"
@@ -1156,10 +1156,10 @@ onMounted(loadOrg);
             <div
               v-for="sponsor in [...sponsorList].sort((a, b) => a.displayOrder - b.displayOrder)"
               :key="sponsor.id"
-              style="display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid rgba(0,0,0,0.06);"
+              style="display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--cm-line);"
             >
               <div
-                style="width:80px;height:40px;background:#f1f5f9;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;"
+                style="width:80px;height:40px;background:var(--cm-neutral-tint);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;"
               >
                 <img
                   :src="sponsor.logoUrl"
@@ -1206,8 +1206,8 @@ onMounted(loadOrg);
 <style scoped>
 /* Theme-aware list rows (spec 06 6c): surface background and the theme's border, in light and dark. */
 .org-row {
-  background: rgb(var(--v-theme-surface));
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
   border-radius: 8px;
   padding: 12px 16px;
   margin-bottom: 8px;
@@ -1244,17 +1244,17 @@ onMounted(loadOrg);
 }
 
 .org-status--live {
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--cm-live-tint);
+  color: var(--cm-live);
 }
 
 .org-status--open {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--cm-neutral-tint);
+  color: var(--cm-ink);
 }
 
 .org-status--neutral {
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--cm-neutral-tint);
+  color: var(--cm-muted);
 }
 </style>

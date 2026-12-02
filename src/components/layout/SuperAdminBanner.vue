@@ -47,6 +47,7 @@ async function handleUnsuspend(): Promise<void> {
   <div
     v-if="showBanner"
     class="super-admin-banner"
+    data-cm-surface="dark"
   >
     <div class="super-admin-banner__content">
       <v-icon
@@ -54,7 +55,7 @@ async function handleUnsuspend(): Promise<void> {
         class="mr-2"
         size="small"
       />
-      <span class="super-admin-banner__label">Super Admin Mode</span>
+      <span class="super-admin-banner__label">Admin</span>
       <span class="super-admin-banner__separator mx-2">—</span>
       <span class="super-admin-banner__org">Viewing: <strong>{{ org?.name }}</strong></span>
       <v-chip
@@ -135,15 +136,15 @@ async function handleUnsuspend(): Promise<void> {
 
 <style scoped>
 .super-admin-banner {
-  background-color: #7b1fa2;
-  color: white;
-  padding: 8px 16px;
+  background-color: var(--cm-bg);
+  color: var(--cm-ink);
+  padding: var(--cm-space-2) var(--cm-space-4);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--cm-space-2);
+  font-size: var(--cm-text-ui);
   position: sticky;
   top: 0;
   z-index: 1000;
