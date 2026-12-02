@@ -267,7 +267,7 @@ watch([selectedCategory, queryLevel], ([categoryId, levelId]) => {
 <style scoped>
 /* The read-model pool and bracket panels are designed on the dark public surface. */
 .public-bracket-board {
-  background: #0f172a;
+  background: var(--cm-bg);
   border-radius: 24px;
   padding: 8px 0;
   overflow: hidden;
@@ -281,7 +281,7 @@ watch([selectedCategory, queryLevel], ([categoryId, levelId]) => {
   border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
   border-radius: 24px;
   background: rgba(var(--v-theme-surface), 0.92);
-  box-shadow: 0 18px 34px rgba(15, 23, 42, 0.06);
+  box-shadow: none;
 }
 
 .bracket-install-card__eyebrow {
@@ -361,7 +361,7 @@ watch([selectedCategory, queryLevel], ([categoryId, levelId]) => {
   position: relative;
   width: 100%;
   min-height: 200px;
-  background: #fff;
+  background: var(--cm-surface);
   overflow: auto;
 }
 
@@ -370,7 +370,7 @@ watch([selectedCategory, queryLevel], ([categoryId, levelId]) => {
   align-items: center;
   justify-content: center;
   padding: 40px;
-  color: #999;
+  color: var(--cm-muted);
   font-size: 0.9rem;
 }
 
@@ -382,16 +382,16 @@ watch([selectedCategory, queryLevel], ([categoryId, levelId]) => {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(0, 0, 0, 0.35);
+  color: var(--cm-muted);
   text-decoration: none;
   pointer-events: all;
   z-index: 9999;
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--cm-surface);
   padding: 2px 6px;
   border-radius: 4px;
 }
 
 .embed-watermark:hover {
-  color: rgba(0, 0, 0, 0.6);
+  color: var(--cm-muted);
 }
 </style>

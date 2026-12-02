@@ -186,7 +186,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="overlay-board-page">
+  <div
+    class="overlay-board-page"
+    data-cm-surface="dark"
+  >
     <header class="board-header">
       <div class="board-header__brand">
         <TournamentBrandMark
@@ -381,22 +384,22 @@ onUnmounted(() => {
 
 <style scoped>
 .overlay-board-page {
+  /* A 1920x1080 canvas, centred and scaled to fit any screen; the outline fills the letterbox bars. */
   position: fixed;
-  inset: 0;
+  top: 50%;
+  left: 50%;
   width: 1920px;
   height: 1080px;
+  margin: -540px 0 0 -960px;
   display: flex;
   flex-direction: column;
-  color: #e8f2fb;
+  color: var(--cm-ink);
   font-family: var(--cm-font-display);
   overflow: hidden;
-  transform-origin: top left;
+  transform-origin: center;
   transform: scale(min(calc(100vw / 1920px), calc(100vh / 1080px)));
-  background:
-    radial-gradient(circle at 14% 9%, rgba(57, 143, 214, 0.22), transparent 42%),
-    radial-gradient(circle at 84% 16%, rgba(26, 109, 176, 0.2), transparent 44%),
-    radial-gradient(circle at 48% 78%, rgba(8, 53, 98, 0.55), transparent 54%),
-    linear-gradient(145deg, #020b1b 0%, #05172f 48%, #041326 100%);
+  background: var(--cm-bg);
+  outline: 1080px solid var(--cm-bg);
   isolation: isolate;
 }
 
@@ -404,9 +407,7 @@ onUnmounted(() => {
   content: '';
   position: absolute;
   inset: 0;
-  background-image:
-    repeating-linear-gradient(120deg, rgba(125, 181, 223, 0.04) 0, rgba(125, 181, 223, 0.04) 1px, transparent 1px, transparent 26px),
-    repeating-linear-gradient(0deg, rgba(125, 181, 223, 0.02) 0, rgba(125, 181, 223, 0.02) 1px, transparent 1px, transparent 20px);
+  background-image: none;
   opacity: 0.28;
   pointer-events: none;
   mix-blend-mode: screen;
@@ -421,8 +422,8 @@ onUnmounted(() => {
   align-items: flex-end;
   gap: 20px;
   padding: 0 72px 18px;
-  border-bottom: 1px solid rgba(149, 201, 236, 0.22);
-  background: linear-gradient(180deg, rgba(3, 12, 29, 0.42) 0%, rgba(3, 12, 29, 0.08) 100%);
+  border-bottom: 1px solid var(--cm-line);
+  background: var(--cm-bg);
 }
 
 .board-header__brand {
@@ -438,7 +439,7 @@ onUnmounted(() => {
   line-height: 1;
   font-weight: 700;
   letter-spacing: 0.012em;
-  color: rgba(235, 246, 255, 0.95);
+  color: var(--cm-ink);
   text-transform: uppercase;
 }
 
@@ -448,7 +449,7 @@ onUnmounted(() => {
   line-height: 1;
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: rgba(156, 208, 243, 0.92);
+  color: var(--cm-muted);
   text-transform: uppercase;
 }
 
@@ -482,12 +483,9 @@ onUnmounted(() => {
   flex-direction: column;
   overflow: hidden;
   border-radius: 34px;
-  border: 1px solid rgba(108, 168, 215, 0.3);
-  background: linear-gradient(128deg, rgba(15, 61, 97, 0.72) 0%, rgba(8, 35, 66, 0.9) 52%, rgba(14, 62, 104, 0.66) 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(166, 214, 248, 0.09),
-    inset 0 -28px 56px rgba(3, 13, 28, 0.48),
-    0 24px 42px rgba(1, 7, 17, 0.45);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
+  box-shadow: none;
   backdrop-filter: blur(8px);
 }
 
@@ -497,20 +495,16 @@ onUnmounted(() => {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(circle at 74% 12%, rgba(96, 188, 246, 0.12), transparent 36%);
+  background: none;
 }
 
 .court-card--live {
-  border-color: rgba(89, 199, 126, 0.46);
-  box-shadow:
-    inset 0 0 0 1px rgba(145, 230, 169, 0.16),
-    inset 0 -28px 56px rgba(3, 13, 28, 0.5),
-    0 20px 36px rgba(1, 7, 17, 0.45),
-    0 0 46px rgba(52, 164, 91, 0.2);
+  border-color: var(--cm-live);
+  box-shadow: none;
 }
 
 .court-card--ready {
-  border-color: rgba(131, 178, 220, 0.42);
+  border-color: var(--cm-line);
 }
 
 .court-card-header {
@@ -521,7 +515,7 @@ onUnmounted(() => {
   align-items: flex-end;
   gap: 18px;
   padding: 24px 30px 18px;
-  border-bottom: 1px solid rgba(149, 201, 236, 0.23);
+  border-bottom: 1px solid var(--cm-line);
 }
 
 .court-name {
@@ -529,7 +523,7 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.01em;
   line-height: 1;
-  color: #57bdea;
+  color: var(--cm-ink);
   text-transform: uppercase;
 }
 
@@ -537,7 +531,7 @@ onUnmounted(() => {
   font-size: 2.05rem;
   line-height: 1.08;
   font-weight: 500;
-  color: rgba(234, 244, 252, 0.7);
+  color: var(--cm-muted);
 }
 
 .court-card-body {
@@ -555,7 +549,7 @@ onUnmounted(() => {
   gap: 24px;
   min-height: 90px;
   padding: 0 30px;
-  border-bottom: 1px solid rgba(149, 201, 236, 0.18);
+  border-bottom: 1px solid var(--cm-line);
 }
 
 .match-row:last-child {
@@ -565,7 +559,7 @@ onUnmounted(() => {
 .player-name {
   font-size: 2.1rem;
   font-weight: 500;
-  color: #f3f9ff;
+  color: var(--cm-ink);
   line-height: 1.14;
   letter-spacing: 0.004em;
   display: -webkit-box;
@@ -593,12 +587,12 @@ onUnmounted(() => {
 
 .games-score {
   font-weight: 500;
-  color: rgba(226, 239, 251, 0.64);
+  color: var(--cm-muted);
 }
 
 .current-score {
   font-weight: 650;
-  color: #ffffff;
+  color: var(--cm-ink);
 }
 
 .idle-row {
@@ -612,7 +606,7 @@ onUnmounted(() => {
 .idle-text {
   font-size: 2rem;
   letter-spacing: 0.03em;
-  color: rgba(223, 236, 247, 0.5);
+  color: var(--cm-muted);
 }
 
 .court-card-footer {
@@ -623,8 +617,8 @@ onUnmounted(() => {
   align-items: center;
   min-height: 58px;
   padding: 0 30px;
-  border-top: 1px solid rgba(149, 201, 236, 0.2);
-  background: linear-gradient(180deg, rgba(5, 19, 38, 0.18) 0%, rgba(5, 19, 38, 0.48) 100%);
+  border-top: 1px solid var(--cm-line);
+  background: var(--cm-bg);
 }
 
 .live-indicator,
@@ -640,15 +634,15 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: #4fda7d;
+  color: var(--cm-live);
 }
 
 .live-dot {
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  background: #4fda7d;
-  box-shadow: 0 0 12px rgba(79, 218, 125, 0.55);
+  background: var(--cm-live);
+  box-shadow: none;
   animation: board-live-pulse 1.4s ease-in-out infinite;
 }
 
@@ -665,11 +659,11 @@ onUnmounted(() => {
 }
 
 .ready-indicator {
-  color: rgba(115, 185, 244, 0.9);
+  color: var(--cm-muted);
 }
 
 .idle-indicator {
-  color: rgba(223, 236, 247, 0.45);
+  color: var(--cm-muted);
 }
 
 .board-sidebar {
@@ -689,12 +683,12 @@ onUnmounted(() => {
   z-index: 1;
   margin: 0;
   padding-bottom: 16px;
-  border-bottom: 1px solid rgba(149, 201, 236, 0.22);
+  border-bottom: 1px solid var(--cm-line);
   font-size: 2.15rem;
   line-height: 1;
   font-weight: 700;
   letter-spacing: 0.01em;
-  color: #57bdea;
+  color: var(--cm-muted);
 }
 
 .up-next-list,
@@ -709,7 +703,7 @@ onUnmounted(() => {
 .up-next-item,
 .announcement-item {
   padding: 16px 0;
-  border-bottom: 1px solid rgba(149, 201, 236, 0.18);
+  border-bottom: 1px solid var(--cm-line);
 }
 
 .up-next-item:last-child,
@@ -720,14 +714,14 @@ onUnmounted(() => {
 .up-next-court-category {
   font-size: 1.36rem;
   line-height: 1.24;
-  color: rgba(243, 250, 255, 0.9);
+  color: var(--cm-ink);
 }
 
 .up-next-players {
   margin-top: 8px;
   font-size: 1.62rem;
   line-height: 1.22;
-  color: #f7fbff;
+  color: var(--cm-ink);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -737,13 +731,13 @@ onUnmounted(() => {
 .up-next-vs {
   margin: 0 6px;
   font-size: 1.45rem;
-  color: rgba(219, 234, 247, 0.75);
+  color: var(--cm-muted);
 }
 
 .announcement-item {
   font-size: 1.6rem;
   line-height: 1.24;
-  color: #f5fbff;
+  color: var(--cm-ink);
 }
 
 .empty-state {
@@ -759,8 +753,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   overflow: hidden;
-  border-top: 1px solid rgba(138, 191, 230, 0.35);
-  background: linear-gradient(180deg, rgba(7, 25, 46, 0.88) 0%, rgba(4, 16, 34, 0.96) 100%);
+  border-top: 1px solid var(--cm-line);
+  background: var(--cm-bg);
 }
 
 .sponsors-ticker {
@@ -787,9 +781,9 @@ onUnmounted(() => {
   height: 48px;
   padding: 0 24px;
   border-radius: 999px;
-  border: 1px solid rgba(138, 191, 230, 0.26);
-  background: rgba(8, 32, 58, 0.64);
-  box-shadow: inset 0 0 0 1px rgba(166, 214, 248, 0.08);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-bg);
+  box-shadow: none;
 }
 
 .sponsor-logo {
@@ -803,7 +797,7 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(241, 248, 255, 0.94);
+  color: var(--cm-ink);
 }
 
 .sponsors-empty {
@@ -811,7 +805,7 @@ onUnmounted(() => {
   font-size: 1.55rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(241, 248, 255, 0.58);
+  color: var(--cm-muted);
 }
 
 @keyframes sponsors-marquee {

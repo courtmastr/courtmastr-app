@@ -73,9 +73,9 @@ onUnmounted(() => { ctx?.revert(); });
 
 <style scoped>
 .cat-selector {
-  background: #1e293b;
+  background: var(--cm-surface);
   padding: 10px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid var(--cm-line);
   position: relative;
 }
 .cat-selector::after {
@@ -83,13 +83,13 @@ onUnmounted(() => { ctx?.revert(); });
   position: absolute;
   top: 0; right: 0; bottom: 0;
   width: 36px;
-  background: linear-gradient(to left, #1e293b 20%, transparent);
+  background: linear-gradient(to left, var(--cm-surface) 20%, transparent);
   pointer-events: none;
   z-index: 1;
 }
 .cat-selector__label {
   font-size: 11px;
-  color: rgba(255,255,255,0.7);
+  color: var(--cm-muted);
   text-transform: uppercase;
   letter-spacing: 1px;
   margin-bottom: 6px;
@@ -115,20 +115,20 @@ onUnmounted(() => { ctx?.revert(); });
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255,255,255,0.86);
+  background: var(--cm-line);
+  color: var(--cm-ink);
   touch-action: manipulation;
   display: flex;
   align-items: center;
 }
 .cat-chip:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--cm-primary);
   outline-offset: 2px;
 }
 /* UI-03: a solid court-blue tint instead of the purple-blue gradient and glow. */
 .cat-chip--active {
-  background: #dbeafe;
-  color: #0f172a;
+  background: var(--cm-primary);
+  color: var(--cm-bg);
   font-weight: 600;
 }
 </style>

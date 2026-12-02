@@ -45,27 +45,24 @@ const initials = (p: GlobalPlayer) =>
 </script>
 
 <template>
-  <!-- Dark header -->
-  <div style="background:#0F172A;padding:24px 24px 8px;">
-    <div class="d-flex align-center ga-3 mb-4">
-      <div
-        style="width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#1D4ED8,#D97706);
-               display:flex;align-items:center;justify-content:center;color:white;flex-shrink:0;"
-      >
-        <v-icon size="22">
-          mdi-account-search
-        </v-icon>
-      </div>
-      <div>
-        <div style="font-size:18px;font-weight:800;color:white;">
-          Find a Player
-        </div>
-        <div style="font-size:12px;color:#94a3b8;">
-          Players of public tournaments
-        </div>
-      </div>
+  <header
+    class="player-search__header"
+    data-cm-surface="dark"
+  >
+    <div class="player-search__mark">
+      <v-icon size="22">
+        mdi-account-search
+      </v-icon>
     </div>
-  </div>
+    <div>
+      <h1 class="player-search__title">
+        Find a Player
+      </h1>
+      <p class="player-search__sub">
+        Players of public tournaments
+      </p>
+    </div>
+  </header>
 
   <v-container class="pa-4">
     <v-text-field
@@ -108,24 +105,16 @@ const initials = (p: GlobalPlayer) =>
         role="link"
         tabindex="0"
         :aria-label="`View profile of ${player.firstName} ${player.lastName}`"
-        style="background:white;border:1px solid #e2e8f0;border-radius:8px;
-               padding:12px 16px;margin-bottom:8px;display:flex;align-items:center;
-               justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);
-               cursor:pointer;transition:box-shadow .15s;"
+        class="player-search__row"
         @click="goToProfile(player.id)"
         @keydown.enter="goToProfile(player.id)"
-        @mouseenter="($event.currentTarget as HTMLElement).style.boxShadow='0 4px 12px rgba(29,78,216,.15)'"
-        @mouseleave="($event.currentTarget as HTMLElement).style.boxShadow='0 1px 3px rgba(0,0,0,.05)'"
       >
         <div class="d-flex align-center ga-3">
-          <div
-            style="width:36px;height:36px;border-radius:8px;background:linear-gradient(135deg,#1D4ED8,#D97706);
-                   display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:white;flex-shrink:0;"
-          >
+          <div class="player-search__initials">
             {{ initials(player) }}
           </div>
           <div>
-            <div style="font-size:14px;font-weight:600;color:#0F172A;">
+            <div class="player-search__name">
               {{ player.firstName }} {{ player.lastName }}
               <v-icon
                 v-if="player.isVerified"
@@ -136,7 +125,7 @@ const initials = (p: GlobalPlayer) =>
                 mdi-check-circle
               </v-icon>
             </div>
-            <div style="font-size:12px;color:#64748b;">
+            <div class="player-search__meta">
               {{ player.skillLevel ? `Skill: ${player.skillLevel}` : 'Player' }}
             </div>
           </div>
@@ -152,3 +141,80 @@ const initials = (p: GlobalPlayer) =>
     </template>
   </v-container>
 </template>
+
+<style scoped>
+.player-search__header {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-space-3);
+  padding: var(--cm-space-5) var(--cm-space-5) var(--cm-space-4);
+  background: var(--cm-bg);
+  color: var(--cm-ink);
+}
+
+.player-search__mark,
+.player-search__initials {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--cm-radius-control);
+  background: var(--cm-primary);
+  color: var(--cm-on-primary);
+  font-weight: 700;
+}
+
+.player-search__mark {
+  width: 44px;
+  height: 44px;
+}
+
+.player-search__initials {
+  width: 36px;
+  height: 36px;
+  font-size: var(--cm-text-meta);
+}
+
+.player-search__title {
+  margin: 0;
+  font-family: var(--cm-font-display);
+  font-size: var(--cm-text-title);
+  font-weight: 800;
+  line-height: var(--cm-text-title-lh);
+}
+
+.player-search__sub {
+  margin: 0;
+  font-size: var(--cm-text-meta);
+  color: var(--cm-muted);
+}
+
+.player-search__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--cm-space-2);
+  padding: var(--cm-space-3) var(--cm-space-4);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-card);
+  background: var(--cm-surface);
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.player-search__row:hover,
+.player-search__row:focus-visible {
+  border-color: var(--cm-muted);
+}
+
+.player-search__name {
+  font-size: var(--cm-text-ui);
+  font-weight: 600;
+  color: var(--cm-ink);
+}
+
+.player-search__meta {
+  font-size: var(--cm-text-meta);
+  color: var(--cm-muted);
+}
+</style>

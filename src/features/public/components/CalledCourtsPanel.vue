@@ -65,7 +65,7 @@ const cards = computed(() => calledCourtCards(props.courts));
 
 <style scoped>
 .called-panel {
-  color: #fff;
+  color: var(--cm-ink);
 }
 
 .called-panel__title {
@@ -83,7 +83,7 @@ const cards = computed(() => calledCourtCards(props.courts));
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #f59e0b; /* amber 500 on the dark page: 8.3:1 against #0c101c */
+  background: var(--cm-ready); /* amber 500 on the dark page: 8.3:1 against #0c101c */
 }
 
 .called-panel__grid {
@@ -94,9 +94,9 @@ const cards = computed(() => calledCourtCards(props.courts));
 
 .called-card {
   padding: 10px 12px;
-  border: 1px solid rgba(245, 158, 11, 0.55);
+  border: 1px solid var(--cm-ready);
   border-radius: 10px;
-  background: rgba(245, 158, 11, 0.12);
+  background: var(--cm-ready-tint);
   min-width: 0;
 }
 
@@ -105,7 +105,7 @@ const cards = computed(() => calledCourtCards(props.courts));
   font-size: 1.35rem;
   font-weight: 700;
   line-height: 1.1;
-  color: #fcd34d;
+  color: var(--cm-ready);
 }
 
 .called-card__names {
@@ -123,7 +123,7 @@ const cards = computed(() => calledCourtCards(props.courts));
 .called-card__meta {
   margin-top: 4px;
   font-size: 0.8rem;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--cm-muted);
   font-variant-numeric: tabular-nums;
 }
 

@@ -123,7 +123,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="overlay-court-canvas">
+  <div
+    class="overlay-court-canvas"
+    data-cm-surface="dark"
+  >
     <!-- BROADCAST STYLE SCOREBOARD - Top Center -->
     <div
       v-if="tileState === 'live'"
@@ -285,9 +288,9 @@ onUnmounted(() => {
 
 /* BROADCAST STYLE SCOREBOARD — 260×110px in 1920px canvas */
 .broadcast-scoreboard {
-  background: linear-gradient(180deg, #ffffff 0%, #f5f5f5 100%);
+  background: var(--cm-surface);
   border-radius: 5px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--cm-shadow-overlay);
   overflow: hidden;
   width: 260px;
   height: 115px;
@@ -296,11 +299,11 @@ onUnmounted(() => {
 }
 
 .broadcast-scoreboard.up-next {
-  background: linear-gradient(180deg, #fff8e1 0%, #ffecb3 100%);
+  background: var(--cm-surface);
 }
 
 .broadcast-scoreboard.idle {
-  background: linear-gradient(180deg, #eceff1 0%, #cfd8dc 100%);
+  background: var(--cm-surface);
   opacity: 0.9;
 }
 
@@ -311,7 +314,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 6px;
   padding: 3px 8px;
-  background: linear-gradient(90deg, #1a237e 0%, #283593 100%);
+  background: var(--cm-bg);
   color: white;
 }
 
@@ -326,8 +329,8 @@ onUnmounted(() => {
   width: 18px;
   height: 18px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: var(--cm-neutral-tint);
+  border: 1px solid var(--cm-line);
   overflow: hidden;
   display: inline-flex;
   align-items: center;
@@ -339,7 +342,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: rgba(255, 255, 255, 0.98);
+  background: var(--cm-surface);
 }
 
 .broadcast-brand__fallback {
@@ -347,7 +350,7 @@ onUnmounted(() => {
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #ffffff;
+  color: var(--cm-ink);
 }
 
 .broadcast-brand__copy {
@@ -361,7 +364,7 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--cm-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -372,13 +375,13 @@ onUnmounted(() => {
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #7ed957;
+  color: var(--cm-live);
 }
 
 .broadcast-category {
   font-size: 0.58rem;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--cm-ink);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -391,7 +394,7 @@ onUnmounted(() => {
   font-size: 0.58rem;
   font-weight: 800;
   letter-spacing: 0.06em;
-  color: #4caf50;
+  color: var(--cm-live);
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -399,7 +402,7 @@ onUnmounted(() => {
 .broadcast-live-badge .live-dot {
   width: 4px;
   height: 4px;
-  background: #4caf50;
+  background: var(--cm-live);
   border-radius: 50%;
   animation: live-pulse 1.2s ease-in-out infinite;
 }
@@ -429,14 +432,14 @@ onUnmounted(() => {
 
 .broadcast-row-divider {
   height: 1px;
-  background: #e0e0e0;
+  background: var(--cm-surface);
   margin: 0 1px;
 }
 
 .broadcast-player-name {
   font-size: 0.75rem;
   font-weight: 700;
-  color: #424242;
+  color: var(--cm-ink);
   text-transform: uppercase;
   letter-spacing: 0.03em;
   overflow: hidden;
@@ -456,7 +459,7 @@ onUnmounted(() => {
 .broadcast-main-score {
   font-size: 1.5rem;
   font-weight: 900;
-  color: #1a237e;
+  color: var(--cm-ink);
   font-variant-numeric: tabular-nums;
   min-width: 24px;
   text-align: center;
@@ -464,7 +467,7 @@ onUnmounted(() => {
 }
 
 .broadcast-score-sep {
-  color: #bdbdbd;
+  color: var(--cm-muted);
   font-size: 0.7rem;
   font-weight: 300;
 }
@@ -472,7 +475,7 @@ onUnmounted(() => {
 .broadcast-sets-score {
   font-size: 0.75rem;
   font-weight: 700;
-  color: #9e9e9e;
+  color: var(--cm-muted);
   font-variant-numeric: tabular-nums;
   min-width: 14px;
   text-align: center;
@@ -484,15 +487,15 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   padding: 2px 8px;
-  background: #fafafa;
-  border-top: 1px solid #e0e0e0;
+  background: var(--cm-surface);
+  border-top: 1px solid var(--cm-line);
 }
 
 .broadcast-game-info {
   font-size: 0.55rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #616161;
+  color: var(--cm-muted);
   text-transform: uppercase;
 }
 
@@ -516,7 +519,7 @@ onUnmounted(() => {
 .broadcast-up-next-name {
   font-size: 1rem;
   font-weight: 700;
-  color: #212121;
+  color: var(--cm-ink);
   text-transform: uppercase;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -526,20 +529,20 @@ onUnmounted(() => {
 .broadcast-up-next-vs {
   font-size: 0.85rem;
   font-weight: 800;
-  color: #ff8f00;
+  color: var(--cm-ready);
   letter-spacing: 0.08em;
 }
 
 .broadcast-up-next-badge {
-  background: linear-gradient(90deg, #ff8f00 0%, #ff6f00 100%);
-  color: white;
+  background: var(--cm-ready);
+  color: var(--cm-on-primary);
   padding: 4px 14px;
   border-radius: 10px;
   font-size: 0.65rem;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  box-shadow: 0 1px 4px rgba(255, 143, 0, 0.3);
+  box-shadow: none;
 }
 
 /* IDLE STATE */
@@ -557,13 +560,13 @@ onUnmounted(() => {
   font-size: 1.4rem;
   font-weight: 800;
   letter-spacing: 0.12em;
-  color: #78909c;
+  color: var(--cm-muted);
   text-transform: uppercase;
 }
 
 .broadcast-idle-subtext {
   font-size: 0.65rem;
-  color: #90a4ae;
+  color: var(--cm-muted);
   font-weight: 600;
 }
 </style>
