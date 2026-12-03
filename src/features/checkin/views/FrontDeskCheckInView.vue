@@ -395,6 +395,7 @@ onUnmounted(() => {
           <template #activator="{ props: menuProps }">
             <v-chip
               v-bind="menuProps"
+              role="button"
               size="small"
               variant="outlined"
               prepend-icon="mdi-numeric"

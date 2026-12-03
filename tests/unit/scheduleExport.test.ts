@@ -1,9 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
 import type { Match } from '@/types';
 import {
   buildScheduleExportRows,
+  downloadScheduleAsExcel,
   formatExportTime,
 } from '@/features/tournaments/utils/scheduleExport';
+
+const writeFile = vi.hoisted(() => vi.fn());
+vi.mock('xlsx', () => ({
+  utils: {
+    aoa_to_sheet: (rows: unknown[][]) => ({ rows }),
+    book_new: () => ({ sheets: [] as unknown[] }),
+    book_append_sheet: (book: { sheets: unknown[] }, sheet: unknown) => book.sheets.push(sheet),
+  },
+  writeFile,
+}));
 
 const t0 = new Date('2026-01-01T09:00:00.000Z');
 const t30 = new Date('2026-01-01T09:30:00.000Z');
@@ -99,5 +111,19 @@ describe('formatExportTime', () => {
 
   it('returns empty string for undefined', () => {
     expect(formatExportTime(undefined)).toBe('');
+  });
+});
+
+describe('downloadScheduleAsExcel', () => {
+  it('loads SheetJS on demand and writes a dated workbook', async () => {
+    writeFile.mockReset();
+    await downloadScheduleAsExcel([], 'Summit Grand Prix');
+    expect(writeFile).toHaveBeenCalledOnce();
+    expect(writeFile.mock.calls[0][1]).toMatch(/^schedule-Summit_Grand_Prix-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  });
+
+  it('keeps xlsx out of the static imports so the dashboard chunk does not carry it', () => {
+    const source = readFileSync('src/features/tournaments/utils/scheduleExport.ts', 'utf8');
+    expect(source).not.toMatch(/^import .* from 'xlsx';?$/m);
   });
 });

@@ -407,6 +407,5 @@ function handleAlertClick(alert: Alert) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  opacity: 0.7;
 }
 </style>

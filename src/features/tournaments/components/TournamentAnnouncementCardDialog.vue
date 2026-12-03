@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import html2canvas from 'html2canvas';
 import { logger } from '@/utils/logger';
 
 interface TournamentAnnouncementCardDialogProps {
@@ -41,6 +40,8 @@ const handleDownload = async (): Promise<void> => {
 
   downloading.value = true;
   try {
+    // Loaded on demand so the organizer dashboard chunk does not carry html2canvas.
+    const { default: html2canvas } = await import('html2canvas');
     const canvas = await html2canvas(cardRef.value, {
       backgroundColor: '#0f172a',
       scale: 2,
