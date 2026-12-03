@@ -21,12 +21,20 @@ How a person enters picks the mode. A person can hold several.
 - The web app's sign-in providers (`src/services/auth`, aliased as `@web-auth`).
 - Volunteer PIN sessions: `POST /public/volunteer-sessions`, refreshed before expiry.
 
-## Pending API endpoints
+## API endpoints
 
-`src/services/mobileEndpoints.ts` holds the endpoints being added to `api/openapi.yaml` (`listMyMatches`,
-`putMyDevice`, `deleteMyDevice`, notification preferences, `selfCheckIn`, `resolveAppLink`). Once the spec
-change merges and `npm run api:gen` runs, switch each function to the typed client. Until then a 404 from
-`/me/matches` shows a plain "coming soon" card, not an error.
+`src/services/mobileEndpoints.ts` calls the mobile endpoints of `api/openapi.yaml` through the typed client
+(`listMyMatches`, devices, notification preferences, `selfCheckIn`, `resolveAppLink`, player codes, league
+sessions) and maps them to the screens' view models.
+
+## QR codes and links
+
+Organizers print court QR stickers (`createCourtScorerLink`) and the venue check-in poster
+(`createVenueCheckInCode`). Each QR holds `https://<web>/l/<code>`. Without the app, the web page resolves the
+code and offers the next step plus an "Open in app" button. That button opens `courtmastr://l/<code>`, which
+iOS (`CFBundleURLTypes`) and Android (the VIEW intent filter) route to `App.vue`'s `appUrlOpen` handler. The
+in-app scanner reads the same QR directly. Universal links / verified app links need the Apple Team ID and the
+release signing certificate, so they wait for the store accounts.
 
 ## Run locally
 
@@ -54,6 +62,11 @@ deployment target; run `pod`/`cap sync` with `LANG=en_US.UTF-8`. Android's Gradl
 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`); JDK 25 fails.
 
 Push needs an APNs key and an FCM project wired to SNS mobile push on the API side.
+
+Store readiness in the native projects: `ios/App/App/PrivacyInfo.xcprivacy` (UserDefaults reason CA92.1; email,
+name and device ID collected for app functionality, no tracking), `ITSAppUsesNonExemptEncryption = false`
+(HTTPS only), arm64 only. Android turns off cloud backup and device transfer so session tokens and the scorer
+outbox never leave the phone.
 
 ## Tests
 

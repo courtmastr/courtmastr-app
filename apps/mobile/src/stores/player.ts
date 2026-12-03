@@ -236,6 +236,17 @@ export const usePlayerStore = defineStore('player', () => {
     }
   };
 
+  /** Marks every alert read: the list updates at once, the server call follows (bounded to the newest 50 there). */
+  const markAllRead = async (): Promise<void> => {
+    if (!notifications.value.some((n) => !n.read)) return;
+    notifications.value = notifications.value.map((n) => (n.read ? n : { ...n, read: true }));
+    try {
+      await call(api.POST('/me/notifications/read-all'));
+    } catch (err) {
+      console.error('Error marking all notifications read:', err);
+    }
+  };
+
   /** "I am here": checks in the caller's own linked player(s), with the venue QR code when one was scanned. */
   const checkIn = async (match: MyMatch, venueCode?: string): Promise<void> => {
     const result = await selfCheckIn(match.tournamentId, match.registrationId, venueCode);
@@ -347,6 +358,7 @@ export const usePlayerStore = defineStore('player', () => {
     selfCheckInEnabled,
     loadNotifications,
     markRead,
+    markAllRead,
     checkIn,
     loadPreferences,
     setPreference,

@@ -241,4 +241,30 @@ describe('player store league sessions (spec 05 5c)', () => {
     expect(player.leagueSessions).toEqual([]);
     expect(player.loadError).toBeNull();
   });
+  const notif = (id: string, read: boolean) => ({ id, userId: 'u1', type: 'match_ready', title: 'Court 2', message: 'Go to court 2', read, createdAt: '2026-12-03T07:00:00Z', data: { tournamentId: 't1', matchId: id } });
+
+  it('marks every alert read at once and tells the server once', async () => {
+    const { player, calls } = await setup((m, path) => {
+      if (path.startsWith('/v1/me/notifications/read-all')) return new Response(null, { status: 204 });
+      if (path.startsWith('/v1/me/notifications')) return json(200, { items: [notif('n1', false), notif('n2', true), notif('n3', false)], nextCursor: null });
+      return json(404, { status: 404 });
+    });
+    await player.loadNotifications();
+    expect(player.unread).toBe(2);
+    await player.markAllRead();
+    expect(player.unread).toBe(0);
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/v1/me/notifications/read-all')).toHaveLength(1);
+    await player.markAllRead();
+    expect(calls.filter((c) => c.path === '/v1/me/notifications/read-all')).toHaveLength(1);
+  });
+
+  it('keeps alerts read on screen when the read-all call fails', async () => {
+    const { player } = await setup((_m, path) => {
+      if (path.startsWith('/v1/me/notifications/read-all')) return json(500, { status: 500, title: 'Server error' });
+      return json(200, { items: [notif('n1', false)], nextCursor: null });
+    });
+    await player.loadNotifications();
+    await player.markAllRead();
+    expect(player.unread).toBe(0);
+  });
 });

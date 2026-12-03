@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { IonButton, IonContent, IonHeader, IonItem, IonLabel, IonList, IonListHeader, IonNote, IonPage, IonTitle, IonToggle, IonToolbar } from '@ionic/vue';
 import { usePlayerStore } from '../stores/player';
 import { useSessionStore } from '../stores/session';
-import { ALERTS } from '../logic/alerts';
+import { ALERTS, routeForPush } from '../logic/alerts';
 import { confirm, toast } from '../native/feedback';
 import type { AlertType } from '../services/mobileEndpoints';
 
@@ -37,6 +37,12 @@ const togglePush = async (event: CustomEvent<{ checked: boolean }>): Promise<voi
   } catch {
     await toast('Could not save that setting. Try again.', 'danger');
   }
+};
+
+/** An alert opens its match card (or Today), like the push it came from, and counts as read. */
+const openAlert = async (id: string, data: Record<string, unknown> | undefined): Promise<void> => {
+  void player.markRead(id);
+  await router.push(routeForPush(data));
 };
 
 const signOut = async (): Promise<void> => {
@@ -95,12 +101,22 @@ const endPin = async (tournamentId: string): Promise<void> => {
         </ion-list>
 
         <ion-list>
-          <ion-list-header><ion-label>Alerts</ion-label></ion-list-header>
+          <ion-list-header>
+            <ion-label>Alerts</ion-label>
+            <ion-button
+              v-if="player.unread > 0"
+              size="small"
+              fill="clear"
+              @click="player.markAllRead()"
+            >
+              Mark all read
+            </ion-button>
+          </ion-list-header>
           <ion-item
             v-for="n in player.notifications.slice(0, 10)"
             :key="n.id"
             button
-            @click="player.markRead(n.id)"
+            @click="openAlert(n.id, n.data)"
           >
             <ion-label>
               <h3 :class="{ unread: !n.read }">
