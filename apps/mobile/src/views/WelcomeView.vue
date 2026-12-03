@@ -6,6 +6,7 @@ import { parseScannedCode } from '../logic/appLink';
 import { canScan, scanQr } from '../native/scanner';
 import { toast } from '../native/feedback';
 import { publicWebOrigin } from '../services/config';
+import BrandMark from '../components/BrandMark.vue';
 
 const router = useRouter();
 const code = ref('');
@@ -44,9 +45,12 @@ const scan = async (): Promise<void> => {
   <ion-page>
     <ion-content class="ion-padding">
       <main class="welcome">
-        <h1 class="cm-page-title">
-          CourtMastr
-        </h1>
+        <div class="brand">
+          <BrandMark :size="64" />
+          <h1 class="cm-page-title">
+            CourtMastr
+          </h1>
+        </div>
         <p class="cm-muted">
           Your matches, your court, your score.
         </p>
@@ -112,8 +116,14 @@ const scan = async (): Promise<void> => {
   gap: 24px;
   padding-bottom: 24px;
 }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
 .welcome h1 {
   font-size: 44px;
+  margin: 0;
 }
 .watch h2 {
   font-size: 22px;
