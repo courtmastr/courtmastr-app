@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type { Match } from '@/types';
 import {
   buildDisplayCodeMap,
@@ -90,10 +89,12 @@ export const buildScheduleExportRows = (
   return [...scheduled, ...unscheduled].map(toRow);
 };
 
-export const downloadScheduleAsExcel = (
+/** Loads SheetJS on demand: a static import put ~900 kB of xlsx into every chunk that imports a helper from here. */
+export const downloadScheduleAsExcel = async (
   rows: ScheduleExportRow[],
   tournamentName: string
-): void => {
+): Promise<void> => {
+  const XLSX = await import('xlsx');
   const headers = [
     'Display Code',
     'Global Match Key',

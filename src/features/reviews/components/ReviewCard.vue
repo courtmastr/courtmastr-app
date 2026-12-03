@@ -23,6 +23,7 @@ const ratingLabel = computed(() => `Rated ${props.review.rating} out of 5`);
     <v-card-text :class="compact ? 'pa-4' : 'pa-5'">
       <div
         class="review-card__rating"
+        role="img"
         :aria-label="ratingLabel"
       >
         <v-icon

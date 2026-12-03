@@ -354,8 +354,6 @@ function getBlockedReason(match: Match): string {
             </div>
           </template>
         </v-list-item>
-
-        <v-divider v-if="index < sortedMatches.length - 1" />
       </template>
     </v-list>
 
@@ -464,6 +462,11 @@ function getBlockedReason(match: Match): string {
   transition: background-color 0.15s ease;
 }
 
+.ready-queue__item + .ready-queue__item {
+  /* A border, not a v-divider: a separator is not an allowed child of the list role (axe aria-required-children). */
+  border-top: 1px solid var(--cm-line);
+}
+
 .ready-queue__item:hover {
   background-color: var(--cm-primary-tint);
 }
@@ -511,7 +514,6 @@ function getBlockedReason(match: Match): string {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  opacity: 0.7;
 }
 
 /* Phone: category, reason and actions sit under the names so the names keep the full row width. */

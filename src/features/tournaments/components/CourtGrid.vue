@@ -198,7 +198,6 @@ const freeCourtRows = computed(() =>
   align-items: center;
   justify-content: center;
   height: 100%;
-  opacity: 0.7;
 }
 
 @media (max-width: 600px) {

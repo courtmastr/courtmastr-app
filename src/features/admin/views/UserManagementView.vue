@@ -208,6 +208,14 @@ async function confirmStatusChange(): Promise<void> {
           </v-chip>
         </template>
 
+        <template #[`item.data-table-expand`]="{ item, internalItem, isExpanded, props: expandProps }">
+          <v-btn
+            v-bind="expandProps"
+            :aria-label="`Details for ${item.displayName}`"
+            :aria-expanded="isExpanded(internalItem)"
+          />
+        </template>
+
         <template #item.club="{ item }">
           {{ clubsOf(item) }}
         </template>

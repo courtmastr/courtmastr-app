@@ -93,6 +93,7 @@ onMounted(() => {
         <v-text-field
           v-model="search"
           placeholder="Search organizations..."
+          aria-label="Search organizations"
           prepend-inner-icon="mdi-magnify"
           variant="outlined"
           density="compact"
@@ -111,6 +112,7 @@ onMounted(() => {
             { title: 'Active', value: 'active' },
             { title: 'Suspended', value: 'suspended' },
           ]"
+          aria-label="Filter by status"
           variant="outlined"
           density="compact"
           hide-details
