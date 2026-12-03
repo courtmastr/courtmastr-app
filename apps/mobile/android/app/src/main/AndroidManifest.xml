@@ -34,6 +34,14 @@
                 <data android:scheme="courtmastr" />
             </intent-filter>
 
+            <!-- App Links: https://courtmastr.com/l/<code> opens the app (verified by /.well-known/assetlinks.json). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="courtmastr.com" android:pathPrefix="/l/" />
+            </intent-filter>
+
         </activity>
 
         <provider

@@ -1,5 +1,13 @@
 apply plugin: 'com.android.application'
 
+// Release upload key: android/keystore.properties (git-ignored) or CM_UPLOAD_* environment variables.
+// Play App Signing re-signs the app; this key only proves an upload came from us.
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) keystorePropsFile.withInputStream { keystoreProps.load(it) }
+def uploadSetting = { String key, String env -> keystoreProps.getProperty(key) ?: System.getenv(env) }
+def uploadStoreFile = uploadSetting('storeFile', 'CM_UPLOAD_STORE_FILE')
+
 android {
     namespace = "com.courtmastr.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -16,8 +24,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (uploadStoreFile) {
+                storeFile file(uploadStoreFile)
+                storePassword uploadSetting('storePassword', 'CM_UPLOAD_STORE_PASSWORD')
+                keyAlias uploadSetting('keyAlias', 'CM_UPLOAD_KEY_ALIAS')
+                keyPassword uploadSetting('keyPassword', 'CM_UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (uploadStoreFile) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
