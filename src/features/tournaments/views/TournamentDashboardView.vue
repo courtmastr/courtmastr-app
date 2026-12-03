@@ -14,7 +14,6 @@ import { useTournamentBranding } from '@/composables/useTournamentBranding';
 import { useStartTournament } from '@/composables/useStartTournament';
 import { exportTournamentMatchesToCSV } from '../utils/export';
 import { buildDisplayCodeMap, buildGlobalMatchKey } from '../utils/matchDisplayIdentity';
-import { downloadTournamentBackup } from '../utils/tournamentBackupExport';
 import OrganizerChecklist from '../components/OrganizerChecklist.vue';
 import ActiveMatchesSection from '../components/ActiveMatchesSection.vue';
 import ReadyQueue from '../components/ReadyQueue.vue';
@@ -415,16 +414,23 @@ function handleExport() {
   notificationStore.showToast('success', 'Tournament data exported successfully');
 }
 
-function handleBackupExport() {
+async function handleBackupExport(): Promise<void> {
   if (!tournament.value) return;
-  downloadTournamentBackup(
-    tournament.value,
-    matches.value,
-    categories.value,
-    courts.value,
-    getParticipantName,
-  );
-  notificationStore.showToast('success', 'Backup exported');
+  try {
+    // Loaded on demand: the backup writer pulls in xlsx-js-style (~400 kB gzipped), which the dashboard only needs here.
+    const { downloadTournamentBackup } = await import('../utils/tournamentBackupExport');
+    downloadTournamentBackup(
+      tournament.value,
+      matches.value,
+      categories.value,
+      courts.value,
+      getParticipantName,
+    );
+    notificationStore.showToast('success', 'Backup exported');
+  } catch (err) {
+    logger.error('Error exporting the tournament backup:', err);
+    notificationStore.showToast('error', 'Could not export the backup');
+  }
 }
 </script>
 
