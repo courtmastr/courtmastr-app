@@ -153,6 +153,11 @@ describe('CloudFront SPA fallback (modules/cdn/spa-fallback.js)', () => {
     expect(uriFor('/v1.2/route')).toBe('/index.html');
   });
 
+  it('serves /.well-known/ files as they are, for universal links', () => {
+    expect(uriFor('/.well-known/apple-app-site-association')).toBe('/.well-known/apple-app-site-association');
+    expect(uriFor('/.well-known/assetlinks.json')).toBe('/.well-known/assetlinks.json');
+  });
+
   it('serves the static partner API reference at /developers/', () => {
     expect(uriFor('/developers')).toBe('/developers/index.html');
     expect(uriFor('/developers/')).toBe('/developers/index.html');

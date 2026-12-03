@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["8MZNKJY4N3.com.courtmastr.app"],
+        "components": [{ "/": "/l/*", "comment": "Signed app links: check-in posters and court scorer stickers" }]
+      }
+    ]
+  }
+}
