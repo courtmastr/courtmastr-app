@@ -268,10 +268,15 @@ jobs:
           bucket="$(terraform -chdir="$TF_ROOT" output -raw spa_bucket)"
           aws s3 sync dist "s3://${bucket}/releases/${release}/" --delete \
             --cache-control 'public, max-age=31536000, immutable' \
-            --exclude index.html --exclude sw.js --exclude manifest.webmanifest
+            --exclude index.html --exclude sw.js --exclude manifest.webmanifest --exclude '.well-known/*'
           for f in index.html sw.js manifest.webmanifest; do
             [[ -f "dist/$f" ]] && aws s3 cp "dist/$f" "s3://${bucket}/releases/${release}/$f" --cache-control no-cache
           done
+          # App link files: JSON (apple-app-site-association has no extension) and a short cache, so a new app ID shows soon.
+          if [[ -d dist/.well-known ]]; then
+            aws s3 cp dist/.well-known "s3://${bucket}/releases/${release}/.well-known/" --recursive \
+              --content-type application/json --cache-control 'public, max-age=3600'
+          fi
           echo "release=${release}" >> "$GITHUB_OUTPUT"
 
       - name: terraform apply
