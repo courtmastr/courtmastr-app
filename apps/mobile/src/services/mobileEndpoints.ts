@@ -190,3 +190,16 @@ export const toMyLeagueSession = (item: Schema<'MyLeagueSession'>): MyLeagueSess
 
 /** The caller's league sessions that are today's, open or locked (GET /me/league-sessions). */
 export const listMyLeagueSessions = async (): Promise<MyLeagueSession[]> => (await call(api.GET('/me/league-sessions'))).items.map(toMyLeagueSession);
+
+/** A role to hand over before the account can be deleted (409 ACCOUNT_HOLDS_LAST_ROLE `blockers`). */
+export interface DeletionBlocker {
+  readonly kind: 'tournament' | 'org';
+  readonly id: string;
+  readonly name: string;
+  readonly reason: 'last_owner' | 'last_organizer' | 'last_admin';
+}
+
+/** Deletes the caller's account (store-required). The server erases the sign-in, profile, devices and alerts. */
+export const deleteMyAccount = async (): Promise<void> => {
+  await call(api.DELETE('/me', { body: { confirm: 'DELETE' } }));
+};

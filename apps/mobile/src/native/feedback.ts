@@ -20,3 +20,19 @@ export const confirm = async (header: string, message: string, confirmText = 'Co
   const { role } = await alert.onDidDismiss();
   return role === 'confirm';
 };
+
+/** A confirm that only passes when the person types `word` (for steps that cannot be undone). */
+export const confirmTyped = async (header: string, message: string, word: string, confirmText: string): Promise<boolean> => {
+  const alert = await alertController.create({
+    header,
+    message,
+    inputs: [{ name: 'typed', type: 'text', placeholder: `Type ${word}`, attributes: { autocapitalize: 'characters', autocomplete: 'off' } }],
+    buttons: [
+      { text: 'Cancel', role: 'cancel' },
+      { text: confirmText, role: 'confirm', cssClass: 'cm-danger' },
+    ],
+  });
+  await alert.present();
+  const { role, data } = await alert.onDidDismiss<{ values?: { typed?: string } }>();
+  return role === 'confirm' && (data?.values?.typed ?? '').trim().toUpperCase() === word;
+};

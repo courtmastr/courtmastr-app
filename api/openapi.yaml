@@ -226,6 +226,53 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteMyAccount
+      summary: Delete the caller's account
+      tags:
+      - Me
+      description: >-
+        Store-required account deletion (RamC 2026-12-03, "account only, keep results"). Erases the sign-in (Cognito
+        user), the COGNITO#<sub> link and every USER#u item (profile, contact, player link, devices, notifications,
+        preferences), removes the caller's tournament and org staff roles (audited) and unlinks the claimed player.
+        Tournament records stay: brackets and results keep the player's name as the organizer entered it. 409
+        ACCOUNT_HOLDS_LAST_ROLE when the caller is the last organizer or owner of a tournament or the last admin of an
+        org (transfer first; the problem's `blockers` names them), 409 PLATFORM_ADMIN for a platform admin, 422
+        CONFIRMATION_REQUIRED unless `confirm` is exactly `DELETE`. Retries are safe: each step skips what is already
+        gone.
+      security:
+      - cognitoJwt: []
+      x-courtmastr-authz:
+        anyOf:
+        - authenticated
+        notes: Acts only on the caller's own sign-in and partition.
+      x-courtmastr-rate-limit:
+        key: credential
+        limit: 5
+        windowSeconds: 60
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountDeletionRequest'
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /me/notifications:
     get:
       operationId: listMyNotifications
@@ -17738,6 +17785,17 @@ components:
       enum:
       - venue_check_in
       - court_scorer
+    AccountDeletionRequest:
+      type: object
+      required:
+      - confirm
+      properties:
+        confirm:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: Must be exactly `DELETE`; the app asks the person to type it.
+      additionalProperties: false
     AppLinkCreate:
       type: object
       properties:

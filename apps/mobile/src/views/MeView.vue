@@ -5,7 +5,7 @@ import { IonButton, IonContent, IonHeader, IonItem, IonLabel, IonList, IonListHe
 import { usePlayerStore } from '../stores/player';
 import { useSessionStore } from '../stores/session';
 import { ALERTS, routeForPush } from '../logic/alerts';
-import { confirm, toast } from '../native/feedback';
+import { confirm, confirmTyped, toast } from '../native/feedback';
 import type { AlertType } from '../services/mobileEndpoints';
 
 const router = useRouter();
@@ -49,6 +49,26 @@ const signOut = async (): Promise<void> => {
   if (!(await confirm('Sign out?', 'Alerts stop on this phone until you sign in again.', 'Sign out'))) return;
   await player.unregisterDevice();
   await session.signOut();
+  await router.replace(session.isScorer ? '/tabs/score' : '/welcome');
+};
+
+/** Store-required account deletion. Typing DELETE confirms; a last owner or admin is told what to hand over. */
+const deleteAccount = async (): Promise<void> => {
+  const ok = await confirmTyped(
+    'Delete your account?',
+    'This deletes your sign-in, profile, alerts and staff roles. Past results keep your name. It cannot be undone.',
+    'DELETE',
+    'Delete',
+  );
+  if (!ok) return;
+  const result = await player.deleteAccount();
+  if (!result.deleted) {
+    const names = result.blockers.map((b) => b.name).join(', ');
+    await toast(names ? `Add another owner or admin to ${names} first, on the web.` : result.message, 'warning', 5000);
+    return;
+  }
+  await session.signOut();
+  await toast('Your account was deleted.', 'success');
   await router.replace(session.isScorer ? '/tabs/score' : '/welcome');
 };
 
@@ -193,6 +213,16 @@ const endPin = async (tournamentId: string): Promise<void> => {
           @click="signOut"
         >
           Sign out
+        </ion-button>
+        <ion-button
+          v-if="session.isPlayer"
+          expand="block"
+          fill="clear"
+          color="danger"
+          data-testid="me-delete-account"
+          @click="deleteAccount"
+        >
+          Delete account
         </ion-button>
         <ion-button
           v-else

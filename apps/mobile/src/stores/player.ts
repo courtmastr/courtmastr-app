@@ -5,6 +5,7 @@ import { computed, ref } from 'vue';
 import { api, call, isApiError, type Schema } from '../services/api';
 import {
   deleteMyDevice,
+  deleteMyAccount,
   getMyNotificationPreferences,
   isSelfCheckInEnabled,
   listMyLeagueSessions,
@@ -17,6 +18,7 @@ import {
   toMyMatch,
   updateMyNotificationPreferences,
   type AlertType,
+  type DeletionBlocker,
   type MyEntry,
   type MyLeagueSession,
   type MyMatch,
@@ -336,6 +338,26 @@ export const usePlayerStore = defineStore('player', () => {
     notifications.value = [];
   };
 
+  /**
+   * Deletes the account. On success the local player state is cleared (the server already dropped this device).
+   * A last owner or admin gets the roles to hand over; nothing is deleted then.
+   */
+  const deleteAccount = async (): Promise<{ deleted: true } | { deleted: false; blockers: DeletionBlocker[]; message: string }> => {
+    try {
+      await deleteMyAccount();
+    } catch (err) {
+      console.error('Error deleting the account:', err);
+      const raw = isApiError(err) && err.code === 'ACCOUNT_HOLDS_LAST_ROLE' ? (err.problem as { blockers?: unknown } | undefined)?.blockers : undefined;
+      return { deleted: false, blockers: Array.isArray(raw) ? (raw as DeletionBlocker[]) : [], message: isApiError(err) ? err.userMessage : 'Your account could not be deleted. Try again.' };
+    }
+    matches.value = [];
+    entries.value = [];
+    leagueSessions.value = [];
+    loaded.value = false;
+    notifications.value = [];
+    return { deleted: true };
+  };
+
   return {
     matches,
     entries,
@@ -367,5 +389,6 @@ export const usePlayerStore = defineStore('player', () => {
     shouldOfferAlerts,
     resumeAlerts,
     unregisterDevice,
+    deleteAccount,
   };
 });

@@ -19,7 +19,11 @@ export interface paths {
          * @description Never accepts a role (SEC-01). New users get no Cognito group; the Post Confirmation trigger only records the sub.
          */
         post: operations["createMyProfile"];
-        delete?: never;
+        /**
+         * Delete the caller's account
+         * @description Store-required account deletion (RamC 2026-12-03, "account only, keep results"). Erases the sign-in (Cognito user), the COGNITO#<sub> link and every USER#u item (profile, contact, player link, devices, notifications, preferences), removes the caller's tournament and org staff roles (audited) and unlinks the claimed player. Tournament records stay: brackets and results keep the player's name as the organizer entered it. 409 ACCOUNT_HOLDS_LAST_ROLE when the caller is the last organizer or owner of a tournament or the last admin of an org (transfer first; the problem's `blockers` names them), 409 PLATFORM_ADMIN for a platform admin, 422 CONFIRMATION_REQUIRED unless `confirm` is exactly `DELETE`. Retries are safe: each step skips what is already gone.
+         */
+        delete: operations["deleteMyAccount"];
         options?: never;
         head?: never;
         /** Update the caller's profile */
@@ -5741,6 +5745,10 @@ export interface components {
         AppLinkCode: string;
         /** @enum {string} */
         AppLinkKind: "venue_check_in" | "court_scorer";
+        AccountDeletionRequest: {
+            /** @description Must be exactly `DELETE`; the app asks the person to type it. */
+            confirm: string;
+        };
         AppLinkCreate: {
             /** @description How long the code works. Default: 12 for venue check-in codes (at most 72), 24 for court scorer links. */
             validHours?: number;
@@ -7727,6 +7735,29 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableContent"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteMyAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountDeletionRequest"];
+            };
+        };
+        responses: {
+            204: components["responses"]["NoContent"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

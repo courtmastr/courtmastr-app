@@ -30,6 +30,7 @@ locals {
     ]
     organizations      = ["cognito-idp:ListUsers"]
     "tournament-staff" = ["cognito-idp:ListUsers"]
+    me                 = ["cognito-idp:ListUsers", "cognito-idp:AdminDeleteUser"] # DELETE /me: the caller's own user
   }
 
   api_memory = merge({ "match-commands" = 1024 }, var.api_memory_overrides)

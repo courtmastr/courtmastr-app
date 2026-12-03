@@ -58,7 +58,7 @@
     },
     "me": {
       "tag": "Me",
-      "operations": 16,
+      "operations": 17,
       "volunteerSession": false
     },
     "merge-requests": {
@@ -153,6 +153,12 @@
     }
   },
   "routes": {
+    "DELETE /me": {
+      "operationId": "deleteMyAccount",
+      "function": "me",
+      "authorizer": "jwt",
+      "publicWrite": false
+    },
     "DELETE /me/devices/{deviceId}": {
       "operationId": "deleteMyDevice",
       "function": "me",

@@ -44,6 +44,8 @@ export interface IdentityDirectory {
   /** Revokes refresh tokens. Access tokens stay valid until they expire (1 h). */
   signOutEverywhere(sub: string): Promise<void>;
   linkProvider(link: ProviderLink): Promise<void>;
+  /** Deletes the user (account deletion). A user that is already gone is not an error. */
+  deleteBySub(sub: string): Promise<void>;
 }
 
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
@@ -59,6 +61,7 @@ export const unavailableIdentityDirectory: IdentityDirectory = {
   setEnabled: () => Promise.reject(new IdentityDirectoryUnavailable('setEnabled')),
   signOutEverywhere: () => Promise.reject(new IdentityDirectoryUnavailable('signOutEverywhere')),
   linkProvider: () => Promise.reject(new IdentityDirectoryUnavailable('linkProvider')),
+  deleteBySub: () => Promise.reject(new IdentityDirectoryUnavailable('deleteBySub')),
 };
 
 interface MutableUser {
@@ -175,6 +178,10 @@ export class InMemoryIdentityDirectory implements IdentityDirectory {
     if (!destination) throw Object.assign(new Error('destination user not found'), { name: 'UserNotFoundException' });
     if (!destination.providers.includes(link.providerName)) destination.providers.push(link.providerName);
     this.links.push(link);
+  }
+
+  async deleteBySub(sub: string): Promise<void> {
+    this.bySub.delete(sub);
   }
 }
 

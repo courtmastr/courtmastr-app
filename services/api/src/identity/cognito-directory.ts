@@ -3,6 +3,7 @@
 // username, so sub-based calls resolve the username first with ListUsers (filter `sub = "..."`).
 import {
   AdminAddUserToGroupCommand,
+  AdminDeleteUserCommand,
   AdminDisableUserCommand,
   AdminEnableUserCommand,
   AdminLinkProviderForUserCommand,
@@ -163,5 +164,17 @@ export class CognitoIdentityDirectory implements IdentityDirectory {
         SourceUser: { ProviderName: link.providerName, ProviderAttributeName: 'Cognito_Subject', ProviderAttributeValue: link.providerUserId },
       }),
     );
+  }
+
+  /** AdminDeleteUser by sub. Linked external identities (Google) go with the native user. Gone already: no-op. */
+  async deleteBySub(sub: string): Promise<void> {
+    const user = await this.getBySub(sub);
+    if (!user) return;
+    try {
+      await this.client.send(new AdminDeleteUserCommand({ UserPoolId: this.userPoolId, Username: user.username }));
+    } catch (err) {
+      if ((err as { name?: string }).name === 'UserNotFoundException') return;
+      throw err;
+    }
   }
 }
