@@ -115,14 +115,19 @@ const gridMatches = computed(() => {
   return [...placed.filter((m) => !ghostIds.value.has(m.id)), ...ghostMatches(matchStore.matches, preview.value.assignments)];
 });
 
-const exportDay = (): void => {
+const exportDay = async (): Promise<void> => {
   const venueDay = scheduleStore.venueDay;
   if (!venueDay) return;
   const courtName = (id: string | undefined): string => courts.value.find((c) => c.id === id)?.name ?? '';
   const rows = buildScheduleExportRows(ledgerMatches(matchStore.matches, venueDay), categoryName, getParticipantName, courtName, {
     allMatches: matchStore.matches,
   });
-  downloadScheduleAsExcel(rows, `${tournamentStore.currentTournament?.name ?? 'tournament'} ${venueDay.day}`);
+  try {
+    await downloadScheduleAsExcel(rows, `${tournamentStore.currentTournament?.name ?? 'tournament'} ${venueDay.day}`);
+  } catch (err) {
+    logger.error('Error exporting the schedule:', err);
+    notificationStore.showToast('error', 'Could not export the schedule');
+  }
 };
 
 const failure = (err: unknown, fallback: string): string => (isApiError(err) ? err.userMessage : fallback);

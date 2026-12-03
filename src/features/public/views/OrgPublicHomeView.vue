@@ -30,7 +30,7 @@ const statusColor: Record<string, string> = {
   active: '#22C55E', // was 'live'
   registration: '#3B82F6',
   draft: '#94A3B8',
-  completed: '#64748B',
+  completed: '#9CA3AF', // 4.5:1+ on the dark card (axe color-contrast); was slate-500
 };
 const statusLabel: Record<string, string> = {
   active: 'LIVE', // was 'live'

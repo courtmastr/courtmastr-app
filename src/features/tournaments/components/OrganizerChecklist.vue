@@ -63,6 +63,7 @@ function getItemColor(item: ReadinessItem): string {
       <v-progress-linear
         v-model="readiness.progressPercent"
         :color="progressColor"
+        aria-label="Setup progress"
         height="8"
         rounded
         class="mb-4"

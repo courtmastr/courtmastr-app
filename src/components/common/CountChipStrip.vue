@@ -39,6 +39,7 @@ const select = (value: string): void => {
       :color="modelValue === item.value ? (colorOf(item) ?? 'primary') : colorOf(item)"
       :variant="modelValue === item.value ? 'flat' : 'tonal'"
       size="default"
+      role="button"
       :aria-pressed="modelValue === item.value"
       :data-testid="`count-chip-${item.value}`"
       :data-tone="item.tone"

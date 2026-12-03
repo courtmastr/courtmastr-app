@@ -1245,6 +1245,7 @@ const categoryCardsWithAction = computed(() =>
                   v-if="isPoolFormat(stats)"
                   :model-value="stats.ready > 0 ? (stats.checkedIn / stats.ready) * 100 : 0"
                   :color="stats.checkedIn > 0 ? 'info' : 'grey-lighten-2'"
+                  aria-label="Check-in progress"
                   height="8"
                   rounded
                 />
@@ -1252,6 +1253,7 @@ const categoryCardsWithAction = computed(() =>
                   v-else-if="getReadinessTarget(stats)"
                   :model-value="Math.min(100, (stats.ready / (getReadinessTarget(stats) ?? 1)) * 100)"
                   :color="stats.ready >= 2 ? 'success' : 'warning'"
+                  aria-label="Bracket readiness"
                   height="8"
                   rounded
                 />
