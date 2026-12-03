@@ -47,6 +47,9 @@ describe('DELETE /me', () => {
     const table = h.runtime.deps.table;
     await table.put({ Item: { ...keys.globalPlayer('gp-del'), type: 'GlobalPlayer', id: 'gp-del', firstName: 'Del', lastName: 'Player', userId: user.id, isVerified: true, isActive: true, identityStatus: 'active', createdBy: owner.id, ver: 1, createdAt: now, updatedAt: now } });
     await table.put({ Item: { ...keys.userPlayerLink(user.id, 'gp-del'), type: 'UserPlayerLink', userId: user.id, playerId: 'gp-del', linkedAt: now } });
+    await table.update({ Key: keys.globalPlayer('gp-del'), UpdateExpression: 'SET emailClaim = :e', ExpressionAttributeValues: { ':e': 'del-player@example.com' } });
+    await table.put({ Item: { ...keys.globalPlayerContact('gp-del'), type: 'GlobalPlayerContact', email: 'del-player@example.com', phone: '+15550100' } });
+    await table.put({ Item: { ...keys.emailClaim('del-player@example.com'), type: 'EmailClaim', playerId: 'gp-del' } });
     await table.put({ Item: { ...keys.player(t, 'tp-del'), type: 'TournamentPlayer', id: 'tp-del', firstName: 'Del', lastName: 'Player', userId: user.id } });
     await table.put({ Item: { ...keys.userTournamentPlayer(user.id, t, 'tp-del'), type: 'UserTournamentPlayer', userId: user.id, tournamentId: t, playerId: 'tp-del', linkedAt: now } });
     expectStatus(await h.call('PUT', '/v1/me/devices/del-phone', { token: user.token, body: { platform: 'android', pushToken: 'abcdef123456' } }), 201);
@@ -57,17 +60,37 @@ describe('DELETE /me', () => {
     expectStatus(await deleteMe(user), 204);
 
     expect(await partition(user.id)).toEqual([]);
-    expect(await table.get(keys.cognitoLink(user.sub))).toBeUndefined();
+    const link = await table.get(keys.cognitoLink(user.sub));
+    expect(link?.userId).toBeUndefined();
+    expect(link).toMatchObject({ deletedUserId: user.id });
+    expect(typeof link?.expiresAt).toBe('number');
+    expect(await table.get(keys.deletedUser(user.id))).toMatchObject({ type: 'DeletedUser' });
     expect(identity.isKnown(user.sub)).toBe(false);
     expect(await h.runtime.deps.repos.memberships.getTournamentMember(t, user.id)).toBeNull();
     const gp = await table.get(keys.globalPlayer('gp-del'));
     expect(gp).toMatchObject({ firstName: 'Del', isVerified: false, ver: 2 });
     expect(gp?.userId).toBeUndefined();
+    expect(gp?.emailClaim).toBeUndefined();
+    expect(await table.get(keys.globalPlayerContact('gp-del'))).toBeUndefined();
+    expect(await table.get(keys.emailClaim('del-player@example.com'))).toBeUndefined();
     const rosterEntry = await table.get(keys.player(t, 'tp-del'));
     expect(rosterEntry).toMatchObject({ firstName: 'Del' });
     expect(rosterEntry?.userId).toBeUndefined();
+    // The still-valid token cannot rebuild the account or write into the erased partition.
+    expect(expectStatus(await h.call<Problem>('POST', '/v1/me', { token: user.token, body: { displayName: 'Back' } }), 403).body.code).toBe('ACCOUNT_DELETED');
+    expectStatus(await h.call('PUT', '/v1/me/devices/del-phone-2', { token: user.token, body: { platform: 'android', pushToken: 'abcdef123456' } }), 403);
+    expect(await partition(user.id)).toEqual([]);
     // A retry (same, still unexpired token) finds nothing left to do.
     expectStatus(await deleteMe(user), 204);
+  });
+
+  it('refuses to rebuild a deleted user id from a new sign-in with the same legacy uid (Migrate User)', async () => {
+    const user = await h.user('del-migrated');
+    expectStatus(await deleteMe(user), 204);
+    await h.runtime.deps.table.put({ Item: { ...keys.cognitoLink('del-migrated-new-sub'), type: 'CognitoLink', sub: 'del-migrated-new-sub', userId: user.id } });
+    const fresh = await h.token('del-migrated-new-sub');
+    expect(expectStatus(await h.call<Problem>('POST', '/v1/me', { token: fresh, body: { displayName: 'Back' } }), 403).body.code).toBe('ACCOUNT_DELETED');
+    expect(await h.runtime.deps.repos.users.exists(user.id)).toBe(false);
   });
 
   it('refuses the last owner of a tournament and the last org admin, and changes nothing', async () => {
