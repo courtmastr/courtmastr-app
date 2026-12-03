@@ -2,8 +2,6 @@
 import 'vuetify/styles';
 import '@mdi/font/css/materialdesignicons.css';
 import { createVuetify } from 'vuetify';
-import * as components from 'vuetify/components';
-import * as directives from 'vuetify/directives';
 
 import { DARK, LIGHT } from '@/styles/tokens.gen';
 
@@ -74,9 +72,8 @@ const courtmasterDarkTheme = {
   },
 };
 
+// Components and directives are imported per template by vite-plugin-vuetify (vite.config.ts).
 export default createVuetify({
-  components,
-  directives,
   theme: {
     defaultTheme: 'courtmasterTheme',
     themes: {

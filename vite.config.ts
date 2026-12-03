@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
+import vuetify from 'vite-plugin-vuetify';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath, URL } from 'node:url';
 import { readFileSync } from 'node:fs';
@@ -38,6 +39,8 @@ export default defineConfig({
   },
   plugins: [
     vue(),
+    // Imports only the Vuetify components and directives a template uses, instead of registering all of them.
+    vuetify({ autoImport: true }),
     VitePWA({
       injectRegister: false,
       registerType: 'autoUpdate',
