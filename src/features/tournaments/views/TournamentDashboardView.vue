@@ -19,6 +19,7 @@ import OrganizerChecklist from '../components/OrganizerChecklist.vue';
 import ActiveMatchesSection from '../components/ActiveMatchesSection.vue';
 import ReadyQueue from '../components/ReadyQueue.vue';
 import ScoringQrDialog from '../components/ScoringQrDialog.vue';
+import AppQrCodesDialog from '../components/AppQrCodesDialog.vue';
 import TournamentAnnouncementCardDialog from '../components/TournamentAnnouncementCardDialog.vue';
 import CategoryProgressPanel from '../components/CategoryProgressPanel.vue';
 import PublicPagePanel from '../components/PublicPagePanel.vue';
@@ -368,6 +369,7 @@ const showCompleteDialog = ref(false);
 
 // Scoring QR dialog
 const showScoringQrDialog = ref(false);
+const showAppQrDialog = ref(false);
 const showAnnouncementCardDialog = ref(false);
 
 // Delete Tournament
@@ -527,6 +529,18 @@ function handleBackupExport() {
                 <template #prepend>
                   <v-icon
                     icon="mdi-qrcode"
+                    size="18"
+                    class="mr-3 text-grey-darken-1"
+                  />
+                </template>
+              </v-list-item>
+              <v-list-item
+                title="Mobile App QR Codes"
+                @click="showAppQrDialog = true"
+              >
+                <template #prepend>
+                  <v-icon
+                    icon="mdi-cellphone-link"
                     size="18"
                     class="mr-3 text-grey-darken-1"
                   />
@@ -922,6 +936,13 @@ function handleBackupExport() {
     v-model="showScoringQrDialog"
     :tournament-id="tournamentId"
     @copied="notificationStore.showToast('success', 'Scoring link copied!')"
+  />
+
+  <AppQrCodesDialog
+    v-model="showAppQrDialog"
+    :tournament-id="tournamentId"
+    :tournament-name="tournament?.name || 'Tournament'"
+    :courts="courts"
   />
 
   <TournamentAnnouncementCardDialog

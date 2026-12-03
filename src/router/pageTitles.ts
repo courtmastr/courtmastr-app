@@ -36,6 +36,7 @@ export const STAFF_PAGE_TITLES: Readonly<Record<string, string>> = {
   'volunteer-scoring-kiosk': 'Scoring',
   'volunteer-scoring-match': 'Score match',
   'volunteer-court-scorer': 'Court scorer',
+  'app-link': 'Open link',
   'admin-reviews': 'Reviews',
   'super-dashboard': 'Platform admin',
   'super-orgs': 'Organizations',

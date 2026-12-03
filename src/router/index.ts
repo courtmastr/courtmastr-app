@@ -585,6 +585,13 @@ const routes: RouteRecordRaw[] = [
   },
 
   // Public tournament page — short URL for QR codes and sharing
+  // QR app links (court stickers, venue check-in poster): resolve the code, offer the app or the web step.
+  {
+    path: '/l/:code',
+    name: 'app-link',
+    component: () => import('@/features/applinks/views/AppLinkView.vue'),
+    meta: { requiresAuth: false, publicViewPage: true },
+  },
   {
     path: '/t/:slug',
     name: 'tournament-public-page',
