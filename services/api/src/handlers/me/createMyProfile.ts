@@ -13,6 +13,10 @@ export default defineHandler('createMyProfile', async (ctx) => {
   const principal = userPrincipal(ctx);
   const input = body<Schema<'UserProfileCreate'>>(ctx);
   const { users } = ctx.deps.repos;
+  // DELETE /me left tombstones: a still-valid token or a Migrate User sign-in must not rebuild the account.
+  if (await users.isDeleted(principal.sub, principal.userId ?? null)) {
+    throw errors.forbidden('ACCOUNT_DELETED', 'This account was deleted. Sign up again to start a new one.');
+  }
 
   if (principal.userId && (await users.exists(principal.userId))) {
     // Migrated users arrive with custom:uid and no link yet: link the sign-in lazily (409 if linked elsewhere).

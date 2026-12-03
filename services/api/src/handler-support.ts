@@ -28,6 +28,19 @@ export const callerUserId = (ctx: RequestContext): string => {
 };
 
 /**
+ * callerUserId for handlers that write into the caller's own USER#u partition or identity (devices, alert settings,
+ * player links): the profile must still exist, so a token that outlives DELETE /me cannot write into the erased
+ * partition. 403 PROFILE_NOT_CREATED otherwise.
+ */
+export const liveCallerUserId = async (ctx: RequestContext): Promise<string> => {
+  const userId = callerUserId(ctx);
+  if (!(await ctx.deps.repos.users.exists(userId))) {
+    throw errors.forbidden('PROFILE_NOT_CREATED', 'Create your profile with POST /me before using this operation.');
+  }
+  return userId;
+};
+
+/**
  * The id recorded as creator or owner of what the caller writes: the user id (as callerUserId), or
  * `partner-<credentialId>` for a partner API key. Only for operations whose authz admits a partner (INT-02).
  */

@@ -113,6 +113,8 @@ export const keys = {
   userPartition: (u: string): string => `USER#${id(u)}`,
   userPlayerLinkPrefix: 'PLAYER#',
   cognitoLink: (cognitoSub: string): TableKey => ({ PK: `COGNITO#${sub(cognitoSub)}`, SK: 'LINK' }),
+  /** Account deletion tombstone for a user id (no PII): POST /me refuses to rebuild a deleted account (DELETE /me). */
+  deletedUser: (u: string): TableKey => ({ PK: `DELETED#${id(u)}`, SK: 'USER' }),
 
   // ---- tournaments (TOURN#t partition)
   tournament: (t: string): TableKey => ({ PK: `TOURN#${id(t)}`, SK: 'META' }),

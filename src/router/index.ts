@@ -130,6 +130,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: false, publicMarketingPage: true },
   },
   {
+    path: '/delete-account',
+    name: 'delete-account',
+    component: () => import('@/features/auth/views/DeleteAccountInfoView.vue'),
+    meta: { requiresAuth: false, publicMarketingPage: true },
+  },
+  {
     path: '/privacy',
     name: 'privacy',
     component: Privacy,

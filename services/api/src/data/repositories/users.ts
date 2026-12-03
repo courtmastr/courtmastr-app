@@ -108,7 +108,17 @@ export class UserRepository {
 
   async userIdForSub(sub: string): Promise<string | null> {
     const link = await this.table.get(keys.cognitoLink(sub));
-    return link ? (link.userId as string) : null;
+    // A deleted account's link is a tombstone without userId (DELETE /me).
+    return typeof link?.userId === 'string' ? link.userId : null;
+  }
+
+  /** Whether this sign-in or user id belongs to a deleted account (DELETE /me tombstones). */
+  async isDeleted(sub: string, userId: string | null): Promise<boolean> {
+    const [link, tombstone] = await Promise.all([
+      this.table.get(keys.cognitoLink(sub), { consistent: true }),
+      userId ? this.table.get(keys.deletedUser(userId), { consistent: true }) : Promise.resolve(undefined),
+    ]);
+    return typeof link?.deletedAt === 'string' || Boolean(tombstone);
   }
 
   async getProfile(userId: string, options: { consistent?: boolean } = {}): Promise<UserProfile | null> {

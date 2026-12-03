@@ -58,6 +58,7 @@ export const requestValidators = {
   deleteCourt: () => import('./validators/deleteCourt.gen.js'),
   deleteEliminationStage: () => import('./validators/deleteEliminationStage.gen.js'),
   deleteLevelBracket: () => import('./validators/deleteLevelBracket.gen.js'),
+  deleteMyAccount: () => import('./validators/deleteMyAccount.gen.js'),
   deleteMyDevice: () => import('./validators/deleteMyDevice.gen.js'),
   deleteNotification: () => import('./validators/deleteNotification.gen.js'),
   deleteRegistration: () => import('./validators/deleteRegistration.gen.js'),

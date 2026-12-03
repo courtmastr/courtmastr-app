@@ -34,6 +34,22 @@ const fakeSender = (respond: (sent: Sent) => unknown): { sender: CognitoSender; 
 };
 
 describe('CognitoIdentityDirectory', () => {
+  it('deletes a user by sub through its username, and treats a missing user as done', async () => {
+    const { sender, sent } = fakeSender((s) => (s.name === 'ListUsersCommand' ? { Users: s.input.Filter === 'sub = "s1"' ? [user('u1', 's1', 'a@x.org')] : [] } : {}));
+    const dir = new CognitoIdentityDirectory({ userPoolId: 'pool', client: sender });
+    await dir.deleteBySub('s1');
+    await dir.deleteBySub('gone');
+    expect(sent.filter((s) => s.name === 'AdminDeleteUserCommand').map((s) => s.input)).toEqual([{ UserPoolId: 'pool', Username: 'u1' }]);
+  });
+
+  it('treats UserNotFoundException on delete as already deleted', async () => {
+    const { sender } = fakeSender((s) => {
+      if (s.name === 'ListUsersCommand') return { Users: [user('u1', 's1', 'a@x.org')] };
+      throw Object.assign(new Error('gone'), { name: 'UserNotFoundException' });
+    });
+    await expect(new CognitoIdentityDirectory({ userPoolId: 'pool', client: sender }).deleteBySub('s1')).resolves.toBeUndefined();
+  });
+
   it('finds users by normalized email across pages and maps attributes', async () => {
     const { sender, sent } = fakeSender((s) =>
       s.input.PaginationToken

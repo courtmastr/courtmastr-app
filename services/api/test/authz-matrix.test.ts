@@ -168,6 +168,8 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   getMe: async () => ({ method: 'GET', path: '/v1/me' }),
   createMyProfile: async () => ({ method: 'POST', path: '/v1/me', body: { displayName: 'Matrix' } }),
   updateMyProfile: async () => ({ method: 'PATCH', path: '/v1/me', body: { displayName: 'Matrix' } }),
+  // Never confirmed here: an allowed persona gets 422 CONFIRMATION_REQUIRED, so the fixture users survive.
+  deleteMyAccount: async () => ({ method: 'DELETE', path: '/v1/me', body: { confirm: 'matrix' } }),
   listTournaments: async () => ({ method: 'GET', path: '/v1/tournaments' }),
   createTournament: async (f) => ({
     method: 'POST',

@@ -267,4 +267,29 @@ describe('player store league sessions (spec 05 5c)', () => {
     await player.markAllRead();
     expect(player.unread).toBe(0);
   });
+  it('deletes the account with confirm DELETE and clears my matches', async () => {
+    const { player, calls } = await setup((m, path) => {
+      if (m === 'DELETE' && path === '/v1/me') return new Response(null, { status: 204 });
+      if (path.startsWith('/v1/me/registrations')) return registrations(false);
+      return json(200, { items: [wire('m1', 'ready')], nextCursor: null });
+    });
+    await player.loadMatches();
+    expect(player.matches).toHaveLength(1);
+    expect(await player.deleteAccount()).toEqual({ deleted: true });
+    expect(calls.find((c) => c.method === 'DELETE' && c.path === '/v1/me')?.body).toEqual({ confirm: 'DELETE' });
+    expect(player.matches).toEqual([]);
+  });
+
+  it('returns the roles to hand over and keeps my data when the account holds a last role', async () => {
+    const blockers = [{ kind: 'tournament', id: 't1', name: 'Spring Open', reason: 'last_owner' }];
+    const { player } = await setup((m, path) => {
+      if (m === 'DELETE' && path === '/v1/me') return json(409, { status: 409, title: 'Conflict', code: 'ACCOUNT_HOLDS_LAST_ROLE', detail: 'Hand over Spring Open first.', blockers });
+      if (path.startsWith('/v1/me/registrations')) return registrations(false);
+      return json(200, { items: [wire('m1', 'ready')], nextCursor: null });
+    });
+    await player.loadMatches();
+    const result = await player.deleteAccount();
+    expect(result).toEqual({ deleted: false, blockers, message: 'Hand over Spring Open first.' });
+    expect(player.matches).toHaveLength(1);
+  });
 });

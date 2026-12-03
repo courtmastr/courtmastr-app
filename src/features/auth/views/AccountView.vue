@@ -6,6 +6,7 @@ import { AuthProviderError, MIN_PASSWORD_LENGTH } from '@/services/auth';
 import { logger } from '@/utils/logger';
 import { useI18n, type SupportedLocale } from '@/i18n';
 import PageHeader from '@/components/common/PageHeader.vue';
+import DeleteAccountCard from '@/features/auth/components/DeleteAccountCard.vue';
 
 const authStore = useAuthStore();
 const notificationStore = useNotificationStore();
@@ -318,6 +319,8 @@ const savePassword = async (): Promise<void> => {
         </p>
       </v-card-text>
     </v-card>
+
+    <DeleteAccountCard />
   </v-container>
 </template>
 
