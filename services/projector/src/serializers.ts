@@ -10,10 +10,12 @@ type PublicMatch = Schema<'PublicMatch'>;
 type MatchSnapshot = Schema<'MatchSnapshot'>;
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const isUri = (value: unknown): value is string => {
-  if (typeof value !== 'string') return false;
+export const isUri = (value: unknown): value is string => {
+  // The length matches the spec's maxLength on link fields, so a stored link can never fail a read model.
+  if (typeof value !== 'string' || value.length > 2048) return false;
   try {
-    return Boolean(new URL(value).protocol);
+    // Web links only: a `javascript:` or `data:` URL must never reach a public page or a partner site.
+    return ['http:', 'https:'].includes(new URL(value).protocol);
   } catch {
     return false;
   }

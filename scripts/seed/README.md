@@ -253,7 +253,7 @@ There are no external file dependencies. The data is statically tracked in `tnf2
 
 ### For TNF 2026 Seeds
 
-The workbook `TNF_Final_List_2026.xlsx` must exist in the project root.
+The workbook `TNF_Final_List_2026.xlsx` holds real player contact details and is not in the repository. Copy it into the project root from private storage before running this seed; `.gitignore` keeps it untracked.
 
 ### For All Seeds
 

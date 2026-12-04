@@ -15,7 +15,24 @@ import { isConditionalCheckFailed } from '../data/table';
 import { ApiError } from '../http/problem';
 import type { ApiRequest } from '../http/types';
 
-export const hashIp = (ip: string, salt: string): string => createHash('sha256').update(`${salt}|${ip}`).digest('hex').slice(0, 16);
+/**
+ * The address a per-IP limit counts: an IPv4 address as is, an IPv6 address as its /64 prefix. One IPv6 subscriber
+ * owns a whole /64, so counting full addresses would give a single client unlimited identities.
+ */
+export const ipLimitKey = (ip: string): string => {
+  const address = ip.trim().toLowerCase().split('%')[0] ?? '';
+  if (!address.includes(':') || address.includes('.')) return address;
+  const [head = '', tail] = address.split('::');
+  const headGroups = head ? head.split(':') : [];
+  const tailGroups = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? headGroups : [...headGroups, ...Array<string>(Math.max(0, 8 - headGroups.length - tailGroups.length)).fill('0'), ...tailGroups];
+  if (groups.length !== 8) return address;
+  // IPv4-mapped in hex form (::ffff:102:304) is one IPv4 client, not a shared /64.
+  if (groups.slice(0, 5).every((group) => /^0+$/.test(group)) && groups[5] === 'ffff') return address;
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+};
+
+export const hashIp = (ip: string, salt: string): string => createHash('sha256').update(`${salt}|${ipLimitKey(ip)}`).digest('hex').slice(0, 16);
 
 /** The counter subject for a rate-limit key; never contains '#'. */
 export const rateLimitSubject = (key: string, principal: Principal, request: ApiRequest, salt: string): string => {

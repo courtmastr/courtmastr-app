@@ -46,6 +46,7 @@ export interface CognitoAuthProviderOptions {
 }
 
 const REFRESH_MARGIN_MS = 60_000;
+const REVOKE_TIMEOUT_MS = 3_000;
 const PKCE_KEY = 'courtmastr.cognito.pkce';
 
 /** In-memory storage for the SDK, so it never writes tokens to localStorage. */
@@ -144,7 +145,7 @@ export class CognitoAuthProvider implements AuthProvider {
     } catch (err) {
       if (isDefinitiveAuthFailure(err)) {
         // Revoked or expired refresh token: signed out.
-        await this.signOut();
+        await this.clearSession();
         return null;
       }
       // C-03: offline or Cognito unreachable. Keep the stored refresh token so the next load can restore.
@@ -273,7 +274,7 @@ export class CognitoAuthProvider implements AuthProvider {
       return this.session.getAccessToken().getJwtToken();
     } catch (err) {
       if (isDefinitiveAuthFailure(err)) {
-        await this.signOut();
+        await this.clearSession();
         return null;
       }
       // C-03: a network/unknown failure keeps the session and refresh token; the next call retries the refresh.
@@ -283,12 +284,44 @@ export class CognitoAuthProvider implements AuthProvider {
   }
 
   async signOut(): Promise<void> {
+    await this.revokeRefreshToken();
+    await this.clearSession();
+  }
+
+  /** Drops the local session. Used alone when Cognito already refused the refresh token. */
+  private async clearSession(): Promise<void> {
     this.user?.signOut();
     this.user = null;
     this.session = null;
     this.refreshing = null;
     this.storage.clear();
     await this.tokenStore.clear();
+  }
+
+  /**
+   * Best effort: revokes the refresh token at Cognito so a copied token stops working after sign-out. A failure
+   * (offline, already revoked) never blocks the local sign-out.
+   */
+  private async revokeRefreshToken(): Promise<void> {
+    const token = this.session?.getRefreshToken().getToken() ?? (await this.tokenStore.load().catch(() => null))?.refreshToken;
+    const region = this.config.userPoolId.split('_')[0];
+    if (!token || !region) return;
+    // AbortController, not AbortSignal.timeout: iOS 15 WebViews lack the latter.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REVOKE_TIMEOUT_MS);
+    try {
+      const response = await this.fetchFn(`https://cognito-idp.${region}.amazonaws.com/`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-amz-json-1.1', 'x-amz-target': 'AWSCognitoIdentityProviderService.RevokeToken' },
+        body: JSON.stringify({ Token: token, ClientId: this.config.clientId }),
+        signal: abort.signal,
+      });
+      if (!response.ok) logger.warn(`Refresh token revocation was refused (${response.status}); signing out locally`);
+    } catch (err) {
+      logger.warn('Refresh token revocation failed; signing out locally:', err);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {

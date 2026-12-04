@@ -22,7 +22,8 @@ We will respond within 48 hours and work to resolve the issue promptly.
 
 ## Security Best Practices
 
-This application handles tournament data and user information. Please ensure:
-- Firebase credentials are never committed to git
-- Firestore security rules are tested before deployment
-- User data is handled according to applicable privacy laws
+CourtMastr runs on AWS (API Gateway, Lambda, DynamoDB, Cognito, S3 and CloudFront). This repository is public, so:
+- Never commit secrets, `.env` files, Terraform variable files, signing keys or real player data. Secrets live in SSM Parameter Store and GitHub environment secrets.
+- Clients never read or write DynamoDB. Every data access goes through an API route with an `x-courtmastr-authz` rule in `api/openapi.yaml`.
+- Passwords are held by Cognito only. The application never stores or logs them.
+- Infrastructure changes go through Terraform in `infra/terraform/aws`.

@@ -16,7 +16,7 @@ import { AuthzContext, authorize, resolveResource } from '../src/middleware/auth
 import { assertVersion, etag, notModified, parseIfMatch } from '../src/middleware/conditional';
 import { canonicalJson, requestHash } from '../src/middleware/idempotency';
 import { MembershipCache } from '../src/middleware/membership-cache';
-import { rateLimitSubject } from '../src/middleware/rate-limit';
+import { hashIp, ipLimitKey, rateLimitSubject } from '../src/middleware/rate-limit';
 import { toFieldErrors, validatePath, validateRequest } from '../src/middleware/validate';
 import { OPERATIONS, type OperationId } from '@courtmastr/api-schema';
 import { slugify } from '../src/views/tournaments';
@@ -287,6 +287,17 @@ describe('rate-limit subjects', () => {
     expect(rateLimitSubject('tournament', user, req, 'salt')).toBe('t:t1');
     expect(rateLimitSubject('credential', { kind: 'anonymous' }, req, 'salt')).toMatch(/^ip:[0-9a-f]{16}$/);
     expect(rateLimitSubject('credential', { kind: 'anonymous' }, req, 'salt')).not.toContain('203.0.113.7');
+  });
+  it('counts an IPv6 client by its /64 so rotating addresses inside one subnet shares a bucket', () => {
+    expect(ipLimitKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(ipLimitKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:1:2::/64');
+    expect(ipLimitKey('2001:0DB8:0001:0002::1')).toBe('2001:db8:1:2::/64');
+    expect(ipLimitKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(ipLimitKey('::ffff:203.0.113.7')).toBe('::ffff:203.0.113.7');
+    expect(ipLimitKey('::ffff:102:304')).toBe('::ffff:102:304');
+    expect(ipLimitKey('not an address')).toBe('not an address');
+    expect(hashIp('2001:db8:1:2::1', 'salt')).toBe(hashIp('2001:db8:1:2:ffff:ffff:ffff:ffff', 'salt'));
+    expect(hashIp('2001:db8:1:2::1', 'salt')).not.toBe(hashIp('2001:db8:1:3::1', 'salt'));
   });
 });
 

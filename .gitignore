@@ -98,3 +98,18 @@ screenshots
 copyright-upload/
 courtmastr-ip-evidence*
 .serena/
+
+# Secrets and private data: never commit these to this public repository.
+.env.*
+!.env.template
+!.env.development
+*.pem
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+# Registration workbooks hold real player emails and phone numbers.
+/*.xlsx

@@ -883,3 +883,15 @@ describe('stream failure isolation (CP-128)', () => {
     expect(changesOf({ Records: [{ dynamodb: { SequenceNumber: '42', Keys: { PK: { S: 'TOURN#x' }, SK: { S: 'META' } } } }] })[0].sequenceNumber).toBe('42');
   });
 });
+
+describe('public link fields', () => {
+  it('accepts web links only, so a script URL never reaches a public read model', async () => {
+    const { isUri } = await import('../src/serializers');
+    expect(isUri('https://sponsor.example/shop')).toBe(true);
+    expect(isUri('http://sponsor.example')).toBe(true);
+    expect(isUri('javascript:alert(document.domain)')).toBe(false);
+    expect(isUri('data:text/html,<script>1</script>')).toBe(false);
+    expect(isUri('sponsor.example')).toBe(false);
+    expect(isUri(`https://sponsor.example/${'a'.repeat(2048)}`)).toBe(false);
+  });
+});
