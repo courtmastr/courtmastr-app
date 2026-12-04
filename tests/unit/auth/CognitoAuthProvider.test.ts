@@ -279,4 +279,25 @@ describe('CognitoAuthProvider', () => {
     sdk.changePassword.mockImplementationOnce((_o, _n, cb) => cb({ code: 'LimitExceededException', message: 'Attempt limit exceeded' }));
     await expect(provider.changePassword('old-pass', 'new-pass-1')).rejects.toMatchObject({ code: 'too_many_attempts' });
   });
+  it('revokes the refresh token at Cognito on sign-out, and still signs out when that fails', async () => {
+    const tokenStore = createMemoryRefreshTokenStore();
+    sdk.authenticate.mockImplementation((_u, _p, cb) => cb.onSuccess(fakeSession({ access: 'access-1', exp: 2_000, refresh: 'refresh-1' })));
+    const fetchFn = vi.fn<typeof fetch>(async () => new Response('{}', { status: 200 }));
+    const provider = new CognitoAuthProvider(config, { tokenStore, redirectStorage: null, now: () => 0, fetch: fetchFn });
+    await provider.signInWithPassword('ann@example.com', 'secret-pass');
+
+    await provider.signOut();
+
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(url).toBe('https://cognito-idp.eu-west-1.amazonaws.com/');
+    expect((init?.headers as Record<string, string>)['x-amz-target']).toBe('AWSCognitoIdentityProviderService.RevokeToken');
+    expect(JSON.parse(String(init?.body))).toEqual({ Token: 'refresh-1', ClientId: 'client-1' });
+    expect(await tokenStore.load()).toBeNull();
+    expect(await provider.getAccessToken()).toBeNull();
+
+    fetchFn.mockRejectedValueOnce(new TypeError('offline'));
+    await provider.signInWithPassword('ann@example.com', 'secret-pass');
+    await expect(provider.signOut()).resolves.toBeUndefined();
+    expect(await tokenStore.load()).toBeNull();
+  });
 });

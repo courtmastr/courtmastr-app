@@ -7711,11 +7711,13 @@ paths:
         schema:
           type: integer
           minimum: 1
+          maximum: 1024
       - name: perPool
         in: query
         schema:
           type: integer
           minimum: 1
+          maximum: 1024
       responses:
         '200':
           description: OK
@@ -13787,6 +13789,8 @@ components:
         photoUrl:
           type: string
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
       additionalProperties: false
     UserProfileUpdate:
       type: object
@@ -13805,6 +13809,8 @@ components:
           - string
           - 'null'
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
         activeOrgId:
           anyOf:
           - $ref: '#/components/schemas/Id'
@@ -13926,21 +13932,29 @@ components:
           - string
           - 'null'
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
         facebook:
           type:
           - string
           - 'null'
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
         youtube:
           type:
           - string
           - 'null'
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
         twitter:
           type:
           - string
           - 'null'
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
       additionalProperties: false
     Organization:
       type: object
@@ -14080,6 +14094,8 @@ components:
           - string
           - 'null'
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
         city:
           type:
           - string
@@ -14144,6 +14160,8 @@ components:
         website:
           type: string
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
         logoUploadId:
           $ref: '#/components/schemas/Id'
           description: Completed upload with purpose sponsor_logo.
@@ -14163,6 +14181,8 @@ components:
           - string
           - 'null'
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
+          maxLength: 2048
         logoUploadId:
           $ref: '#/components/schemas/Id'
       additionalProperties: false
@@ -15246,16 +15266,19 @@ components:
           - integer
           - 'null'
           minimum: 1
+          maximum: 256
         poolQualifiersPerGroup:
           type:
           - integer
           - 'null'
           minimum: 1
+          maximum: 256
         qualifierCount:
           type:
           - integer
           - 'null'
           minimum: 1
+          maximum: 1024
         qualifierCutMode:
           anyOf:
           - $ref: '#/components/schemas/QualifierCutMode'
@@ -15265,6 +15288,7 @@ components:
           - integer
           - 'null'
           minimum: 2
+          maximum: 256
         poolSeedingMethod:
           anyOf:
           - $ref: '#/components/schemas/PoolSeedingMethod'
@@ -15405,16 +15429,19 @@ components:
           - integer
           - 'null'
           minimum: 1
+          maximum: 256
         poolQualifiersPerGroup:
           type:
           - integer
           - 'null'
           minimum: 1
+          maximum: 256
         qualifierCount:
           type:
           - integer
           - 'null'
           minimum: 1
+          maximum: 1024
         qualifierCutMode:
           anyOf:
           - $ref: '#/components/schemas/QualifierCutMode'
@@ -15424,6 +15451,7 @@ components:
           - integer
           - 'null'
           minimum: 2
+          maximum: 256
         poolSeedingMethod:
           anyOf:
           - $ref: '#/components/schemas/PoolSeedingMethod'
@@ -15488,16 +15516,19 @@ components:
           - integer
           - 'null'
           minimum: 1
+          maximum: 256
         poolQualifiersPerGroup:
           type:
           - integer
           - 'null'
           minimum: 1
+          maximum: 256
         qualifierCount:
           type:
           - integer
           - 'null'
           minimum: 1
+          maximum: 1024
         qualifierCutMode:
           anyOf:
           - $ref: '#/components/schemas/QualifierCutMode'
@@ -15507,6 +15538,7 @@ components:
           - integer
           - 'null'
           minimum: 2
+          maximum: 256
         poolSeedingMethod:
           anyOf:
           - $ref: '#/components/schemas/PoolSeedingMethod'
@@ -19161,17 +19193,21 @@ components:
         poolGroupCount:
           type: integer
           minimum: 1
+          maximum: 256
         teamsPerPool:
           type: integer
           minimum: 2
+          maximum: 256
         poolSeedingMethod:
           $ref: '#/components/schemas/PoolSeedingMethod'
         poolQualifiersPerGroup:
           type: integer
           minimum: 1
+          maximum: 256
         qualifierCount:
           type: integer
           minimum: 1
+          maximum: 1024
         qualifierCutMode:
           $ref: '#/components/schemas/QualifierCutMode'
         rngSeed:
@@ -19497,6 +19533,7 @@ components:
         qualifierCount:
           type: integer
           minimum: 2
+          maximum: 1024
         qualifiersPerPool:
           type: integer
           minimum: 1
