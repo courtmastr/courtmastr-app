@@ -64,9 +64,9 @@ variable "google_client_secret" {
 }
 
 variable "password_minimum_length" {
-  description = "Cognito password minimum length."
+  description = "Cognito password minimum length for new and changed passwords."
   type        = number
-  default     = 6
+  default     = 8
 }
 
 variable "firebase_web_api_key" {

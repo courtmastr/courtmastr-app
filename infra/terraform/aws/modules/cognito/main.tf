@@ -32,8 +32,9 @@ resource "aws_cognito_user_pool" "this" {
     case_sensitive = false
   }
 
-  # Firebase accepted 6-character passwords and the Migrate User trigger keeps the user's password, so the minimum
-  # stays at Firebase's level during the lazy migration window (ADR-001 O7); raise it after the window closes.
+  # The policy applies when a password is set or changed. Firebase accepted 6-character passwords: Cognito does not
+  # check the policy on a Migrate User sign-in (the trigger returns CONFIRMED), so those users keep signing in and
+  # meet the minimum at their next password change.
   password_policy {
     minimum_length                   = var.password_minimum_length
     require_lowercase                = false

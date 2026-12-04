@@ -37,9 +37,9 @@ variable "google_client_secret" {
 }
 
 variable "password_minimum_length" {
-  description = "Password minimum (6 to match Firebase during the lazy migration window)."
+  description = "Password minimum for new and changed passwords. Migrated Firebase passwords shorter than this still sign in."
   type        = number
-  default     = 6
+  default     = 8
 
   validation {
     condition     = var.password_minimum_length >= 6 && var.password_minimum_length <= 99

@@ -106,6 +106,10 @@ const matrixVenue = async (f: Fixture, h: Harness): Promise<{ venueId: string; c
   return { venueId: venue.body.id, courtId: court.body.id };
 };
 
+let spareOrgId: Promise<string> | null = null;
+/** A second org for the suspension cases: suspending O itself would make it read-only for every later case. */
+const spareOrg = (f: Fixture, h: Harness): Promise<string> => (spareOrgId ??= h.org(f.users.orgAdmin));
+
 let playerCounter = 0;
 /** A fresh global player linked to no user. */
 const globalPlayer = async (f: Fixture, h: Harness): Promise<string> => {
@@ -461,8 +465,8 @@ const REQUESTS: Partial<Record<OperationId, (f: Fixture, h: Harness) => Promise<
   updateOrgSponsor: async (f) => ({ method: 'PATCH', path: `/v1/orgs/${f.orgId}/sponsors/no-sponsor`, body: { name: 'Matrix' } }),
   removeOrgSponsor: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/sponsors/no-sponsor` }),
   reorderOrgSponsors: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/sponsors/order`, body: { sponsorIds: [] } }),
-  suspendOrganization: async (f) => ({ method: 'PUT', path: `/v1/orgs/${f.orgId}/suspension`, body: { reason: 'matrix' } }),
-  unsuspendOrganization: async (f) => ({ method: 'DELETE', path: `/v1/orgs/${f.orgId}/suspension` }),
+  suspendOrganization: async (f, h) => ({ method: 'PUT', path: `/v1/orgs/${await spareOrg(f, h)}/suspension`, body: { reason: 'matrix' } }),
+  unsuspendOrganization: async (f, h) => ({ method: 'DELETE', path: `/v1/orgs/${await spareOrg(f, h)}/suspension` }),
   listOrgTournaments: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/tournaments` }),
   listVenues: async (f) => ({ method: 'GET', path: `/v1/orgs/${f.orgId}/venues` }),
   createVenue: async (f) => ({ method: 'POST', path: `/v1/orgs/${f.orgId}/venues`, body: { name: 'Matrix hall' } }),

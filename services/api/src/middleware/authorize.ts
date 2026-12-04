@@ -167,6 +167,19 @@ export class AuthzContext {
     return this.tournamentOrgPromise;
   }
 
+  /**
+   * A suspended org is read-only: true when this request would change something in a suspended org or one of its
+   * tournaments. Platform admins are exempt (they suspend, unsuspend and repair). Cached like memberships, so a
+   * suspension reaches every container within the cache TTL.
+   */
+  async blockedBySuspension(): Promise<boolean> {
+    const method = this.request.routeKey.split(' ')[0];
+    if (method === 'GET' || method === 'HEAD' || this.isPlatformAdmin) return false;
+    const orgId = await this.resourceOrgId();
+    if (!orgId) return false;
+    return this.deps.membershipCache.get(cacheKeys.orgSuspended(orgId), async () => (await this.deps.repos.orgs.get(orgId))?.suspended ?? false);
+  }
+
   async orgMembership(): Promise<OrgMembership | null> {
     const userId = this.user?.userId;
     const orgId = await this.resourceOrgId();
@@ -341,6 +354,9 @@ export const authorize = async (operation: OperationAuthz | undefined, ctx: Auth
   for (const term of anyOf) {
     if (!(AUTHZ_TERMS as readonly string[]).includes(term)) continue;
     if (await ctx.satisfies(term)) {
+      if (await ctx.blockedBySuspension()) {
+        throw errors.forbidden('ORG_SUSPENDED', 'This organization is suspended and read-only. Settle the account to restore access.');
+      }
       ctx.grantedBy = term;
       return;
     }

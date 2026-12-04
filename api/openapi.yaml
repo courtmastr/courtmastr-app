@@ -13855,6 +13855,9 @@ components:
           $ref: '#/components/schemas/Slug'
         role:
           $ref: '#/components/schemas/OrgMemberRole'
+        suspended:
+          type: boolean
+          description: True while a platform admin has suspended the org. The org and its tournaments are then read-only (403 ORG_SUSPENDED on writes).
       additionalProperties: false
     TournamentMembershipSummary:
       type: object

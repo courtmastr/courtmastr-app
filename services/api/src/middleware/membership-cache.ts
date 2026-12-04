@@ -42,5 +42,6 @@ export const cacheKeys = {
   tournamentMember: (t: string, u: string): string => `tm:${t}:${u}`,
   orgMember: (o: string, u: string): string => `om:${o}:${u}`,
   tournamentOrg: (t: string): string => `to:${t}`,
+  orgSuspended: (o: string): string => `os:${o}`,
   userIdForSub: (sub: string): string => `sub:${sub}`,
 };

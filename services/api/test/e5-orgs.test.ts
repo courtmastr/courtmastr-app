@@ -164,6 +164,22 @@ describe('suspension and lists', () => {
     expect(search.body.items.map((o) => o.id)).toEqual([org.id]);
   });
 
+  it('makes a suspended org read-only for its staff until the suspension is lifted', async () => {
+    const org = await createOrg('Readonly Org');
+    const base = `/v1/orgs/${org.id}`;
+    expectStatus(await h.call('PUT', `${base}/suspension`, { token: admin.token, body: { reason: 'billing overdue' } }), 200);
+
+    expectStatus(await h.call<Org>('GET', base, { token: orgAdmin.token }), 200);
+    const member = { userId: stranger.id, role: 'organizer' };
+    const refused = await h.call<{ code: string }>('POST', `${base}/members`, { token: orgAdmin.token, body: member });
+    expect(expectStatus(refused, 403).body.code).toBe('ORG_SUSPENDED');
+    // The platform admin can still repair the org.
+    expectStatus(await h.call('POST', `${base}/members`, { token: admin.token, body: member }), 201);
+
+    expectStatus(await h.call('DELETE', `${base}/suspension`, { token: admin.token }), 200);
+    expectStatus(await h.call('DELETE', `${base}/members/${stranger.id}`, { token: orgAdmin.token }), 204);
+  });
+
   it('lists the org tournaments and players (names only) and counts the dashboard', async () => {
     const org = await createOrg('Lists Org');
     const organizer = await h.user('o-organizer');

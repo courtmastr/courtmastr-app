@@ -15,6 +15,8 @@ export interface OrgRecord {
   readonly name: string;
   readonly slug: string;
   readonly adminCount: number;
+  /** Suspended by a platform admin: the org and its tournaments are read-only (authorize.ts). */
+  readonly suspended: boolean;
 }
 
 const toOrg = (item: Item): OrgRecord => ({
@@ -22,6 +24,7 @@ const toOrg = (item: Item): OrgRecord => ({
   name: item.name as string,
   slug: item.slug as string,
   adminCount: (item.adminCount as number | undefined) ?? 0,
+  suspended: item.suspended === true,
 });
 
 type Decorate = (tx: Transaction) => void;
