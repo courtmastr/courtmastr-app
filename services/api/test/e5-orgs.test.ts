@@ -175,6 +175,15 @@ describe('suspension and lists', () => {
     expect(expectStatus(refused, 403).body.code).toBe('ORG_SUSPENDED');
     // The platform admin can still repair the org.
     expectStatus(await h.call('POST', `${base}/members`, { token: admin.token, body: member }), 201);
+    // Creating a tournament in the org is a write too.
+    const created = await h.call<{ code: string }>('POST', '/v1/tournaments', {
+       token: orgAdmin.token, body: { orgId: org.id, name: 'Blocked Open', format: 'round_robin', startDate: '2026-12-10T09:00:00Z', endDate: '2026-12-11T18:00:00Z' } });
+    expect(expectStatus(created, 403).body.code).toBe('ORG_SUSPENDED');
+    // A member can still leave; removing someone else stays blocked.
+    const other = await h.call<{ code: string }>('DELETE', `${base}/members/${orgAdmin.id}`, { token: stranger.token });
+    expect(other.status).toBe(403);
+    expectStatus(await h.call('DELETE', `${base}/members/${stranger.id}`, { token: stranger.token }), 204);
+    expectStatus(await h.call('POST', `${base}/members`, { token: admin.token, body: member }), 201);
 
     expectStatus(await h.call('DELETE', `${base}/suspension`, { token: admin.token }), 200);
     expectStatus(await h.call('DELETE', `${base}/members/${stranger.id}`, { token: orgAdmin.token }), 204);

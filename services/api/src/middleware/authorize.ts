@@ -25,6 +25,10 @@ const SESSION_SCOPED_ROUTE = /^[A-Z]+ \/volunteer-sessions\//;
  * player; getPlatformOperation checks the creator).
  */
 const SELF_SCOPED_ROUTES = new Set(['GET /merge-requests', 'POST /merge-requests', 'GET /operations/{operationId}']);
+/** POST routes that compute a result and write nothing; a suspended (read-only) org may still call them. */
+const SUSPENSION_READ_ROUTES = new Set(['POST /tournaments/{tournamentId}/venue-days/{day}/schedule/preview']);
+/** Membership removals; a user may always remove themself, even from a suspended org. */
+const SUSPENSION_LEAVE_ROUTES = new Set(['DELETE /orgs/{orgId}/members/{userId}', 'DELETE /tournaments/{tournamentId}/members/{userId}']);
 /** Registration routes where `self` is the registrant (and, for reads, the partner). */
 const REGISTRATION_SELF_ROUTES: Record<string, 'registrant' | 'registrantOrPartner'> = {
   'GET /tournaments/{tournamentId}/registrations/{registrationId}': 'registrantOrPartner',
@@ -169,15 +173,23 @@ export class AuthzContext {
 
   /**
    * A suspended org is read-only: true when this request would change something in a suspended org or one of its
-   * tournaments. Platform admins are exempt (they suspend, unsuspend and repair). Cached like memberships, so a
+   * tournaments. Platform admins are exempt (they suspend, unsuspend and repair), as are write-free POSTs and a user
+   * removing themself. Cached like memberships, so a
    * suspension reaches every container within the cache TTL.
    */
   async blockedBySuspension(): Promise<boolean> {
     const method = this.request.routeKey.split(' ')[0];
     if (method === 'GET' || method === 'HEAD' || this.isPlatformAdmin) return false;
+    const routeKey = this.request.routeKey;
+    if (SUSPENSION_READ_ROUTES.has(routeKey)) return false;
+    const userId = this.user?.userId;
+    if (SUSPENSION_LEAVE_ROUTES.has(routeKey) && Boolean(userId) && this.request.pathParams.userId === userId) return false;
     const orgId = await this.resourceOrgId();
     if (!orgId) return false;
-    return this.deps.membershipCache.get(cacheKeys.orgSuspended(orgId), async () => (await this.deps.repos.orgs.get(orgId))?.suspended ?? false);
+    return this.deps.membershipCache.get(
+      cacheKeys.orgSuspended(orgId),
+      async () => (await this.deps.repos.orgs.get(orgId, { consistent: true }))?.suspended ?? false,
+    );
   }
 
   async orgMembership(): Promise<OrgMembership | null> {
@@ -355,7 +367,7 @@ export const authorize = async (operation: OperationAuthz | undefined, ctx: Auth
     if (!(AUTHZ_TERMS as readonly string[]).includes(term)) continue;
     if (await ctx.satisfies(term)) {
       if (await ctx.blockedBySuspension()) {
-        throw errors.forbidden('ORG_SUSPENDED', 'This organization is suspended and read-only. Settle the account to restore access.');
+        throw errors.forbidden('ORG_SUSPENDED', 'This organization is suspended. Changes are turned off until the suspension is lifted.');
       }
       ctx.grantedBy = term;
       return;

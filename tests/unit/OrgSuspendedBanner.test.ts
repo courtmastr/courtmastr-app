@@ -23,6 +23,13 @@ describe('OrgSuspendedBanner', () => {
     expect(text).toContain('Pay the outstanding balance');
   });
 
+  it('falls back to the first club when no club is active', () => {
+    auth.state.currentUser = { activeOrgId: null };
+    auth.state.orgMemberships = [{ orgId: 'org-2', role: 'admin', orgName: 'First Club', suspended: true }, { orgId: 'org-1', role: 'admin' }];
+    expect(render().find('[data-testid="org-suspended-banner"]').text()).toContain('First Club is suspended.');
+    auth.state.currentUser = { activeOrgId: 'org-1' };
+  });
+
   it('stays hidden for an active club, another club and platform admins', () => {
     auth.state.orgMemberships = [{ orgId: 'org-1', role: 'admin', orgName: 'Lakeside Club' }];
     expect(render().find('[data-testid="org-suspended-banner"]').exists()).toBe(false);

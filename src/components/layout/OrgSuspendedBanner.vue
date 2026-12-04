@@ -4,11 +4,11 @@ import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
 
-/** The suspended org the user is working in: the active org, or their only org. */
+/** The suspended org the user is working in: the active org, else their first org (as the dashboard resolves it). */
 const suspendedOrg = computed(() => {
   if (authStore.isSuperAdmin) return null;
   const memberships = authStore.orgMemberships;
-  const activeOrgId = authStore.currentUser?.activeOrgId ?? (memberships.length === 1 ? memberships[0].orgId : null);
+  const activeOrgId = authStore.currentUser?.activeOrgId ?? memberships[0]?.orgId ?? null;
   return memberships.find((org) => org.orgId === activeOrgId && org.suspended === true) ?? null;
 });
 </script>
