@@ -6,6 +6,11 @@ aws_account_id = "REPLACE_WITH_THE_PROD_ACCOUNT_ID"
 # domain_names          = ["courtmastr.com"]
 # certificate_validated = false
 
+# Optional: sign-up email through SES (README step 12). Set the domain, add the email_dkim_records at the DNS provider,
+# leave the SES sandbox, then set email_ses_enabled = true.
+# email_domain      = "courtmastr.com"
+# email_ses_enabled = false
+
 # google_client_id             = "<id>.apps.googleusercontent.com"   # secret: export TF_VAR_google_client_secret=...
 # firebase_web_api_key         = "<Firebase web API key of the prod Firebase project>"
 # github_bug_report_repository = "courtmastr/courtmastr-app"

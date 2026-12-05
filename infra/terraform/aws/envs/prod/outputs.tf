@@ -18,6 +18,11 @@ output "certificate_validation_records" {
   value       = module.courtmastr.certificate_validation_records
 }
 
+output "email_dkim_records" {
+  description = "SES DKIM records to create at the DNS provider."
+  value       = module.courtmastr.email_dkim_records
+}
+
 output "spa_bucket" {
   description = "SPA bucket (upload to releases/<spa_release>/)."
   value       = module.courtmastr.spa_bucket

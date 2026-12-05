@@ -177,6 +177,67 @@ run "prod_with_custom_domain" {
   }
 }
 
+run "email_default_sender" {
+  command = plan
+
+  assert {
+    condition     = length(aws_sesv2_email_identity.app) == 0 && length(output.email_dkim_records) == 0
+    error_message = "No SES identity without email_domain."
+  }
+
+  assert {
+    condition     = module.cognito.email_sending_account == "COGNITO_DEFAULT"
+    error_message = "The user pool uses Cognito's default sender until SES is switched on."
+  }
+}
+
+run "email_identity_before_ses" {
+  command = plan
+
+  variables {
+    email_domain = "courtmastr.example"
+  }
+
+  assert {
+    condition     = aws_sesv2_email_identity.app[0].email_identity == "courtmastr.example"
+    error_message = "email_domain creates the SES domain identity."
+  }
+
+  assert {
+    condition     = module.cognito.email_sending_account == "COGNITO_DEFAULT"
+    error_message = "The identity alone does not switch the sender: SES may still be in the sandbox."
+  }
+}
+
+run "email_through_ses" {
+  command = plan
+
+  variables {
+    email_domain      = "courtmastr.example"
+    email_ses_enabled = true
+  }
+
+  assert {
+    condition     = module.cognito.email_sending_account == "DEVELOPER"
+    error_message = "email_ses_enabled sends the user pool's email through SES."
+  }
+
+  assert {
+    condition     = module.cognito.email_from_address == "CourtMastr <no-reply@courtmastr.example>"
+    error_message = "The default FROM address is no-reply at the email domain."
+  }
+}
+
+run "rejects_ses_without_domain" {
+  command = plan
+
+  variables {
+    email_ses_enabled = true
+  }
+
+  expect_failures = [var.email_ses_enabled]
+}
+
 run "observability_defaults" {
   command = plan
 

@@ -61,6 +61,18 @@ variable "certificate_validated" {
   default     = true
 }
 
+variable "email_domain" {
+  description = "Domain verified in SES for sign-up and password-reset email. Set after the bootstrap stack grants the deploy role SES access (README step 12)."
+  type        = string
+  default     = ""
+}
+
+variable "email_ses_enabled" {
+  description = "True once email_domain is verified in SES and the account is out of the SES sandbox (README step 12)."
+  type        = bool
+  default     = false
+}
+
 variable "extra_app_origins" {
   description = "More https origins for OAuth redirects and uploads CORS."
   type        = list(string)

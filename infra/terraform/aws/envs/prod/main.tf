@@ -24,6 +24,8 @@ module "courtmastr" {
   domain_names          = var.domain_names
   certificate_validated = var.certificate_validated
   extra_app_origins     = var.extra_app_origins
+  email_domain          = var.email_domain
+  email_ses_enabled     = var.email_ses_enabled
 
   cognito_domain_prefix        = var.cognito_domain_prefix
   google_client_id             = var.google_client_id

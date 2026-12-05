@@ -47,6 +47,15 @@ variable "password_minimum_length" {
   }
 }
 
+variable "ses_sender" {
+  description = "Send the pool's email through this verified SES identity. null: Cognito's default sender (about 50 emails a day)."
+  type = object({
+    identity_arn = string
+    from_address = string
+  })
+  default = null
+}
+
 variable "triggers" {
   description = "Trigger functions (live aliases)."
   type = map(object({
