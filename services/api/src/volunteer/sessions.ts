@@ -2,7 +2,7 @@
 // - issue: PIN exchange behind three failure buckets (PINIPT 5 / PINIP 10 / PIN 20 per 15 min). The PIN bucket also
 //   locks the tournament role for 15 min and raises an organizer alert. Wrong PIN, unknown tournament and disabled
 //   role are the same 401 problem and take the same time. A scorekeeper who presents the tournament's signed court
-//   QR code counts in PINQR instead of PIN and is not stopped by the role lock, so someone hammering the public form
+//   QR code counts in PINQR (10 per 15 min) instead of PIN and is not stopped by the role lock, so someone hammering the public form
 //   cannot lock out the scorekeepers standing at the courts.
 // - verify: signature, expiry, kiosk/role consistency, the VSESS item (sign-out) and the current pinRevision
 //   (rotation and revocation). Lookups are cached per warm container and invalidated by this container's writes.
@@ -36,7 +36,7 @@ export const PIN_BUCKETS = [
 /** The tournament bucket for exchanges that carry a valid court QR code (`IssueInput.onSite`); it replaces PIN. */
 export const PIN_ON_SITE_BUCKET = {
   bucket: 'PINQR',
-  limit: 20,
+  limit: 10,
   subject: (_ip: string, t: string, role: string, revision: number): string => `t:${t}:${role}:r${revision}`,
 } as const;
 
@@ -167,7 +167,7 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
       throw err;
     }
     if (!ok || !secret) {
-      await this.recordFailure(input, tournamentFailures, nowDate, secret);
+      await this.recordFailure(input, tournamentFailures, buckets[buckets.length - 1].limit, nowDate, secret);
       throw invalidPin();
     }
     await this.releaseAttempt(buckets);
@@ -237,10 +237,10 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
     );
   }
 
-  private async recordFailure(input: IssueInput, failures: number, now: Date, secret: VolunteerSecretRecord | null): Promise<void> {
-    const tournamentBucket = PIN_BUCKETS.findIndex((b) => b.bucket === 'PIN');
+  /** `limit` is the limit of the tournament bucket this attempt counted in (PIN, or PINQR with the court QR code). */
+  private async recordFailure(input: IssueInput, failures: number, limit: number, now: Date, secret: VolunteerSecretRecord | null): Promise<void> {
     this.deps.logger.warn('volunteer PIN rejected', { tournamentId: input.tournamentId, role: input.role, tournamentFailures: failures });
-    if (failures < PIN_BUCKETS[tournamentBucket].limit || !secret) return;
+    if (failures < limit || !secret) return;
 
     // The tournament role's bucket is full: lock it for 15 min and alert the organizers (once per lock).
     const nowIso = now.toISOString();

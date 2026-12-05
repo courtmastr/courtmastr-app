@@ -204,7 +204,7 @@ describe('SEC-05: PIN length and brute-force lockout', () => {
   });
 
   it('a scorekeeper with the tournament court QR code signs in through a role lock; other codes do not help', async () => {
-    const tournamentId = await newTournament({ scorekeeper: '480319' });
+    const tournamentId = await newTournament({ scorekeeper: '480319', checkin: '915274' });
     const other = await newTournament({ scorekeeper: '480319' });
     const courtLink = async (t: string): Promise<string> => {
       const court = await h.call<{ id: string }>('POST', `/v1/tournaments/${t}/courts`, { token: owner.token, body: { name: 'Court 1', number: 1 } });
@@ -227,17 +227,30 @@ describe('SEC-05: PIN length and brute-force lockout', () => {
     await lockedOut();
     await lockedOut(otherCode); // another tournament's code
     await lockedOut(`${linkCode.slice(0, -2)}AA`); // forged signature
+    const venue = await h.call<{ code: string }>('POST', `/v1/tournaments/${tournamentId}/venue-check-in-codes`, { token: owner.token });
+    expect(venue.status).toBe(201);
+    await lockedOut(venue.body.code); // the venue poster's code is public: it is not a court code
     // The court QR code never replaces the PIN, and a right PIN with it signs in.
     expect((await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '000003', ip: '198.51.100.81', linkCode })).status).toBe(401);
     expect((await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '480319', ip: '198.51.100.82', linkCode })).status).toBe(201);
 
-    // The QR path has its own 20-failure bucket: 19 more wrong PINs fill it, then even the right PIN waits.
-    for (let n = 0; n < 19; n += 1) {
+    // The QR path has its own 10-failure bucket: 9 more wrong PINs fill it, then even the right PIN waits.
+    for (let n = 0; n < 9; n += 1) {
       expect((await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '000003', ip: `203.0.113.${130 + (n % 5)}`, linkCode })).status).toBe(401);
     }
     const full = await h.exchangePin({ tournamentId, role: 'scorekeeper', pin: '480319', ip: '198.51.100.83', linkCode });
     expect(full.status).toBe(429);
     expect(codeOf(full.body)).toBe('PIN_LOCKED');
+
+    // The court code does nothing for the check-in role or for kiosk mode.
+    for (let n = 0; n < 20; n += 1) {
+      expect((await h.exchangePin({ tournamentId, role: 'checkin', pin: '000003', ip: `203.0.113.${200 + (n % 5)}` })).status).toBe(401);
+    }
+    for (const mode of ['staff', 'kiosk'] as const) {
+      const res = await h.exchangePin({ tournamentId, role: 'checkin', pin: '915274', mode, ip: '198.51.100.84', linkCode });
+      expect(res.status).toBe(429);
+      expect(codeOf(res.body)).toBe('PIN_LOCKED');
+    }
   });
 
   it('A-03: a parallel burst of wrong PINs gets no more PIN comparisons than the bucket limits', async () => {
