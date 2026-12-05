@@ -5,6 +5,7 @@ import { useDisplay } from 'vuetify';
 import { usePublicPageMetadata } from '@/composables/usePublicPageMetadata';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useVolunteerAccessStore } from '@/stores/volunteerAccess';
+import { isAppLinkCode } from '@/services/appLinks';
 import { fetchPublicTournament, resolveSlugForTournamentId } from '@/services/publicReadModels';
 import type { VolunteerRole } from '@/types';
 import { formatMatchDay } from '@/utils/dateTime';
@@ -104,6 +105,7 @@ const submitPin = async (): Promise<void> => {
       tournamentId: tournamentId.value,
       role: volunteerRole.value,
       pin: pin.value.trim(),
+      linkCode: typeof route.query?.link === 'string' && isAppLinkCode(route.query.link) ? route.query.link : undefined,
     });
 
     const redirectPath = route.query?.redirect as string | undefined;

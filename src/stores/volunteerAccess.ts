@@ -18,6 +18,8 @@ interface IssueVolunteerSessionInput {
   /** `kiosk` sessions only reach the /kiosk/* self check-in routes (unattended devices). */
   mode?: VolunteerSessionMode;
   deviceLabel?: string;
+  /** The scanned court QR code, when the volunteer came from one: it lets a scorekeeper in through a PIN lock. */
+  linkCode?: string;
 }
 
 export interface ActiveVolunteerSession extends VolunteerSession {
@@ -163,6 +165,7 @@ export const useVolunteerAccessStore = defineStore('volunteerAccess', () => {
           pin: input.pin,
           mode: input.mode ?? 'staff',
           deviceLabel: input.deviceLabel,
+          ...(input.linkCode ? { linkCode: input.linkCode } : {}),
         },
       }),
       { toast: false },

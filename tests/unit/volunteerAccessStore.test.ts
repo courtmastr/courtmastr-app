@@ -44,6 +44,18 @@ describe('volunteer access store', () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it('sends the scanned court QR code with the PIN, so a scorekeeper gets in through a PIN lock', async () => {
+    api.POST.mockResolvedValueOnce(apiOk({ tournamentId: 't1', role: 'scorekeeper', sessionToken: 'signed-token', mode: 'staff', pinRevision: 1, expiresAtMs: Date.now() + 60_000 }, 201));
+    api.GET.mockResolvedValueOnce(apiOk({ tournamentId: 't1', role: 'scorekeeper', expiresAtMs: Date.now() + 60_000 }));
+
+    const { useVolunteerAccessStore } = await import('@/stores/volunteerAccess');
+    await useVolunteerAccessStore().requestSession({ tournamentId: 't1', role: 'scorekeeper', pin: '482913', linkCode: 'cml1.payload.signature' });
+
+    expect(api.POST).toHaveBeenCalledWith('/public/volunteer-sessions', {
+      body: { tournamentId: 't1', role: 'scorekeeper', pin: '482913', mode: 'staff', deviceLabel: undefined, linkCode: 'cml1.payload.signature' },
+    });
+  });
+
   it("keeps the tournament's scoring from the session description, so the scorer knows when a game is won", async () => {
     api.POST.mockResolvedValueOnce(apiOk({
       tournamentId: 't1', role: 'scorekeeper', sessionToken: 'signed-token', mode: 'staff', pinRevision: 1, expiresAtMs: Date.now() + 60_000,

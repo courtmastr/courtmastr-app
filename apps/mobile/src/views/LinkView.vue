@@ -78,7 +78,7 @@ onMounted(async () => {
     }
     const headers = await session.headersFor(target.tournamentId);
     if (!headers) {
-      await router.replace({ path: '/scorer/pin', query: { tournamentId: target.tournamentId, courtId, name: target.tournamentName } });
+      await router.replace({ path: '/scorer/pin', query: { tournamentId: target.tournamentId, courtId, name: target.tournamentName, link: code } });
       return;
     }
     const matchId = await scorer.matchForCourt(target.tournamentId, courtId);

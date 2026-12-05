@@ -29,7 +29,7 @@ const webStep = computed(() => {
     const target = router.resolve({ name: 'volunteer-court-scorer', params: { tournamentId: value.tournamentId, courtId: value.courtId } }).href;
     return {
       label: 'Score on the web with the PIN',
-      to: { name: 'volunteer-scoring-access', params: { tournamentId: value.tournamentId }, query: { redirect: target } },
+      to: { name: 'volunteer-scoring-access', params: { tournamentId: value.tournamentId }, query: { redirect: target, link: code.value } },
     };
   }
   return { label: 'Check in on the web', to: { name: 'self-check-in', params: { tournamentId: value.tournamentId } } };
