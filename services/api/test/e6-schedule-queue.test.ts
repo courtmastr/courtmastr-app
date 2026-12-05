@@ -136,55 +136,70 @@ describe('schedule', () => {
   });
 
   it('T-09: plans a knockout final after both semi-finals plus the rest time, also while a semi-final is on court', async () => {
-    const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 15 } })).id;
-    const { ws, semi1, semi2, final } = await semis(t);
-    const courts = [await newCourt(t), await newCourt(t), await newCourt(t), await newCourt(t)];
-    const first = expectStatus(
-      await h.call<{ scheduledCount: number; waitedForFeeders: number; minRestTimeMinutes: number }>('POST', `${base(t)}/schedule`, {
-        token: owner.token,
-        body: { categoryIds: [ws.categoryId], courtIds: courts, startTime: '2026-12-05T15:45:00Z', matchDurationMinutes: 30, bufferMinutes: 5 },
-        headers: cmd(),
-      }),
-      200,
-    ).body;
-    expect(first).toMatchObject({ scheduledCount: 3, waitedForFeeders: 1, minRestTimeMinutes: 15 });
-    const planned = async (id: string) => (await getMatch(h, owner, t, id)).plannedStartAt as string;
-    expect(await planned(semi1.id)).toBe('2026-12-05T15:45:00.000Z');
-    expect(await planned(semi2.id)).toBe('2026-12-05T15:45:00.000Z');
-    // Both semis end 16:15, plus 15 minutes of rest: 16:30 at the earliest. Since spec 03 the planner books real court
-    // slots of match plus buffer (35 minutes from 15:45), so the final takes the next free one at 16:55, not 16:30.
-    expect(await planned(final.id)).toBe('2026-12-05T16:55:00.000Z');
-    // The invariants behind that time: the final starts after both semis end plus rest, no court holds two slots at
-    // once, and no participant is in two slots at once.
-    const rows = await Promise.all([semi1, semi2, final].map(async (m) => {
-      const v = await getMatch(h, owner, t, m.id);
-      return { court: v.plannedCourtId, start: Date.parse(v.plannedStartAt as string), end: Date.parse(v.plannedEndAt as string), who: [v.participant1Id, v.participant2Id].filter(Boolean) };
-    }));
-    const [s1, s2, f] = rows;
-    expect(f.start).toBeGreaterThanOrEqual(Math.max(s1.end, s2.end) + 15 * 60_000);
-    for (const [a, b] of [[s1, s2], [s1, f], [s2, f]] as const) {
-      const overlap = a.start < b.end && b.start < a.end;
-      if (overlap) expect(a.court).not.toBe(b.court);
-      if (overlap) expect(a.who.some((p) => b.who.includes(p))).toBe(false);
-    }
+    // The test runs on a pinned clock: the plan below is dated, and the second half depends on when semi-final 1 starts.
+    let shiftedMs = 0;
+    const pinClock = (iso: string): void => {
+      const delta = Date.parse(iso) - h.clock.now().getTime();
+      h.clock.advance(delta / 1000);
+      shiftedMs += delta;
+    };
+    pinClock('2026-12-05T15:00:00Z');
+    try {
+      const t = (await h.tournament(owner, orgId, { settings: { minRestTimeMinutes: 15 } })).id;
+      const { ws, semi1, semi2, final } = await semis(t);
+      const courts = [await newCourt(t), await newCourt(t), await newCourt(t), await newCourt(t)];
+      const first = expectStatus(
+        await h.call<{ scheduledCount: number; waitedForFeeders: number; minRestTimeMinutes: number }>('POST', `${base(t)}/schedule`, {
+          token: owner.token,
+          body: { categoryIds: [ws.categoryId], courtIds: courts, startTime: '2026-12-05T15:45:00Z', matchDurationMinutes: 30, bufferMinutes: 5 },
+          headers: cmd(),
+        }),
+        200,
+      ).body;
+      expect(first).toMatchObject({ scheduledCount: 3, waitedForFeeders: 1, minRestTimeMinutes: 15 });
+      const planned = async (id: string) => (await getMatch(h, owner, t, id)).plannedStartAt as string;
+      expect(await planned(semi1.id)).toBe('2026-12-05T15:45:00.000Z');
+      expect(await planned(semi2.id)).toBe('2026-12-05T15:45:00.000Z');
+      // Both semis end 16:15, plus 15 minutes of rest: 16:30 at the earliest. Since spec 03 the planner books real court
+      // slots of match plus buffer (35 minutes from 15:45), so the final takes the next free one at 16:55, not 16:30.
+      expect(await planned(final.id)).toBe('2026-12-05T16:55:00.000Z');
+      // The invariants behind that time: the final starts after both semis end plus rest, no court holds two slots at
+      // once, and no participant is in two slots at once.
+      const rows = await Promise.all([semi1, semi2, final].map(async (m) => {
+        const v = await getMatch(h, owner, t, m.id);
+        return { court: v.plannedCourtId, start: Date.parse(v.plannedStartAt as string), end: Date.parse(v.plannedEndAt as string), who: [v.participant1Id, v.participant2Id].filter(Boolean) };
+      }));
+      const [s1, s2, f] = rows;
+      expect(f.start).toBeGreaterThanOrEqual(Math.max(s1.end, s2.end) + 15 * 60_000);
+      for (const [a, b] of [[s1, s2], [s1, f], [s2, f]] as const) {
+        const overlap = a.start < b.end && b.start < a.end;
+        if (overlap) expect(a.court).not.toBe(b.court);
+        if (overlap) expect(a.who.some((p) => b.who.includes(p))).toBe(false);
+      }
 
-    // Semi-final 2 is finished and semi-final 1 is on court now: the final waits for semi-final 1's estimated end
-    // (now + 30 min) plus the rest time, even though the run starts now and a court is free.
-    expectStatus(await completeWith(h, owner, t, semi2), 200);
-    expectStatus(await assign(semi1.id, courts[0], { t, force: true }), 200);
-    const current = await getMatch(h, owner, t, semi1.id);
-    expectStatus(await h.call('POST', `${base(t)}/matches/${semi1.id}/start`, { token: owner.token, body: {}, headers: cmd(current.version) }), 200);
-    const now = h.clock.now().getTime();
-    expectStatus(
-      await h.call('POST', `${base(t)}/schedule`, {
-        token: owner.token,
-        body: { categoryIds: [ws.categoryId], courtIds: courts, startTime: new Date(now).toISOString(), matchDurationMinutes: 30, bufferMinutes: 5 },
-        headers: cmd(),
-      }),
-      200,
-    );
-    const startedAt = Date.parse(((await getMatch(h, owner, t, semi1.id)) as { startedAt?: string }).startedAt as string);
-    expect(Date.parse(await planned(final.id))).toBeGreaterThanOrEqual(Math.max(now, startedAt + 30 * 60_000) + 15 * 60_000 - 1000);
+      // Semi-final 2 is finished and semi-final 1 starts late, at 16:20, after its planned 16:15 end. The re-run must
+      // wait for semi-final 1's estimated end (start + 30 min = 16:50) plus the rest time: 17:05 at the earliest, not
+      // its stale planned end plus rest (16:30), even though the run starts now and a court is free.
+      expectStatus(await completeWith(h, owner, t, semi2), 200);
+      expectStatus(await assign(semi1.id, courts[0], { t, force: true }), 200);
+      pinClock('2026-12-05T16:20:00Z');
+      const current = await getMatch(h, owner, t, semi1.id);
+      expectStatus(await h.call('POST', `${base(t)}/matches/${semi1.id}/start`, { token: owner.token, body: {}, headers: cmd(current.version) }), 200);
+      const now = h.clock.now().getTime();
+      expectStatus(
+        await h.call('POST', `${base(t)}/schedule`, {
+          token: owner.token,
+          body: { categoryIds: [ws.categoryId], courtIds: courts, startTime: new Date(now).toISOString(), matchDurationMinutes: 30, bufferMinutes: 5 },
+          headers: cmd(),
+        }),
+        200,
+      );
+      const startedAt = Date.parse(((await getMatch(h, owner, t, semi1.id)) as { startedAt?: string }).startedAt as string);
+      expect(Date.parse(await planned(final.id))).toBeGreaterThanOrEqual(Math.max(now, startedAt + 30 * 60_000) + 15 * 60_000 - 1000);
+      expect(Date.parse(await planned(final.id))).toBeGreaterThanOrEqual(Date.parse('2026-12-05T17:05:00Z'));
+    } finally {
+      h.clock.advance(-shiftedMs / 1000);
+    }
   });
 
   it('regeneration keeps locked and published slots and plans the rest around them', async () => {
