@@ -4270,6 +4270,8 @@ export interface components {
             orgName?: string;
             slug?: components["schemas"]["Slug"];
             role: components["schemas"]["OrgMemberRole"];
+            /** @description True while a platform admin has suspended the org. The org and its tournaments are then read-only (403 ORG_SUSPENDED on writes). */
+            suspended?: boolean;
         };
         TournamentMembershipSummary: {
             tournamentId: components["schemas"]["Id"];

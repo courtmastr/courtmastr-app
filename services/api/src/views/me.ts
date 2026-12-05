@@ -24,7 +24,7 @@ export const loadMe = async (ctx: RequestContext, principal: UserPrincipal, user
     playerId,
     orgs: orgMemberships.map((m) => {
       const org = orgRecords.get(m.orgId);
-      return { orgId: m.orgId, role: m.role, ...(org ? { orgName: org.name, slug: org.slug } : {}) };
+      return { orgId: m.orgId, role: m.role, ...(org ? { orgName: org.name, slug: org.slug, ...(org.suspended ? { suspended: true } : {}) } : {}) };
     }),
     tournaments: tournamentMemberships.map((m) => {
       const t = tournamentById.get(m.tournamentId);

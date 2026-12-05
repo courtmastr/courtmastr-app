@@ -5,6 +5,7 @@ import { body, callerUserId, json } from '../../handler-support';
 import { etag } from '../../middleware/conditional';
 import { cleanText, orgAudit } from '../../workspace/common';
 import { mutateOrg, orgToApi, requireOrgProfile } from '../../workspace/orgs';
+import { cacheKeys } from '../../middleware/membership-cache';
 
 export default defineHandler('suspendOrganization', async (ctx) => {
   const { orgId } = ctx.request.pathParams;
@@ -16,5 +17,6 @@ export default defineHandler('suspendOrganization', async (ctx) => {
     decorate: (tx) => tx.put(orgAudit(ctx, orgId, { action: 'org_suspend', entityType: 'org', entityId: orgId, description: `Suspended org ${org.name}`, metadata: { reason } })),
     respond: (next) => json(200, orgToApi(next), { etag: etag(next.ver) }),
   }));
+  ctx.deps.membershipCache.invalidate(cacheKeys.orgSuspended(orgId));
   return response;
 });

@@ -11,6 +11,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue';
 import BrandLogo from '@/components/common/BrandLogo.vue';
 import PublicWebsiteFooter from '@/components/common/PublicWebsiteFooter.vue'
 import SuperAdminBanner from '@/components/layout/SuperAdminBanner.vue';
+import OrgSuspendedBanner from '@/components/layout/OrgSuspendedBanner.vue';
 import { useI18n, type SupportedLocale } from '@/i18n';
 import { useNavigationState } from '@/composables/useNavigationState';
 
@@ -603,6 +604,7 @@ async function submitBugReport() {
       class="app-main"
     >
       <SuperAdminBanner />
+      <OrgSuspendedBanner />
       <v-container
         fluid
         class="app-main__content"
