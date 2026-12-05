@@ -1,5 +1,8 @@
 # Bug Report GitHub Integration - Setup Instructions
 
+> Retired 2026-12: this describes the `submitBugReport` Firebase Cloud Function, which was deleted at the AWS cutover.
+> Kept as a record only.
+
 This document explains how to set up the GitHub integration for bug reports.
 
 ## Overview

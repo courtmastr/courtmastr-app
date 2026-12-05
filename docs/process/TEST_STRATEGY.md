@@ -6,7 +6,7 @@ This strategy keeps product velocity high while protecting tournament-day reliab
 
 1. Unit tests (`tests/unit`)
    - Primary safety net for views, composables, stores, and services.
-   - Mock external systems (Firebase, router, browser APIs) when possible.
+   - Mock external systems (API client, router, browser APIs) when possible.
    - Mocked multi-store/component flows live in `tests/unit/flows` (`*.flow.test.ts`). They mock the API client,
      so they are unit tests, not integration tests.
 
@@ -44,11 +44,9 @@ For every feature branch before merge:
    - `npm run test -- --run <changed-test-files>`
 2. Logged targeted test run
    - `npm run test:log -- --run <same-files>`
-3. Firebase env gate
-   - `npm run check:firebase-env`
-4. Build gate
+3. Build gate
    - `npm run build`
-5. Logged build gate
+4. Logged build gate
    - `npm run build:log`
 6. Optional lint confirmation when touching shared UI/system files
    - `npm run lint:log`

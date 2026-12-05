@@ -27,7 +27,7 @@ const demoBaseUrl = process.env.DEMO_BASE_URL;
 /**
  * Every run starts the local API stack (E8): `npm run api:dev` (in-process DynamoDB fake, dev token issuer, /ws,
  * static public read models) plus Vite with VITE_BACKEND=local, seeded through the API by scripts/seed/api-e2e.ts.
- * The SPA has no Firebase SDK, so no Firebase emulator is started. See docs/migration/E8_BACKEND_SPLIT.md.
+ * See docs/migration/E8_BACKEND_SPLIT.md.
  */
 const apiStackServers: NonNullable<PlaywrightTestConfig['webServer']> = [
   {

@@ -26,7 +26,6 @@ jobs:
     outputs:
       should_ci: ${{ steps.detect.outputs.should_ci }}
       ci_mode: ${{ steps.detect.outputs.ci_mode }}
-      should_deploy: ${{ steps.detect.outputs.should_deploy }}
       should_terraform: ${{ steps.detect.outputs.should_terraform }}
       heavy: ${{ steps.detect.outputs.heavy }}
     timeout-minutes: 5
@@ -66,7 +65,6 @@ jobs:
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             echo "should_ci=true" >> "$GITHUB_OUTPUT"
             echo "ci_mode=full" >> "$GITHUB_OUTPUT"
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
             echo "should_terraform=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -111,7 +109,7 @@ jobs:
 
           if [[ ( "$is_release_metadata_pr" == "true" || "$is_release_metadata_push" == "true" ) && "$metadata_files_only" == "true" ]]; then
             ci_mode="metadata"
-          elif grep -qE '^(src/|functions/|public/|tests/|api/|packages/|services/|e2e/|scripts/api/|scripts/seed/|scripts/aws/|infra/terraform/aws/|index\.html$|vite\.config\.|vitest\.config\.|playwright\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.|\.github/workflows/ci-cd\.yml$)' <<< "$changed_files"; then
+          elif grep -qE '^(src/|public/|tests/|api/|packages/|services/|e2e/|scripts/api/|scripts/seed/|scripts/aws/|infra/terraform/aws/|index\.html$|vite\.config\.|vitest\.config\.|playwright\.config\.|tsconfig|package\.json$|package-lock\.json$|eslint\.config\.|\.github/workflows/ci-cd\.yml$)' <<< "$changed_files"; then
             ci_mode="full"
           fi
 
@@ -127,18 +125,6 @@ jobs:
             echo "should_terraform=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_terraform=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          # Deploy gate: push to master only, subset of CI paths (no tests/)
-          if [[ "${GITHUB_EVENT_NAME}" != "push" || "${GITHUB_REF}" != "refs/heads/master" ]]; then
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if grep -qE '^(src/|functions/|public/|index\.html$|vite\.config\.|vitest\.config\.|tsconfig|package\.json$|package-lock\.json$|firebase\.json$|\.firebaserc$|firestore\.rules$|firestore\.indexes\.json$|storage\.rules$)' <<< "$changed_files"; then
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
   # ADR-001 4.7/4.8, TO-02/TO-05/TO-06: handler and SPA-store integration suites on DynamoDB Local.
@@ -410,23 +396,6 @@ jobs:
       - name: Install root dependencies
         if: needs.detect-changes.outputs.ci_mode == 'full'
         run: npm ci
-
-      - name: Install functions dependencies
-        if: needs.detect-changes.outputs.ci_mode == 'full'
-        run: npm ci --prefix functions
-
-      - name: Create production env file
-        if: needs.detect-changes.outputs.ci_mode == 'full'
-        run: |
-          cat > .env.production <<'EOF'
-          VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
-          VITE_USE_FIREBASE_EMULATOR=false
-          EOF
 
       - name: Lint
         if: needs.detect-changes.outputs.ci_mode == 'full'

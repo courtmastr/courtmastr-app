@@ -141,7 +141,7 @@ const args = process.argv.slice(2);
 if (args.length === 0) {
   console.error('Usage: node run-and-log.mjs [--shell "<command>"] | <command> [args...]');
   console.error('Example: node run-and-log.mjs npm run build');
-  console.error('Example: node run-and-log.mjs --shell "npm run build && firebase deploy"');
+  console.error('Example: node run-and-log.mjs --shell "vue-tsc -b && vite build"');
   process.exit(1);
 }
 

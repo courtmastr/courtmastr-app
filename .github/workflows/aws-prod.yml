@@ -3,7 +3,7 @@ name: AWS production
 # Issue #240: the manual production path for the AWS stack (docs/process/AWS_PROD_DEPLOY.md). It never runs on a push,
 # a pull request or after another workflow: someone starts it from the Actions tab, and the `prod` Environment's
 # required reviewer approves it before any step runs. `plan_only` defaults to true, so a run changes nothing unless it
-# is switched off on purpose. The Firebase production deploy in ci-cd.yml is separate and gated off (FIREBASE_DEPLOY_ENABLED).
+# is switched off on purpose.
 # Credentials come from GitHub OIDC; there are no AWS keys in GitHub.
 
 on:
@@ -134,7 +134,7 @@ jobs:
         run: |
           set -euo pipefail
           terraform -chdir="$TF_ROOT" output -json spa_build_env | jq -r 'to_entries[] | "\(.key)=\(.value)"' > .env.production.local
-          # Type checks run in CI-CD; vue-tsc -b would also need the legacy functions/ dependencies.
+          # Type checks run in CI-CD.
           npx vite build --mode production
           # Partner API reference (#233): dist/developers/{index.html,openapi.yaml,openapi.json}.
           npm run api:docs

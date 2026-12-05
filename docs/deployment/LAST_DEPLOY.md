@@ -1,6 +1,6 @@
 # Last Deploy Record
 
-Current policy note: production infrastructure is Terraform-managed and production application rollout is expected to happen through the `master` CI/CD workflow. Older entries below may reference the previous local release command path because they are historical records.
+Current policy note: production runs on AWS since 2026-12-02 and deploys only through the manual "AWS production" workflow (`docs/process/AWS_PROD_DEPLOY.md`). The entries below are historical records of the retired Firebase deploy path.
 
 Updated: 2026-04-19 (America/Chicago)
 

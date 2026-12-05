@@ -814,14 +814,16 @@ grep -rn "catch" src/ --include="*.vue" --include="*.ts" -A 3 | grep -E "logger\
 
 ## Category: Firestore
 
-### CP-006: Use `serverTimestamp()` for All Timestamps
+### CP-006: Use `serverTimestamp()` for All Timestamps (RETIRED)
+
+> Retired 2026-12: Firestore-only. The SPA has no Firebase SDK; the API sets timestamps server-side.
 
 | Field | Value |
 |-------|-------|
 | **Added** | 2025-02-13 |
 | **Source Bug** | N/A — preventive pattern |
 | **Severity** | Medium |
-| **Status** | ✅ Active |
+| **Status** | Retired |
 
 **Anti-Pattern (❌):**
 ```typescript

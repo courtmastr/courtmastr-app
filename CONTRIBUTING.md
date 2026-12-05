@@ -29,24 +29,19 @@ This project adheres to a code of conduct. By participating, you are expected to
 
 ### Prerequisites
 
-- Node.js 18+
-- Firebase CLI
+- Node.js 22+
 - Git
 
 ### Setup
 
 ```bash
 # Fork the repository on GitHub
-git clone https://github.com/YOUR_USERNAME/courtmaster-v2.git
-cd courtmaster-v2
+git clone https://github.com/YOUR_USERNAME/courtmastr-app.git
+cd courtmastr-app
 npm install
 
-# Copy environment template
-cp .env.template .env.development
-# Edit .env.development with your Firebase credentials
-
-# Start development
-npm run emulators  # Terminal 1
+# Start development (no env file needed)
+npm run api:dev    # Terminal 1: local API
 npm run dev        # Terminal 2
 ```
 
@@ -148,7 +143,6 @@ import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useTournamentStore } from '@/stores/tournaments';
 import { useMatchScheduler } from '@/composables/useMatchScheduler';
-import { db } from '@/services/firebase';
 import type { Match } from '@/types';
 
 const router = useRouter();
@@ -198,33 +192,12 @@ try {
 }
 ```
 
-### Firebase Best Practices
+### API and Data Best Practices
 
-- Use **`serverTimestamp()`**, never `new Date()`
-- Always **unsubscribe** from Firestore listeners in cleanup
-- Use **writeBatch** for multi-document updates
-- Follow **[DATA_MODEL_MIGRATION_RULES](docs/migration/DATA_MODEL_MIGRATION_RULES.md)**
-
-```typescript
-// ✅ Good
-import { serverTimestamp, writeBatch } from 'firebase/firestore';
-
-const batch = writeBatch(db);
-batch.update(matchRef, { 
-  status: 'completed',
-  updatedAt: serverTimestamp() 
-});
-batch.update(courtRef, { 
-  status: 'available',
-  updatedAt: serverTimestamp() 
-});
-await batch.commit();
-
-// Cleanup listeners
-onUnmounted(() => {
-  unsubscribeTournament?.();
-});
-```
+- Change **`api/openapi.yaml`** first, then run `npm run api:lint` and `npm run api:gen`
+- Stores call the **typed API client**; no client reads or writes the database
+- Every route carries an **`x-courtmastr-authz`** rule
+- Follow **[DYNAMODB_DESIGN](docs/architecture/aws/DYNAMODB_DESIGN.md)**
 
 See **[Coding Patterns](docs/coding-patterns/CODING_PATTERNS.md)** for complete guidelines.
 
@@ -264,8 +237,8 @@ Optional scope indicating the affected area:
 - `bracket` - Bracket generation
 - `registration` - Player registration
 - `ui` - UI components
-- `api` - Cloud Functions
-- `db` - Database/Firestore
+- `api` - API contract and handlers
+- `db` - Data model
 
 ### Examples
 
@@ -293,7 +266,7 @@ Fixes #456
 ```
 docs(readme): update deployment instructions
 
-- Add Firebase Blaze plan requirement
+- Add the production workflow steps
 - Clarify environment variable setup
 - Add troubleshooting section
 ```

@@ -151,7 +151,7 @@ All tested in Steps 12-13 of lifecycle test.
 - **Browsers**: Chromium (with Firefox/WebKit commented out)
 - **Mobile**: Pixel 5 viewport testing
 - **Auth**: Storage state persistence for fast login
-- **WebServer**: Auto-starts Firebase emulators and Vite dev server
+- **WebServer**: Auto-starts the local API and Vite dev server
 - **Artifacts**: Screenshots and videos on failure
 
 ### Authentication
@@ -167,7 +167,7 @@ All tested in Steps 12-13 of lifecycle test.
 npx playwright install chromium
 
 # Start dev environment (or let Playwright auto-start)
-npm run emulators
+npm run api:dev
 npm run dev
 ```
 
@@ -218,7 +218,7 @@ npx playwright show-report
 
 ## Known Limitations
 
-1. **Firebase Emulators Required**: Tests need emulators running for auth and database
+1. **Local API Required**: Tests need `npm run api:dev` running for auth and data
 2. **Timing**: Specs use web-first assertions and event waits only; fixed sleeps are banned (TO-08, `tests/unit/e2e-no-sleeps.test.ts`)
 3. **Selectors**: Based on Vuetify component classes - may need updates if UI changes
 4. **Data Cleanup**: Tests don't clean up created tournaments (could be added)
@@ -227,7 +227,7 @@ npx playwright show-report
 
 1. **Add data-testid attributes** to key elements for more reliable selectors
 2. **Implement test data cleanup** after test runs
-3. **Add API integration tests** for Firebase functions
+3. **Add API integration tests** for the API routes
 4. **Add visual regression tests** for critical UI components
 5. **Run tests in CI/CD** on every PR
 
