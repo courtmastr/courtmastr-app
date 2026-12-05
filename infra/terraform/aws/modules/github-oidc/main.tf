@@ -314,7 +314,7 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid = "EmailIdentity"
     actions = [
-      "ses:CreateEmailIdentity", "ses:GetEmailIdentity", "ses:DeleteEmailIdentity", "ses:PutEmailIdentityDkimAttributes",
+      "ses:CreateEmailIdentity", "ses:GetEmailIdentity", "ses:DeleteEmailIdentity",
       "ses:PutEmailIdentityDkimSigningAttributes", "ses:TagResource", "ses:UntagResource", "ses:ListTagsForResource",
     ]
     resources = ["arn:${local.partition}:ses:${local.region}:${local.account}:identity/*"]

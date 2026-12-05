@@ -30,7 +30,8 @@ interface Problem {
   personIds?: string[];
 }
 
-const DAY = '2026-12-05';
+// Fixed days far from the real date: the player view treats a session on the real "today" differently.
+const DAY = '2031-03-01';
 let h: Harness;
 let owner: TestUser;
 let leagueId: string;
@@ -74,7 +75,7 @@ beforeAll(async () => {
   h = await startHarness();
   owner = await h.user('league-owner');
   const orgId = await h.org(owner);
-  leagueId = (await h.tournament(owner, orgId, { kind: 'league', settings: { minRestTimeMinutes: 0, gamesPerMatch: 3, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 } })).id;
+  leagueId = (await h.tournament(owner, orgId, { kind: 'league', startDate: `${DAY}T08:00:00Z`, endDate: '2031-03-02T18:00:00Z', settings: { minRestTimeMinutes: 0, gamesPerMatch: 3, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 } })).id;
   for (const who of ['ana', 'ben', 'cal', 'dee', 'eve'] as const) {
     const playerId = await createPlayer(h, owner, leagueId, who[0].toUpperCase() + who.slice(1));
     people[who] = { playerId, personId: '' };
@@ -248,7 +249,7 @@ describe('league sessions (spec 05, 5a-1)', () => {
 });
 
 describe('league re-lock, withdrawal and player view (spec 05, 5c)', () => {
-  const DAY2 = '2026-12-06';
+  const DAY2 = '2031-03-02';
   let s2: Session;
   const ids = new Map<string, string>();
   const attend2 = async (who: keyof typeof people, disposition = 'present') =>

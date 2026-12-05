@@ -56,7 +56,7 @@ resource "aws_cognito_user_pool" "this" {
   }
 
   # Cognito's own sender is free but capped at about 50 emails a day. With `ses_sender` set, the pool sends through
-  # the account's SES identity instead: pay per email, no daily cap, nothing when idle (README step 11).
+  # the account's SES identity instead: pay per email, no daily cap, nothing when idle (README step 12).
   email_configuration {
     email_sending_account = var.ses_sender == null ? "COGNITO_DEFAULT" : "DEVELOPER"
     source_arn            = var.ses_sender == null ? null : var.ses_sender.identity_arn

@@ -246,10 +246,11 @@ sign-up codes.
    its email service-linked role.
 2. Set `email_domain` (default in `envs/prod/variables.tf`, e.g. `courtmastr.com`), merge and deploy. Create the
    three CNAME records from the `email_dkim_records` output at the DNS provider. SES verifies the domain within
-   minutes to a few hours.
+   minutes to a few hours. If the domain has no DMARC record, add a TXT record `_dmarc` with `v=DMARC1; p=none` so
+   mailboxes trust the sender; SPF and a custom MAIL FROM are optional.
 3. In the SES console (us-east-1), **Request production access**: transactional mail, sign-up codes and password
    resets. AWS answers in about a day. Keep the plan on pay-as-you-go (no monthly fee).
-4. Set `email_ses_enabled = true`, merge and deploy. The user pool then sends from `CourtMastr <no-reply@email_domain>`.
+4. Check the identity shows **Verified** in the SES console. Set `email_ses_enabled = true`, merge and deploy. The user pool then sends from `CourtMastr <no-reply@email_domain>`.
    Sign up with a new address to confirm the code arrives.
 
 To go back, set `email_ses_enabled = false`: the pool returns to the default sender.

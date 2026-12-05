@@ -129,6 +129,14 @@ resource "aws_sesv2_email_identity" "app" {
 
   email_identity = var.email_domain
   tags           = local.tags
+
+  lifecycle {
+    # Cognito refuses an unverified identity: fail here, before the user pool update, with a clear message.
+    postcondition {
+      condition     = !var.email_ses_enabled || self.verified_for_sending_status
+      error_message = "SES has not verified email_domain yet. Add the email_dkim_records at the DNS provider and wait for Verified before setting email_ses_enabled = true."
+    }
+  }
 }
 
 # ------------------------------------------------------------------ certificate (DNS stays with the current provider, O3)
