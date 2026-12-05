@@ -11755,7 +11755,8 @@ paths:
         - public
         notes: 'The PIN is the credential. Failure counters (DynamoDB TTL counters, buckets PINIPT / PINIP / PIN in DYNAMODB_DESIGN 5.6): 5 failures
           per IP+tournament+role, 10 per IP across all tournaments, and 20 per tournament+role in 15 min. The last one locks that tournament role''s
-          PIN for 15 min and alerts the organizers. A route throttle on the HTTP API stage caps raw request rate. No WAF.'
+          PIN for 15 min and alerts the organizers. A scorekeeper exchange with the tournament''s valid court QR code (linkCode) counts in PINQR
+          (20 per 15 min) instead and passes that lock. A route throttle on the HTTP API stage caps raw request rate. No WAF.'
       x-courtmastr-rate-limit:
         key: ip+tournament
         limit: 5
@@ -15052,6 +15053,12 @@ components:
           type: string
           maxLength: 60
           description: Free-text label shown in the organizer's session list.
+        linkCode:
+          type: string
+          maxLength: 512
+          writeOnly: true
+          description: The scanned court QR code (`cml1.` app link), when the volunteer came from one. A valid code of this tournament lets a scorekeeper
+            sign in while the role is locked after failed attempts from elsewhere; it never replaces the PIN.
       additionalProperties: false
     VolunteerSessionMode:
       type: string

@@ -100,7 +100,7 @@ describe('/l/:code page', () => {
     expect(wrapper.text()).toContain('Score Court 2');
     expect(wrapper.get('[data-testid="app-link-open-app"]').attributes('href')).toBe(`courtmastr://l/${CODE}`);
     const web = JSON.parse(wrapper.get('[data-testid="app-link-web"]').attributes('data-to') ?? '{}');
-    expect(web).toEqual({ name: 'volunteer-scoring-access', params: { tournamentId: 't1' }, query: { redirect: '/volunteer-court-scorer/t1/c2' } });
+    expect(web).toEqual({ name: 'volunteer-scoring-access', params: { tournamentId: 't1' }, query: { redirect: '/volunteer-court-scorer/t1/c2', link: CODE } });
   });
 
   it('offers web self check-in for the venue poster', async () => {

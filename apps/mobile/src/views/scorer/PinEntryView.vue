@@ -17,6 +17,8 @@ const scorer = useScorerStore();
 
 const tournamentId = ref(String(route.query.tournamentId ?? ''));
 const courtId = computed(() => (route.query.courtId ? String(route.query.courtId) : null));
+/** The scanned court QR code: with it the server lets a scorekeeper in while the PIN is locked for everyone else. */
+const linkCode = computed(() => (typeof route.query.link === 'string' && route.query.link ? route.query.link : undefined));
 const tournamentName = computed(() => String(route.query.name ?? ''));
 const pin = ref('');
 const busy = ref(false);
@@ -53,7 +55,7 @@ const submit = async (): Promise<void> => {
   fieldError.value = null;
   busy.value = true;
   try {
-    const { tournamentId: id } = await session.enterPin(typed, pin.value);
+    const { tournamentId: id } = await session.enterPin(typed, pin.value, linkCode.value);
     pin.value = '';
     scorer.resume();
     const back = typeof route.query.return === 'string' && route.query.return.startsWith('/score/') ? route.query.return : null;

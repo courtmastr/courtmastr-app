@@ -376,6 +376,7 @@ API Gateway **HTTP APIs cannot attach AWS WAF directly**, and WAF has fixed mont
 | `PINIPT` | `<ip-hash>#t#<role>` | 5 failures per 15 min | |
 | `PINIP` | source IP (hashed), all tournaments | 10 failures per 15 min | |
 | `PIN` | `t#<role>#r<pinRevision>` (per tournament role and PIN revision, so a new PIN starts a fresh count) | 20 failures per 15 min | Then that tournament role's PIN is locked for 15 min and organizers get an alert. The same numbers are in the spec's `issueVolunteerSession` notes |
+| `PINQR` | same subject as `PIN` | 20 failures per 15 min | Replaces `PIN` for a scorekeeper exchange that carries the tournament's valid court QR code (`linkCode`). That exchange also passes the role lock, so failures on the public form cannot lock out scorekeepers at the courts. Filling `PINQR` locks the role like `PIN` does |
 | `SELFCHK` | `t#<ip-hash>` | 60 per min | |
 | `BUG` | `u` or ip-hash | 5 per hour | |
 | `REVIEW` | `u` or ip-hash | 3 per hour | |

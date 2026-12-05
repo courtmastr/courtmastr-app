@@ -59,7 +59,7 @@ export interface Harness {
   /** Sets a volunteer PIN through setVolunteerPin (200 expected). */
   setPin(actor: TestUser, tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string): Promise<void>;
   /** PIN exchange through POST /public/volunteer-sessions; returns the raw result. */
-  exchangePin(input: { tournamentId: string; role: 'scorekeeper' | 'checkin'; pin: string; mode?: 'staff' | 'kiosk'; ip?: string }): Promise<ApiResult>;
+  exchangePin(input: { tournamentId: string; role: 'scorekeeper' | 'checkin'; pin: string; mode?: 'staff' | 'kiosk'; ip?: string; linkCode?: string }): Promise<ApiResult>;
   /** A volunteer session token (201 expected). */
   volunteer(tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string, options?: { mode?: 'staff' | 'kiosk'; ip?: string }): Promise<string>;
   /** A partner API key of `orgId`, created by its org admin through createPartnerCredential (201 expected). */
@@ -193,9 +193,9 @@ export const startHarness = async (
     if (res.status !== 200) throw new Error(`setPin: ${res.status} ${JSON.stringify(res.body)}`);
   };
 
-  const exchangePin = (input: { tournamentId: string; role: 'scorekeeper' | 'checkin'; pin: string; mode?: 'staff' | 'kiosk'; ip?: string }): Promise<ApiResult> =>
+  const exchangePin = (input: { tournamentId: string; role: 'scorekeeper' | 'checkin'; pin: string; mode?: 'staff' | 'kiosk'; ip?: string; linkCode?: string }): Promise<ApiResult> =>
     call('POST', '/v1/public/volunteer-sessions', {
-      body: { tournamentId: input.tournamentId, role: input.role, pin: input.pin, ...(input.mode ? { mode: input.mode } : {}) },
+      body: { tournamentId: input.tournamentId, role: input.role, pin: input.pin, ...(input.mode ? { mode: input.mode } : {}), ...(input.linkCode ? { linkCode: input.linkCode } : {}) },
       headers: { 'x-forwarded-for': input.ip ?? '198.51.100.10' },
     });
 

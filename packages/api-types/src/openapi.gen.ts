@@ -4726,6 +4726,8 @@ export interface components {
             mode?: components["schemas"]["VolunteerSessionMode"];
             /** @description Free-text label shown in the organizer's session list. */
             deviceLabel?: string;
+            /** @description The scanned court QR code (`cml1.` app link), when the volunteer came from one. A valid code of this tournament lets a scorekeeper sign in while the role is locked after failed attempts from elsewhere; it never replaces the PIN. */
+            linkCode?: string;
         };
         /**
          * @description kiosk is valid only with role checkin. A kiosk session satisfies only `volunteer:kiosk` (the /kiosk/* self check-in routes), so a device left unattended for player self check-in cannot check in or undo anyone else through the staff routes (SEC-08).

@@ -1,7 +1,9 @@
 // Volunteer sessions (ADR-001 4.4, DDB sections 1 and 5.6, SEC-04/05/08):
 // - issue: PIN exchange behind three failure buckets (PINIPT 5 / PINIP 10 / PIN 20 per 15 min). The PIN bucket also
 //   locks the tournament role for 15 min and raises an organizer alert. Wrong PIN, unknown tournament and disabled
-//   role are the same 401 problem and take the same time.
+//   role are the same 401 problem and take the same time. A scorekeeper who presents the tournament's signed court
+//   QR code counts in PINQR instead of PIN and is not stopped by the role lock, so someone hammering the public form
+//   cannot lock out the scorekeepers standing at the courts.
 // - verify: signature, expiry, kiosk/role consistency, the VSESS item (sign-out) and the current pinRevision
 //   (rotation and revocation). Lookups are cached per warm container and invalidated by this container's writes.
 // - refresh: a new 2 h token for the same session, never past refreshableUntil (issue + 12 h).
@@ -31,6 +33,13 @@ export const PIN_BUCKETS = [
   { bucket: 'PIN', limit: 20, subject: (_ip: string, t: string, role: string, revision: number): string => `t:${t}:${role}:r${revision}` },
 ] as const;
 
+/** The tournament bucket for exchanges that carry a valid court QR code (`IssueInput.onSite`); it replaces PIN. */
+export const PIN_ON_SITE_BUCKET = {
+  bucket: 'PINQR',
+  limit: 20,
+  subject: (_ip: string, t: string, role: string, revision: number): string => `t:${t}:${role}:r${revision}`,
+} as const;
+
 export interface IssueInput {
   readonly tournamentId: string;
   readonly role: VolunteerRole;
@@ -39,6 +48,8 @@ export interface IssueInput {
   readonly deviceLabel?: string;
   /** Hashed source IP (never the raw address). */
   readonly ipHash: string;
+  /** The request carried a valid, unexpired court QR code of this tournament (scorekeeper only). */
+  readonly onSite?: boolean;
 }
 
 export interface IssuedSession {
@@ -123,7 +134,9 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
   }
 
   private bucketKeys(input: IssueInput, windowStart: number, pinRevision: number) {
-    return PIN_BUCKETS.map((b) => ({ ...b, key: keys.rateCounter(b.bucket, b.subject(input.ipHash, input.tournamentId, input.role, pinRevision), windowStart) }));
+    // The tournament bucket is always last: PIN, or PINQR for an exchange that carries the court QR code.
+    const buckets = input.onSite ? [...PIN_BUCKETS.filter((b) => b.bucket !== 'PIN'), PIN_ON_SITE_BUCKET] : PIN_BUCKETS;
+    return buckets.map((b) => ({ ...b, key: keys.rateCounter(b.bucket, b.subject(input.ipHash, input.tournamentId, input.role, pinRevision), windowStart) }));
   }
 
   async issue(input: IssueInput): Promise<IssuedSession> {
@@ -140,7 +153,7 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
     const buckets = this.bucketKeys(input, windowStart, secret?.pinRevision ?? 0);
     const tournamentFailures = await this.reserveAttempt(buckets, windowEnd);
     if (tournamentFailures === null) throw pinLocked(windowEnd - nowSeconds);
-    if (secret?.lockedUntil && Date.parse(secret.lockedUntil) > nowMs) {
+    if (!input.onSite && secret?.lockedUntil && Date.parse(secret.lockedUntil) > nowMs) {
       await this.releaseAttempt(buckets);
       throw pinLocked((Date.parse(secret.lockedUntil) - nowMs) / 1000);
     }
@@ -205,8 +218,7 @@ export class VolunteerSessions implements VolunteerTokenVerifier {
       if (unexpected) throw unexpected.reason;
       return null;
     }
-    const tournamentBucket = buckets.findIndex((b) => b.bucket === 'PIN');
-    const reservedTournament = results[tournamentBucket];
+    const reservedTournament = results[buckets.length - 1];
     return reservedTournament.status === 'fulfilled' ? ((reservedTournament.value?.n as number | undefined) ?? 0) : 0;
   }
 
