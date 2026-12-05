@@ -121,6 +121,16 @@ module "uploads_bucket" {
   tags = local.tags
 }
 
+# ------------------------------------------------------------------ email (SES identity; DNS stays with the current provider)
+
+# Easy DKIM identity for the user pool's sender. Free: SES bills per email sent ($0.10 per 1,000), nothing when idle.
+resource "aws_sesv2_email_identity" "app" {
+  count = var.email_domain != "" ? 1 : 0
+
+  email_identity = var.email_domain
+  tags           = local.tags
+}
+
 # ------------------------------------------------------------------ certificate (DNS stays with the current provider, O3)
 
 resource "aws_acm_certificate" "app" {

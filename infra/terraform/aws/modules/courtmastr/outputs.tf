@@ -25,6 +25,17 @@ output "certificate_validation_records" {
   ]
 }
 
+output "email_dkim_records" {
+  description = "CNAME records to create at the current DNS provider so SES can verify email_domain; then leave the SES sandbox and set email_ses_enabled = true."
+  value = [
+    for token in flatten(aws_sesv2_email_identity.app[*].dkim_signing_attributes[*].tokens) : {
+      name  = "${token}._domainkey.${var.email_domain}"
+      type  = "CNAME"
+      value = "${token}.dkim.amazonses.com"
+    }
+  ]
+}
+
 output "spa_bucket" {
   description = "SPA bucket; upload a build to releases/<version>/ and set spa_release."
   value       = module.spa_bucket.id

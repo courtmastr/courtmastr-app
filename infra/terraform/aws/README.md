@@ -232,9 +232,27 @@ Further admins go through `PUT /users/{userId}/platform-role` (audited).
 
 ### 11. Before a real event
 
-- Cognito sends email through its default sender (about 50 messages a day). Verify a domain in **SES**, leave the SES
-  sandbox, and switch `email_configuration` to SES before inviting many users.
+- Cognito sends email through its default sender (about 50 messages a day). Switch the user pool to **SES** before
+  inviting many users (step 12).
 - Repeat steps 2 to 10 for **prod** with the prod profile, tfvars and backend files.
+
+### 12. Sign-up email through SES (prod)
+
+Cost: $0 when idle. SES bills $0.10 per 1,000 emails; the identity and the DNS records are free. Do the steps in
+order: while the SES account is in the sandbox it delivers to verified addresses only, so switching early would stop
+sign-up codes.
+
+1. Re-apply `bootstrap` for prod (step 2). It gives the deploy role the SES identity actions and lets Cognito create
+   its email service-linked role.
+2. Set `email_domain` (default in `envs/prod/variables.tf`, e.g. `courtmastr.com`), merge and deploy. Create the
+   three CNAME records from the `email_dkim_records` output at the DNS provider. SES verifies the domain within
+   minutes to a few hours.
+3. In the SES console (us-east-1), **Request production access**: transactional mail, sign-up codes and password
+   resets. AWS answers in about a day. Keep the plan on pay-as-you-go (no monthly fee).
+4. Set `email_ses_enabled = true`, merge and deploy. The user pool then sends from `CourtMastr <no-reply@email_domain>`.
+   Sign up with a new address to confirm the code arrives.
+
+To go back, set `email_ses_enabled = false`: the pool returns to the default sender.
 
 ## Known gaps (later epics)
 

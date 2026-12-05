@@ -11,6 +11,10 @@ module "cognito" {
   google_client_id        = var.google_client_id
   google_client_secret    = var.google_client_secret
   password_minimum_length = var.password_minimum_length
+  ses_sender = var.email_ses_enabled ? {
+    identity_arn = aws_sesv2_email_identity.app[0].arn
+    from_address = var.email_from_address != "" ? var.email_from_address : "CourtMastr <no-reply@${var.email_domain}>"
+  } : null
   triggers = {
     for key, fn in module.trigger : key => {
       function_name = fn.function_name

@@ -27,3 +27,13 @@ output "admin_group" {
   description = "Platform admin group name."
   value       = aws_cognito_user_group.admin.name
 }
+
+output "email_sending_account" {
+  description = "COGNITO_DEFAULT or DEVELOPER (SES)."
+  value       = aws_cognito_user_pool.this.email_configuration[0].email_sending_account
+}
+
+output "email_from_address" {
+  description = "FROM address when the pool sends through SES; null with the default sender."
+  value       = aws_cognito_user_pool.this.email_configuration[0].from_email_address
+}

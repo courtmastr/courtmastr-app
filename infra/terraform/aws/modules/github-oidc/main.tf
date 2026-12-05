@@ -309,6 +309,26 @@ data "aws_iam_policy_document" "deploy" {
     actions   = ["acm:RequestCertificate", "acm:DescribeCertificate", "acm:ListCertificates", "acm:DeleteCertificate", "acm:AddTagsToCertificate", "acm:ListTagsForCertificate", "acm:RemoveTagsFromCertificate"]
     resources = ["*"]
   }
+  # The user pool's SES sender (modules/courtmastr email_domain): the domain identity, and the service-linked role
+  # Cognito creates the first time a pool is switched to SES.
+  statement {
+    sid = "EmailIdentity"
+    actions = [
+      "ses:CreateEmailIdentity", "ses:GetEmailIdentity", "ses:DeleteEmailIdentity", "ses:PutEmailIdentityDkimAttributes",
+      "ses:PutEmailIdentityDkimSigningAttributes", "ses:TagResource", "ses:UntagResource", "ses:ListTagsForResource",
+    ]
+    resources = ["arn:${local.partition}:ses:${local.region}:${local.account}:identity/*"]
+  }
+  statement {
+    sid       = "CognitoEmailServiceRole"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["arn:${local.partition}:iam::${local.account}:role/aws-service-role/email.cognito-idp.amazonaws.com/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["email.cognito-idp.amazonaws.com"]
+    }
+  }
   statement {
     sid       = "Parameters"
     actions   = ["ssm:PutParameter", "ssm:GetParameter", "ssm:GetParameters", "ssm:DeleteParameter", "ssm:AddTagsToResource", "ssm:RemoveTagsFromResource", "ssm:ListTagsForResource"]

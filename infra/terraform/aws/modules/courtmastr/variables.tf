@@ -69,6 +69,29 @@ variable "password_minimum_length" {
   default     = 8
 }
 
+variable "email_domain" {
+  description = "Domain to verify in SES for the user pool's email (codes, password resets). Empty: no SES identity."
+  type        = string
+  default     = ""
+}
+
+variable "email_from_address" {
+  description = "FROM address for user pool email when SES is on. Empty: CourtMastr <no-reply@email_domain>."
+  type        = string
+  default     = ""
+}
+
+variable "email_ses_enabled" {
+  description = "Set true after the email_dkim_records are in DNS, the identity is verified and the SES account is out of the sandbox; only then does the user pool send through SES. In the sandbox SES delivers to verified addresses only, so sign-up codes would not arrive."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.email_ses_enabled || var.email_domain != ""
+    error_message = "email_ses_enabled needs email_domain."
+  }
+}
+
 variable "firebase_web_api_key" {
   description = "Firebase web API key used by the Migrate User trigger (the public web key, not a service account). Empty disables lazy migration."
   type        = string
