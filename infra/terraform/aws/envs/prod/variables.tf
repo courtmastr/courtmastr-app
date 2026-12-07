@@ -64,7 +64,7 @@ variable "certificate_validated" {
 variable "email_domain" {
   description = "Domain verified in SES for sign-up and password-reset email. Set after the bootstrap stack grants the deploy role SES access (README step 12)."
   type        = string
-  default     = ""
+  default     = "courtmastr.com"
 }
 
 variable "email_ses_enabled" {
