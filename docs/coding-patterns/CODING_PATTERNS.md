@@ -8128,3 +8128,33 @@ grep -rn "as string;" services/api/src/matches/bracket-service.ts
 ```
 
 ---
+
+### CP-206: A live match ends at its estimate, not at a stale planned slot
+
+| Field | Value |
+|-------|-------|
+| **Added** | 2026-12-05 |
+| **Source Bug** | `e6-schedule-queue` T-09 went red at 15:45Z on 2026-12-05. A semi-final that started after its planned end kept its old ledger slot, so a re-run planned the final at the stale slot end plus rest, while the semi was still on court |
+| **Severity** | High (players lose their rest and a court can be double-booked when a match runs late) |
+| **Status** | ✅ Active |
+
+**Anti-Pattern (❌):**
+```ts
+// Only a live match without a slot gets an estimate; a slotted one keeps its planned end, even when it started late.
+if (ms.status !== 'in_progress' || ledger.slots[ms.apiMatchId]) continue;
+```
+
+**Correct Pattern (✅):**
+```ts
+liveEnds.set(ms.apiMatchId, new Date(Math.max(now, startedAt + duration * 60_000)));
+// ...and the planner obstacle of a live match is stretched to that estimate when it is later than the slot end.
+```
+
+**Rule:** A match on court ends no earlier than now and no earlier than its start plus the match length. Apply that to its planner obstacle, not only to unslotted feeders, so the court, its players and the rest before the winner's next match all hold. Dated tests that compare a plan with "now" pin `h.clock` and restore it.
+
+**Detection:**
+```bash
+grep -n "ledger.slots\[ms.apiMatchId\]) continue" services/api/src/schedule/generate.ts
+```
+
+---

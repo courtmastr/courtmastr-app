@@ -171,14 +171,17 @@ export const planVenueDay = async (ctx: RequestContext, input: CommandInput, req
       matchNumber: ms.matchNumber,
     })),
   );
-  // Feeders still to be decided. One playing now with no slot ends at its estimate.
+  // Feeders still to be decided. A match playing now ends at its estimate: no earlier than now, nor than its start plus
+  // the match length. One with no slot passes the estimate as its feeder end; one with a slot keeps it, stretched to the
+  // estimate when it started late, so its court, its players and the rest before its winner's next match all hold.
   const openFeeders = (matchId: string): string[] => (feeders.get(matchId) ?? []).filter((f) => states.has(f) && !isFinal(states.get(f)?.status ?? 'completed'));
-  const feederEndTimes: Record<string, Date> = {};
+  const liveEnds = new Map<string, Date>();
   for (const ms of loaded.states) {
-    if (ms.status !== 'in_progress' || ledger.slots[ms.apiMatchId]) continue;
+    if (ms.status !== 'in_progress') continue;
     const startedAt = ms.startedAt ? Date.parse(ms.startedAt) : ctx.now.getTime();
-    feederEndTimes[ms.apiMatchId] = new Date(Math.max(ctx.now.getTime(), startedAt + duration * 60_000));
+    liveEnds.set(ms.apiMatchId, new Date(Math.max(ctx.now.getTime(), startedAt + duration * 60_000)));
   }
+  const feederEndTimes: Record<string, Date> = Object.fromEntries([...liveEnds].filter(([matchId]) => !ledger.slots[matchId]));
 
   const regs = plannable.flatMap((ms) => (ms.personIds ? [] : [ms.participant1Id, ms.participant2Id])).filter((r): r is string => Boolean(r));
   const byReg = regs.length > 0 ? await personsOfRegistrations(ctx, tournamentId, regs) : new Map<string, { personId: string }[]>();
@@ -210,7 +213,12 @@ export const planVenueDay = async (ctx: RequestContext, input: CommandInput, req
       ...(openFeeders(ms.apiMatchId).length > 0 ? { feederIds: openFeeders(ms.apiMatchId) } : {}),
     })),
     // Every slot the plan does not replace holds its court and people, other events' included.
-    existingAssignments: plannerObstacles(ledger, [], day.dayStart).filter((o) => !replanned(o.matchId)),
+    existingAssignments: plannerObstacles(ledger, [], day.dayStart)
+      .filter((o) => !replanned(o.matchId))
+      .map((o) => {
+        const liveEnd = liveEnds.get(o.matchId);
+        return liveEnd && o.plannedEndAt && liveEnd > o.plannedEndAt ? { ...o, plannedEndAt: liveEnd } : o;
+      }),
     courtWindows: plannerCourtWindows(ledger, usable, own, day.dayStart, start, end),
     feederEndTimes,
   });
