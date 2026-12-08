@@ -250,7 +250,7 @@ jobs:
         run: |
           set -euo pipefail
           terraform -chdir="$TF_ROOT" output -json spa_build_env | jq -r 'to_entries[] | "\(.key)=\(.value)"' > .env.staging.local
-          # Type checks run in CI-CD; vue-tsc -b would also need the legacy functions/ dependencies.
+          # Type checks run in CI-CD.
           npx vite build --mode staging
           # Partner API reference (#233): dist/developers/{index.html,openapi.yaml,openapi.json}.
           npm run api:docs

@@ -19,7 +19,6 @@ module.exports = {
   ],
   ignorePatterns: [
     'dist/',
-    'functions/lib/',
     'node_modules/',
     'docs/debug-kb/_artifacts/',
   ],

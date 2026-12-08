@@ -2,11 +2,11 @@
 
 [![Vue 3](https://img.shields.io/badge/Vue-3.0-4FC08D?logo=vue.js)](https://vuejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?logo=typescript)](https://www.typescriptlang.org/)
-[![Firebase](https://img.shields.io/badge/Firebase-Cloud%20Platform-FFCA28?logo=firebase)](https://firebase.google.com/)
+[![AWS](https://img.shields.io/badge/AWS-Serverless-FF9900)](https://aws.amazon.com/)
 [![Vuetify](https://img.shields.io/badge/Vuetify-3.0-1867C0?logo=vuetify)](https://vuetifyjs.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A modern, real-time tournament management system designed specifically for badminton tournaments. Built with Vue 3, TypeScript, and Firebase for lightning-fast setup and professional tournament experiences.
+A modern, real-time tournament management system designed specifically for badminton tournaments. Built with Vue 3, TypeScript, and AWS serverless for lightning-fast setup and professional tournament experiences.
 
 ## 🎯 Why CourtMastr?
 
@@ -63,7 +63,7 @@ A modern, real-time tournament management system designed specifically for badmi
 ### Advanced Features
 - **⚡ Smart Scheduling** - Automated court assignment with rest time constraints
 - **🏟️ Court Management** - Track court status, handle maintenance, optimize utilization
-- **🔄 Real-time Sync** - Firestore-powered instant updates across all devices
+- **🔄 Real-time Sync** - Live score updates across all devices
 - **📴 Offline Support** - PWA works without connectivity, syncs when restored
 - **🔒 Role-based Access** - Admin, organizer, scorekeeper, player permissions
 - **📈 Audit Logging** - Complete history of all changes for dispute resolution
@@ -78,11 +78,12 @@ A modern, real-time tournament management system designed specifically for badmi
 - **[Pinia](https://pinia.vuejs.org/)** - Official Vue 3 state management
 
 ### Backend & Infrastructure
-- **[Firebase](https://firebase.google.com/)** - Full BaaS platform
-  - **Firestore** - Real-time NoSQL database with offline persistence
-  - **Authentication** - Secure user management with role-based access
-  - **Cloud Functions** - Serverless bracket generation and business logic
-  - **Hosting** - Global CDN with SSL
+- **AWS serverless** - Pay per use, no always-on compute
+  - **API Gateway + Lambda** - The API in `services/api`, described by `api/openapi.yaml`
+  - **DynamoDB** - One table per environment; only Lambda handlers read or write it
+  - **Cognito** - Sign-in and role-based access
+  - **S3 + CloudFront** - Hosting and precomputed public pages
+- **Terraform** - Infrastructure as code in `infra/terraform/aws`
 - **[brackets-manager](https://www.npmjs.com/package/brackets-manager)** - Professional tournament bracket algorithms
 
 ### Development & Testing
@@ -91,17 +92,16 @@ A modern, real-time tournament management system designed specifically for badmi
 - **[Vite PWA Plugin](https://vite-pwa-org.netlify.app/)** - Progressive Web App capabilities
 
 ### Architecture Highlights
-- 🏗️ **Serverless Cloud-Native** - Firebase handles scaling automatically
+- 🏗️ **Serverless Cloud-Native** - Scales with use and costs nothing when idle
 - 📱 **PWA with Offline Support** - Works at venues with poor connectivity
-- 🔄 **Real-time Data Sync** - Firestore listeners for instant updates
+- 🔄 **API-first** - Types and clients are generated from the OpenAPI contract
 - 🎯 **TypeScript Strict Mode** - No `any`, explicit types throughout
 
 ## 🚀 Getting Started
 
 ### Prerequisites
 
-- **Node.js 18+** ([Download](https://nodejs.org/))
-- **Firebase CLI** - `npm install -g firebase-tools`
+- **Node.js 22+** ([Download](https://nodejs.org/))
 - **Git** ([Download](https://git-scm.com/))
 
 ### Quick Start (5 minutes)
@@ -109,45 +109,23 @@ A modern, real-time tournament management system designed specifically for badmi
 ```bash
 # 1. Clone repository
 git clone <repository-url>
-cd courtmaster-v2
+cd courtmastr-app
 
 # 2. Install dependencies
 npm install
 
-# 3. Configure environment
-cp .env.template .env.development
-# Edit .env.development with your Firebase credentials (see below)
-
-# 4. Start development (run in separate terminals)
-npm run emulators  # Terminal 1: Firebase emulators
+# 3. Start development (run in separate terminals)
+npm run api:dev    # Terminal 1: local API (in-process DynamoDB fake, dev token issuer)
 npm run dev        # Terminal 2: Vite dev server
 
-# 5. (Optional) Seed test data
-npm run seed:simple
+# 4. (Optional) Seed test data
+npm run api:seed
 ```
 
 **Access Points:**
 - 🌐 **Application**: http://localhost:3000
-- 🔧 **Emulator UI**: http://localhost:4000
-- 📊 **Firestore**: http://localhost:4000/firestore
 
-### Firebase Configuration
-
-1. Create a Firebase project at [console.firebase.google.com](https://console.firebase.google.com)
-2. Enable **Firestore**, **Authentication** (Email/Password), and **Functions**
-3. Get your Firebase config from Project Settings → General → Your apps
-4. Add to `.env.development`:
-
-```env
-VITE_FIREBASE_API_KEY=your_api_key
-VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-VITE_FIREBASE_APP_ID=your_app_id
-VITE_USE_FIREBASE_EMULATOR=true
-VITE_FIREBASE_EMULATOR_HOST=localhost
-```
+Local development needs no env file and no cloud account. See `.env.template`.
 
 ### Development Workflow
 
@@ -155,7 +133,7 @@ VITE_FIREBASE_EMULATOR_HOST=localhost
 
 | Terminal | Command | Purpose |
 |----------|---------|---------|
-| 1 | `npm run emulators` | Firebase emulators (Firestore, Auth, Functions) |
+| 1 | `npm run api:dev` | Local API |
 | 2 | `npm run dev` | Vite dev server with HMR |
 | 3 | `npm run test` | Vitest in watch mode (optional) |
 
@@ -165,24 +143,25 @@ VITE_FIREBASE_EMULATOR_HOST=localhost
 # Development
 npm run dev              # Start Vite dev server
 npm run dev:log          # Dev server with logging
-npm run emulators        # Start Firebase emulators
-npm run seed:simple      # Seed with test tournament data
+npm run api:dev          # Start the local API
+npm run api:seed         # Seed the local API
+npm run mobile:dev       # Start the mobile app dev server
 
 # Testing
 npm run test             # Run Vitest in watch mode
 npm run test -- --run    # Run tests once (CI mode)
+npm run test:integration # API and integration suites
 npx playwright test      # Run E2E tests
 
-# Build & Deploy
+# Build
 npm run build            # Production build
 npm run preview          # Preview production build
-npm run deploy           # Deploy to Firebase
-npm run deploy:hosting   # Deploy only hosting
-npm run deploy:functions # Deploy only functions
 
 # Code Quality
 npm run lint             # ESLint with auto-fix
 npm run type-check       # TypeScript checking
+npm run api:lint         # Lint api/openapi.yaml
+npm run api:gen          # Regenerate the API packages
 ```
 
 ---
@@ -193,19 +172,19 @@ npm run type-check       # TypeScript checking
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                        Client (Browser)                      │
+│                 Clients (browser, mobile app)                │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
-│  │   Vue 3 App   │  │  PWA Service │  │  Firebase Auth   │  │
+│  │   Vue 3 App   │  │  PWA Service │  │  Cognito sign-in │  │
 │  │  (Pinia)      │  │   Worker     │  │   (Roles)        │  │
 │  └──────┬───────┘  └──────────────┘  └──────────────────┘  │
 └─────────┼───────────────────────────────────────────────────┘
           │ HTTPS / WebSocket
           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                      Firebase Platform                       │
+│                             AWS                              │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
-│  │   Firestore   │  │   Hosting    │  │ Cloud Functions  │  │
-│  │  (Real-time)  │  │    (CDN)     │  │ (brackets-api)   │  │
+│  │  CloudFront   │  │ API Gateway  │  │    DynamoDB      │  │
+│  │    + S3       │  │  + Lambda    │  │  (single table)  │  │
 │  └───────────────┘  └──────────────┘  └──────────────────┘  │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -213,44 +192,35 @@ npm run type-check       # TypeScript checking
 ### Project Structure
 
 ```
-courtmaster-v2/
-├── src/                          # Frontend application
-│   ├── components/               # Vue components (PascalCase .vue)
-│   │   ├── common/              # Shared UI components
-│   │   ├── navigation/          # Navigation components
-│   │   └── leaderboard/         # Leaderboard components
-│   ├── composables/             # Vue composables (use*.ts)
-│   ├── features/                # Feature-based views
-│   ├── services/                # Firebase and external services
-│   ├── stores/                  # Pinia stores (Setup Store pattern)
-│   └── types/                   # Central TypeScript definitions
-├── functions/                   # Firebase Cloud Functions
-│   └── src/
-│       ├── bracket.ts           # Bracket generation
-│       ├── scheduling.ts        # Match scheduling
-│       └── storage/             # Firestore adapters
-├── docs/                        # Documentation
-│   ├── PRD.md                   # Product requirements
-│   ├── TDD.md                   # Technical design
-│   ├── features/                # Feature specifications
-│   └── migration/               # Migration guides
-├── tests/                       # Test files
-└── .opencode/                   # Project Intelligence (AI context)
-    └── context/
-        └── project-intelligence/# Domain knowledge for AI agents
+courtmastr-app/
+├── src/                          # Web application
+│   ├── components/               # Shared Vue components
+│   ├── composables/              # Vue composables (use*.ts)
+│   ├── features/                 # Feature-based views
+│   ├── services/                 # API client and external services
+│   ├── stores/                   # Pinia stores (Setup Store pattern)
+│   └── types/                    # Central TypeScript definitions
+├── api/openapi.yaml              # The API contract
+├── packages/                     # Generated API packages and shared domain logic
+├── services/                     # api, realtime, projector, cognito-triggers, migrate
+├── apps/mobile/                  # Mobile app for players and scorers
+├── infra/terraform/aws/          # Infrastructure (staging and prod)
+├── docs/                         # Documentation
+├── tests/                        # Test files
+└── e2e/                          # Playwright tests
 ```
 
 ### Key Architectural Decisions
 
 | Decision | Rationale |
 |----------|-----------|
-| **Firebase (BaaS)** | 80% faster development; integrated real-time sync essential for UX |
-| **Vue 3 + TypeScript** | Cleaner state management than React; excellent TypeScript support |
-| **Firestore (NoSQL)** | Real-time sync and offline support are core requirements |
-| **PWA over Native** | 3x faster development; single codebase for all platforms |
-| **Dual Collection Model** | `/match` (library-managed) + `/match_scores` (app-managed) for flexibility |
+| **AWS serverless** | Pay per use; idle cost stays at $0 |
+| **API-first (OpenAPI)** | One contract for web, mobile and partners |
+| **DynamoDB single table** | On-demand capacity; clients never touch the table |
+| **Vue 3 + TypeScript** | Clean state management; excellent TypeScript support |
+| **PWA plus one mobile app** | Shared domain logic across all clients |
 
-See **[Decisions Log](.opencode/context/project-intelligence/decisions-log.md)** for full context.
+See **[ADR-001](docs/architecture/aws/ADR-001-aws-serverless-migration.md)** and **[DynamoDB design](docs/architecture/aws/DYNAMODB_DESIGN.md)** for full context.
 
 ---
 
@@ -268,61 +238,34 @@ This project includes comprehensive **Project Intelligence** in `.opencode/conte
 
 ### Quick Intelligence Reference
 
-**Tech Stack**: Vue 3 + TypeScript + Firebase + Vuetify 3 + Pinia
+**Tech Stack**: Vue 3 + TypeScript + Vuetify 3 + Pinia + AWS serverless
 
 **Code Patterns**:
 - Vue 3 Composition API with `<script setup lang="ts">`
 - Pinia Setup Stores (ref() state, computed() getters, async actions)
 - Composables for reusable logic (`useParticipantResolver`, `useMatchScheduler`)
-- Firestore listeners with cleanup in component unmount
+- Typed API client calls from stores; no direct database access
 
 **Critical Data Rules**:
-- `/match` = read-only bracket structure (brackets-manager)
-- `/match_scores` = operational data (scores, courts, status)
+- Change `api/openapi.yaml` first, then run `npm run api:gen`
+- Every route carries an `x-courtmastr-authz` rule
 - `participant.name` = registration ID (not `participant.id`)
-- Always use `serverTimestamp()`, never `new Date()`
 
 ---
 
 ## 🚢 Deployment (Production)
 
-### Pre-Deployment Checklist
+Deploys run in GitHub Actions only. Nobody deploys from a local machine.
 
-- [ ] Firebase project created with Blaze plan (pay-as-you-go)
-- [ ] Firestore, Authentication, and Functions enabled
-- [ ] Production Firebase config in `.env.production`
-- [ ] Firestore security rules reviewed and tested
-- [ ] All tests passing (`npm run test -- --run`)
-- [ ] Type checking passes (`npm run type-check`)
-- [ ] Linting passes (`npm run lint`)
+- **Staging** deploys after CI passes on `master`.
+- **Production** deploys through the manual "AWS production" workflow.
 
-### Production Deployment
+See **[CI/CD](docs/process/CI_CD.md)** and **[AWS production deploy](docs/process/AWS_PROD_DEPLOY.md)**.
+
+### Before Opening a PR
 
 ```bash
-# 1. Build for production
-npm run build
-
-# 2. Deploy everything
-npm run deploy
-
-# Or deploy components separately:
-npm run deploy:hosting    # Frontend only
-npm run deploy:functions  # Cloud Functions only
-npm run deploy:rules      # Firestore rules only
-```
-
-### Environment Variables (Production)
-
-Create `.env.production`:
-
-```env
-VITE_FIREBASE_API_KEY=prod_api_key
-VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your-project-id
-VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=prod_sender_id
-VITE_FIREBASE_APP_ID=prod_app_id
-VITE_USE_FIREBASE_EMULATOR=false
+npm run pre-pr   # lint, tests and build, as CI runs them
 ```
 
 ---
@@ -367,7 +310,7 @@ npx playwright test --headed
 3. **Import Order** - Vue → Router → Pinia → composables → services → types
 4. **Vuetify Components** - Use Material Design components exclusively
 5. **Error Handling** - Try/catch with emoji-prefixed logs (🎯, ❌, ✅)
-6. **Firebase** - Always use `serverTimestamp()`, never `new Date()`
+6. **API-first** - Edit `api/openapi.yaml` before the handler or the client
 
 ### Naming Conventions
 

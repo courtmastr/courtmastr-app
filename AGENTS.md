@@ -30,7 +30,7 @@ This document is **authoritative** for agents working in this repo.
 - Domain logic shared by API and clients: `packages/domain/src/` (brackets, pools, scheduling, scoring, standings, check-in)
 - Services: `services/api`, `services/realtime`, `services/projector`, `services/cognito-triggers`, `services/migrate`
 - Tests: `tests/**/*.test.ts`, `services/*/test`
-- Legacy Firebase: `functions/`, `firebase.json`, `firestore.rules`. The SPA no longer imports Firebase. Do not extend these.
+- Legacy Firebase code is removed (2026-12). What remains: `services/migrate` (Firestore to DynamoDB ETL over REST) and the lazy password migration in `services/cognito-triggers`. Firebase Auth in project `courtmaster-v2` stays on for that.
 - Debug KB: `docs/debug-kb/` — error documentation
 
 ---
@@ -45,13 +45,11 @@ npm run api:seed         # Seed the local API
 npm run mobile:dev       # Start the mobile app dev server
 
 # Build & Deploy
-npm run hooks:enable      # One-time: enable repo git hooks (includes post-checkout env check)
 npm run build            # Type-check + build for production
 npm run preview          # Preview production build locally
 npm run bundle:lambdas   # Bundle the Lambda sources for Terraform
 # Deploys run in GitHub Actions only: staging after CI passes on master, production by manual
 # "AWS production" workflow. See docs/process/CI_CD.md and docs/process/AWS_PROD_DEPLOY.md.
-# Legacy Firebase scripts (emulators, deploy*, release:deploy, check:firebase-env) are not a deploy path.
 
 # Testing
 npm run test             # Run tests in watch mode
@@ -100,7 +98,7 @@ npm run lint:log
 
 Run build verification whenever a change can affect build output.
 
-- Trigger paths: `src/**`, `api/**`, `packages/**`, `services/**`, `functions/**`, `public/**`, `index.html`, `vite.config.*`, `vitest.config.*`, `tsconfig*.json`, `package.json`, `package-lock.json`, `firebase.json`, `.firebaserc`
+- Trigger paths: `src/**`, `api/**`, `packages/**`, `services/**`, `public/**`, `index.html`, `vite.config.*`, `vitest.config.*`, `tsconfig*.json`, `package.json`, `package-lock.json`
 - Required commands:
   - `npm run build`
   - `npm run build:log`
@@ -168,8 +166,7 @@ Run build verification whenever a change can affect build output.
 - Treat `master` CI/CD as the primary production release path after merge.
 - Treat Terraform IaC as the source of truth for production infrastructure; do not bypass it with ad hoc manual infra changes.
 - Use `npm run release:plan` only to inspect the upcoming release or debug CI release behavior.
-- Do not deploy from a local machine. Production goes through the manual "AWS production" workflow only. The legacy `npm run deploy` and `npm run release:deploy` scripts are not a deploy path.
-- Enable repo hooks once per clone/worktree set: `npm run hooks:enable`.
+- Do not deploy from a local machine. Production goes through the manual "AWS production" workflow only.
 - Update `docs/deployment/LAST_DEPLOY.md` only through the CI-owned release flow or by documented post-incident follow-up on already completed deploys.
 - Follow Debug KB Protocol on failures.
 - Bug fix: add a regression test when one fits.
@@ -182,7 +179,7 @@ Run build verification whenever a change can affect build output.
 - Refactor unrelated code
 - Change linting/formatting rules
 - Switch package manager
-- Change Firestore rules unless instructed
+- Change anything in the legacy Firebase project `courtmaster-v2` unless instructed
 - Let a client read or write DynamoDB directly. Every data access goes through an API route with an `x-courtmastr-authz` rule.
 - Weaken security to "make it work"
 - Use `any` or suppress TypeScript errors
@@ -217,7 +214,7 @@ const registrationId = participant.name;
 const registrationId = participant.id;    // Numeric brackets-manager ID only
 ```
 
-**Legacy Firestore (`functions/` only):** `/match` is bracket structure (read only), `/match_scores` is operational data, `/matches` is removed. Rules: `docs/migration/DATA_MODEL_MIGRATION_RULES.md`.
+**Legacy Firestore (read by `services/migrate` only):** `/match` is bracket structure, `/match_scores` is operational data. Rules: `docs/migration/DATA_MODEL_MIGRATION_RULES.md`.
 
 ---
 

@@ -2,8 +2,7 @@
 
 How the AWS production stack (`infra/terraform/aws/envs/prod`) is planned and applied. Issue #240.
 
-Status: this path exists but has not been run. Until the cutover, production is still the Firebase deploy job in
-`.github/workflows/ci-cd.yml`, which is unchanged.
+Status: live. Production moved to AWS at the cutover on 2026-12-02. The Firebase deploy job is removed.
 
 ## The path
 
@@ -44,8 +43,8 @@ Rollback of the SPA: apply with the previous `spa_release` (old releases stay in
 ## Open items
 
 - First green plan-only run against prod (acceptance for issue #240) is still to do; it needs the setup above.
-- Release metadata, the version bump and the GitHub Release still happen in the Firebase deploy job. Move them here
-  when that job is removed at cutover.
+- Release metadata, the version bump and the GitHub Release were steps of the removed Firebase deploy job. They are
+  not automated here yet.
 - Issue #239 (client IP behind CloudFront): a viewer-request CloudFront Function (`modules/cdn/viewer-ip.js`) sends
   the visitor address as `x-viewer-ip`, and the API trusts it only with the CloudFront origin secret. Still to do on
   staging after the first apply: 5 wrong PINs from network A, then a correct PIN from network B must succeed.

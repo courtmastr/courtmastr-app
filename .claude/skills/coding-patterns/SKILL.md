@@ -31,7 +31,7 @@ After fixing **any** bug, before closing the task:
 | CP-003 | Data | Update both sides of relationships atomically (`writeBatch`) |
 | CP-004 | Quality | No duplicate function declarations in same scope |
 | CP-005 | Quality | Always show user feedback via `notificationStore.showToast` |
-| CP-006 | Firestore | Use `serverTimestamp()`, never `new Date()` |
+| CP-006 | Retired | Firestore-only (`serverTimestamp()`); no longer applies |
 
 Full details and detection commands: `docs/coding-patterns/CODING_PATTERNS.md`
 
@@ -98,6 +98,6 @@ function goToScoring(matchId: string, categoryId?: string) {
 }"
 ```
 
-**Why:** Without `categoryId`, `fetchMatch()` cannot determine the correct Firestore path and returns "Match not found". The `ScoringInterfaceView` reads `route.query.category` to build the correct collection path.
+**Why:** Without `categoryId`, `fetchMatch()` cannot determine the correct match path and returns "Match not found". The `ScoringInterfaceView` reads `route.query.category` to build the correct collection path.
 
 **See:** CP-012 in `docs/coding-patterns/CODING_PATTERNS.md`

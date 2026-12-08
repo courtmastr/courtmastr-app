@@ -46,24 +46,11 @@ check_dev_server() {
     fi
 }
 
-# Function to check if Firebase emulators are running
-check_emulators() {
-    if curl -s http://localhost:4000 > /dev/null; then
-        echo -e "${GREEN}✓ Firebase emulators running on http://localhost:4000${NC}"
-        return 0
-    else
-        echo -e "${YELLOW}⚠️  Firebase emulators not running${NC}"
-        echo "   Start them with: npm run emulators"
-        return 1
-    fi
-}
-
 # Main commands
 case "${1:-}" in
     setup)
         echo -e "\n${BLUE}Setting up agent-browser for OpenCode...${NC}"
         check_dev_server
-        check_emulators
         echo -e "\n${GREEN}✓ Setup complete!${NC}"
         echo ""
         echo "Available commands:"
@@ -171,7 +158,6 @@ case "${1:-}" in
     status)
         echo -e "${BLUE}Checking status...${NC}"
         check_dev_server
-        check_emulators
         echo ""
         echo -e "${BLUE}Agent-Browser Configuration:${NC}"
         echo "  Profile: $AGENT_BROWSER_PROFILE"
@@ -192,7 +178,7 @@ case "${1:-}" in
         echo "  test [name]            - Run named test (login|tournaments|create|full)"
         echo "  debug                  - Interactive debug mode"
         echo "  close                  - Close browser session"
-        echo "  status                 - Check server and emulator status"
+        echo "  status                 - Check server status"
         echo ""
         echo "Examples:"
         echo "  ./scripts/agent-browser.sh setup"

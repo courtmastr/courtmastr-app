@@ -24,6 +24,9 @@ PII (`role-report.json`, `cognito-*.json`, the snapshot), so never commit them o
 
 ## Local rehearsal (no cloud accounts)
 
+> Retired 2026-12: this rehearsal no longer works. The emulator config, `firebase-tools` and the legacy seed scripts
+> were removed after the cutover. The steps below are kept as a record.
+
 This run uses the emulators as the source and DynamoDB Local or the in-process fake as the target.
 
 ```bash

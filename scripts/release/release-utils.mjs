@@ -100,8 +100,8 @@ export const detectTouchedAreas = (changedFiles) => {
     if (file.startsWith('src/features/super/') || file.startsWith('src/stores/superAdmin.ts')) {
       areas.add('platform administration');
     }
-    if (file.startsWith('functions/') || file === 'firestore.rules' || file === 'firestore.indexes.json' || file === 'storage.rules') {
-      areas.add('firebase backend');
+    if (file.startsWith('services/') || file.startsWith('api/') || file.startsWith('packages/') || file.startsWith('infra/terraform/aws/')) {
+      areas.add('api and infrastructure');
     }
     if (file.startsWith('tests/') || file.startsWith('e2e/') || file.startsWith('docs/testing/') || file.startsWith('scripts/testing/')) {
       areas.add('release verification');
@@ -120,10 +120,10 @@ export const classifyRelease = ({ changedFiles, commitSubjects }) => {
   const featureCommitCount = commitSubjects.filter((subject) => /^(feat|refactor|merge):/i.test(subject)).length;
   const hasBreakingKeyword = commitSubjects.some((subject) => /\bbreaking\b|!:|major/i.test(subject));
   const touchesInfra = changedFiles.some((file) =>
-    file.startsWith('functions/')
-    || file === 'firestore.rules'
-    || file === 'firestore.indexes.json'
-    || file === 'storage.rules',
+    file.startsWith('services/')
+    || file.startsWith('api/')
+    || file.startsWith('packages/')
+    || file.startsWith('infra/terraform/aws/'),
   );
 
   if (hasBreakingKeyword || (nonDocFiles.length >= 180 && (touchedAreas.length >= 4 || featureCommitCount >= 8))) {
@@ -150,7 +150,7 @@ export const classifyRelease = ({ changedFiles, commitSubjects }) => {
         nonDocFiles.length >= 40 ? `release touches ${nonDocFiles.length} non-doc files` : null,
         touchedAreas.length >= 2 ? `release spans ${touchedAreas.length} product areas` : null,
         featureCommitCount >= 3 ? `commit range contains ${featureCommitCount} feature/refactor commits` : null,
-        touchesInfra ? 'release includes Firebase/backend changes' : null,
+        touchesInfra ? 'release includes API or infrastructure changes' : null,
       ].filter(Boolean),
       touchedAreas,
     };
@@ -184,8 +184,8 @@ export const buildReleaseSummary = ({ releaseType, changedFiles, previousCommit,
 export const collectRiskNotes = (changedFiles, releaseType) => {
   const risks = [];
 
-  if (changedFiles.some((file) => file.startsWith('functions/') || file === 'firestore.rules' || file === 'firestore.indexes.json')) {
-    risks.push('Includes Firebase/backend changes; verify functions, rules, and indexes after deploy.');
+  if (changedFiles.some((file) => file.startsWith('services/') || file.startsWith('api/') || file.startsWith('packages/') || file.startsWith('infra/terraform/aws/'))) {
+    risks.push('Includes API or infrastructure changes; verify the API and the Terraform plan after deploy.');
   }
 
   if (changedFiles.some((file) => file.startsWith('src/router/') || file.startsWith('src/guards/'))) {
@@ -251,15 +251,13 @@ ${highlights.map((highlight) => `- ${highlight}`).join('\n')}
   - \`npm run verify:release\`
   - \`npm run build\`
   - \`npm run build:log\`
-  - \`npm run deploy\`
-  - \`npm run deploy:log\`
 - Touched areas:
 ${(touchedAreas.length > 0 ? touchedAreas : ['release orchestration']).map((area) => `  - ${area}`).join('\n')}
 
 ## Deployment
 
 - Status: ${status === 'deployed' ? 'deployed' : 'planned'}
-- Firebase project: \`courtmaster-v2\`
+- Deploy path: "AWS production" workflow
 - Target branch: \`${branch}\`
 - Release commit at generation: \`${noteCommit}\`
 

@@ -1,6 +1,6 @@
 /**
- * E2E seed for the local API stack (E8). Replaces the Firebase seed (scripts/seed/local.ts) for the areas the SPA
- * now reads through the API: users, orgs, tournaments, categories, courts, players, registrations, members and
+ * E2E seed for the local API stack (E8). Seeds what the SPA
+ * reads through the API: users, orgs, tournaments, categories, courts, players, registrations, members and
  * volunteer PINs. Everything goes through the API as personas (dev token issuer), so seeding exercises authn,
  * authz and validation like a real client.
  *
@@ -8,8 +8,7 @@
  *       npx tsx scripts/seed/api-e2e.ts
  * Env:  API_URL (default http://127.0.0.1:3010)
  *
- * Brackets, matches and scoring are not seeded here: those SPA areas still read Firestore until E8 part 2
- * (see docs/migration/E8_BACKEND_SPLIT.md).
+ * Brackets, matches and scoring are not seeded here (see docs/migration/E8_BACKEND_SPLIT.md).
  */
 
 const API = (process.env.API_URL ?? 'http://127.0.0.1:3010').replace(/\/$/, '');
@@ -42,7 +41,7 @@ interface CategorySeed {
   readonly count: number;
 }
 
-/** Same three categories as the Firebase seed (scripts/seed/core.ts). */
+/** The three seeded categories. */
 const CATEGORIES: readonly CategorySeed[] = [
   { key: 'mens_singles', name: "Men's Singles", type: 'singles', gender: 'men', format: 'single_elimination', count: 15 },
   { key: 'mens_doubles', name: "Men's Doubles", type: 'doubles', gender: 'men', format: 'pool_to_elimination', count: 23 },
