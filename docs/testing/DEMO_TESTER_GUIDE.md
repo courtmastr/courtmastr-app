@@ -143,6 +143,8 @@ The run seeds, keeps existing passwords, then runs the `demo-multiclub` checks.
 Volunteer PINs are not kept: every re-seed sets new ones for each live tournament, so read the current PINs
 from SSM (`/courtmastr/staging/demo/<club>-scorekeeper-pin` and `<club>-checkin-pin`, see section 2) after each run.
 Existing tournaments are kept, so live matches keep any scores testers added.
+Each live tournament gets a match back on court if none is in play. A live tournament with no matches left to play
+is completed, archived and rebuilt fresh (its public `/t/<slug>` gets a new suffix; the run summary lists the new slugs).
 
 To reset one tournament: delete it in the app as the club owner, then re-run the seed.
 The seed recreates any tournament it cannot find by name.

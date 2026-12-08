@@ -382,6 +382,27 @@ const playPartly = async (t: Tournament, scorers: readonly Tournament[], categor
   }
 };
 
+/** Category ids of an existing tournament. */
+const categoryIdsOf = async (t: Tournament): Promise<string[]> =>
+  expectOk<{ items: { id: string }[] }>('list categories', await request('GET', `/v1/tournaments/${t.id}/categories?limit=100`, t.token), [200]).items.map((c) => c.id);
+
+/**
+ * Re-seed of an existing LIVE tournament: testers may have finished the matches that were on court.
+ * Keeps a match in play: 'kept' when one already is, 'topped-up' after starting the next playable match,
+ * 'exhausted' when nothing is left to play (the caller archives and rebuilds the tournament).
+ */
+const keepMatchInPlay = async (t: Tournament, courtId: string | undefined): Promise<'kept' | 'topped-up' | 'exhausted'> => {
+  const all: ApiMatch[] = [];
+  for (const id of await categoryIdsOf(t)) all.push(...(await t.matches(id)));
+  if (all.some((m) => m.status === 'in_progress')) return 'kept';
+  const next = all.filter(playable).sort(byOrder)[0];
+  if (!next || !courtId) return 'exhausted';
+  await t.command(next.id, 'PUT', '/court-assignment', { courtId, force: true, overrideReason: 'Demo seed' });
+  await t.command(next.id, 'POST', '/start', {});
+  await t.command(next.id, 'PUT', '/scores', { scores: IN_PROGRESS_SCORES[0], complete: false });
+  return 'topped-up';
+};
+
 // ------------------------------------------------------------------ the three clubs
 
 const CLUBS: readonly ClubPlan[] = [
@@ -541,7 +562,21 @@ const main = async (): Promise<void> => {
 
     for (const [ti, plan] of club.tournaments.entries()) {
       let t: Tournament;
-      const existing = listed.find((x) => x.name === plan.name);
+      let existing = listed.find((x) => x.name === plan.name);
+      if (existing && plan.stage === 'LIVE') {
+        const live = new Tournament(existing.id, creator.token);
+        const courts = expectOk<{ items: { id: string }[] }>('list courts', await request('GET', `/v1/tournaments/${live.id}/courts?limit=100`, creator.token), [200]).items;
+        const state = await keepMatchInPlay(live, courts[0]?.id);
+        if (state === 'exhausted') {
+          // Every match was played: complete and archive it, so the block below rebuilds a fresh live tournament.
+          await live.transition('COMPLETED');
+          expectOk('archive played-out live tournament', await request('DELETE', `/v1/tournaments/${live.id}`, creator.token, undefined, idem()), [200, 204]);
+          console.log(`  ${plan.name}: played out, archived and rebuilt`);
+          existing = undefined;
+        } else if (state === 'topped-up') {
+          console.log(`  ${plan.name}: next match put on court`);
+        }
+      }
       if (existing) {
         t = new Tournament(existing.id, creator.token);
         console.log(`  ${plan.name}: exists, data kept`);
