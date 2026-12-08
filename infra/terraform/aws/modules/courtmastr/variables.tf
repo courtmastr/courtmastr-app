@@ -27,6 +27,13 @@ variable "spa_release" {
   type        = string
 }
 
+variable "internal_docs_auth_sha256" {
+  description = "SHA-256 of the Authorization header for the full API reference at /developers/internal. Empty: refused (production)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "domain_names" {
   description = "Custom host names for the distribution (first one is the app URL). Empty: use the cloudfront.net name."
   type        = list(string)

@@ -74,6 +74,18 @@ variable "content_security_policy" {
   type        = string
 }
 
+variable "internal_docs_auth_sha256" {
+  description = "SHA-256 (hex) of the Authorization header that opens /developers/internal. Empty refuses every request (production)."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.internal_docs_auth_sha256 == "" || can(regex("^[0-9a-f]{64}$", var.internal_docs_auth_sha256))
+    error_message = "internal_docs_auth_sha256 is empty or 64 lower-case hex characters (npm run api:docs:password)."
+  }
+}
+
 variable "tags" {
   description = "Extra tags."
   type        = map(string)

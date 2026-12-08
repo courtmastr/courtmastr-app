@@ -64,6 +64,14 @@ resource "aws_cloudfront_function" "viewer_ip" {
   code    = file("${path.module}/viewer-ip.js")
 }
 
+resource "aws_cloudfront_function" "internal_docs_auth" {
+  name    = "${var.name}-internal-docs-auth"
+  runtime = "cloudfront-js-2.0"
+  comment = "Basic auth for the full API reference at /developers/internal (staging); refuses all when unset."
+  publish = true
+  code    = templatefile("${path.module}/internal-docs-auth.js.tftpl", { auth_sha256 = var.internal_docs_auth_sha256 })
+}
+
 resource "aws_cloudfront_function" "spa_fallback" {
   name    = "${var.name}-spa-fallback"
   runtime = "cloudfront-js-2.0"
@@ -349,6 +357,24 @@ resource "aws_cloudfront_distribution" "this" {
     compress                   = true
     cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+  }
+
+  # Full API reference (staging only uploads it). Pay per request, nothing when idle. The function answers 401 before
+  # the cache, and the policy keeps the Authorization header out of the cache key (it is checked, not forwarded).
+  ordered_cache_behavior {
+    path_pattern               = "/developers/internal*"
+    target_origin_id           = local.spa_origin
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = aws_cloudfront_cache_policy.spa.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.internal_docs_auth.arn
+    }
   }
 
   ordered_cache_behavior {

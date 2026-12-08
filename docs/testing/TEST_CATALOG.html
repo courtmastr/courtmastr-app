@@ -38,25 +38,29 @@
   <main>
     <section class="hero">
       <h1>CourtMastr Automated Test Catalog</h1>
-      <p>Generated 2026-11-28T19:07:30.104Z</p>
+      <p>Generated 2026-12-08T15:23:57.319Z</p>
       <div class="summary-grid">
         <div class="summary-card"><span>Automated Cases</span><strong>14</strong></div>
         <div class="summary-card"><span>Unit</span><strong>2</strong></div>
         <div class="summary-card"><span>Integration</span><strong>0</strong></div>
         <div class="summary-card"><span>E2E</span><strong>12</strong></div>
         <div class="summary-card"><span>Release Coverage</span><strong>13/13</strong></div>
-        <div class="summary-card"><span>Discovered E2E Tests</span><strong>205</strong></div>
+        <div class="summary-card"><span>Discovered E2E Tests</span><strong>227</strong></div>
       </div>
       <div class="run-status">E2E latest run: 88/88 passed.</div>
     </section>
     <section class="inventory-card">
       <h2>Discovered E2E Inventory</h2>
-      <p class="workflow-meta">Files: 39 · Titles: 205</p>
+      <p class="workflow-meta">Files: 49 · Titles: 227</p>
       <table>
         <thead>
           <tr><th>File</th><th>Titles</th><th>Test Names</th></tr>
         </thead>
         <tbody><tr>
+  <td><a href="e2e/a11y-staff-screens.spec.ts">e2e/a11y-staff-screens.spec.ts</a></td>
+  <td>2</td>
+  <td>${screen.name} at ${width}px • Accessible names and headings on staff screens (#303)</td>
+</tr><tr>
   <td><a href="e2e/browser-compat-cache-recovery.spec.ts">e2e/browser-compat-cache-recovery.spec.ts</a></td>
   <td>3</td>
   <td>recovery page clears browser-owned cache state and returns to login • public schedule stays within the viewport in reduced-motion mode • Browser compatibility and cache recovery</td>
@@ -68,6 +72,10 @@
   <td><a href="e2e/concurrent-five-scorers.spec.ts">e2e/concurrent-five-scorers.spec.ts</a></td>
   <td>1</td>
   <td>five concurrent mobile scorers keep every point, including an undo, and complete their matches</td>
+</tr><tr>
+  <td><a href="e2e/contrast-gate.spec.ts">e2e/contrast-gate.spec.ts</a></td>
+  <td>1</td>
+  <td>contrast gate on the required screens</td>
 </tr><tr>
   <td><a href="e2e/demo/multi-club.demo.spec.ts">e2e/demo/multi-club.demo.spec.ts</a></td>
   <td>24</td>
@@ -89,6 +97,18 @@
   <td>12</td>
   <td>loads leaderboard page directly and shows heading • shows empty state when no completed matches • renders filter controls • refresh button re-triggers generation • export button is visible and shows CSV/JSON options • back button navigates away from leaderboard • search input filters visible rows (or shows no-filter message) • clearing search restores all rows • leaderboard renders on 390px wide screen • Tournament-wide Leaderboard • Leaderboard — search filter • Leaderboard — mobile viewport</td>
 </tr><tr>
+  <td><a href="e2e/mobile/league.mobile.spec.ts">e2e/mobile/league.mobile.spec.ts</a></td>
+  <td>2</td>
+  <td>league: a lineup player reads &quot;In the lineup&quot; • league: a late arrival reads standby, arrived after the lock</td>
+</tr><tr>
+  <td><a href="e2e/mobile/player.mobile.spec.ts">e2e/mobile/player.mobile.spec.ts</a></td>
+  <td>1</td>
+  <td>player: partner present, self check-in, on deck and court alerts</td>
+</tr><tr>
+  <td><a href="e2e/mobile/scorer.mobile.spec.ts">e2e/mobile/scorer.mobile.spec.ts</a></td>
+  <td>1</td>
+  <td>scorer: join code and PIN, score a match to an official result, correction refused</td>
+</tr><tr>
   <td><a href="e2e/negative-tests.spec.ts">e2e/negative-tests.spec.ts</a></td>
   <td>13</td>
   <td>shows an error for invalid credentials • disables sign-in when email is empty • redirects unauthenticated users from protected routes • disables continue with an empty tournament name • requires at least one category before continuing • keeps the final court undeletable • shows tournament not found for a non-existent bracket • redirects a non-existent live route into the empty public schedule shell • shows an error for an invalid scoring route • Negative Test Cases • Authentication • Tournament Creation • Public Pages</td>
@@ -97,13 +117,17 @@
   <td>3</td>
   <td>redirects unauthenticated users to login for protected routes • blocks scorekeeper from admin-only match-control route • P0 - Auth and Role Guards</td>
 </tr><tr>
+  <td><a href="e2e/p0-bracket-game-scores.spec.ts">e2e/p0-bracket-game-scores.spec.ts</a></td>
+  <td>2</td>
+  <td>a completed three-game match shows all three game scores on the organizer bracket • P0 - Organizer bracket game scores (QA-20)</td>
+</tr><tr>
   <td><a href="e2e/p0-category-management.spec.ts">e2e/p0-category-management.spec.ts</a></td>
   <td>4</td>
   <td>should add new category • should edit existing category • should delete category • P0 - Category Management</td>
 </tr><tr>
   <td><a href="e2e/p0-court-management.spec.ts">e2e/p0-court-management.spec.ts</a></td>
-  <td>5</td>
-  <td>should add new court • should edit existing court • should delete court • should change court status to maintenance • P0 - Court Management</td>
+  <td>6</td>
+  <td>should add new court • should edit existing court • should delete court • should change court status to maintenance • should keep a new court order after reload • P0 - Court Management</td>
 </tr><tr>
   <td><a href="e2e/p0-front-desk-checkin.spec.ts">e2e/p0-front-desk-checkin.spec.ts</a></td>
   <td>3</td>
@@ -129,6 +153,10 @@
   <td>2</td>
   <td>shows player profile stats, tournament reports, and public leaderboard results after completion • P0 - Post Completion Outcomes</td>
 </tr><tr>
+  <td><a href="e2e/p0-public-live.spec.ts">e2e/p0-public-live.spec.ts</a></td>
+  <td>3</td>
+  <td>a scored point reaches the venue screen within 2 s with no live poll in between • a screen back from 10 s offline shows the final result within 5 s • P0 - Public live scores</td>
+</tr><tr>
   <td><a href="e2e/p0-public-views.spec.ts">e2e/p0-public-views.spec.ts</a></td>
   <td>5</td>
   <td>legacy public bracket link opens the Bracket tab of the public page • legacy public schedule link opens the Schedule tab of the public page • legacy public scoring link opens the Schedule tab of the public page • publishes a level schedule from Categories and shows it on the public schedule • P0 - Public Views</td>
@@ -136,6 +164,10 @@
   <td><a href="e2e/p0-score-correction.spec.ts">e2e/p0-score-correction.spec.ts</a></td>
   <td>2</td>
   <td>shows correct-score action for admin on scoring interface • P0 - Score Correction</td>
+</tr><tr>
+  <td><a href="e2e/p0-score-entry-routing.spec.ts">e2e/p0-score-entry-routing.spec.ts</a></td>
+  <td>5</td>
+  <td>organizer: Score on a live court opens the rally pad without side nav, Back returns to Match Control • organizer: Enter final score on a live court opens the dialog • signed-in scorekeeper: Score opens the rally pad, Back returns to the match list, no final-score action • PIN volunteer: Back returns to the scoring kiosk; the court-scorer page stays on its court • P0 - Score entry routing</td>
 </tr><tr>
   <td><a href="e2e/p0-search-and-filter.spec.ts">e2e/p0-search-and-filter.spec.ts</a></td>
   <td>4</td>
@@ -148,6 +180,10 @@
   <td><a href="e2e/p0-self-checkin-kiosk.spec.ts">e2e/p0-self-checkin-kiosk.spec.ts</a></td>
   <td>3</td>
   <td>renders self-check-in search form • shows no-match feedback for unmatched participant query • P0 - Self Check-in Kiosk</td>
+</tr><tr>
+  <td><a href="e2e/p0-start-tournament.spec.ts">e2e/p0-start-tournament.spec.ts</a></td>
+  <td>3</td>
+  <td>the dashboard shows one next-step button; Start Tournament lives in the Manage menu • Manage, Start Tournament reaches Live with the same confirmations • a refused step shows the reason, keeps the last good state and can be pressed again</td>
 </tr><tr>
   <td><a href="e2e/p0-tournament-lifecycle-pool-to-elimination.spec.ts">e2e/p0-tournament-lifecycle-pool-to-elimination.spec.ts</a></td>
   <td>2</td>
@@ -169,6 +205,10 @@
   <td>1</td>
   <td>org organizer: create a tournament and publish it</td>
 </tr><tr>
+  <td><a href="e2e/personas/org-staff.journey.spec.ts">e2e/personas/org-staff.journey.spec.ts</a></td>
+  <td>1</td>
+  <td>org Staff tab: add by email, pending, sign in as that email, active</td>
+</tr><tr>
   <td><a href="e2e/personas/platform-admin.journey.spec.ts">e2e/personas/platform-admin.journey.spec.ts</a></td>
   <td>2</td>
   <td>platform admin: super console, enter an org, manage its tournament • org organizer is kept out of the platform console</td>
@@ -187,7 +227,7 @@
 </tr><tr>
   <td><a href="e2e/personas/tournament-organizer.journey.spec.ts">e2e/personas/tournament-organizer.journey.spec.ts</a></td>
   <td>1</td>
-  <td>tournament organizer: categories, registrations, bracket, schedule, court assignment</td>
+  <td>tournament organizer: categories, registrations, bracket, schedule, court assignment, start, score</td>
 </tr><tr>
   <td><a href="e2e/pool-cut-advance.spec.ts">e2e/pool-cut-advance.spec.ts</a></td>
   <td>24</td>
@@ -217,12 +257,17 @@
     </section>
     <section class="inventory-card">
       <h2>Discovered Test Library</h2>
-      <p class="workflow-meta">Files: 228 · Titles: 1257</p>
+      <p class="workflow-meta">Files: 281 · Titles: 1641</p>
       <table>
         <thead>
           <tr><th>Layer</th><th>File</th><th>Titles</th><th>Test Names</th></tr>
         </thead>
         <tbody><tr>
+  <td>e2e</td>
+  <td><a href="e2e/a11y-staff-screens.spec.ts">e2e/a11y-staff-screens.spec.ts</a></td>
+  <td>2</td>
+  <td>${screen.name} at ${width}px • Accessible names and headings on staff screens (#303)</td>
+</tr><tr>
   <td>e2e</td>
   <td><a href="e2e/browser-compat-cache-recovery.spec.ts">e2e/browser-compat-cache-recovery.spec.ts</a></td>
   <td>3</td>
@@ -237,6 +282,11 @@
   <td><a href="e2e/concurrent-five-scorers.spec.ts">e2e/concurrent-five-scorers.spec.ts</a></td>
   <td>1</td>
   <td>five concurrent mobile scorers keep every point, including an undo, and complete their matches</td>
+</tr><tr>
+  <td>e2e</td>
+  <td><a href="e2e/contrast-gate.spec.ts">e2e/contrast-gate.spec.ts</a></td>
+  <td>1</td>
+  <td>contrast gate on the required screens</td>
 </tr><tr>
   <td>e2e</td>
   <td><a href="e2e/demo/multi-club.demo.spec.ts">e2e/demo/multi-club.demo.spec.ts</a></td>
@@ -264,6 +314,21 @@
   <td>loads leaderboard page directly and shows heading • shows empty state when no completed matches • renders filter controls • refresh button re-triggers generation • export button is visible and shows CSV/JSON options • back button navigates away from leaderboard • search input filters visible rows (or shows no-filter message) • clearing search restores all rows • leaderboard renders on 390px wide screen • Tournament-wide Leaderboard • Leaderboard — search filter • Leaderboard — mobile viewport</td>
 </tr><tr>
   <td>e2e</td>
+  <td><a href="e2e/mobile/league.mobile.spec.ts">e2e/mobile/league.mobile.spec.ts</a></td>
+  <td>2</td>
+  <td>league: a lineup player reads &quot;In the lineup&quot; • league: a late arrival reads standby, arrived after the lock</td>
+</tr><tr>
+  <td>e2e</td>
+  <td><a href="e2e/mobile/player.mobile.spec.ts">e2e/mobile/player.mobile.spec.ts</a></td>
+  <td>1</td>
+  <td>player: partner present, self check-in, on deck and court alerts</td>
+</tr><tr>
+  <td>e2e</td>
+  <td><a href="e2e/mobile/scorer.mobile.spec.ts">e2e/mobile/scorer.mobile.spec.ts</a></td>
+  <td>1</td>
+  <td>scorer: join code and PIN, score a match to an official result, correction refused</td>
+</tr><tr>
+  <td>e2e</td>
   <td><a href="e2e/negative-tests.spec.ts">e2e/negative-tests.spec.ts</a></td>
   <td>13</td>
   <td>shows an error for invalid credentials • disables sign-in when email is empty • redirects unauthenticated users from protected routes • disables continue with an empty tournament name • requires at least one category before continuing • keeps the final court undeletable • shows tournament not found for a non-existent bracket • redirects a non-existent live route into the empty public schedule shell • shows an error for an invalid scoring route • Negative Test Cases • Authentication • Tournament Creation • Public Pages</td>
@@ -274,14 +339,19 @@
   <td>redirects unauthenticated users to login for protected routes • blocks scorekeeper from admin-only match-control route • P0 - Auth and Role Guards</td>
 </tr><tr>
   <td>e2e</td>
+  <td><a href="e2e/p0-bracket-game-scores.spec.ts">e2e/p0-bracket-game-scores.spec.ts</a></td>
+  <td>2</td>
+  <td>a completed three-game match shows all three game scores on the organizer bracket • P0 - Organizer bracket game scores (QA-20)</td>
+</tr><tr>
+  <td>e2e</td>
   <td><a href="e2e/p0-category-management.spec.ts">e2e/p0-category-management.spec.ts</a></td>
   <td>4</td>
   <td>should add new category • should edit existing category • should delete category • P0 - Category Management</td>
 </tr><tr>
   <td>e2e</td>
   <td><a href="e2e/p0-court-management.spec.ts">e2e/p0-court-management.spec.ts</a></td>
-  <td>5</td>
-  <td>should add new court • should edit existing court • should delete court • should change court status to maintenance • P0 - Court Management</td>
+  <td>6</td>
+  <td>should add new court • should edit existing court • should delete court • should change court status to maintenance • should keep a new court order after reload • P0 - Court Management</td>
 </tr><tr>
   <td>e2e</td>
   <td><a href="e2e/p0-front-desk-checkin.spec.ts">e2e/p0-front-desk-checkin.spec.ts</a></td>
@@ -314,6 +384,11 @@
   <td>shows player profile stats, tournament reports, and public leaderboard results after completion • P0 - Post Completion Outcomes</td>
 </tr><tr>
   <td>e2e</td>
+  <td><a href="e2e/p0-public-live.spec.ts">e2e/p0-public-live.spec.ts</a></td>
+  <td>3</td>
+  <td>a scored point reaches the venue screen within 2 s with no live poll in between • a screen back from 10 s offline shows the final result within 5 s • P0 - Public live scores</td>
+</tr><tr>
+  <td>e2e</td>
   <td><a href="e2e/p0-public-views.spec.ts">e2e/p0-public-views.spec.ts</a></td>
   <td>5</td>
   <td>legacy public bracket link opens the Bracket tab of the public page • legacy public schedule link opens the Schedule tab of the public page • legacy public scoring link opens the Schedule tab of the public page • publishes a level schedule from Categories and shows it on the public schedule • P0 - Public Views</td>
@@ -322,6 +397,11 @@
   <td><a href="e2e/p0-score-correction.spec.ts">e2e/p0-score-correction.spec.ts</a></td>
   <td>2</td>
   <td>shows correct-score action for admin on scoring interface • P0 - Score Correction</td>
+</tr><tr>
+  <td>e2e</td>
+  <td><a href="e2e/p0-score-entry-routing.spec.ts">e2e/p0-score-entry-routing.spec.ts</a></td>
+  <td>5</td>
+  <td>organizer: Score on a live court opens the rally pad without side nav, Back returns to Match Control • organizer: Enter final score on a live court opens the dialog • signed-in scorekeeper: Score opens the rally pad, Back returns to the match list, no final-score action • PIN volunteer: Back returns to the scoring kiosk; the court-scorer page stays on its court • P0 - Score entry routing</td>
 </tr><tr>
   <td>e2e</td>
   <td><a href="e2e/p0-search-and-filter.spec.ts">e2e/p0-search-and-filter.spec.ts</a></td>
@@ -337,6 +417,11 @@
   <td><a href="e2e/p0-self-checkin-kiosk.spec.ts">e2e/p0-self-checkin-kiosk.spec.ts</a></td>
   <td>3</td>
   <td>renders self-check-in search form • shows no-match feedback for unmatched participant query • P0 - Self Check-in Kiosk</td>
+</tr><tr>
+  <td>e2e</td>
+  <td><a href="e2e/p0-start-tournament.spec.ts">e2e/p0-start-tournament.spec.ts</a></td>
+  <td>3</td>
+  <td>the dashboard shows one next-step button; Start Tournament lives in the Manage menu • Manage, Start Tournament reaches Live with the same confirmations • a refused step shows the reason, keeps the last good state and can be pressed again</td>
 </tr><tr>
   <td>e2e</td>
   <td><a href="e2e/p0-tournament-lifecycle-pool-to-elimination.spec.ts">e2e/p0-tournament-lifecycle-pool-to-elimination.spec.ts</a></td>
@@ -364,6 +449,11 @@
   <td>org organizer: create a tournament and publish it</td>
 </tr><tr>
   <td>e2e</td>
+  <td><a href="e2e/personas/org-staff.journey.spec.ts">e2e/personas/org-staff.journey.spec.ts</a></td>
+  <td>1</td>
+  <td>org Staff tab: add by email, pending, sign in as that email, active</td>
+</tr><tr>
+  <td>e2e</td>
   <td><a href="e2e/personas/platform-admin.journey.spec.ts">e2e/personas/platform-admin.journey.spec.ts</a></td>
   <td>2</td>
   <td>platform admin: super console, enter an org, manage its tournament • org organizer is kept out of the platform console</td>
@@ -386,7 +476,7 @@
   <td>e2e</td>
   <td><a href="e2e/personas/tournament-organizer.journey.spec.ts">e2e/personas/tournament-organizer.journey.spec.ts</a></td>
   <td>1</td>
-  <td>tournament organizer: categories, registrations, bracket, schedule, court assignment</td>
+  <td>tournament organizer: categories, registrations, bracket, schedule, court assignment, start, score</td>
 </tr><tr>
   <td>e2e</td>
   <td><a href="e2e/pool-cut-advance.spec.ts">e2e/pool-cut-advance.spec.ts</a></td>
@@ -419,9 +509,24 @@
   <td>shows PIN entry form on the check-in access page • rejects an incorrect PIN and shows an error • accepts the correct PIN and redirects to the kiosk • direct navigation to checkin-kiosk without a session redirects to access page • can check in a player — status changes to Checked In • can undo a recent check-in — status returns to Approved • a checked-in player no longer shows a Check In button • checking in then undoing restores the Check In button • Volunteer Check-In — PIN Entry • Volunteer Check-In — Kiosk Actions • Volunteer Check-In — Admin Setup</td>
 </tr><tr>
   <td>integration</td>
+  <td><a href="tests/integration/rehearsals.local-api.integration.test.ts">tests/integration/rehearsals.local-api.integration.test.ts</a></td>
+  <td>3</td>
+  <td>Rehearsal A: no failed step • Rehearsal B: no failed step • rehearsals on the local API (spec 07 7b)</td>
+</tr><tr>
+  <td>integration</td>
   <td><a href="tests/integration/spa-stores.local-api.integration.test.ts">tests/integration/spa-stores.local-api.integration.test.ts</a></td>
   <td>5</td>
   <td>creates a tournament through the store and reads it back from the server • adds a category, a player and a registration, then checks it in • surfaces a server authz denial as a typed ApiError • rejects anonymous writes with 401 • SPA stores against the local API</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/acceptance-report.test.ts">tests/unit/acceptance-report.test.ts</a></td>
+  <td>8</td>
+  <td>needs the four results to name one known commit • keeps only outcome counts from a race row • writes the section 7 layout with counts, ruled lines, phone skips and owned gaps, and nothing observed • reads pass only when every check passed and every required value is recorded • checks live latency against the gate • refuses an output folder inside the repository • reads the inputs from files and folders and writes acceptance-&lt;commit&gt;.md • acceptance report (spec 07 section 7)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/AccountView.test.ts">tests/unit/AccountView.test.ts</a></td>
+  <td>7</td>
+  <td>renders the Password card between Your details and Alerts • opens a dialog and validates before calling the provider • changes the password, closes the dialog and shows a toast • disables Save while the change is pending • puts a wrong current password under that field • words too many attempts and any other failure • AccountView password section</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/activities.store.test.ts">tests/unit/activities.store.test.ts</a></td>
@@ -434,6 +539,11 @@
   <td>subscribes moderation queues on mount • approves a pending review from action buttons • AdminReviewsView</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/AdvanceToEliminationDialog.test.ts">tests/unit/AdvanceToEliminationDialog.test.ts</a></td>
+  <td>3</td>
+  <td>stops the global count at two and disables decrease there • explains the disabled draw when a per-pool cut leaves one qualifier • AdvanceToEliminationDialog qualifier minimum (QA-13)</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/alerts.store.test.ts">tests/unit/alerts.store.test.ts</a></td>
   <td>5</td>
   <td>escalates long-match alerts to critical when duration exceeds 90 minutes • refetches while subscribed and keeps the error when a refetch fails • passes severity, category, status and limit filters to the API • acknowledges an alert with a status patch • alerts store</td>
@@ -444,9 +554,9 @@
   <td>shows a check-in blocker alert with the waiting count • turns unpublished matches into a &quot;Publish schedule&quot; action row (T-10) • collapses identical free-court rows into one • emits goToCheckIn when assignment blocker alert is clicked • prepends the latest auto-assign decision as an organizer-visible alert • AlertsPanel assignment gate alerts</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/api-partner-docs.test.ts">tests/unit/api-partner-docs.test.ts</a></td>
-  <td>5</td>
-  <td>publishes v1.0.0, not a draft • includes every partner-key operation and the credential routes, and nothing else • resolves every $ref inside the subset • renders HTML with no external script or stylesheet • partner API reference</td>
+  <td><a href="tests/unit/api-docs-site.test.ts">tests/unit/api-docs-site.test.ts</a></td>
+  <td>12</td>
+  <td>builds both variants with no problems • publishes v1.0.0 with real server URLs • public holds every partner-key operation and the credential routes, and nothing internal • internal holds every operation • resolves every $ref inside the public subset • strips every x-courtmastr extension and internal wording • documents every field and operation, and gives every public request an example • says who can call each operation in plain words • lists the error codes the API raises • drops ticket IDs and design-doc references from published text • loads only same-origin scripts and keeps the internal variant out of search engines • API reference site</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/api-spectral-rules.test.ts">tests/unit/api-spectral-rules.test.ts</a></td>
@@ -460,8 +570,13 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/AppLayout.publicFooter.test.ts">tests/unit/AppLayout.publicFooter.test.ts</a></td>
-  <td>8</td>
-  <td>renders public website footer for public routes • treats the help center as a public marketing route • exposes Help in the public header navigation • exposes Help Center in the authenticated user menu • hides public website footer for authenticated routes • hides public website footer for non-marketing public routes • hides public website footer for obs overlay routes • AppLayout public footer</td>
+  <td>11</td>
+  <td>renders public website footer for public routes • treats the help center as a public marketing route • exposes Help in the public header navigation • keeps the staff side navigation off the public tournament page for a signed-in user • shows the logo once: the app bar leaves it to the side navigation when that is on screen (CP-204) • keeps marketing pages in the public shell for a signed-in user • exposes Help Center in the authenticated user menu • hides public website footer for authenticated routes • hides public website footer for non-marketing public routes • hides public website footer for obs overlay routes • AppLayout public footer</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/appLinks.test.ts">tests/unit/appLinks.test.ts</a></td>
+  <td>9</td>
+  <td>clamps venue codes to 72 hours and court links to 168 • checks the code shape and builds the app URL • escapes names on the print sheet and puts each QR on its own page • offers the app and the scorer PIN step for a court sticker • offers web self check-in for the venue poster • says the code expired without calling the API for a malformed code • says the code expired when the API refuses it • app link service • /l/:code page</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/audit.store.test.ts">tests/unit/audit.store.test.ts</a></td>
@@ -475,33 +590,28 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/auth.store.test.ts">tests/unit/auth.store.test.ts</a></td>
-  <td>7</td>
-  <td>ends the session on a staff 401 and routes to sign-in with a redirect back • reloads the app on sign-out so no store keeps the previous user&#39;s data (C-08) • does not redirect from the login page or from a public page (no loop) • leaves a PIN device signed in while the staff token is still valid (the re-PIN flow handles it) • ends the session on a PIN device when the staff token is gone too • does not invent a fallback user when GET /me refuses a fresh sign-in • auth store: refused staff credential (C-04)</td>
+  <td>8</td>
+  <td>ends the session on a staff 401 and routes to sign-in with a redirect back • reloads the app on sign-out so no store keeps the previous user&#39;s data (C-08) • does not redirect from the login page or from a public page (no loop) • leaves a PIN device signed in while the staff token is still valid (the re-PIN flow handles it) • ends the session on a PIN device when the staff token is gone too • does not invent a fallback user when GET /me refuses a fresh sign-in • changes the password through the provider and passes its error code through • auth store: refused staff credential (C-04)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/auth/CognitoAuthProvider.test.ts">tests/unit/auth/CognitoAuthProvider.test.ts</a></td>
-  <td>11</td>
-  <td>refuses to start without a pool and client id • signs in with USER_PASSWORD_AUTH and persists only the refresh token • maps Cognito failures to stable codes • refreshes an expiring access token and saves a rotated refresh token • restores from the stored refresh token and signs out when it was revoked • keeps the session and refresh token when a token refresh fails on the network (C-03) • signs out when a token refresh is refused by Cognito (C-03) • keeps the stored refresh token when restoring offline (C-03) • reports a sign-up that needs an emailed confirmation code • starts Google sign-in with PKCE and rejects a redirect whose state does not match • CognitoAuthProvider</td>
+  <td>14</td>
+  <td>refuses to start without a pool and client id • signs in with USER_PASSWORD_AUTH and persists only the refresh token • maps Cognito failures to stable codes • refreshes an expiring access token and saves a rotated refresh token • restores from the stored refresh token and signs out when it was revoked • keeps the session and refresh token when a token refresh fails on the network (C-03) • signs out when a token refresh is refused by Cognito (C-03) • keeps the stored refresh token when restoring offline (C-03) • reports a sign-up that needs an emailed confirmation code • starts Google sign-in with PKCE and rejects a redirect whose state does not match • falls back to &lt;origin&gt;/login for redirect_uri on both the authorize URL and the token exchange (#323) • changes the password on the signed-in session and maps Cognito refusals • revokes the refresh token at Cognito on sign-out, and still signs out when that fails • CognitoAuthProvider</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/auth/LocalDevAuthProvider.test.ts">tests/unit/auth/LocalDevAuthProvider.test.ts</a></td>
-  <td>7</td>
-  <td>derives the dev issuer subject from the email • signs in through POST /__dev/token with only sub and email, and remembers the persona • reuses a fresh token and re-issues one close to expiry • restores the stored persona after a reload and forgets it on sign-out • maps issuer failures to stable error codes • signs up straight into a session carrying the display name • LocalDevAuthProvider</td>
-</tr><tr>
-  <td>unit</td>
-  <td><a href="tests/unit/AutoScheduleDialog.level-scope.test.ts">tests/unit/AutoScheduleDialog.level-scope.test.ts</a></td>
-  <td>4</td>
-  <td>schedules all level scopes and avoids base scope when levels exist • keeps base scope scheduling for non-leveled categories • handles mixed selection by scheduling each level scope and the base scope • AutoScheduleDialog level scope routing</td>
-</tr><tr>
-  <td>unit</td>
-  <td><a href="tests/unit/autoScheduleTargets.test.ts">tests/unit/autoScheduleTargets.test.ts</a></td>
-  <td>4</td>
-  <td>uses level scopes for generated pool-to-elimination categories with level matches • falls back to base category scope when no level matches exist • falls back to base scope for non pool-to-elimination formats • resolveScheduleTargetsForCategory</td>
+  <td>8</td>
+  <td>derives the dev issuer subject from the email • signs in through POST /__dev/token with only sub and email, and remembers the persona • reuses a fresh token and re-issues one close to expiry • restores the stored persona after a reload and forgets it on sign-out • maps issuer failures to stable error codes • signs up straight into a session carrying the display name • accepts any password change for the signed-in persona but refuses an empty current password • LocalDevAuthProvider</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/BaseDialog.test.ts">tests/unit/BaseDialog.test.ts</a></td>
   <td>13</td>
   <td>accepts required props: modelValue and title • emits update:modelValue event • emits confirm event • emits cancel event • supports optional props with correct defaults • accepts custom maxWidth prop • accepts persistent prop • accepts loading prop • accepts showClose prop • has proper TypeScript interface for Props • has proper TypeScript interface for Emits • supports Vuetify v-dialog, v-card, and v-btn components • BaseDialog.vue</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/blockerText.test.ts">tests/unit/blockerText.test.ts</a></td>
+  <td>7</td>
+  <td>formats rest time in the tournament timezone • falls back to &quot;A player&quot; and generic court text, never an id • formatClock survives an unknown timezone and a bad date • splits hard and soft • reads the blockers extension of a problem body • blockerText • blocker helpers</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/bracket.test.ts">tests/unit/bracket.test.ts</a></td>
@@ -514,9 +624,9 @@
   <td>finds the pool stage by the string id &quot;0&quot; • finds the pool stage by the number 0 (falsy), not the first round-robin stage • finds the pool stage by an opaque string id and keeps its groups and rounds apart • returns null for an unknown stage id and falls back to the first round-robin stage without one • toPoolStoredShapes (#129)</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/brackets-storage-utils.test.ts">tests/unit/brackets-storage-utils.test.ts</a></td>
-  <td>3</td>
-  <td>removes undefined keys deeply • normalizes *_id object references to string ids • brackets-storage-utils</td>
+  <td><a href="tests/unit/bracketGameScores.test.ts">tests/unit/bracketGameScores.test.ts</a></td>
+  <td>7</td>
+  <td>lists straight games • lists all three games of a deciding-game match • marks a retirement after the games played • shows a walkover as W/O • shows nothing for a match not finished • adds one labelled line inside each finished box, by match id • bracket game scores (QA-20)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/BracketSlotStateRendering.test.ts">tests/unit/BracketSlotStateRendering.test.ts</a></td>
@@ -529,14 +639,29 @@
   <td>accepts small PNG, JPEG and WebP images • rejects non-images and image types the upload API does not take • rejects oversize files • branding upload validation</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/brandLogoAssets.test.ts">tests/unit/brandLogoAssets.test.ts</a></td>
+  <td>1</td>
+  <td>brand logo assets</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/BulkCheckInPanel.test.ts">tests/unit/BulkCheckInPanel.test.ts</a></td>
   <td>4</td>
   <td>disables bulk check-in button when no rows are selected • emits bulkCheckIn when primary action is clicked • styles checked-in rows with checked-in class • BulkCheckInPanel</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/calledCourts.test.ts">tests/unit/calledCourts.test.ts</a></td>
+  <td>8</td>
+  <td>lists courts with a called match, in court order, with names • names a placeholder side &quot;To be decided&quot; • reads minutes since the call • wall clock is HH:mm • shows &quot;Report to&quot; cards and hides itself when no court is called • calledCourtCards • labels • CalledCourtsPanel</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/callGate.test.ts">tests/unit/callGate.test.ts</a></td>
+  <td>4</td>
+  <td>offers only matches with no server blocker and no page gate • an unpublished match cannot be called and the card gets the queue reason • says so when nothing is waiting, and points at the queue when the reasons differ • callGate</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/CategoriesView.draft-schedule-routing.test.ts">tests/unit/CategoriesView.draft-schedule-routing.test.ts</a></td>
   <td>2</td>
-  <td>routes to Match Control schedule draft filter when draft schedule view is requested • CategoriesView draft schedule routing</td>
+  <td>routes to the planner when draft schedule view is requested • CategoriesView draft schedule routing</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/CategoryManagement.test.ts">tests/unit/CategoryManagement.test.ts</a></td>
@@ -555,8 +680,8 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/CategoryRegistrationStats.test.ts">tests/unit/CategoryRegistrationStats.test.ts</a></td>
-  <td>18</td>
-  <td>shows level creation CTA when pool play is complete and levels are not started • shows generate levels CTA when pool play is complete and leveling is configured • shows level scheduling CTA once level matches exist after pool completion • uses pool-play CTA for round-robin categories before completion • shows setup CTA for single-elimination categories before bracket creation • shows publish CTA for single-elimination categories once elimination matches are scheduled • shows pool setup CTA before pool stage exists • shows pool scheduling CTA when pool stage exists but matches are not generated yet • shows pool publish CTA when pool matches are scheduled but not published • shows level publish CTA when level matches are scheduled but not published • keeps level publish CTA when only placeholder level matches remain unscheduled • shows bracket CTA when elimination stage already exists • shows results CTA for completed categories • reads &quot;In play&quot; for a knockout category with a published schedule and a match on court (T-19) • shows the entry count only for a category without a cap or draw • counts people for Total Players, a doubles pair as two • shows single-elimination schedule CTA when bracket exists but matches are not yet scheduled • CategoryRegistrationStats primary CTA behavior</td>
+  <td>19</td>
+  <td>shows level creation CTA when pool play is complete and levels are not started • shows generate levels CTA when pool play is complete and leveling is configured • shows level scheduling CTA once level matches exist after pool completion • uses pool-play CTA for round-robin categories before completion • shows the generate CTA for a ready single-elimination category before bracket creation (QA-08) • keeps Setup Category while a category has fewer than two ready entries • shows publish CTA for single-elimination categories once elimination matches are scheduled • shows the generate-pools CTA before the pool stage exists (QA-08) • shows pool scheduling CTA when pool stage exists but matches are not generated yet • shows pool publish CTA when pool matches are scheduled but not published • shows level publish CTA when level matches are scheduled but not published • keeps level publish CTA when only placeholder level matches remain unscheduled • shows bracket CTA when elimination stage already exists • shows results CTA for completed categories • reads &quot;In play&quot; for a knockout category with a published schedule and a match on court (T-19) • shows the entry count only for a category without a cap or draw • counts people for Players, a doubles pair as two • shows single-elimination schedule CTA when bracket exists but matches are not yet scheduled • CategoryRegistrationStats primary CTA behavior</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/CategorySelector.a11y.test.ts">tests/unit/CategorySelector.a11y.test.ts</a></td>
@@ -567,11 +692,6 @@
   <td><a href="tests/unit/check-precache.test.ts">tests/unit/check-precache.test.ts</a></td>
   <td>4</td>
   <td>reads only the precache manifest URLs • reports precache URLs whose file was removed from dist after the build • fails loudly when sw.js has no precache manifest • check-precache (C-02)</td>
-</tr><tr>
-  <td>unit</td>
-  <td><a href="tests/unit/checkInHelpers.test.ts">tests/unit/checkInHelpers.test.ts</a></td>
-  <td>13</td>
-  <td>checks in the player and marks allPresent when the single required participant arrives • does not overwrite checkedInAt when it is already set • partner A checks in: presence updated but team stays approved • partner B checks in after A: team becomes checked_in • checking in both partners at once marks the team as checked_in • preserves existing presence when a new partner checks in • partner A re-checks in after undo does not mark team as checked_in • returns approved and allPresent=false when requiredParticipantIds is empty • does not mutate the currentPresence object passed in • computeCheckIn • singles registration • doubles registration — player by player • edge cases</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/checkInSearchUtils.test.ts">tests/unit/checkInSearchUtils.test.ts</a></td>
@@ -589,14 +709,44 @@
   <td>builds one entry: message from strings, objects merged into a redacted context, errors as fields • masks tokens and emails in text • prints structured console output and sends only error entries to the sink • maps API failure fields and keeps only the route pattern • batches entries into one request per flush, at most MAX_BATCH each • stops after MAX_PER_SESSION entries and does not report its own failures • structured client logger • client error reporter</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/contrast-gate.test.ts">tests/unit/contrast-gate.test.ts</a></td>
+  <td>5</td>
+  <td>passes a clean run inside its baseline • fails on a text pair, a non-text pair, or more not-counted elements than the baseline • reports a page view with no baseline instead of failing it • records new views and only lowers existing counts • contrast gate</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/courtBand.test.ts">tests/unit/courtBand.test.ts</a></td>
+  <td>4</td>
+  <td>picks one state per court: closed, live, ready, called, free • finds the earliest planned match for a court • moves a court one place and leaves the ends alone • courtBand</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/CourtCard.states.test.ts">tests/unit/CourtCard.states.test.ts</a></td>
+  <td>7</td>
+  <td>a free court shows Call next disabled with the queue blocker when no waiting match can be called • a live court with a match on deck shows the on-deck row with a ticking timer, Undo and Replace • a called free court offers Start as its main action, no picker • Call next shows on open courts with nothing on deck, never on a closed court • no call buttons until the board drives the card • readOnly hides every button • CourtCard states</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/CourtManagement.screen.test.ts">tests/unit/CourtManagement.screen.test.ts</a></td>
+  <td>4</td>
+  <td>shows the band, the match on court and the next planned match • moves a court later without dragging • asks for a reason before maintenance • Courts screen</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/CourtManagement.test.ts">tests/unit/CourtManagement.test.ts</a></td>
-  <td>3</td>
-  <td>puts a court into maintenance on the server, which moves its match back to the queue • restores a court from maintenance • court management rules (store)</td>
+  <td>4</td>
+  <td>puts a court into maintenance on the server, which moves its match back to the queue • restores a court from maintenance • stores a new court order as numbers 1 to n through the tournament route • court management rules (store)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/courtQueue.calls.test.ts">tests/unit/courtQueue.calls.test.ts</a></td>
+  <td>12</td>
+  <td>loadBoard joins a load in flight • a fresh load waits for the one in flight and reads again; fresh loads asked meanwhile share it • a call issued while a board load is in flight shows the board read after the write • loadBoard records an error and does not throw • call posts the match with If-Match from the board and a fresh idempotency key • an override sends its reason; replace uses PUT • undo deletes with the match id in the query • reads the match version when nothing holds it • a 412 reloads the board and reports, with no retry • a 409 passes through unchanged • startCalled starts on the called court and reloads the board • courtQueue Call to Court</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/CourtScorerView.test.ts">tests/unit/CourtScorerView.test.ts</a></td>
   <td>5</td>
   <td>puts the court’s current match id in the route (ids are opaque, no category or level query) • follows court updates from the tournament channel • shows not found when the court does not exist • unsubscribes on unmount • CourtScorerView</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/CourtWindowsCard.test.ts">tests/unit/CourtWindowsCard.test.ts</a></td>
+  <td>6</td>
+  <td>lists only the tournament&#39;s own windows, in the viewer&#39;s zone, and removes one • books a court for a time range on the day • does not book an end before the start • names who holds the court and until when • leaves a raced refusal to the banner • CourtWindowsCard</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/CreateLevelsDialog.test.ts">tests/unit/CreateLevelsDialog.test.ts</a></td>
@@ -609,9 +759,9 @@
   <td>rejects a row with missing email • rejects a row with whitespace-only email • accepts a row with a valid email • accepts multiple valid rows • reports per-row line numbers correctly when header is present • rejects a doubles row where partner email is missing • accepts a doubles row where both player and partner emails are present • still rejects when player and partner share the same email • rejects space-delimited rows because email cannot be included • rejects pipe-less, comma-less rows even with valid first+last name • returns an error when input is empty • ignores comment lines and blank lines • rejects a row missing first name • rejects invalid skill level • rejects unknown category • parseImportText — email required (singles) • parseImportText — partner email required (doubles) • parseImportText — TXT format rejection • parseImportText — empty input • parseImportText — existing validations still work</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/dailyCheckIn.test.ts">tests/unit/dailyCheckIn.test.ts</a></td>
-  <td>12</td>
-  <td>returns YYYY-MM-DD in Chicago CDT (UTC-5) • rolls over to next day once past Chicago midnight • window start is at Chicago midnight, window is 24h • returns checked_in registration with a match in the window • includes no_show registrations • excludes matches outside the window • excludes matches with no plannedStartAt • excludes pending, rejected, and withdrawn registrations • handles both participants in the same match independently • formatDateKey • getTodayWindowUTC • computeResetTargets</td>
+  <td><a href="tests/unit/dashboardLazyExports.test.ts">tests/unit/dashboardLazyExports.test.ts</a></td>
+  <td>2</td>
+  <td>imports the backup writer on demand • TournamentDashboardView export libraries</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/dateTime.test.ts">tests/unit/dateTime.test.ts</a></td>
@@ -619,19 +769,24 @@
   <td>formats a time without seconds or a UTC marker • formats a day as &quot;weekday day month&quot;, adding the year only for another year • joins day and time, and gives an empty string for missing or invalid input • dateTime (rule R1)</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/demoSeedCore.test.ts">tests/unit/demoSeedCore.test.ts</a></td>
-  <td>4</td>
-  <td>uses deterministic payment statuses for demo registrations • builds complete two-game demo scores with the requested winner • requires production seed credentials from the environment • demo seed core</td>
+  <td><a href="tests/unit/decorateBracket.test.ts">tests/unit/decorateBracket.test.ts</a></td>
+  <td>3</td>
+  <td>names an empty later-round slot by its feeder and adds the games to every box • labels one game plainly • organizer bracket labels (spec 06 6c)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/deleteAccount.test.ts">tests/unit/deleteAccount.test.ts</a></td>
+  <td>5</td>
+  <td>deletes only after DELETE is typed, then signs out and goes home • names the tournament to hand over when the account holds a last role • reads blockers only from ACCOUNT_HOLDS_LAST_ROLE • DeleteAccountCard • account service</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/design-tokens.test.ts">tests/unit/design-tokens.test.ts</a></td>
+  <td>6</td>
+  <td>carries every light colour into the CSS and the TypeScript object • carries every dark colour into the dark block and the TypeScript object • keeps the fixed --cm-dark-* set and the mobile names on the dark values • writes type, radius and space • marks every output as generated • design tokens</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/e2e-no-sleeps.test.ts">tests/unit/e2e-no-sleeps.test.ts</a></td>
   <td>3</td>
   <td>scans the e2e sources • has no waitForTimeout, setTimeout or sleep in e2e/ • e2e fixed sleeps (TO-08)</td>
-</tr><tr>
-  <td>unit</td>
-  <td><a href="tests/unit/firestoreAdapter.test.ts">tests/unit/firestoreAdapter.test.ts</a></td>
-  <td>4</td>
-  <td>selects numeric primary ids using number queries when passed a string id • updates numeric primary ids when partial filters include a string id • preserves numeric foreign key filters for bracket round lookups • FirestoreStorage</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/flows/category-management.flow.test.ts">tests/unit/flows/category-management.flow.test.ts</a></td>
@@ -689,11 +844,6 @@
   <td>applies registration status transitions through the registration commands • registration management integration (store transitions)</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/flows/scheduling-intelligence.flow.test.ts">tests/unit/flows/scheduling-intelligence.flow.test.ts</a></td>
-  <td>3</td>
-  <td>avoids over-capacity overlap across categories by shifting to next available boundary • prevents the same player from being scheduled back-to-back even across categories • scheduling intelligence integration</td>
-</tr><tr>
-  <td>unit</td>
   <td><a href="tests/unit/flows/tournament-management.flow.test.ts">tests/unit/flows/tournament-management.flow.test.ts</a></td>
   <td>2</td>
   <td>creates a tournament in the active org, then its categories and courts on tournament-scoped routes • tournament management integration (store writes)</td>
@@ -705,8 +855,8 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/FrontDeskCheckInView.test.ts">tests/unit/FrontDeskCheckInView.test.ts</a></td>
-  <td>8</td>
-  <td>shows warning when bulk check-in is triggered without selection • surfaces scan ambiguity errors from workflow • offers &quot;Check in partner too&quot; after one player of a pair checks in (item 26) • uses workflow undoLatest for keyboard shortcut path • opens with one task line and the counts, not a hero card (#254) • shows the roster counts to signed-in staff • hides the roster counts on a volunteer PIN desk, which cannot list registrations (SEC-08) • FrontDeskCheckInView</td>
+  <td>11</td>
+  <td>shows warning when bulk check-in is triggered without selection • surfaces scan ambiguity errors from workflow • offers &quot;Check in partner too&quot; after one player of a pair checks in (item 26) • uses workflow undoLatest for keyboard shortcut path • opens with one task line and the counts, not a hero card (#254) • shows the roster counts to signed-in staff • shows no counter on a volunteer PIN desk until the server counts arrive (SEC-08), never 0 of 0 • shows the PIN desk the same people counter as the account view, from the server counts (item 26) • reloads the PIN desk counter after a check-in and an undo • counts its own list on a staff desk and never asks for the PIN-desk summary • FrontDeskCheckInView</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/frontDeskRoute.test.ts">tests/unit/frontDeskRoute.test.ts</a></td>
@@ -750,8 +900,8 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/infra-aws-gateway.test.ts">tests/unit/infra-aws-gateway.test.ts</a></td>
-  <td>11</td>
-  <td>routes every Lambda-served operation, and no read model, to its tag function • picks the authorizer from the security alternatives • grants the volunteer session key only to functions with a volunteerSession route • maps every read-model route to the key the projector writes, ignoring other query parameters • applies spec query defaults and drops optional key parts • answers 404 for unknown paths, unsafe segments and writes • serves index.html for app routes and leaves files alone • serves the static partner API reference at /developers/ • HTTP API route table (modules/http-api/routes.gen.json) • CloudFront read-model rewrite (modules/cdn/readmodel-rewrite.gen.js) • CloudFront SPA fallback (modules/cdn/spa-fallback.js)</td>
+  <td>22</td>
+  <td>routes every Lambda-served operation, and no read model, to its tag function • picks the authorizer from the security alternatives • grants the volunteer session key only to functions with a volunteerSession route • maps every read-model route to the key the projector writes, ignoring other query parameters • applies spec query defaults and drops optional key parts • answers 404 for unknown paths, unsafe segments and writes • serves index.html for app routes and leaves files alone • serves /.well-known/ files as they are, for universal links • serves the static partner API reference at /developers/ • asks for credentials when the header is missing or wrong • refuses everyone when no hash is configured (production) • passes the right header through and serves index.html for the folder • keeps the password out of the code and puts the behavior on the distribution • answers the read-model preflight with read-only CORS and lets 404s be read cross-origin • answers the preflight of API-served public paths only; other OPTIONS reach the API untouched • never answers the preflight of a public write, so a browser will not send one cross-origin • frames only the bracket, schedule and live-score embeds; the default behavior refuses framing • HTTP API route table (modules/http-api/routes.gen.json) • CloudFront read-model rewrite (modules/cdn/readmodel-rewrite.gen.js) • CloudFront SPA fallback (modules/cdn/spa-fallback.js) • CloudFront internal docs auth (modules/cdn/internal-docs-auth.js.tftpl) • CloudFront cross-site access (modules/cdn)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/infra-aws-schema.test.ts">tests/unit/infra-aws-schema.test.ts</a></td>
@@ -769,24 +919,44 @@
   <td>uses the columns #, Participant, P, W, L, Pts, +/- • uses #, Participant, W-L, Pts on a phone • shows &quot;Tied&quot; only on rows that share a rank with another row • marks eliminated players with &quot;Out&quot; in words • LeaderboardTable (#295)</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/leagueLogic.test.ts">tests/unit/leagueLogic.test.ts</a></td>
+  <td>15</td>
+  <td>cuts the ordered lineup into groups of four with a leftover • moves a person up or down and ignores moves off the ends • a stale counter asks to check the table and close again • NOT_PRESENT names the people • other refusals use the server detail • lays fixtures out with groups as rows and rounds as columns • blocks close on courts with a fixture in progress and counts unplayed fixtures • words the unplayed warning • words a re-lock that changes a started fixture and an incomplete fixture with names • says how many fixtures went onto courts and how many did not fit • league lineup • league refusals • league fixtures and close • league 5c refusals • league fixtures publish (spec 05 5a-2b)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/LeagueRoster.test.ts">tests/unit/LeagueRoster.test.ts</a></td>
+  <td>3</td>
+  <td>offers only club players not yet in the league and enrols the chosen one by its global id • adds a new player by name and removes one after confirming • LeagueRoster (spec 05 enrolment)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/ledgerConflicts.test.ts">tests/unit/ledgerConflicts.test.ts</a></td>
+  <td>11</td>
+  <td>names the court, the slot holding it and until when • names another holder without saying which of its matches • names the person and the match they already play • allows moving anyway only when every conflict is a rest conflict • words window and lock refusals plainly • is null for anything that is not a ledger conflict • names who holds the court and until when • says how many planned matches block removing a window • is null for anything else • ledgerRefusal • windowRefusal</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/lookups.test.ts">tests/unit/lookups.test.ts</a></td>
+  <td>6</td>
+  <td>returns the name for a known id • falls back for empty, unknown or blank-name ids • toDate accepts Date, ISO and epoch, rejects junk • formatShortDate prints &quot;Nov 28, 2026&quot; or the empty text • nameById (issue 199) • shared date helpers (issue 199)</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/ManageSeedsDialog.playerNames.test.ts">tests/unit/ManageSeedsDialog.playerNames.test.ts</a></td>
   <td>4</td>
   <td>loads the players itself when the page has not, then leaves the loading state • does not stay in the loading state when the player list comes back empty • does not refetch when the players are already loaded • ManageSeedsDialog player names (T-49)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/ManualScoreDialog.test.ts">tests/unit/ManualScoreDialog.test.ts</a></td>
-  <td>6</td>
-  <td>opens the end-match-early dialog from the shared manual scoring actions • records a walkover or a retirement through the shared dialog flow • accepts real scores and saves only the games played • asks for a deciding game and refuses a game after the match was decided • shows the server reason when the save is refused • ManualScoreDialog</td>
+  <td>8</td>
+  <td>fills the score rows when mounted already open (CP-049, issue 158) • opens the end-match-early dialog from the shared manual scoring actions • records a walkover or a retirement through the shared dialog flow • shows no error for a game still in play until Save is pressed (redesign PR 5b) • accepts real scores and saves only the games played • asks for a deciding game and refuses a game after the match was decided • shows the server reason when the save is refused • ManualScoreDialog</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/MatchControlView.assignments.test.ts">tests/unit/MatchControlView.assignments.test.ts</a></td>
-  <td>14</td>
-  <td>does not allow non-admin assign-anyway path and shows blocker warning • opens scoring with the exact selected match when ids collide across categories • allows admins to open assign-anyway dialog when check-in is the only blocker • surfaces mixed blocker reasons with check-in first for organizer queue messaging • hydrates schedule view + draft filters from query params • maps missing slots to BYE/TBD labels via shared slot-state rules • falls back to command view when query requests removed queue mode • allows manual scoring for scheduled, ready, and in-progress matches • shows Score and blocked Assign for a scheduled match in compact schedule view • shows Score and blocked Assign for a ready match in compact schedule view • shows Score and Assign for an assignable ready match in compact schedule view • shows only Score for an in-progress match in compact schedule view • does not show Score for completed matches in compact schedule view • MatchControlView assignment actions</td>
+  <td>6</td>
+  <td>does not allow non-admin assign-anyway path and shows blocker warning • opens scoring with the exact selected match when ids collide across categories • allows admins to open assign-anyway dialog when check-in is the only blocker • surfaces mixed blocker reasons with check-in first for organizer queue messaging • takes the category filter from the query • MatchControlView assignment actions</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/MatchControlView.auto-assign.test.ts">tests/unit/MatchControlView.auto-assign.test.ts</a></td>
-  <td>10</td>
-  <td>R-08: the publish confirm counts every draft match the publish times, not only the waiting ones • Item 5: a retirement reads &quot;retired&quot; with &quot;ret.&quot; after the score, never &quot;walkover&quot; • R-04: releasing a court with hold keeps the published time (unassigns, never unschedules) • auto-assigns once a scheduled match becomes published and both players check in • does not auto-assign a match the organizer put on hold (T-18) • sends one assignment request per match while the first one is in flight (T-18) • skips blocked due matches and auto-assigns the next eligible due match with a warning • skips partially checked-in and absent doubles teams until a fully checked-in match is due • puts the auto-assign switch back when saving the setting fails (#150) • MatchControlView auto-assign reactivity</td>
+  <td>12</td>
+  <td>R-08: the publish confirm counts every draft match the publish times, not only the waiting ones • R-04: releasing a court with hold keeps the published time (unassigns, never unschedules) • auto-assigns once a scheduled match becomes published and both players check in • waits for the floor repair before auto-assigning (players of a legacy live match get their claims first) • does not auto-assign a match the organizer put on hold (T-18) • sends one assignment request per match while the first one is in flight (T-18) • does not auto-assign a match the server court board lists with a blocker (slice 2a) • treats a lost race (409) as a normal skip: no error toast • skips blocked due matches and auto-assigns the next eligible due match with a warning • skips partially checked-in and absent doubles teams until a fully checked-in match is due • puts the auto-assign switch back when saving the setting fails (#150) • MatchControlView auto-assign reactivity</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/matchDisplayIdentity.test.ts">tests/unit/matchDisplayIdentity.test.ts</a></td>
@@ -800,8 +970,13 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/MatchListView.volunteerMode.test.ts">tests/unit/MatchListView.volunteerMode.test.ts</a></td>
-  <td>5</td>
-  <td>routes volunteer scorekeepers into the point-by-point scoring screen • keeps the manual score dialog for staff scoring routes • uses category-specific scoring rules when correcting a completed match • #301: PIN volunteers and scorekeepers never load the roster, and only organizers may correct • MatchListView volunteer scoring mode</td>
+  <td>6</td>
+  <td>routes volunteer scorekeepers into the point-by-point scoring screen • keeps the manual score dialog for staff scoring routes • opens the rally pad for a signed-in scorer on a match in play; Enter final score keeps the dialog (PR 5b) • uses category-specific scoring rules when correcting a completed match • #301: PIN volunteers and scorekeepers never load the roster, and only organizers may correct • MatchListView volunteer scoring mode</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/matchProgress.test.ts">tests/unit/matchProgress.test.ts</a></td>
+  <td>4</td>
+  <td>leaves cancelled matches (unneeded reset finals, bye placeholders) out of the total • counts unfinished matches as not done • is zero with no matches • matchProgress (QA-10)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/mergeRequest.types.test.ts">tests/unit/mergeRequest.types.test.ts</a></td>
@@ -829,6 +1004,31 @@
   <td>maps position query and calculates games won from completed games • sets the error state when the public match model is missing • renders the CourtMastr watermark overlay • ObsScoreBugView</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/organizations.staff.test.ts">tests/unit/organizations.staff.test.ts</a></td>
+  <td>5</td>
+  <td>deletes the membership by org and user • rejects when the server refuses (for example the last admin) • reports an email with no account as a pending invite • reads pending invites from the first member page and removes them by id • useOrganizationsStore staff actions (spec 06 6c, 4.1)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/OrgDashboardView.activity.test.ts">tests/unit/OrgDashboardView.activity.test.ts</a></td>
+  <td>2</td>
+  <td>shows Today, Yesterday, then the day name, each item with its local time • OrgDashboardView: recent activity by day</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/OrgDashboardView.openTournaments.test.ts">tests/unit/OrgDashboardView.openTournaments.test.ts</a></td>
+  <td>2</td>
+  <td>loads the open list for a player and lists only tournaments not yet entered, with a register link • OrgDashboardView: open for registration (issue 261)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/OrgProfileView.orgQuery.test.ts">tests/unit/OrgProfileView.orgQuery.test.ts</a></td>
+  <td>3</td>
+  <td>loads ?orgId= instead of the active org • without ?orgId= loads the active org • OrgProfileView: the org named in the link</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/OrgSuspendedBanner.test.ts">tests/unit/OrgSuspendedBanner.test.ts</a></td>
+  <td>4</td>
+  <td>tells staff of a suspended club that it is read-only and how to restore access • falls back to the first club when no club is active • stays hidden for an active club, another club and platform admins • OrgSuspendedBanner</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/OverlayBoardView.test.ts">tests/unit/OverlayBoardView.test.ts</a></td>
   <td>4</td>
   <td>builds court card state with live match precedence over ready match • enables carousel paging when more than four courts exist • renders structured sponsor data without object-string coercion • OverlayBoardView</td>
@@ -849,6 +1049,11 @@
   <td>joins page, tournament and brand • titles known staff routes only; public routes title themselves • staff page titles (#304)</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/participantNames.test.ts">tests/unit/participantNames.test.ts</a></td>
+  <td>8</td>
+  <td>uses the team name first • names both players of a doubles entry without a team name when asked • falls back for a missing registration or player • formats a player as first and last name • names a doubles team by its team name, and both players when the team has none (QA-07) • answers TBD for a missing registration and Unknown for a missing player • registrationName • useParticipantResolver uses the shared rule</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/ParticipantsView.test.ts">tests/unit/ParticipantsView.test.ts</a></td>
   <td>2</td>
   <td>counts total and checked-in stats as unique participants, not registrations • ParticipantsView</td>
@@ -864,14 +1069,19 @@
   <td>loads the keys of the org on mount • asks for a name, then shows the key once until the admin ticks that it is saved • copies the key with a toast • rotates after the confirm and shows the new key • describes when a key was last used • PartnerKeysPanel</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/plannerRequest.test.ts">tests/unit/plannerRequest.test.ts</a></td>
+  <td>8</td>
+  <td>builds the request in priority order, leaving out an empty end and empty courts • sends the end and the courts when given • moves a category within the order and stops at the ends • words planner reasons and never shows a raw code • folds suggestions into one line per category, naming each match once • opens on the first day when it is ahead, else today • plannerRequest • planner helpers</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/PlannerView.test.ts">tests/unit/PlannerView.test.ts</a></td>
+  <td>14</td>
+  <td>opens on the tournament start day, follows the channel, and stops following on leave • previews every category in order and lists what could not be planned, with the reason • sends the exact request value for each court-use state (two choices plus Borrow idle courts) • plans only the category named in ?category= (from the Categories page) • applies the plan and says so • drops the run result once the day changes after it (a move, take off the plan, or court time) • shows the re-check banner from the store and no second toast when a raced apply is refused • draws the day from the ledger, puts preview ghosts on the grid, and toggles a lock • publishes and unpublishes per category, with the count of draft changes • opens the move dialog on the match the grid asks to move • edits the court time of the day it shows • exports the day as it stands in the ledger, not the preview • opens on today when the tournament started in the past • PlannerView</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/playerIdentityService.test.ts">tests/unit/playerIdentityService.test.ts</a></td>
   <td>8</td>
   <td>returns empty array when no players provided • matches by userId first (highest priority) • matches name+phone when both present • matches name+email when phone absent • skips tombstoned (merged) players • skips inactive players • email-only match has lower score than name match • rankCandidates</td>
-</tr><tr>
-  <td>unit</td>
-  <td><a href="tests/unit/playerMerge.function.test.ts">tests/unit/playerMerge.function.test.ts</a></td>
-  <td>6</td>
-  <td>merges nested player stats without dropping categories • builds a deduplicated registration repoint plan • repoints registrations and tombstones the source player • rejects self-merges • rejects merges for players paired in the same registration • playerMerge</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/playerMerge.route.test.ts">tests/unit/playerMerge.route.test.ts</a></td>
@@ -890,8 +1100,8 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/players.store.test.ts">tests/unit/players.store.test.ts</a></td>
-  <td>4</td>
-  <td>does not call the platform directory without a search term • searches the platform directory by name prefix when signed in • lists an org roster from /orgs/{orgId}/players • players store</td>
+  <td>7</td>
+  <td>does not call the platform directory without a search term • searches the platform directory by name prefix when signed in • lists an org roster from /orgs/{orgId}/players • lists every org&#39;s players for a platform admin in one call, with their orgs and summed entries • keeps the listed players when some orgs could not be read, and says how many • reports a failed platform list without throwing • players store</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/PlayerSearchView.a11y.test.ts">tests/unit/PlayerSearchView.a11y.test.ts</a></td>
@@ -899,19 +1109,29 @@
   <td>renders each player row as a keyboard-operable link • PlayerSearchView row accessibility</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/PlayersListView.test.ts">tests/unit/PlayersListView.test.ts</a></td>
-  <td>4</td>
-  <td>shows platform admins every club roster with the club on each row and a club filter (T-32) • shows a single top-level merge action and merged-player status details • makes player rows keyboard-operable links • PlayersListView</td>
+  <td><a href="tests/unit/PlayerSearchView.openTournaments.test.ts">tests/unit/PlayerSearchView.openTournaments.test.ts</a></td>
+  <td>2</td>
+  <td>lists tournaments open for registration under the search, linking to their public page • PlayerSearchView open tournaments (redesign PR 6)</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/playerStats.function.test.ts">tests/unit/playerStats.function.test.ts</a></td>
+  <td><a href="tests/unit/PlayersListView.test.ts">tests/unit/PlayersListView.test.ts</a></td>
   <td>6</td>
-  <td>builds registration lookups that keep doubles partners together • builds category and level match score collection targets • credits every player on a doubles registration when a match completes • resolves participant registration IDs from bracket storage when match_scores omits them • records walkovers without inventing game counts • playerStats helpers</td>
+  <td>shows platform admins every club roster with the club on each row and a club filter (T-32) • shows a single top-level merge action and merged-player status details • makes player rows keyboard-operable links • counts possible duplicates by shared name and shows a second line to tell them apart (spec 06 6b) • does not repeat the club as the tell-apart line for a platform admin (#303) • PlayersListView</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/playwright-config.test.ts">tests/unit/playwright-config.test.ts</a></td>
   <td>7</td>
   <td>finds the e2e test files • uses only RegExp testMatch patterns (so this guard can evaluate them) • has no testMatch pattern that matches nothing • assigns every e2e spec, setup and teardown file to at least one project • runs every non-compat spec in a feature-* project (the e2e-local CI gate) • runs every persona journey in the personas project and nowhere else • playwright.config.ts</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/plugins/comboboxWrappers.test.ts">tests/unit/plugins/comboboxWrappers.test.ts</a></td>
+  <td>4</td>
+  <td>leaves the named input as the only combobox • does not touch a text field or a wrapper without a combobox input • cleans selects that mount later and an aria-expanded the menu sets again • combobox wrapper fix (#303)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/PoolsTab.results.test.ts">tests/unit/PoolsTab.results.test.ts</a></td>
+  <td>4</td>
+  <td>lists every completed pool match with the game scores the Schedule tab shows • puts a match in play first with a Live marker, then finished matches newest first • keeps the Upcoming list and shows no Results block before any match starts • PoolsTab results (QA-21)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/PreElimSnapshotSubTab.test.ts">tests/unit/PreElimSnapshotSubTab.test.ts</a></td>
@@ -929,9 +1149,19 @@
   <td>marks tournament as not found when the tournament is not public • loads the first category bracket read model after the tournament resolves • exposes install prompt state for bracket spectator banner rendering • PublicBracketView</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/publicLivePatch.test.ts">tests/unit/publicLivePatch.test.ts</a></td>
+  <td>8</td>
+  <td>guards and compares versions • spec 02: applies a courtUpdated with the called match, and asks for a refetch when it cannot • replaces by id when newer and keeps the same reference otherwise • inserts a match that went on court and drops one that completed • patches bracket and snapshot rows, keeping matchNumber • mergeLive keeps a live copy over an older poll and yields to a newer one • toSnapshot matches the projector field list • publicLivePatch</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/publicMatch.winnerSide.test.ts">tests/unit/publicMatch.winnerSide.test.ts</a></td>
   <td>5</td>
   <td>resolves the winner registration id to side 1 or 2 through the participant names • leaves the side unset when there is no winner or the id is unknown • marks a retirement and a walkover, and nothing for a played-out match • withWinnerSide • early end notes (Item 5)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/PublicPageHeader.club.test.ts">tests/unit/PublicPageHeader.club.test.ts</a></td>
+  <td>3</td>
+  <td>shows the club logo and name, linking to the club home • falls back to initials without a logo, and shows no club row without a club • PublicPageHeader club mark</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/publicPageStatus.test.ts">tests/unit/publicPageStatus.test.ts</a></td>
@@ -940,8 +1170,8 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/PublicScheduleView.test.ts">tests/unit/PublicScheduleView.test.ts</a></td>
-  <td>6</td>
-  <td>shows not-found state when the tournament is not public • only treats published planned matches as public schedule entries • does not show unpublished-schedule alert when live data is visible • exposes live-match status for header live badge rendering • exposes install-prompt state for spectator install banner rendering • PublicScheduleView</td>
+  <td>10</td>
+  <td>shows not-found state when the tournament is not public • only treats published planned matches as public schedule entries • does not show unpublished-schedule alert when live data is visible • exposes live-match status for header live badge rendering • exposes install-prompt state for spectator install banner rendering • renders the live-score embed without exit or bracket links • keeps the exit and bracket links on the venue display • renders the schedule embed without reviews • PublicScheduleView • embeds</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/PublicScoringView.test.ts">tests/unit/PublicScoringView.test.ts</a></td>
@@ -950,8 +1180,13 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/publicSnapshotDisplay.test.ts">tests/unit/publicSnapshotDisplay.test.ts</a></td>
-  <td>16</td>
-  <td>formats times and days in the viewer time zone, without seconds or ISO • adds the year only when it is not the current year, and returns empty for no date • reads game scores and the winning side • names placeholders &quot;To be decided&quot; and builds the card label • shows local times, never ISO, and a scoreline with the winner marked • explains the empty schedule while registration is open (#292) • names main-draw rounds by size and joins rounds that halve • renders an 8-draw as three connected columns with section headings • says the knockout draw is not made yet for a pool division without a bracket • maps a legacy link to the tab and division of /t/&lt;slug&gt; • keeps the venue-screen variants on their own views • dateTime (rule R1) • scoreline helpers • ScheduleTab match card (#283) • bracket tree (#284) • legacy public page redirects (#297)</td>
+  <td>21</td>
+  <td>formats times and days in the viewer time zone, without seconds or ISO • adds the year only when it is not the current year, and returns empty for no date • reads game scores and the winning side • names placeholders &quot;To be decided&quot; and builds the card label • shows local times, never ISO, and a scoreline with the winner marked • explains the empty schedule while registration is open (#292) • names main-draw rounds by size and joins rounds that halve • renders an 8-draw as three connected columns with section headings • labels byes, feeder slots and the third-place match from the bracket structure • names a feeder of a round without a short name by round and match (&quot;R1 M3&quot;) • leaves the losers bracket and the grand final of a double elimination &quot;To be decided&quot; • renders &quot;Bye&quot; at 60% opacity without a loss, &quot;Winner of QF2&quot; in the slot, and reads both in the aria-label • says &quot;To be decided&quot; for an empty slot whose feeder is unknown • says the knockout draw is not made yet for a pool division without a bracket • maps a legacy link to the tab and division of /t/&lt;slug&gt; • keeps the venue-screen variants on their own views • dateTime (rule R1) • scoreline helpers • ScheduleTab match card (#283) • bracket tree (#284) • legacy public page redirects (#297)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/publicTournamentStore.live.test.ts">tests/unit/publicTournamentStore.live.test.ts</a></td>
+  <td>7</td>
+  <td>takes no ticket without live scores or a display key • sends the #dk= display key even without live scores • patches pushed matches without a refetch, and an older poll never rolls a score back • keeps a pushed score on a snapshot-only page until a snapshot poll catches up (dropped live updates) • stops asking for a ticket when live scores are off, and retries other failures with backoff • gives the connection back after the tab is hidden for two minutes and reconnects when shown • public live scores (spec 01 section 6.2)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/RapidCheckInPanel.test.ts">tests/unit/RapidCheckInPanel.test.ts</a></td>
@@ -964,19 +1199,29 @@
   <td>renders the full organizer-facing blocker summary when a ready match cannot be assigned • treats a scheduled match without a court as queued: blocker shown, or Assign when eligible • shows a held match with &quot;On hold&quot; and a Resume button instead of Assign (T-18) • offers &quot;Publish schedule&quot; in the header when every waiting match needs a published time (T-10) • ReadyQueue blocked reason messaging</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/ReadyQueue.board.test.ts">tests/unit/ReadyQueue.board.test.ts</a></td>
+  <td>9</td>
+  <td>lists the board rows in server order with blockers by name • a clear match offers Call to court with each callable court, and Assign • a hard blocker hides Call, Assign and Override, even for organizers • soft blockers show Override to organizers only • Override needs a reason and sends it with the call • Call to court waits when no court can take a call • a match the server clears but the page blocks (no published time) shows the reason and offers no Call or Assign • ReadyQueue with the court board • ReadyQueue with the court board and page gates</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/RegisterView.test.ts">tests/unit/RegisterView.test.ts</a></td>
   <td>4</td>
   <td>does not expose organizer or scorekeeper roles in public signup • registers without a role: the server grants player access only • asks for the emailed code when the identity provider needs confirmation • RegisterView</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/RegistrationManagementView.test.ts">tests/unit/RegistrationManagementView.test.ts</a></td>
-  <td>5</td>
-  <td>passes the selected candidate id into addPlayer when linking an existing player • requires partner selection for doubles registration • creates doubles registration payload with team participant data • routes approve action through registration store (the server records the actor) • RegistrationManagementView</td>
+  <td>6</td>
+  <td>reports loading until the first registrations fetch ends • passes the selected candidate id into addPlayer when linking an existing player • requires partner selection for doubles registration • creates doubles registration payload with team participant data • routes approve action through registration store (the server records the actor) • RegistrationManagementView</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/registrations.store.test.ts">tests/unit/registrations.store.test.ts</a></td>
-  <td>10</td>
-  <td>adds a tournament player and lets the server link the platform identity • allows a player without an email • approves through the approve command instead of writing a status • checks in one doubles participant with the staff token • sends check-in mutations with the volunteer session token when no staff user is signed in • does not list registrations in volunteer mode (the kiosk search covers lookups) • searches the kiosk projection in volunteer mode and keeps the row shape across a check-in • assigns a bib number with PATCH • groups seed updates per category • registration store</td>
+  <td>11</td>
+  <td>adds a tournament player and lets the server link the platform identity • allows a player without an email • approves through the approve command instead of writing a status • checks in one doubles participant with the staff token • sends check-in mutations with the volunteer session token when no staff user is signed in • does not list registrations in volunteer mode (the kiosk search covers lookups) • searches the kiosk projection in volunteer mode and keeps the row shape across a check-in • reads the volunteer desk counter from the kiosk search, with no query and no names (item 26) • claims the player bib on the server and shows it on the player registrations • groups seed updates per category • registration store</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/rehearsal-runner.test.ts">tests/unit/rehearsal-runner.test.ts</a></td>
+  <td>9</td>
+  <td>jsonDiff ignores key order and names the paths that differ • parses flags and never takes a token on the command line • turns venue-local times into instants, across a DST change • passes a race only when every run is allowed, and reports the orderings seen • starts the requests of odd runs in reverse order • waits out a 429 with the same idempotency key and counts it • writes result.json and result.md with pass, fail and gap rows • names the commit under test: REHEARSAL_COMMIT, then GITHUB_SHA • rehearsal runner (spec 07 7b)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/release-notes-utils.test.ts">tests/unit/release-notes-utils.test.ts</a></td>
@@ -1024,19 +1269,29 @@
   <td>validates required fields before submit • submits review payload when inputs are valid • ReviewSubmissionDialog</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/router-guards-auth.test.ts">tests/unit/router-guards-auth.test.ts</a></td>
-  <td>18</td>
-  <td>bypasses auth for overlay and obs routes • allows unauthenticated access to public marketing routes • redirects legacy spectator pages to the matching tab of /t/&lt;slug&gt; and keeps venue-screen views (#284, #297) • registers help routes before organization slug routes • blocks non-web-admin users from /admin/reviews and allows admin users • guards /super/users with requiresWebAdmin • redirects unauthenticated users to login for protected routes • redirects non-admin users away from admin-only routes • allows admins into player merge and redirects viewers • allows scorekeepers into scoring routes and blocks viewers • lets tournament staff into the tournament dashboard and sends non-members away • requires a matching volunteer session for kiosk routes • requires a matching volunteer session for volunteer scoring detail routes • shows &quot;Page not found&quot; for an unknown URL and keeps the URL (#304) • titles staff pages &quot;{Page} · CourtMastr&quot; (#304) • initializes auth when the store is still loading • sends a reloaded scorer whose stored volunteer session has expired to the PIN page, keeping the target (#147) • router auth guards</td>
+  <td><a href="tests/unit/router-embed.test.ts">tests/unit/router-embed.test.ts</a></td>
+  <td>4</td>
+  <td>treats only embed=true on the bracket, schedule and live-score routes as an embed • opens every location at the top level and only embeds inside a frame • detects a frame by comparing the window with the top window • router embed rules</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/scheduleCapacityGuard.test.ts">tests/unit/scheduleCapacityGuard.test.ts</a></td>
-  <td>6</td>
-  <td>detects conflict when draft/published occupancy + candidate exceeds court capacity • returns no conflict when remaining capacity is enough • treats boundary touch as non-overlap (end == start) • excludes same scheduling scope when building occupied windows • uses fallback duration when plannedEndAt is missing • scheduleCapacityGuard</td>
+  <td><a href="tests/unit/router-guards-auth.test.ts">tests/unit/router-guards-auth.test.ts</a></td>
+  <td>20</td>
+  <td>bypasses auth for overlay and obs routes • allows unauthenticated access to public marketing routes • redirects legacy spectator pages to the matching tab of /t/&lt;slug&gt; and keeps venue-screen views (#284, #297) • opens only the embed pages inside a frame (#231) • registers help routes before organization slug routes • blocks non-web-admin users from /admin/reviews and allows admin users • guards /super/users with requiresWebAdmin • keeps the legacy public schedule link public and puts the planner behind sign-in (spec 03 3c) • redirects unauthenticated users to login for protected routes • redirects non-admin users away from admin-only routes • allows admins into player merge and redirects viewers • allows scorekeepers into scoring routes and blocks viewers • lets tournament staff into the tournament dashboard and sends non-members away • requires a matching volunteer session for kiosk routes • requires a matching volunteer session for volunteer scoring detail routes • shows &quot;Page not found&quot; for an unknown URL and keeps the URL (#304) • titles staff pages &quot;{Page} · CourtMastr&quot; (#304) • initializes auth when the store is still loading • sends a reloaded scorer whose stored volunteer session has expired to the PIN page, keeping the target (#147) • router auth guards</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/schedule.venueDay.store.test.ts">tests/unit/schedule.venueDay.store.test.ts</a></td>
+  <td>7</td>
+  <td>loads the day first, then sends the held version as If-Match • says the re-checked change was refused, with the conflict, and rethrows • does not resend a plain refusal • keeps the day a generate returns • publishes league fixtures on the session day with the ledger version and keeps the day it returns (spec 05 5a-2b) • reloads on a newer scheduleUpdated for the held day and shows the notice for 5 s • schedule store, venue day</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/scheduleExport.test.ts">tests/unit/scheduleExport.test.ts</a></td>
-  <td>8</td>
-  <td>returns one row per scheduled match sorted by time • includes compact display code and stable global key • appends unscheduled matches at the bottom with empty time • includes duration in minutes • formats time as HH:MM in local timezone representation • returns empty string for undefined • buildScheduleExportRows • formatExportTime</td>
+  <td>11</td>
+  <td>returns one row per scheduled match sorted by time • includes compact display code and stable global key • appends unscheduled matches at the bottom with empty time • includes duration in minutes • formats time as HH:MM in local timezone representation • returns empty string for undefined • loads SheetJS on demand and writes a dated workbook • keeps xlsx out of the static imports so the dashboard chunk does not carry it • buildScheduleExportRows • formatExportTime • downloadScheduleAsExcel</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/ScheduleGridView.ledger.test.ts">tests/unit/ScheduleGridView.ledger.test.ts</a></td>
+  <td>7</td>
+  <td>toggles a lock and never drags in the planner • styles published and draft slots and marks a plan conflict with the names • hatches another holder&#39;s time with its name once, and greys time outside own windows • asks to move a slot, and to place an unplanned match • lists unplanned matches from two categories that share a match id (CP-074) • draws preview ghosts without a lock • ScheduleGridView with a venue day</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/ScheduleGridView.rendering.test.ts">tests/unit/ScheduleGridView.rendering.test.ts</a></td>
@@ -1049,9 +1304,24 @@
   <td>generates slots at 15-minute intervals • returns empty array when start equals end • calculates span for a 30-minute match on 15-minute slots as 2 • returns 1 for a match shorter than one slot • returns 0 for a match starting at grid start • returns 2 for a match starting 30 minutes after grid start • maps a match to the correct slot and court • marks continuation cells for multi-slot matches • places scheduled matches without courtId into inferred lanes • spreads overlapping matches without courtId across lanes • computeTimeSlots • computeMatchRowSpan • computeSlotIndex • buildGridCellMap</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/scoring.store.test.ts">tests/unit/scoring.store.test.ts</a></td>
+  <td><a href="tests/unit/ScheduleMatchDialog.test.ts">tests/unit/ScheduleMatchDialog.test.ts</a></td>
+  <td>8</td>
+  <td>opens on the slot as the ledger has it and saves the same instants on the chosen court • names the rule, the person and the conflicting slot when a move is refused • offers &quot;Move anyway&quot; for rest only, and resends with the reason • never offers it to someone who cannot manage the tournament • leaves a raced refusal to the banner instead of a second message • takes a draft slot off the plan • offers no unschedule for an unplanned, locked or published match • ScheduleMatchDialog on the planner</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/ScheduleTab.liveFirst.test.ts">tests/unit/ScheduleTab.liveFirst.test.ts</a></td>
+  <td>3</td>
+  <td>lists the live match first in its day, with a ScoreLine, and upcoming time and court on the right • shows game 1 at 0-0 for a live match with no points yet • ScheduleTab live first (redesign PR 6)</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/ScoreCorrectionDialog.test.ts">tests/unit/ScoreCorrectionDialog.test.ts</a></td>
   <td>12</td>
-  <td>sends a tap as POST /points with seq = lastSeq + 1 and its own Idempotency-Key • ignores a second tap on the same button while the first is being persisted (UI-02) • rebases on a 409 SEQ_CONFLICT: shows the server score and warns • toasts a point the server refuses (UI-01) • keeps the match on screen when a queued point for another match is refused (#238) • resumes the outbox paused by a staff 401 as soon as the user signs in again (C-04) • does not ask a PIN device for its PIN again when queued points of another tournament are refused (C-07) • completes the game with If-Match and retries once with the fresh version after a 412 • does not take a point after the current game is decided • takes a point past 21 when the category plays to 30 and the match carries no scoringConfig (C-05) • tells the scorer why a tap on a decided game is not taken (C-05) • scoring store</td>
+  <td>sends the result revision it was opened at • unchanged scores are not sent: the winner follows the scores • a quick reason and the typed note are joined with a separator • confirm state: echoes exactly the listed matches, and says when the list changed • choose state: needs a choice, sends it, and a blocked redraw clears that choice • 412: shows the current result and never resubmits by itself • a 412 whose current revision is a void closes with &quot;The result was withdrawn&quot; • maps the problem codes to dialog states • summarises a revision • ScoreCorrectionDialog (spec 04) • ScoreCorrectionDialog withdrawn result (spec 04) • outcomeOfError</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/scoring.store.test.ts">tests/unit/scoring.store.test.ts</a></td>
+  <td>14</td>
+  <td>sends a tap as POST /points with seq = lastSeq + 1 and its own Idempotency-Key • ignores a second tap on the same button while the first is being persisted (UI-02) • rebases on a 409 SEQ_CONFLICT: shows the server score and warns • toasts a point the server refuses (UI-01) • keeps the match on screen when a queued point for another match is refused (#238) • resumes the outbox paused by a staff 401 as soon as the user signs in again (C-04) • spec 06 6d: a new app version cannot reload over queued points • does not ask a PIN device for its PIN again when queued points of another tournament are refused (C-07) • completes the game with If-Match and retries once with the fresh version after a 412 • spec 04: a walkover refused with 412 is not resubmitted; it refetches and says the match changed • does not take a point after the current game is decided • takes a point past 21 when the category plays to 30 and the match carries no scoringConfig (C-05) • tells the scorer why a tap on a decided game is not taken (C-05) • scoring store</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/scoring.swCache.test.ts">tests/unit/scoring.swCache.test.ts</a></td>
@@ -1070,8 +1340,13 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/ScoringQrDialog.test.ts">tests/unit/ScoringQrDialog.test.ts</a></td>
-  <td>3</td>
-  <td>builds the share link from the volunteer scoring route • copies the volunteer scoring access link • ScoringQrDialog</td>
+  <td>4</td>
+  <td>builds the share link from the volunteer scoring route • builds the QR code when mounted already open (CP-049, issue 158) • copies the volunteer scoring access link • ScoringQrDialog</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/security-headers.test.ts">tests/unit/security-headers.test.ts</a></td>
+  <td>9</td>
+  <td>match the CloudFront &quot;security&quot; response headers policy • match the CSP directives in modules/courtmastr/apis.tf • cover the surfaces served under the security policy (default behavior and /v1/*) • passes a response with every expected header • names each missing or different header • parses CSP directives regardless of spacing and order • fetches the shell, a public page and an API route • security header expectations match Terraform (issue 205) • security header check (issue 205)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/SelectMatchForCourtDialog.test.ts">tests/unit/SelectMatchForCourtDialog.test.ts</a></td>
@@ -1090,13 +1365,18 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/SelfCheckInView.test.ts">tests/unit/SelfCheckInView.test.ts</a></td>
-  <td>8</td>
-  <td>gives a signed-in player their own check-in and never reads the staff tournament (item 15) • loads tournament metadata for branded header rendering • asks for the front-desk PIN on an unattended kiosk and starts a kiosk-mode session • shows waiting-for-partner message when single participant checks in first • submits both participant ids for partner check-in path • uses arrow-key navigation to select matching participants • disables check-in actions for already checked-in participants • SelfCheckInView</td>
+  <td>9</td>
+  <td>gives a signed-in player their own check-in and never reads the staff tournament (item 15) • tells the player self check-in is off and shows no check-in button (PD-4) • renders inside the public shell, one header with the tournament name (redesign PR 6) • asks for the front-desk PIN on an unattended kiosk and starts a kiosk-mode session • shows waiting-for-partner message when single participant checks in first • submits both participant ids for partner check-in path • uses arrow-key navigation to select matching participants • disables check-in actions for already checked-in participants • SelfCheckInView</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/SelfRegistrationView.test.ts">tests/unit/SelfRegistrationView.test.ts</a></td>
   <td>7</td>
   <td>self-registers the signed-in player for doubles with the named partner (O19) • shows field errors and sends nothing when no event or no partner is given • keeps a separate partner for each doubles event • self-registers singles without a partner • opens the form from the public read model when the player has no staff view of the tournament • Item 22: a 422 PARTNER_REQUIRED shows the partner fields with a field error, and the retry sends the partner • SelfRegistrationView</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/sharedPatterns.test.ts">tests/unit/sharedPatterns.test.ts</a></td>
+  <td>18</td>
+  <td>selects a chip and clears it when selected again • shows a spinner instead of the count while loading • shows the title, runs the primary action and offers the overflow menu • leaves out the overflow button when there is nothing in it • draws the band in the given colour with its label • PageHeader shows the context label, a back link and the status slot around its one h1 • PageHeader leaves out context and back link when not given • CountChipStrip colours a chip by its tone unless a colour is set • StatusChip renders a tone and label, and LiveBadge keeps its name and text • EmptyState offers an action by label and emits it, or links with `to` • StatusBandCard draws a tone band • ScoreLine shows both sides, labelled game columns, the server and the winner • ScoreLine while live labels only the current game and counts finished games • ScoreLine compact shows Games only until &quot;Game scores&quot; is pressed • CountChipStrip • PageHeader • StatusBandCard • Redesign PR 3 additions</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/SmartBracketView.test.ts">tests/unit/SmartBracketView.test.ts</a></td>
@@ -1115,8 +1395,8 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/StandingsTab.a11y.test.ts">tests/unit/StandingsTab.a11y.test.ts</a></td>
-  <td>8</td>
-  <td>renders a real table with column headers • marks rows level on every tie-break with &quot;=&quot; and no top-row highlight • shows a message instead of a table of zeros before the first result • shows provisional pools as &quot;In play&quot; without medal colours • shows the snapshot ranking of each pool, in the same order as the Standings tab • marks a pool with matches left as &quot;In play&quot; • StandingsTab table semantics • PoolsTab</td>
+  <td>9</td>
+  <td>renders a real table with column headers • marks rows level on every tie-break with &quot;=&quot; and no top-row highlight • #285: rows with equal columns that head-to-head separated keep their own ranks (no &quot;=&quot;) • shows a message instead of a table of zeros before the first result • shows provisional pools as &quot;In play&quot; without medal colours • shows the snapshot ranking of each pool, in the same order as the Standings tab • marks a pool with matches left as &quot;In play&quot; • StandingsTab table semantics • PoolsTab</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/StandingsTab.columns.test.ts">tests/unit/StandingsTab.columns.test.ts</a></td>
@@ -1125,8 +1405,8 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/StateBanner.confirm.test.ts">tests/unit/StateBanner.confirm.test.ts</a></td>
-  <td>10</td>
-  <td>names each step with a question and a verb button • asks for an acknowledgement when matches are unfinished or the counts are unknown • counts matches on court and not played like Match Control • does not advance until the dialog is confirmed • passes live stats as unfinished counts when completing from Match Control • loads unfinished counts when the parent has no live stats • shows Reopen tournament when completed and emits revert only after confirming • hides Reopen for non-admins and closes the dialog once the state changes • stateChangeCopy • StateBanner confirm flow</td>
+  <td>15</td>
+  <td>names each step with a question and a verb button • asks for an acknowledgement when matches are unfinished or the counts are unknown • counts matches on court and not played like Match Control • does not advance until the dialog is confirmed • passes live stats as unfinished counts when completing from Match Control • loads unfinished counts when the parent has no live stats • shows Reopen tournament when completed and emits revert only after confirming • hides Reopen for non-admins and closes the dialog once the state changes • shows the next step as a button before Live and confirms it in the same dialog • keeps Complete tournament in the menu while matches remain • shows Complete tournament as a button once every match is finished • offers Reopen from the menu when completed and nothing to non-admins • stateChangeCopy • StateBanner confirm flow • StateBanner header variant (redesign PR 4)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/TermsView.test.ts">tests/unit/TermsView.test.ts</a></td>
@@ -1164,9 +1444,14 @@
   <td>builds a normalized run summary • parses vitest and playwright output counts • test run summary utilities</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/tnf2026SeedCore.test.ts">tests/unit/tnf2026SeedCore.test.ts</a></td>
-  <td>2</td>
-  <td>uses the authoritative women&#39;s doubles corrections and seeds • parseTNF2026Workbook</td>
+  <td><a href="tests/unit/token-contrast.test.ts">tests/unit/token-contrast.test.ts</a></td>
+  <td>3</td>
+  <td>measures black on white as 21:1 • ${mode}: ${name} is 4.5:1 or better • token contrast</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/token-scan.test.ts">tests/unit/token-scan.test.ts</a></td>
+  <td>7</td>
+  <td>finds each kind of literal with its line • ignores tokens, theme variables, comments and slot names • keeps line numbers when stripping comments • fails a file over its own baseline even when another file went down • fails a new file with any literal, and a new kind in a known file • --update lowers counts and refuses to raise any • token scan</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/tournamentAccess.guard.test.ts">tests/unit/tournamentAccess.guard.test.ts</a></td>
@@ -1190,8 +1475,8 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/TournamentCreateView.test.ts">tests/unit/TournamentCreateView.test.ts</a></td>
-  <td>5</td>
-  <td>parses startDate as local midnight and endDate as local end-of-day • requires at least one category before creating tournament • creates tournament, categories, courts, then navigates to dashboard • maps continue state and disabled reason to the active step • TournamentCreateView</td>
+  <td>6</td>
+  <td>parses startDate as local midnight and endDate as local end-of-day • requires at least one category before creating tournament • creates tournament, categories, courts, then navigates to dashboard • writes one part at a time, and a retry after a failure reuses the draft and adds only the missing parts (QA-01) • maps continue state and disabled reason to the active step • TournamentCreateView</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/TournamentLandingTemplateView.test.ts">tests/unit/TournamentLandingTemplateView.test.ts</a></td>
@@ -1210,13 +1495,13 @@
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/tournaments.store.test.ts">tests/unit/tournaments.store.test.ts</a></td>
-  <td>6</td>
-  <td>creates the tournament in the current org with an idempotency key and ISO dates • refuses to create a tournament without an organization • routes profile, settings and state changes to their resources • marks a backward state change as an unlock • tournaments store - createTournament • tournaments store - updateTournament</td>
+  <td>9</td>
+  <td>creates the tournament in the current org with an idempotency key and ISO dates • refuses to create a tournament without an organization • routes profile, settings and state changes to their resources • marks a backward state change as an unlock • adds, renames and removes courts through the org venue, keeping them as the tournament sees them • keeps the tournament routes for a tournament on its own courts • tournaments store - createTournament • tournaments store - updateTournament • tournaments store - courts at an org venue (spec 03)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/TournamentSettingsView.volunteerAccess.test.ts">tests/unit/TournamentSettingsView.volunteerAccess.test.ts</a></td>
-  <td>6</td>
-  <td>parses startDate as local midnight and endDate as local end-of-day on save • saves LIVE category scoring overrides without touching tournament defaults or branding validation • saves a check-in PIN through the volunteer-access API • rejects PINs shorter than six digits before calling the API • generates a PIN on the server and shows it once • TournamentSettingsView volunteer access</td>
+  <td>10</td>
+  <td>parses startDate as local midnight and endDate as local end-of-day on save • saves LIVE category scoring overrides without touching tournament defaults or branding validation • shows the switch on when the setting is unset, and off when the organizer turned it off • saves allowSelfCheckIn through the settings update and confirms with a toast • shows an error toast when the save fails • saves a check-in PIN through the volunteer-access API • rejects PINs shorter than six digits before calling the API • generates a PIN on the server and shows it once • TournamentSettingsView volunteer access • self check-in switch (PD-4)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/TournamentSponsorStrip.test.ts">tests/unit/TournamentSponsorStrip.test.ts</a></td>
@@ -1234,6 +1519,11 @@
   <td>excludes invalid and &gt;720 minute durations from KPI metrics • exports csv with duration metrics and shows success toast • TournamentSummaryView</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/useAppUpdate.test.ts">tests/unit/useAppUpdate.test.ts</a></td>
+  <td>3</td>
+  <td>flags a new version and reloads only when nothing is unsent • turns the next navigation into a full page load once a new version is ready • useAppUpdate (spec 06 6d)</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/useAsyncOperation.test.ts">tests/unit/useAsyncOperation.test.ts</a></td>
   <td>11</td>
   <td>should initialize with null data, false loading, and null error • should execute async operation and set data on success • should set loading to true during execution • should handle errors and set error message • should use custom error message when provided • should call onSuccess callback on successful execution • should call onError callback on failure • should reset all state to initial values • should handle non-Error thrown values • should support generic types • useAsyncOperation</td>
@@ -1249,9 +1539,14 @@
   <td>excludes registrations from other days • returns one row for a singles player • returns two rows for a fully checked-in doubles registration • shows each player by individual name (not team name) for doubles • returns one row for partial doubles (only the present player) • sorts fully checked-in rows descending by time, partial rows at bottom • canGoForward is false when selectedDate is today • canGoForward is true for past dates • goBack and goForward navigate by one day • sets loading false after refresh • useCheckInHistory</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/useCourtBoard.test.ts">tests/unit/useCourtBoard.test.ts</a></td>
+  <td>22</td>
+  <td>maps courts, on-deck and called time, and classifies blockers • uses the store copy when it is as new (live score), the board copy when the store is older • is empty without a board • counts a court with a live or called match as in use, never free, and leaves maintenance out • trusts the board over a stale court status: an in_use court with nothing on it is still in use, an available court with a call is not free • reloads on any court change • does not reload for a point on a live match • reloads when a match starts, finishes, moves or is called • never reloads for points on a courtless live match the board does not show • an unshown queued match reloads once when it enters scope, not on later score-only updates • an unshown match reloads when it gains a court or a call • ignores standings • names the 412, the 403 and server blockers • waits for the floor repair, then loads and subscribes • debounces reloads from a burst of court changes • exposes callable courts (open, nothing on deck) and the no-blocker count • a refused call shows the readable text as a warning • mapBoard • floorCourts (QA-05) • eventsChangeBoard • floorErrorText • useCourtBoard</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/useFrontDeskCheckInWorkflow.test.ts">tests/unit/useFrontDeskCheckInWorkflow.test.ts</a></td>
-  <td>26</td>
-  <td>parses explicit registration token payload • parses bib payload • rejects empty input • assigns the smallest available bib from start • returns start when no bibs are used • uses approved_total semantics for rate • handles zero denominator • returns partial success summary when one mutation fails • creates item and bulk undo tokens with expected windows • keeps undo for the latest check-in with no time limit (item 26) • checks in one doubles player only, shows &quot;1 of 2 here&quot; and counts people (T-42) • loads Recent Check-ins from today&#39;s check-ins after a reload • includes disabled reason for urgent participants that cannot check in • tracks throughput metrics for recent check-ins • undoes the most recent check-in via undoLatest • matches a participant by unique full name • matches a participant by unique partial name • returns ambiguous when multiple names match • returns not_found when no name match exists • parseScanInput • assignSmallestAvailableBib • computeFrontDeskStats • makeBatchRunner • createUndoState • useFrontDeskCheckInWorkflow • findRegistrationByTypedQuery</td>
+  <td>24</td>
+  <td>parses explicit registration token payload • parses bib payload • rejects empty input • uses approved_total semantics for rate • handles zero denominator • returns partial success summary when one mutation fails • creates item and bulk undo tokens with expected windows • keeps undo for the latest check-in with no time limit (item 26) • checks in one doubles player only, shows &quot;1 of 2 here&quot; and counts people (T-42) • counts a player in singles and doubles as one person, one bulk row, one bulk check-in (QA-06) • loads Recent Check-ins from today&#39;s check-ins after a reload • includes disabled reason for urgent participants that cannot check in • tracks throughput metrics for recent check-ins • undoes the most recent check-in via undoLatest • matches a participant by unique full name • matches a participant by unique partial name • returns ambiguous when multiple names match • returns not_found when no name match exists • parseScanInput • computeFrontDeskStats • makeBatchRunner • createUndoState • useFrontDeskCheckInWorkflow • findRegistrationByTypedQuery</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/useMatchIdentification.test.ts">tests/unit/useMatchIdentification.test.ts</a></td>
@@ -1319,14 +1614,14 @@
   <td>deactivates a user through PATCH /users/{id} and keeps the server copy • changes the platform role with an idempotency key • loads every page of the user directory • users store</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/useScheduleOrchestrator.test.ts">tests/unit/useScheduleOrchestrator.test.ts</a></td>
-  <td>6</td>
-  <td>runs the server scheduler once per level scope, one after another • schedules a category without levels as one scope • sums the feeder waits of every scope into the draft summary (T-09) • publishes the draft version the run produced • toasts and rethrows a scheduler failure • useScheduleOrchestrator</td>
-</tr><tr>
-  <td>unit</td>
   <td><a href="tests/unit/useSelfCheckIn.test.ts">tests/unit/useSelfCheckIn.test.ts</a></td>
   <td>4</td>
   <td>maps kiosk candidates to participant keys (no player ids reach the kiosk) • clears candidates when query has fewer than 2 chars • submits participant keys with the kiosk session token and maps the result • useSelfCheckIn</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/useStartTournament.test.ts">tests/unit/useStartTournament.test.ts</a></td>
+  <td>3</td>
+  <td>opens Match Control, where the lifecycle steps are confirmed one at a time • does nothing without a tournament • useStartTournament (QA-02)</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/useTournamentBranding.test.ts">tests/unit/useTournamentBranding.test.ts</a></td>
@@ -1339,24 +1634,34 @@
   <td>computes next state and supports default first transition when state is missing • advances state and keeps status synchronized • does nothing when no current state exists • shows an error toast when a non-API failure stops the transition • does not toast twice for an API failure (the store already showed the server reason) • reopens a completed tournament with its own toast • transitions directly to a target state • useTournamentStateAdvance</td>
 </tr><tr>
   <td>unit</td>
+  <td><a href="tests/unit/VenueCard.test.ts">tests/unit/VenueCard.test.ts</a></td>
+  <td>7</td>
+  <td>shows the org venue the tournament plays at • says the tournament has its own courts when it is not at an org venue • moves to another org venue and reloads the tournament so its courts follow • creates a venue and moves there • shows why a move was refused • is not shown to a tournament organizer outside the org • VenueCard</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/venueDayGrid.test.ts">tests/unit/venueDayGrid.test.ts</a></td>
+  <td>12</td>
+  <td>takes court, times and publish state from the slot, strips times from the day&#39;s unscheduled, drops the rest • marks a published slot published • places each previewed match at its proposed court and time as a draft • hatches another holder&#39;s window or planned slot with its name • greys time outside the tournament&#39;s own windows on a court that has one • leaves a court with no own window open outside other holders&#39; time • spans every window, busy block and slot of the day • names each person in two overlapping slots on the match • ledgerMatches • ghostMatches • shadeOf • dayRange and conflictNotes</td>
+</tr><tr>
+  <td>unit</td>
+  <td><a href="tests/unit/VenueDisplaysCard.test.ts">tests/unit/VenueDisplaysCard.test.ts</a></td>
+  <td>5</td>
+  <td>shows the free display usage and the active displays • copies each screen link with the key in the fragment, never the query • blocks create at the free limit and says so when the server refuses • explains a DISPLAY_LIMIT refusal • VenueDisplaysCard</td>
+</tr><tr>
+  <td>unit</td>
   <td><a href="tests/unit/verify-release.test.ts">tests/unit/verify-release.test.ts</a></td>
   <td>3</td>
   <td>fails when a release-required case is unresolved • runs commands, writes summary, and returns results when coverage is valid • verify release</td>
 </tr><tr>
   <td>unit</td>
-  <td><a href="tests/unit/volunteerAccessCore.test.ts">tests/unit/volunteerAccessCore.test.ts</a></td>
-  <td>5</td>
-  <td>round-trips an encrypted PIN • rejects tampered volunteer session tokens • rejects volunteer sessions whose pin revision no longer matches the tournament config • accepts a volunteer session when tournament, role, and revision all match • volunteerAccessCore</td>
-</tr><tr>
-  <td>unit</td>
   <td><a href="tests/unit/volunteerAccessStore.test.ts">tests/unit/volunteerAccessStore.test.ts</a></td>
-  <td>6</td>
-  <td>exchanges the PIN for a session kept in sessionStorage only • keeps the tournament&#39;s scoring from the session description, so the scorer knows when a game is won • does not keep a session when the PIN is rejected • signs the session out on the server when cleared • asks for the PIN again when the session expires while the page stays open (#147) • volunteer access store</td>
+  <td>7</td>
+  <td>exchanges the PIN for a session kept in sessionStorage only • sends the scanned court QR code with the PIN, so a scorekeeper gets in through a PIN lock • keeps the tournament&#39;s scoring from the session description, so the scorer knows when a game is won • does not keep a session when the PIN is rejected • signs the session out on the server when cleared • asks for the PIN again when the session expires while the page stays open (#147) • volunteer access store</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/VolunteerAccessView.test.ts">tests/unit/VolunteerAccessView.test.ts</a></td>
-  <td>3</td>
-  <td>submits the PIN and routes into check-in kiosk mode • rejects a PIN that is not 6 to 8 digits without calling the API • VolunteerAccessView</td>
+  <td>5</td>
+  <td>submits the PIN and routes into check-in kiosk mode • rejects a PIN that is not 6 to 8 digits without calling the API • builds the PIN from keypad presses and stops at 8 digits • offers the on-screen keypad on a tablet and leaves a phone to its own keyboard • VolunteerAccessView</td>
 </tr><tr>
   <td>unit</td>
   <td><a href="tests/unit/VolunteerLayout.test.ts">tests/unit/VolunteerLayout.test.ts</a></td>

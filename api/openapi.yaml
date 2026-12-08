@@ -21,7 +21,7 @@ info:
     - `/v1` is stable. Within v1 a change is additive only: new operations, new optional request fields, new response fields and new enum values. Clients must ignore response fields and enum values they do not know.
     - A breaking change ships under a new major path (`/v2`) or, only when unavoidable for security, after a deprecation notice: the operation answers with `Deprecation` and `Sunset` headers at least 180 days before removal, and the change is listed in the changelog.
     - The spec's `info.version` follows semantic versioning. CI refuses a breaking change to this file unless the pull request is labelled `api-breaking` (oasdiff gate).
-    - Full policy: `docs/api/COMPATIBILITY.md`. Partner reference: `/developers/` on the web app host.
+    - Full policy: the Versioning guide in the API reference at `/developers/` on the web app host (source `docs/api/guides/10-versioning.md`).
 
     ## Security model
     - `cognitoJwt`: Cognito user pool JWT. The only platform group that grants authority is `admin` (platform:admin).
@@ -193,6 +193,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updateMyProfile
+      description: |-
+        Updates the signed-in user's own profile. Only the profile fields in the request schema can change; sending `role` or any other field returns 400 with an `unknown_field` error.
       summary: Update the caller's profile
       tags:
       - Me
@@ -276,6 +278,8 @@ paths:
   /me/notifications:
     get:
       operationId: listMyNotifications
+      description: |-
+        Lists the signed-in user's notifications, newest first. Set `unreadOnly` to see only unread ones.
       summary: List the caller's notifications (newest first)
       tags:
       - Me
@@ -335,6 +339,8 @@ paths:
   /me/notifications/{notificationId}/read:
     post:
       operationId: markNotificationRead
+      description: |-
+        Marks one of the signed-in user's notifications as read. Safe to repeat; a notification that is already read also returns 204.
       summary: Mark a notification read
       tags:
       - Me
@@ -367,6 +373,8 @@ paths:
   /me/notifications/{notificationId}:
     delete:
       operationId: deleteNotification
+      description: |-
+        Deletes one of the signed-in user's notifications.
       summary: Delete a notification
       tags:
       - Me
@@ -397,6 +405,8 @@ paths:
   /me/registrations:
     get:
       operationId: listMyRegistrations
+      description: |-
+        Lists the signed-in user's registrations across all tournaments, newest first. Covers every tournament player record linked to the user.
       summary: List the caller's registrations across tournaments
       tags:
       - Me
@@ -735,6 +745,8 @@ paths:
   /users:
     get:
       operationId: listUsers
+      description: |-
+        Lists user accounts, newest first. `q` filters by display-name or email prefix and `role` by platform role (`admin`, or anything else for everyone else). Each entry shows the user's highest access and the organizations it comes from.
       summary: List users
       tags:
       - Users
@@ -771,6 +783,8 @@ paths:
   /users/{userId}:
     get:
       operationId: getUser
+      description: |-
+        Returns one user account, including contact details. Only platform admins and the user themselves can read it; contact details are never shown to other users.
       summary: Get a user
       tags:
       - Users
@@ -804,6 +818,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updateUser
+      description: |-
+        Activates, deactivates or renames a user. Deactivating also disables their sign-in and revokes their refresh tokens. An admin cannot deactivate themselves. Every change is audited.
       summary: Activate, deactivate or rename a user
       tags:
       - Users
@@ -847,6 +863,10 @@ paths:
   /users/{userId}/platform-role:
     put:
       operationId: setUserPlatformRole
+      description: |-
+        Makes a user a platform admin (`admin`) or removes that role (`viewer`). This is the only way to change platform authority. Organizer, scorekeeper and player are not platform roles (they come from organization and tournament membership) and are refused.
+
+        An admin cannot remove their own admin role. A demoted user's refresh tokens are revoked at once; access tokens they already hold keep admin rights until they expire, within one hour.
       summary: Set a user's platform role (Cognito group)
       tags:
       - Users
@@ -892,6 +912,8 @@ paths:
   /orgs:
     get:
       operationId: listOrganizations
+      description: |-
+        Lists every organization, newest first. `q` filters by name or slug; you can also filter by suspension.
       summary: List all organizations
       tags:
       - Organizations
@@ -927,6 +949,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createOrganization
+      description: |-
+        Creates an organization. `initialAdminUserId` becomes its first admin (the caller when left out). The slug must be free; of two requests for the same slug, exactly one succeeds and the other gets 409.
       summary: Create an organization
       tags:
       - Organizations
@@ -970,6 +994,8 @@ paths:
   /orgs/slug-availability:
     get:
       operationId: checkOrgSlug
+      description: |-
+        Tells you whether an organization slug is still free. Use it to give feedback while someone types; the slug is only reserved when the organization is created.
       summary: Check whether an org slug is free
       tags:
       - Organizations
@@ -1010,6 +1036,8 @@ paths:
   /orgs/{orgId}:
     get:
       operationId: getOrganization
+      description: |-
+        Returns the organization's full profile as its staff see it, including branding, sponsors, paid features and suspension state. Use `getPublicOrganization` for the public view.
       summary: Get an organization (staff view)
       tags:
       - Organizations
@@ -1049,6 +1077,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updateOrganization
+      description: |-
+        Updates the organization's profile fields. Slug, branding, sponsors and suspension have their own operations.
       summary: Update allow-listed org profile fields
       tags:
       - Organizations
@@ -1144,6 +1174,8 @@ paths:
   /orgs/{orgId}/branding:
     put:
       operationId: updateOrgBranding
+      description: |-
+        Sets the organization's logo and banner from finished uploads of this organization (`org_logo`, `org_banner`). Send null to clear one.
       summary: Set or clear org logo and banner
       tags:
       - Organizations
@@ -1188,6 +1220,8 @@ paths:
   /orgs/{orgId}/sponsors:
     post:
       operationId: addOrgSponsor
+      description: |-
+        Adds a sponsor to the organization. The logo must be a finished `org_sponsor_logo` upload of this organization.
       summary: Add an org sponsor
       tags:
       - Organizations
@@ -1233,6 +1267,8 @@ paths:
   /orgs/{orgId}/sponsors/{sponsorId}:
     patch:
       operationId: updateOrgSponsor
+      description: |-
+        Changes an organization sponsor's name, website or logo. A new logo must be a finished `org_sponsor_logo` upload.
       summary: Update an org sponsor
       tags:
       - Organizations
@@ -1275,6 +1311,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: removeOrgSponsor
+      description: |-
+        Removes a sponsor from the organization.
       summary: Remove an org sponsor
       tags:
       - Organizations
@@ -1308,6 +1346,8 @@ paths:
   /orgs/{orgId}/sponsors/order:
     put:
       operationId: reorderOrgSponsors
+      description: |-
+        Sets the display order of the organization's sponsors. `sponsorIds` must list every sponsor exactly once.
       summary: Reorder org sponsors
       tags:
       - Organizations
@@ -1401,6 +1441,8 @@ paths:
   /orgs/{orgId}/suspension:
     put:
       operationId: suspendOrganization
+      description: |-
+        Suspends an organization. Safe to repeat. The suspension is audited.
       summary: Suspend an organization
       tags:
       - Organizations
@@ -1444,6 +1486,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: unsuspendOrganization
+      description: |-
+        Lifts an organization's suspension. Safe to repeat. The change is audited.
       summary: Lift an organization suspension
       tags:
       - Organizations
@@ -1480,6 +1524,8 @@ paths:
   /orgs/{orgId}/members:
     get:
       operationId: listOrgMembers
+      description: |-
+        Lists the organization's members and their roles (admin or organizer).
       summary: List org members
       tags:
       - Organizations
@@ -1572,6 +1618,8 @@ paths:
   /orgs/{orgId}/members/{userId}:
     patch:
       operationId: updateOrgMember
+      description: |-
+        Changes a member's organization role. The last admin cannot be demoted (409), and nobody can change their own role; an admin who wants to step down asks another admin, or leaves.
       summary: Change an org member's role
       tags:
       - Organizations
@@ -1616,6 +1664,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: removeOrgMember
+      description: |-
+        Removes a member from the organization. Members may also remove themselves to leave. The last admin cannot be removed or leave (409).
       summary: Remove an org member
       tags:
       - Organizations
@@ -2123,6 +2173,8 @@ paths:
   /orgs/{orgId}/tournaments:
     get:
       operationId: listOrgTournaments
+      description: |-
+        Lists the organization's tournaments, newest first by start date (or by creation time with `sort=createdAt`). Filter by `status`. Archived tournaments are left out.
       summary: List an org's tournaments
       tags:
       - Organizations
@@ -2173,6 +2225,8 @@ paths:
   /orgs/{orgId}/players:
     get:
       operationId: listOrgPlayers
+      description: |-
+        Lists the people who have entered any of the organization's tournaments, one entry per person, with how many of the organization's tournaments they entered. Use `q` to search by name prefix. Names only, never contact details.
       summary: List players who registered in the org's tournaments
       tags:
       - Organizations
@@ -2213,6 +2267,8 @@ paths:
   /orgs/{orgId}/venues:
     get:
       operationId: listVenues
+      description: |-
+        Lists the organization's venues, by name.
       summary: List an org's venues
       tags:
       - Courts
@@ -2249,6 +2305,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createVenue
+      description: |-
+        Creates a venue for the organization, with its name, timezone and address. Add courts with createVenueCourt.
       summary: Create a venue
       tags:
       - Courts
@@ -2295,6 +2353,8 @@ paths:
   /orgs/{orgId}/venues/{venueId}:
     get:
       operationId: getVenue
+      description: |-
+        Returns a venue with its courts. Matches on the courts are not included.
       summary: Get a venue with its courts
       tags:
       - Courts
@@ -2330,6 +2390,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updateVenue
+      description: |-
+        Changes a venue's name, timezone or address.
       summary: Update a venue
       tags:
       - Courts
@@ -2374,6 +2436,8 @@ paths:
   /orgs/{orgId}/venues/{venueId}/courts:
     post:
       operationId: createVenueCourt
+      description: |-
+        Adds a court to a venue. Court numbers are unique within the venue.
       summary: Add a court to a venue
       tags:
       - Courts
@@ -2470,6 +2534,8 @@ paths:
   /orgs/{orgId}/venues/{venueId}/courts/{courtId}:
     patch:
       operationId: updateVenueCourt
+      description: |-
+        Renames or renumbers a venue court. Numbers stay unique within the venue.
       summary: Rename or renumber a venue court
       tags:
       - Courts
@@ -2514,6 +2580,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteVenueCourt
+      description: |-
+        Removes a court from a venue. Refused with 409 COURT_IN_USE while any tournament has a match on it.
       summary: Remove a venue court
       tags:
       - Courts
@@ -2699,6 +2767,8 @@ paths:
   /orgs/{orgId}/dashboard:
     get:
       operationId: getOrgDashboard
+      description: |-
+        Returns the organization dashboard. It counts pending registrations and active tournaments across the organization's tournaments (archived ones excluded) and lists the ten most recent activity entries.
       summary: Org dashboard counters and recent activity
       tags:
       - Organizations
@@ -2778,6 +2848,10 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createTournament
+      description: |-
+        Creates a tournament in the organization, in state `DRAFT`. Settings you leave out get CourtMastr's defaults (best of 3 games to 21, win by 2, capped at 30).
+
+        A slug for the public page is generated from the name unless you send one. Add `externalRefs` to keep your event ID on it.
       summary: Create a tournament
       tags:
       - Tournaments
@@ -2828,6 +2902,8 @@ paths:
   /tournaments/{tournamentId}:
     get:
       operationId: getTournament
+      description: |-
+        Returns the tournament with its settings, lifecycle state, branding and paid features, as its staff see it. Send `If-None-Match` with a previous `ETag` to get `304` when nothing changed.
       summary: Get a tournament (staff view)
       tags:
       - Tournaments
@@ -2872,6 +2948,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updateTournament
+      description: |-
+        Changes the tournament's name, description, dates, location, time zone, size limit, format or slug. Send only the fields you change. Settings have their own operation, `updateTournamentSettings`.
       summary: Update allow-listed tournament fields
       tags:
       - Tournaments
@@ -2922,6 +3000,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteTournament
+      description: |-
+        Archives the tournament. It disappears from lists and public pages, and its data is kept. Requires `manage` scope for partner keys.
       summary: Archive (soft-delete) a tournament
       tags:
       - Tournaments
@@ -2961,6 +3041,8 @@ paths:
   /tournaments/{tournamentId}/settings:
     patch:
       operationId: updateTournamentSettings
+      description: |-
+        Changes tournament settings such as match length, rest time, scoring rules, check-in rules and automatic court assignment. Send only the settings you change.
       summary: Update tournament settings
       tags:
       - Tournaments
@@ -3009,6 +3091,10 @@ paths:
   /tournaments/{tournamentId}/state-transitions:
     post:
       operationId: transitionTournamentState
+      description: |-
+        Moves the tournament to the next lifecycle state: `DRAFT` → `REG_OPEN` → `REG_CLOSED` → `SEEDING` → `BRACKET_GENERATED` → `BRACKET_LOCKED` → `LIVE` → `COMPLETED`.
+
+        Moves go one step forward at a time. Two moves go back, and both need `unlock: true`: `BRACKET_LOCKED` → `BRACKET_GENERATED`, and reopening a `COMPLETED` tournament (`COMPLETED` → `LIVE`). Add a `reason`; it is kept in the audit log. A move the current state does not allow is refused with `409`.
       summary: Move the tournament through its lifecycle
       tags:
       - Tournaments
@@ -3064,6 +3150,8 @@ paths:
   /tournaments/{tournamentId}/branding:
     put:
       operationId: updateTournamentBranding
+      description: |-
+        Sets the tournament logo from a finished `tournament_logo` upload, or clears it with null.
       summary: Set or clear the tournament logo
       tags:
       - Tournaments
@@ -3109,6 +3197,8 @@ paths:
   /tournaments/{tournamentId}/sponsors:
     post:
       operationId: addTournamentSponsor
+      description: |-
+        Adds a sponsor to the tournament. The logo must be a finished `tournament_sponsor_logo` upload.
       summary: Add a tournament sponsor
       tags:
       - Tournaments
@@ -3155,6 +3245,8 @@ paths:
   /tournaments/{tournamentId}/sponsors/{sponsorId}:
     patch:
       operationId: updateTournamentSponsor
+      description: |-
+        Changes a tournament sponsor's name, website or logo.
       summary: Update a tournament sponsor
       tags:
       - Tournaments
@@ -3198,6 +3290,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: removeTournamentSponsor
+      description: |-
+        Removes a sponsor from the tournament. Its logo no longer shows on the public page.
       summary: Remove a tournament sponsor
       tags:
       - Tournaments
@@ -3232,6 +3326,8 @@ paths:
   /tournaments/{tournamentId}/sponsors/order:
     put:
       operationId: reorderTournamentSponsors
+      description: |-
+        Sets the display order of the tournament's sponsors. `sponsorIds` must list every sponsor exactly once.
       summary: Reorder tournament sponsors
       tags:
       - Tournaments
@@ -3279,6 +3375,8 @@ paths:
   /tournaments/{tournamentId}/members:
     get:
       operationId: listTournamentMembers
+      description: |-
+        Lists the tournament's organizers and staff (scorekeepers and check-in), with their roles and who owns the tournament.
       summary: List tournament organizers and staff
       tags:
       - Tournament staff
@@ -3364,6 +3462,13 @@ paths:
   /tournaments/{tournamentId}/members/{userId}:
     patch:
       operationId: updateTournamentMember
+      description: |-
+        Changes a member's tournament role or owner flag.
+
+        - Organizers can move members between scorekeeper and check-in.
+        - Anything that touches an organizer (promoting, demoting, the owner flag) needs an owner, an organization admin or a platform admin, so a co-organizer cannot remove or out-rank the creator.
+        - Nobody can raise their own role or make themselves an owner. Stepping down is allowed.
+        - The last organizer and the last owner cannot be demoted (409).
       summary: Change a member's tournament role
       tags:
       - Tournament staff
@@ -3409,6 +3514,10 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: removeTournamentMember
+      description: |-
+        Removes a member from the tournament. Organizers can remove scorekeepers and check-in staff. Removing an organizer needs an owner, an organization admin or a platform admin. Anyone may remove themselves to leave.
+
+        The last organizer and the last owner cannot be removed (409).
       summary: Remove a tournament member
       tags:
       - Tournament staff
@@ -3446,6 +3555,8 @@ paths:
   /tournaments/{tournamentId}/volunteer-access:
     get:
       operationId: getVolunteerAccess
+      description: |-
+        Shows, per volunteer role, whether a PIN is set, and the tournament's join code. The join code is created on first read. PINs are never returned in any form.
       summary: Get volunteer PIN status per role
       tags:
       - Volunteer access
@@ -3567,6 +3678,8 @@ paths:
   /volunteer-sessions/current:
     get:
       operationId: getCurrentVolunteerSession
+      description: |-
+        Describes the caller's volunteer session (tournament, role and expiry). The token is never echoed back.
       summary: Describe the caller's volunteer session
       tags:
       - Volunteer access
@@ -3595,6 +3708,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: endVolunteerSession
+      description: |-
+        Signs the device out of its volunteer session. The token stops working at once.
       summary: Sign out of the volunteer session
       tags:
       - Volunteer access
@@ -3622,6 +3737,8 @@ paths:
   /volunteer-sessions/current/refresh:
     post:
       operationId: refreshVolunteerSession
+      description: |-
+        Exchanges a valid volunteer session token for a fresh two-hour token for the same session, up to 12 hours after the session was first issued (`refreshableUntil`). A changed PIN or a sign-out already makes the current token fail with 401.
       summary: Exchange a valid session for a fresh 2h token
       tags:
       - Volunteer access
@@ -3661,6 +3778,8 @@ paths:
   /tournaments/{tournamentId}/categories:
     get:
       operationId: listCategories
+      description: |-
+        Lists the tournament's categories in display order.
       summary: List categories
       tags:
       - Categories
@@ -3704,6 +3823,10 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createCategory
+      description: |-
+        Adds a category (an event such as Men's Doubles A) to the tournament. `type` sets singles or doubles; `format` sets the draw.
+
+        For `pool_to_elimination`, set the pool size and how many go through: `teamsPerPool` or `poolGroupCount`, plus `poolQualifiersPerGroup` or `qualifierCount`. Scoring rules default to the tournament's.
       summary: Create a category
       tags:
       - Categories
@@ -3755,6 +3878,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}:
     get:
       operationId: getCategory
+      description: |-
+        Returns one category with its draw settings, check-in state and progress through pools and levels.
       summary: Get a category
       tags:
       - Categories
@@ -3800,6 +3925,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updateCategory
+      description: |-
+        Changes a category. Send only the fields you change. Fields that shape the draw can't change once the bracket exists (`409 BRACKET_EXISTS`); delete the bracket first.
       summary: Update a category
       tags:
       - Categories
@@ -3851,6 +3978,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteCategory
+      description: |-
+        Deletes the category with its bracket, matches, registrations and levels. Refused while a match is in progress or level brackets exist. Requires `manage` scope for partner keys.
       summary: Delete a category and its bracket
       tags:
       - Categories
@@ -3893,6 +4022,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/check-in-window:
     put:
       operationId: setCategoryCheckInWindow
+      description: |-
+        Opens or closes check-in for one category. While it is open, staff, volunteers, kiosks and (if allowed) players themselves can check entries in.
       summary: Open or close check-in for a category
       tags:
       - Categories
@@ -3942,6 +4073,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/seeds:
     put:
       operationId: setCategorySeeds
+      description: |-
+        Sets the seed of many registrations at once. A `null` seed removes it. Seeds must be unique within the category.
       summary: Set seeds for many registrations
       tags:
       - Registrations
@@ -3993,6 +4126,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/levels:
     get:
       operationId: listLevels
+      description: |-
+        Lists the levels (such as A, B and C) a category is split into after its pools, with the entries in each.
       summary: List level definitions of a category
       tags:
       - Levels
@@ -4034,6 +4169,13 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: generateLevels
+      description: |-
+        Splits a pool category into levels (such as A, B and C) from the finished pool results. Each level then gets its own elimination draw.
+
+        - `mode: pool_position` sends pool winners to one level, runners-up to another, and so on, as set in `poolMappings`.
+        - `mode: global_bands` ranks everyone across pools and cuts the ranking at `globalBands`.
+
+        Send `dryRun: true` to see the plan without saving it.
       summary: Generate (or preview) levels from pool results
       tags:
       - Levels
@@ -4084,6 +4226,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/level-config:
     get:
       operationId: getLevelConfig
+      description: |-
+        Returns the level settings last used to generate the category's levels, so a screen can show or reuse them.
       summary: Get the saved level generation config
       tags:
       - Levels
@@ -4124,6 +4268,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/level-assignments:
     get:
       operationId: listLevelAssignments
+      description: |-
+        Lists which level each registration is in, with its pool rank and level seed. Filter by `levelId`.
       summary: List registration-to-level assignments
       tags:
       - Levels
@@ -4797,6 +4943,8 @@ paths:
   /tournaments/{tournamentId}/courts:
     get:
       operationId: listCourts
+      description: |-
+        Lists the tournament's courts in court-number order, with their live state (available, in use or in maintenance) and the match on them.
       summary: List courts
       tags:
       - Courts
@@ -4839,6 +4987,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createCourt
+      description: |-
+        Adds a court to the tournament. `number` orders the courts on screens. Add `externalRefs` to keep your facility's court ID on it; court IDs are unique per tournament.
       summary: Add a court
       tags:
       - Courts
@@ -4980,6 +5130,8 @@ paths:
   /tournaments/{tournamentId}/courts/{courtId}:
     get:
       operationId: getCourt
+      description: |-
+        Returns one court with its live state, the match on it and the match called next.
       summary: Get a court
       tags:
       - Courts
@@ -5024,6 +5176,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updateCourt
+      description: |-
+        Renames or renumbers a court. The court keeps its ID, matches and external IDs.
       summary: Rename or renumber a court
       tags:
       - Courts
@@ -5112,6 +5266,8 @@ paths:
   /tournaments/{tournamentId}/courts/{courtId}/maintenance:
     put:
       operationId: setCourtMaintenance
+      description: |-
+        Takes an idle court out of rotation, for example for a broken net or a wet floor. No match can be assigned to it until maintenance is cleared. The change is audited.
       summary: Put a court into maintenance
       tags:
       - Courts
@@ -5161,6 +5317,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: clearCourtMaintenance
+      description: |-
+        Returns a court from maintenance to rotation. The change is audited.
       summary: Return a court from maintenance
       tags:
       - Courts
@@ -5438,6 +5596,8 @@ paths:
   /tournaments/{tournamentId}/courts/{courtId}/matches:
     get:
       operationId: listCourtMatches
+      description: |-
+        Lists the court's current match and the matches planned or assigned to it.
       summary: List the current and upcoming matches of a court
       tags:
       - Matches
@@ -5532,6 +5692,8 @@ paths:
   /tournaments/{tournamentId}/players:
     get:
       operationId: listTournamentPlayers
+      description: |-
+        Lists the tournament's players. Search by name prefix with `q`. Check-in staff and partner keys get the list without email addresses and phone numbers.
       summary: List tournament players
       tags:
       - Players
@@ -5573,6 +5735,12 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createTournamentPlayer
+      description: |-
+        Adds a player to the tournament roster. Every roster entry is linked to a person (a global player identity) so their results follow them across tournaments:
+
+        - with `globalPlayerId`, that player;
+        - otherwise with `email`, the person who holds that email, or a new one;
+        - with neither, a new person.
       summary: Add a tournament player
       tags:
       - Players
@@ -5621,6 +5789,8 @@ paths:
   /tournaments/{tournamentId}/players/{playerId}:
     patch:
       operationId: updateTournamentPlayer
+      description: |-
+        Changes a roster entry's name, contact details or skill level. Send `null` to clear email or phone.
       summary: Update a tournament player
       tags:
       - Players
@@ -5968,6 +6138,8 @@ paths:
   /players:
     get:
       operationId: searchPlayers
+      description: |-
+        Searches the global player directory by name with `q`, or finds one player by exact `email`. Returns names and identity flags only, never contact details. For organization staff.
       summary: Search global players (no contact data)
       tags:
       - Players
@@ -6012,6 +6184,10 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: findOrCreatePlayer
+      description: |-
+        Returns the global player with this email, or creates one (201). Organization staff can do this for anyone. Any other signed-in user can do it only for their own verified email, and the player is then linked to their account.
+
+        The response never includes contact details. An email belongs to at most one player.
       summary: Find or create a global player identity
       tags:
       - Players
@@ -6066,6 +6242,8 @@ paths:
   /players/{playerId}:
     get:
       operationId: getPlayer
+      description: |-
+        Returns a global player's public profile and statistics. Never includes contact details.
       summary: Get a global player
       tags:
       - Players
@@ -6101,6 +6279,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updatePlayer
+      description: |-
+        Updates a global player. Only the linked user or a platform admin can. A linked user can only change the email to their own verified email (403 EMAIL_MISMATCH); a platform admin can set any address. An email another player already has returns 409.
       summary: Update a global player
       tags:
       - Players
@@ -6144,6 +6324,8 @@ paths:
   /players/{playerId}/contact:
     get:
       operationId: getPlayerContact
+      description: |-
+        Returns a global player's email and phone. Only the linked user or a platform admin can read it, and every read is audited.
       summary: Get a player's email and phone
       tags:
       - Players
@@ -6180,6 +6362,8 @@ paths:
   /players/{playerId}/claim:
     post:
       operationId: claimPlayerIdentity
+      description: |-
+        Links the signed-in user to a global player whose email equals the user's verified email. If the emails differ, file a merge request instead. A player can be linked to one user only.
       summary: Link the caller's account to a player identity
       tags:
       - Players
@@ -6218,6 +6402,8 @@ paths:
   /players/{playerId}/stats:
     get:
       operationId: getPlayerStats
+      description: |-
+        Returns a player's statistics totalled over all completed tournaments.
       summary: Get a player's aggregated stats
       tags:
       - Player stats
@@ -6254,6 +6440,8 @@ paths:
   /players/{playerId}/history:
     get:
       operationId: getPlayerHistory
+      description: |-
+        Returns a player's match history, grouped by tournament and category.
       summary: Get a player's tournament and match history
       tags:
       - Player stats
@@ -6292,6 +6480,8 @@ paths:
   /merge-requests:
     get:
       operationId: listMergeRequests
+      description: |-
+        Lists player merge requests, newest first. Platform admins see every request and can filter by status; everyone else sees the requests they filed.
       summary: List merge requests
       tags:
       - Merge requests
@@ -6328,6 +6518,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createMergeRequest
+      description: |-
+        Asks for two player identities to be merged into one, for example when a player has two profiles. A player can only ask for an identity linked to them. The source identity is marked `pending_merge`, so it can have only one open request at a time.
       summary: Request a merge of two player identities
       tags:
       - Merge requests
@@ -6376,6 +6568,8 @@ paths:
   /merge-requests/{mergeRequestId}:
     get:
       operationId: getMergeRequest
+      description: |-
+        Returns one merge request. Platform admins and the person who filed it can read it.
       summary: Get a merge request
       tags:
       - Merge requests
@@ -6411,6 +6605,8 @@ paths:
   /merge-requests/{mergeRequestId}/approve:
     post:
       operationId: approveMergeRequest
+      description: |-
+        Approves a pending merge request. A platform admin who did not file it must approve it. When the two identities are linked to different users, set `conflictOverrideConfirmed`. Run the merge with executeMerge.
       summary: Approve a merge request
       tags:
       - Merge requests
@@ -6456,6 +6652,8 @@ paths:
   /merge-requests/{mergeRequestId}/reject:
     post:
       operationId: rejectMergeRequest
+      description: |-
+        Rejects a pending merge request. A platform admin who did not file it must reject it. The source player goes back to active.
       summary: Reject a merge request
       tags:
       - Merge requests
@@ -6500,6 +6698,8 @@ paths:
   /merge-requests/{mergeRequestId}/execute:
     post:
       operationId: executeMerge
+      description: |-
+        Runs an approved merge. Returns 202 with an Operation; poll it with getPlatformOperation. Steps are safe to retry, and a merge left unfinished can be taken over by a later call. The merge is audited.
       summary: Execute an approved merge
       tags:
       - Merge requests
@@ -6535,6 +6735,8 @@ paths:
   /tournaments/{tournamentId}/registrations:
     get:
       operationId: listRegistrations
+      description: |-
+        Lists the tournament's registrations. Filter by `categoryId` and `status`, or search by player name with `q`.
       summary: List registrations
       tags:
       - Registrations
@@ -6586,6 +6788,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createRegistration
+      description: |-
+        Enters a player (singles) or a pair (doubles, `participantType: team` with `partnerPlayerId`) in a category. Create the players first with `createTournamentPlayer`. An organizer entry may be created `approved` straight away.
       summary: Create a registration (organizer)
       tags:
       - Registrations
@@ -6638,6 +6842,10 @@ paths:
   /tournaments/{tournamentId}/self-registrations:
     post:
       operationId: selfRegister
+      description: |-
+        Registers the signed-in user for a category, as their own global player (linked, or created from their verified email). The status is set by the category's approval setting, not by the caller.
+
+        A player can register for a category only once, even with simultaneous requests. After the registration is withdrawn, rejected or deleted, they can register again.
       summary: Register the caller for a category
       tags:
       - Registrations
@@ -6741,6 +6949,8 @@ paths:
   /tournaments/{tournamentId}/registrations/{registrationId}:
     get:
       operationId: getRegistration
+      description: |-
+        Returns one registration with its status, check-in state, payment and seed. Staff can read any registration; a player can read their own.
       summary: Get a registration
       tags:
       - Registrations
@@ -6785,6 +6995,8 @@ paths:
           $ref: '#/components/responses/Error'
     patch:
       operationId: updateRegistration
+      description: |-
+        Changes a registration's seed, bib, payment, team name or players. Status has its own operations (approve, reject, withdraw). Seeds can't change once the bracket exists.
       summary: Update seed, bib, payment or players
       tags:
       - Registrations
@@ -6874,6 +7086,8 @@ paths:
   /tournaments/{tournamentId}/registrations/{registrationId}/approve:
     post:
       operationId: approveRegistration
+      description: |-
+        Approves a pending registration. The change is versioned and audited.
       summary: Approve a pending registration
       tags:
       - Registrations
@@ -6921,6 +7135,8 @@ paths:
   /tournaments/{tournamentId}/registrations/{registrationId}/reject:
     post:
       operationId: rejectRegistration
+      description: |-
+        Rejects a pending registration, with an optional reason. The change is versioned and audited.
       summary: Reject a pending registration
       tags:
       - Registrations
@@ -6974,6 +7190,8 @@ paths:
   /tournaments/{tournamentId}/registrations/{registrationId}/withdraw:
     post:
       operationId: withdrawRegistration
+      description: |-
+        Withdraws a registration, for example after a cancellation or refund. The change is versioned and audited.
       summary: Withdraw a registration
       tags:
       - Registrations
@@ -7029,6 +7247,8 @@ paths:
   /tournaments/{tournamentId}/registrations/{registrationId}/reinstate:
     post:
       operationId: reinstateRegistration
+      description: |-
+        Puts a withdrawn or rejected registration back to approved. The change is versioned and audited.
       summary: Reinstate a withdrawn or rejected registration
       tags:
       - Registrations
@@ -7138,6 +7358,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: undoCheckIn
+      description: |-
+        Marks the entry's players absent for the day. `If-Match` is the day's check-in version, so a desk holding an older version can't undo a newer check-in. Refused while a player is called or on court.
       summary: Undo a check-in
       tags:
       - Check-in
@@ -7187,6 +7409,8 @@ paths:
   /tournaments/{tournamentId}/registrations/{registrationId}/no-show:
     put:
       operationId: markNoShow
+      description: |-
+        Marks an approved registration as a no-show. The change is audited.
       summary: Mark a registration as no-show
       tags:
       - Check-in
@@ -7231,6 +7455,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: undoNoShow
+      description: |-
+        Returns a no-show registration to approved. The change is audited.
       summary: Restore a no-show registration
       tags:
       - Check-in
@@ -7492,6 +7718,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/bracket:
     get:
       operationId: getBracket
+      description: |-
+        Returns the category's bracket in one call, with its stages, pools, rounds, participants and matches. Use it to draw a bracket view.
       summary: Get the bracket structure of a category
       tags:
       - Brackets
@@ -7688,6 +7916,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/pool-cut:
     get:
       operationId: previewPoolCut
+      description: |-
+        Shows the pool standings and who would advance to the elimination stage under a cut mode. Read only; nothing changes.
       summary: Preview pool standings and the qualifier cut
       tags:
       - Brackets
@@ -7740,6 +7970,10 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/elimination:
     post:
       operationId: generateEliminationFromPool
+      description: |-
+        Builds the elimination draw from the finished pools. `qualifierCutMode` picks who goes through: the top N of each pool (`top_n_per_pool` with `qualifiersPerPool`), the best N overall (`global_top_n` with `qualifierCount`), or pool winners first, then the best of the rest (`pool_first_global`).
+
+        If a pool ends in a tie that rules can't break, the call is refused with the tied entries; send the decision in `tieResolutions`. Use `previewPoolCut` to see the cut first.
       summary: Advance pool qualifiers into the elimination stage
       tags:
       - Brackets
@@ -7791,6 +8025,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteEliminationStage
+      description: |-
+        Deletes the elimination draw and keeps the pools and their results, so it can be drawn again.
       summary: Delete the elimination stage, keeping pools
       tags:
       - Brackets
@@ -7831,6 +8067,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/levels/{levelId}/bracket:
     get:
       operationId: getLevelBracket
+      description: |-
+        Returns the bracket of one level, in the same shape as `getBracket`.
       summary: Get a level bracket
       tags:
       - Brackets
@@ -7874,6 +8112,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: generateLevelBracket
+      description: |-
+        Draws the bracket of one level from the entries assigned to it.
       summary: Generate the bracket of one level
       tags:
       - Brackets
@@ -7926,6 +8166,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteLevelBracket
+      description: |-
+        Deletes the bracket of one level, so the level can be changed or drawn again.
       summary: Delete the bracket of one level
       tags:
       - Brackets
@@ -7967,6 +8209,8 @@ paths:
   /tournaments/{tournamentId}/operations/{operationId}:
     get:
       operationId: getOperation
+      description: |-
+        Returns the progress of a long-running operation of this tournament. Poll it until `status` is `succeeded` or `failed`. An operation of another tournament returns 404.
       summary: Poll a long-running operation
       tags:
       - Operations
@@ -8005,6 +8249,8 @@ paths:
   /operations/{operationId}:
     get:
       operationId: getPlatformOperation
+      description: |-
+        Returns the progress of a long-running operation that is not tied to a tournament, such as a player merge. Platform admins and the operation's creator can read it; anyone else gets 404.
       summary: Poll a long-running operation not tied to a tournament
       tags:
       - Operations
@@ -8039,6 +8285,8 @@ paths:
   /tournaments/{tournamentId}/matches:
     get:
       operationId: listMatches
+      description: |-
+        Lists the tournament's matches. Filter by `categoryId`, `levelId`, `courtId`, `status`, `registrationId`, or `queued=true` for the waiting queue. Poll with `updatedSince` to get only matches changed since your last call.
       summary: List matches
       tags:
       - Matches
@@ -8113,6 +8361,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/matches:
     get:
       operationId: listCategoryMatches
+      description: |-
+        Lists the matches of one category. Filter by `levelId` and `status`.
       summary: List matches of a category
       tags:
       - Matches
@@ -8167,6 +8417,8 @@ paths:
   /tournaments/{tournamentId}/matches/{matchId}:
     get:
       operationId: getMatch
+      description: |-
+        Returns one match with its participants, scores, court and schedule. The `ETag` header (and `version`) is what match commands expect in `If-Match`.
       summary: Get a match
       tags:
       - Matches
@@ -8215,6 +8467,8 @@ paths:
   /tournaments/{tournamentId}/matches/{matchId}/events:
     get:
       operationId: listMatchEvents
+      description: |-
+        Returns the match's timeline (court assigned, announced, started, delayed, finished, walkover), oldest first. Single points are not listed; the score is on the match.
       summary: Match timeline events
       tags:
       - Matches
@@ -8315,6 +8569,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: unassignMatchCourt
+      description: |-
+        Takes the match off its court and puts it back in the waiting queue.
       summary: Remove the match from its court and requeue it
       tags:
       - Match commands
@@ -8368,6 +8624,8 @@ paths:
   /tournaments/{tournamentId}/matches/{matchId}/ready:
     post:
       operationId: markMatchReady
+      description: |-
+        Marks a match as ready to be called, onto its planned court if it has one.
       summary: Mark a match ready to be called
       tags:
       - Match commands
@@ -8486,6 +8744,8 @@ paths:
   /tournaments/{tournamentId}/matches/{matchId}/delay:
     post:
       operationId: delayMatch
+      description: |-
+        Delays a match. It goes to the back of the waiting queue, its court or call is released, and its planned time moves later by `minutes`.
       summary: Delay a match
       tags:
       - Match commands
@@ -8879,6 +9139,8 @@ paths:
   /tournaments/{tournamentId}/matches/{matchId}/walkover:
     post:
       operationId: recordWalkover
+      description: |-
+        Ends the match without play. The winner advances; `reason` records why (no-show, injury, withdrawal, disqualification). Use `outcome: retired` when a player stopped during the match.
       summary: Record a walkover
       tags:
       - Match commands
@@ -9278,6 +9540,8 @@ paths:
   /tournaments/{tournamentId}/queue:
     put:
       operationId: reorderQueue
+      description: |-
+        Puts the listed matches at the front of the waiting queue, in that order. Matches you don't list keep their order behind them.
       summary: Set the order of the waiting queue
       tags:
       - Scheduling
@@ -9326,6 +9590,8 @@ paths:
   /tournaments/{tournamentId}/queue/reset:
     post:
       operationId: resetQueue
+      description: |-
+        Re-sorts the waiting queue, first come first served (`fifo`) or by round (`by_round`), for the whole tournament or one category.
       summary: Reset the queue order (FIFO or by round)
       tags:
       - Scheduling
@@ -9374,6 +9640,8 @@ paths:
   /tournaments/{tournamentId}/matches/consistency-check:
     post:
       operationId: checkMatchConsistency
+      description: |-
+        Compares each match with its bracket position and court, and reports any mismatch. With `repair=true` it also fixes what it found.
       summary: Detect and repair match/bracket drift
       tags:
       - Matches
@@ -9476,6 +9744,8 @@ paths:
   /tournaments/{tournamentId}/schedule:
     get:
       operationId: getSchedule
+      description: |-
+        Returns the planned matches in start order, draft and published, with the newest schedule version.
       summary: Get the draft and published schedule
       tags:
       - Scheduling
@@ -9681,6 +9951,8 @@ paths:
   /tournaments/{tournamentId}/tbd-schedule:
     get:
       operationId: listTbdSchedule
+      description: |-
+        Lists placeholder schedule rows, for rounds whose matches don't exist yet (such as "Quarter-finals, 2 PM, Courts 1-4"), in start order.
       summary: List placeholder schedule slots
       tags:
       - Scheduling
@@ -9721,6 +9993,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createTbdScheduleEntry
+      description: |-
+        Adds a placeholder schedule row for a round whose matches don't exist yet, so players and spectators can see when it will be played. Times and court are display text.
       summary: Add a placeholder schedule slot
       tags:
       - Scheduling
@@ -9769,6 +10043,8 @@ paths:
   /tournaments/{tournamentId}/tbd-schedule/{entryId}:
     patch:
       operationId: updateTbdScheduleEntry
+      description: |-
+        Changes a placeholder schedule row. Send `court: null` to clear the court.
       summary: Update a placeholder slot
       tags:
       - Scheduling
@@ -9814,6 +10090,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteTbdScheduleEntry
+      description: |-
+        Deletes a placeholder schedule row, for example once the round's real matches are scheduled.
       summary: Delete a placeholder slot
       tags:
       - Scheduling
@@ -9850,6 +10128,8 @@ paths:
   /tournaments/{tournamentId}/leaderboard:
     get:
       operationId: getLeaderboard
+      description: |-
+        Returns the standings of every category of the tournament, or one with `categoryId`, computed from the latest results.
       summary: Tournament leaderboard (all categories)
       tags:
       - Standings
@@ -9893,6 +10173,8 @@ paths:
   /tournaments/{tournamentId}/categories/{categoryId}/standings:
     get:
       operationId: getCategoryStandings
+      description: |-
+        Returns the standings of one category, or one level with `levelId`, computed from the latest results with the category's tie-break rules. For pool categories, `phase` picks pools or elimination.
       summary: Category or level standings
       tags:
       - Standings
@@ -9948,6 +10230,8 @@ paths:
   /tournaments/{tournamentId}/reports/summary:
     get:
       operationId: getTournamentSummary
+      description: |-
+        Returns the tournament report. It covers registration, check-in and match counts, average match length, court use, and progress per category with the champion of each finished elimination category.
       summary: Tournament summary report
       tags:
       - Reports
@@ -9983,6 +10267,8 @@ paths:
   /tournaments/{tournamentId}/activities:
     get:
       operationId: listActivities
+      description: |-
+        Lists the tournament's activity feed, newest first. CourtMastr writes the entries itself, such as results and announcements.
       summary: Tournament activity feed
       tags:
       - Feeds
@@ -10022,6 +10308,8 @@ paths:
   /tournaments/{tournamentId}/audit-logs:
     get:
       operationId: listAuditLogs
+      description: |-
+        Lists the tournament's audit log, newest first. Filter by `action`, `entityType`, `entityId` or `actorId`, and by a time window on `createdAt`. Organizer level.
       summary: Tournament audit log
       tags:
       - Feeds
@@ -10086,6 +10374,8 @@ paths:
   /tournaments/{tournamentId}/alerts:
     get:
       operationId: listAlerts
+      description: |-
+        Lists the tournament's live alerts, newest first. Filter by severity, category or status.
       summary: List live-ops alerts
       tags:
       - Feeds
@@ -10135,6 +10425,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createAlert
+      description: |-
+        Raises a live alert for the tournament staff, such as a court problem. New alerts are always `active`.
       summary: Raise a live-ops alert
       tags:
       - Feeds
@@ -10182,6 +10474,8 @@ paths:
   /tournaments/{tournamentId}/alerts/{alertId}:
     patch:
       operationId: updateAlert
+      description: |-
+        Acknowledges or resolves an alert. Allowed moves are active to acknowledged to resolved, or active straight to resolved. Repeating a move changes nothing.
       summary: Acknowledge or resolve an alert
       tags:
       - Feeds
@@ -10227,6 +10521,8 @@ paths:
   /tournaments/{tournamentId}/announcements:
     get:
       operationId: listAnnouncements
+      description: |-
+        Lists the tournament's announcements, active and inactive, in display order.
       summary: List announcements
       tags:
       - Announcements
@@ -10265,6 +10561,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createAnnouncement
+      description: |-
+        Adds an announcement at the end of the list. An active announcement also appears in the activity feed.
       summary: Create an announcement
       tags:
       - Announcements
@@ -10311,6 +10609,8 @@ paths:
   /tournaments/{tournamentId}/announcements/{announcementId}:
     patch:
       operationId: updateAnnouncement
+      description: |-
+        Edits an announcement's text, or turns it on or off with `isActive`.
       summary: Edit or toggle an announcement
       tags:
       - Announcements
@@ -10354,6 +10654,8 @@ paths:
           $ref: '#/components/responses/Error'
     delete:
       operationId: deleteAnnouncement
+      description: |-
+        Deletes an announcement. To hide it but keep it, set `isActive` to false instead.
       summary: Delete an announcement
       tags:
       - Announcements
@@ -10388,6 +10690,8 @@ paths:
   /tournaments/{tournamentId}/announcements/order:
     put:
       operationId: reorderAnnouncements
+      description: |-
+        Sets the display order of announcements. `announcementIds` must list every announcement exactly once.
       summary: Reorder announcements
       tags:
       - Announcements
@@ -10484,6 +10788,8 @@ paths:
   /reviews:
     post:
       operationId: submitReview
+      description: |-
+        Submits a review as the signed-in user. It stays `pending` until a platform admin approves it.
       summary: Submit a review as a signed-in user
       tags:
       - Reviews
@@ -10527,6 +10833,8 @@ paths:
           $ref: '#/components/responses/Error'
     get:
       operationId: listReviews
+      description: |-
+        Lists reviews for moderation, newest first. Filter by status, tournament and featured flag.
       summary: List reviews for moderation
       tags:
       - Reviews
@@ -10570,6 +10878,8 @@ paths:
   /reviews/{reviewId}:
     patch:
       operationId: moderateReview
+      description: |-
+        Approves or rejects a review, sets its featured flag, or adds a note. Only an approved review can be featured. Every change is audited.
       summary: Approve, reject or feature a review
       tags:
       - Reviews
@@ -10655,6 +10965,8 @@ paths:
           $ref: '#/components/responses/Error'
     get:
       operationId: listBugReports
+      description: |-
+        Lists bug reports, newest first. Screenshots are linked only on the detail.
       summary: List bug reports
       tags:
       - Bug reports
@@ -10686,6 +10998,8 @@ paths:
   /bug-reports/{bugReportId}:
     get:
       operationId: getBugReport
+      description: |-
+        Returns one bug report, with a link to its screenshot that works for five minutes.
       summary: Get a bug report
       tags:
       - Bug reports
@@ -10718,6 +11032,10 @@ paths:
   /uploads:
     post:
       operationId: createUpload
+      description: |-
+        Starts a file upload. The response holds a URL to PUT the file to directly. The content type and size you declare are part of the signature, so the PUT must match them.
+
+        `purpose` sets what the file may be used for (for example `tournament_logo`). Use the upload's ID in the operation that needs the file.
       summary: Get a presigned S3 PUT for an upload
       tags:
       - Uploads
@@ -10804,6 +11122,8 @@ paths:
   /uploads/{uploadId}:
     get:
       operationId: getUpload
+      description: |-
+        Returns an upload's status. Only its owner or a platform admin can read it.
       summary: Get upload status
       tags:
       - Uploads
@@ -10838,6 +11158,8 @@ paths:
   /admin/overview:
     get:
       operationId: getPlatformOverview
+      description: |-
+        Returns platform-wide counts for the admin dashboard (organizations, users, tournaments by status). The counts always equal the totals of the matching admin lists.
       summary: Platform-wide counters (super admin dashboard)
       tags:
       - Platform admin
@@ -10903,6 +11225,8 @@ paths:
   /public/health:
     get:
       operationId: healthCheck
+      description: |-
+        Tells you the API is up, with its version and server time. Needs no authentication and reads no data.
       summary: Health check
       tags:
       - Public
@@ -10936,6 +11260,8 @@ paths:
   /public/tournaments/{slug}:
     get:
       operationId: getPublicTournament
+      description: |-
+        Returns the public tournament page header (name, dates, venue, branding) and its categories. Send `If-None-Match` with the last ETag to get 304 when nothing changed.
       summary: Public tournament page header and categories
       tags:
       - Public
@@ -11025,6 +11351,8 @@ paths:
   /public/tournaments/{slug}/schedule:
     get:
       operationId: getPublicSchedule
+      description: |-
+        Returns the published schedule. Draft times are never included.
       summary: Published schedule
       tags:
       - Public
@@ -11064,6 +11392,8 @@ paths:
   /public/tournaments/{slug}/categories/{categoryId}/bracket:
     get:
       operationId: getPublicBracket
+      description: |-
+        Returns a category's pools and bracket, or one level's with `levelId`.
       summary: Public pools and bracket of a category
       tags:
       - Public
@@ -11106,6 +11436,8 @@ paths:
   /public/tournaments/{slug}/categories/{categoryId}/standings:
     get:
       operationId: getPublicStandings
+      description: |-
+        Returns a category's standings, or one level's with `levelId`.
       summary: Public standings of a category
       tags:
       - Public
@@ -11148,6 +11480,8 @@ paths:
   /public/tournaments/{slug}/live:
     get:
       operationId: getPublicLiveMatches
+      description: |-
+        Returns the matches in progress, with live scores, and the matches on deck.
       summary: Matches in progress and on deck
       tags:
       - Public
@@ -11198,6 +11532,8 @@ paths:
   /public/tournaments/{slug}/matches/{matchId}:
     get:
       operationId: getPublicMatch
+      description: |-
+        Returns one match with its live score. Built for score overlays and the public scoring view.
       summary: One match (OBS score bug, public scoring view)
       tags:
       - Public
@@ -11240,6 +11576,8 @@ paths:
   /public/tournaments/{slug}/courts:
     get:
       operationId: getPublicCourtBoard
+      description: |-
+        Returns every court with its current and next match. Built for TV boards and stream overlays.
       summary: Court board (overlays and TV boards)
       tags:
       - Public
@@ -11279,6 +11617,8 @@ paths:
   /public/tournaments/{slug}/participants:
     get:
       operationId: listPublicParticipants
+      description: |-
+        Lists participant names with their registration IDs, for the public "find my matches" lookup. No contact details.
       summary: Participant names for the public player lookup
       tags:
       - Public
@@ -11322,6 +11662,8 @@ paths:
   /public/tournaments/{slug}/participants/{registrationId}:
     get:
       operationId: getPublicParticipantSchedule
+      description: |-
+        Returns one participant's matches, past and upcoming, by registration ID.
       summary: One participant's matches
       tags:
       - Public
@@ -11362,6 +11704,8 @@ paths:
   /public/tournaments/{slug}/champions:
     get:
       operationId: getPublicChampions
+      description: |-
+        Returns the champion and runner-up of each finished category.
       summary: Champions per category
       tags:
       - Public
@@ -11441,6 +11785,8 @@ paths:
   /public/tournaments/{slug}/announcements:
     get:
       operationId: listPublicAnnouncements
+      description: |-
+        Returns the tournament's active announcements, in display order.
       summary: Active announcements
       tags:
       - Public
@@ -11790,6 +12136,8 @@ paths:
   /public/orgs/{orgSlug}:
     get:
       operationId: getPublicOrganization
+      description: |-
+        Returns an organization's public home page (name, branding, sponsors).
       summary: Public org home page
       tags:
       - Public
@@ -11831,6 +12179,8 @@ paths:
   /public/orgs/{orgSlug}/tournaments:
     get:
       operationId: listPublicOrgTournaments
+      description: |-
+        Lists an organization's public tournaments. `when` picks `upcoming`, `past` or `all`.
       summary: Public tournaments of an org
       tags:
       - Public
@@ -11966,6 +12316,8 @@ paths:
   /public/players/{playerId}:
     get:
       operationId: getPublicPlayer
+      description: |-
+        Returns a player's public profile, statistics and recent tournaments. No contact details.
       summary: Public player profile and stats
       tags:
       - Public
@@ -12005,6 +12357,8 @@ paths:
   /public/reviews:
     get:
       operationId: listPublicReviews
+      description: |-
+        Lists approved reviews, optionally only featured ones or one tournament's. The reviewer's identity is never shown.
       summary: Approved reviews
       tags:
       - Public

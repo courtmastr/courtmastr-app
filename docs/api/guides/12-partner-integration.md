@@ -18,7 +18,7 @@ curl "$CM/orgs/$ORG/external-refs/tournament/courtreserve/evt-77" -H "Authorizat
 ```
 
 ```json
-{ "entityType": "tournament", "entityId": "t_8fK2mQ7xRb", "system": "courtreserve", "externalId": "evt-77", "href": "/v1/tournaments/t_8fK2mQ7xRb" }
+{ "entityType": "tournament", "entityId": "01JD7Q8R5W2X9K3M4N6P8S0T2V", "system": "courtreserve", "externalId": "evt-77", "href": "/v1/tournaments/01JD7Q8R5W2X9K3M4N6P8S0T2V" }
 ```
 
 Record types: `tournament`, `court`, `registration`, `player`. Court IDs are unique per tournament, so add `?tournamentId=` when you look up a court. `GET /orgs/$ORG/external-refs?entityType=registration&entityId=$REG` goes the other way, from our ID to yours.
@@ -49,7 +49,7 @@ Create the tournament once, with your event ID:
 <!-- validate: createTournament -->
 ```json
 {
-  "orgId": "o_lakeside",
+  "orgId": "01JD7Q6Z7Y8X9W0V1T2S3R4Q5P",
   "name": "Winter Open",
   "format": "single_elimination",
   "startDate": "2027-01-16T14:00:00Z",
@@ -101,7 +101,7 @@ curl "$CM/orgs/$ORG/events?after=$CURSOR&limit=100" -H "Authorization: Bearer $K
 ```json
 {
   "items": [
-    { "eventKey": "e_01J9ZK3", "type": "registration.updated", "entityType": "registration", "entityId": "r_4hT9", "tournamentId": "t_8fK2mQ7xRb", "at": "2027-01-16T14:05:11Z" }
+    { "eventKey": "e_01J9ZK3", "type": "registration.updated", "entityType": "registration", "entityId": "01JD7QB5G6H7J8K9M0N1P2Q3R4", "tournamentId": "01JD7Q8R5W2X9K3M4N6P8S0T2V", "at": "2027-01-16T14:05:11Z" }
   ],
   "nextCursor": "eyJ0IjoiMjAyNy0wMS0xNiJ9"
 }

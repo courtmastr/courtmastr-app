@@ -18,7 +18,7 @@ h=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")
 <!-- validate: createTournament -->
 ```json
 {
-  "orgId": "o_lakeside",
+  "orgId": "01JD7Q6Z7Y8X9W0V1T2S3R4Q5P",
   "name": "QA Spring Open",
   "format": "single_elimination",
   "startDate": "2027-04-10T08:00:00Z",

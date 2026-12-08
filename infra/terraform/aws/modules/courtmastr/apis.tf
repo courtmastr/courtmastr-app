@@ -107,4 +107,6 @@ module "cdn" {
   price_class             = var.cloudfront_price_class
   content_security_policy = local.content_security_policy
   tags                    = local.tags
+
+  internal_docs_auth_sha256 = var.internal_docs_auth_sha256
 }

@@ -86,6 +86,13 @@ variable "google_client_secret" {
   sensitive   = true
 }
 
+variable "internal_docs_auth_sha256" {
+  description = "SHA-256 of the Authorization header for /developers/internal: TF_VAR_internal_docs_auth_sha256 from the GitHub secret DOCS_INTERNAL_AUTH_SHA256 (npm run api:docs:password). Empty: refused."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "firebase_web_api_key" {
   description = "Firebase web API key for the Migrate User trigger (empty: lazy migration off)."
   type        = string

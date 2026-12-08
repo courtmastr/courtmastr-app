@@ -136,8 +136,10 @@ jobs:
           terraform -chdir="$TF_ROOT" output -json spa_build_env | jq -r 'to_entries[] | "\(.key)=\(.value)"' > .env.production.local
           # Type checks run in CI-CD.
           npx vite build --mode production
-          # Partner API reference (#233): dist/developers/{index.html,openapi.yaml,openapi.json}.
+          # API reference (partner operations and guides): dist/developers/.
           npm run api:docs
+          # The full internal reference is staging only; never ship it here.
+          rm -rf dist/developers/internal
           # TO-15: debug pages stay out of the bucket.
           rm -f dist/bracket-test.html dist/generate-icons.html
           # C-02: every service-worker precache URL must be in the upload, or the SW never installs.
@@ -153,10 +155,17 @@ jobs:
           bucket="$(terraform -chdir="$TF_ROOT" output -raw spa_bucket)"
           aws s3 sync dist "s3://${bucket}/releases/${release}/" --delete \
             --cache-control 'public, max-age=31536000, immutable' \
-            --exclude index.html --exclude sw.js --exclude manifest.webmanifest --exclude '.well-known/*'
+            --exclude index.html --exclude sw.js --exclude manifest.webmanifest --exclude '.well-known/*' --exclude 'developers/*'
           for f in index.html sw.js manifest.webmanifest; do
             [[ -f "dist/$f" ]] && aws s3 cp "dist/$f" "s3://${bucket}/releases/${release}/$f" --cache-control no-cache
           done
+          # API reference: the versioned Scalar bundle is immutable; the page, its config and the contract are not.
+          if [[ -d dist/developers ]]; then
+            aws s3 cp dist/developers "s3://${bucket}/releases/${release}/developers/" --recursive \
+              --exclude '*' --include 'scalar-*.js' --exclude 'internal/*' --cache-control 'public, max-age=31536000, immutable'
+            aws s3 cp dist/developers "s3://${bucket}/releases/${release}/developers/" --recursive \
+              --exclude 'scalar-*.js' --exclude 'internal/*' --cache-control no-cache
+          fi
           # App link files: JSON (apple-app-site-association has no extension) and a short cache, so a new app ID shows soon.
           if [[ -d dist/.well-known ]]; then
             aws s3 cp dist/.well-known "s3://${bucket}/releases/${release}/.well-known/" --recursive \

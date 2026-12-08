@@ -36,7 +36,7 @@ curl "$CM/orgs/$ORG/tournaments?limit=5" -H "Authorization: Bearer $TOKEN"
 ```json
 {
   "items": [
-    { "id": "t_8fK2mQ7xRb", "name": "Lakeside Autumn Classic 2026", "status": "active", "startDate": "2026-10-17T08:00:00Z" }
+    { "id": "01JD7Q8R5W2X9K3M4N6P8S0T2V", "name": "Lakeside Autumn Classic 2026", "status": "active", "startDate": "2026-10-17T08:00:00Z" }
   ],
   "nextCursor": null
 }
