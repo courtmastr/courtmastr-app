@@ -9,6 +9,25 @@ Several testers can work at once. Each person takes their own login.
 Seed: `scripts/seed/demo-api.ts`. Accounts: `scripts/seed/demo-accounts.json`.
 Automated checks: `e2e/demo/multi-club.demo.spec.ts` (project `demo-multiclub`).
 
+Staging runs the latest `master` (it redeploys after CI passes on every merge).
+Staging is for testing only. Never enter real player names, emails or phone numbers.
+
+## 0. For an external QA team
+
+**Access.** Testers do not get AWS access. The owner reads each password from SSM and sends it
+through a password manager or another private channel, one login per tester. Never in email or chat.
+Give the QA lead the volunteer PINs the same way, after each re-seed.
+
+**Who uses which login.** One tester per club owner and organizer, one per scorekeeper, one per check-in
+volunteer, one `outsider`. The QA lead may get `admin` (platform admin) to create new clubs (section 5, flow 1).
+
+**Ground rules.**
+- Passwords need at least 8 characters. Sign-up email codes come from Cognito's default sender (low daily cap).
+- A suspended club is read-only: its pages load, but every change is refused. That is expected.
+- Test the seeded clubs freely. Create new tournaments with a `QA-` prefix so they are easy to find and delete.
+- Live scores on public pages update by polling, within about a minute. The first score after a long idle can be slow.
+- The phone app is not on staging yet. Test scoring and check-in on a phone browser instead.
+
 ## 1. Clubs and tournaments
 
 | Club (org slug) | Tournament | State | Events | What to look at |
@@ -118,11 +137,14 @@ Expected "denied" means 403 or 404 from the API, or no data in the UI.
 
 ## 4. Re-seeding and resetting
 
-Re-seed: add the `seed-staging-demo` label to the staging PR.
+Re-seed: GitHub Actions > **AWS staging** > **Run workflow** on `master` (write access needed).
+A same-repo PR with the `seed-staging-demo` label does the same for that PR's code.
 The run seeds, keeps existing passwords, then runs the `demo-multiclub` checks.
 Volunteer PINs are not kept: every re-seed sets new ones for each live tournament, so read the current PINs
 from SSM (`/courtmastr/staging/demo/<club>-scorekeeper-pin` and `<club>-checkin-pin`, see section 2) after each run.
 Existing tournaments are kept, so live matches keep any scores testers added.
+Each live tournament gets a match back on court if none is in play. A live tournament with no matches left to play
+is completed, archived and rebuilt fresh (its public `/t/<slug>` gets a new suffix; the run summary lists the new slugs).
 
 To reset one tournament: delete it in the app as the club owner, then re-run the seed.
 The seed recreates any tournament it cannot find by name.
@@ -142,3 +164,63 @@ npx playwright test --project=demo-multiclub
 
 The staging checks write only scores that equal the current ones (version bumps only).
 They never change tournament data otherwise.
+
+## 5. End-to-end test plan (manual)
+
+Run these flows in order, on a laptop (1440 wide) and on a phone (390 wide).
+Each flow names the login to use. Record pass or fail per step, and file a bug for each failure (section 6).
+
+| # | Flow | Login | Steps | Expected |
+|---|---|---|---|---|
+| 1 | Create a club | `admin` | Super admin > Orgs > create `QA <name> Club`. Add the tester's own login as org admin. | Club appears. The new admin sees only that club. |
+| 2 | Create a tournament | org admin or organizer | Tournaments > Create. Name `QA-<date>-<initials>`. Add MS, WS, MD, XD. Set courts and dates. | Saved. Shows under this club only. Settings and categories editable. |
+| 3 | Registrations | organizer | Add 8+ entries per event by hand and by import. Try a duplicate and a bad email. Approve some, withdraw one. | Counts are right. Duplicates and bad emails are refused with a clear message. |
+| 4 | Self registration | signed out, then `outsider` | Open the tournament register link. Register. | Entry shows as pending for the organizer. |
+| 5 | Check-in | `*-checkin` login, then check-in PIN, then kiosk | Check players in from the desk, from `/checkin-access` with the PIN, and from the self check-in kiosk. Undo one. | Status updates everywhere. History tab shows who did what. |
+| 6 | Seeding and draws | organizer | Seed entries. Generate a knockout draw, a pool draw and a round robin. Regenerate one before play starts. | Brackets are correct, with byes in the right places. No duplicate players. |
+| 7 | Scheduling | organizer | Open the planner. Auto-schedule. Move a match. Check player rest between matches. | No player is on two courts at once. Rest gaps are respected. |
+| 8 | Start and match control | organizer | Start the tournament. In match control, call next matches to courts, start, delay and reassign. | Courts fill in order. "Call next" explains why when it is greyed out. |
+| 9 | Scoring by account | `*-scorer` | Score a match point by point to the end. Correct a wrong point. Try an illegal score. | Game and match rules hold (21, win by 2, cap 30). Winner advances. |
+| 10 | Scoring by PIN | scorekeeper PIN, on a phone | Open `/tournaments/<id>/scoring-access` or the court QR code. Enter the PIN. Score a match. Try a wrong PIN. | Scores without an account. A wrong PIN is refused. |
+| 11 | Two scorers, one match | `summit-scorer`, `summit-scorer2` | Both add a point within a second. | One write wins. The other sees a conflict and reloads. Nothing is lost silently. |
+| 12 | Pools to knockout | organizer | Finish all pool matches. Advance to the knockout. | Standings and tie-breaks are right. The right players advance. |
+| 13 | Public and live pages | signed out, phone and laptop | Open `/t/<slug>`: schedule, bracket, standings, live. | Readable, no sideways scroll, no emails or phones shown. Scores update within a minute. |
+| 14 | Displays and overlays | organizer | Tournament > Overlays. Open a court overlay, the board, the ticker and the OBS scoreboard on a second screen. | They show the live match and update without a reload. |
+| 15 | Finish and results | organizer | Complete every match. Open results, champions and reports. Archive the tournament. | Champions are right. The tournament leaves the active list. |
+| 16 | Permissions | each role | Try what each role must not do: scorer changes settings, check-in scores, outsider opens a deep link, one club opens another's URL. | Denied, with no data flashing on screen (section 3). |
+| 17 | Account basics | any | Sign out and in. Change the password. Try a 7-character password. | Works. Short passwords are refused. |
+
+Clean up: delete your `QA-` tournaments at the end of each round, or ask the owner to re-seed.
+
+## 6. Bug report template
+
+One bug per report. File as a GitHub issue with the label `qa-staging`, or in the team tracker.
+
+```text
+Title: [Area] Short summary of what goes wrong
+Severity: S1 blocker | S2 major | S3 minor | S4 cosmetic
+Flow / test ID: e.g. Flow 9 or TC-31
+Login used: key only, e.g. summit-scorer (never the password)
+Device and browser: e.g. iPhone 15, Safari 18 / Windows 11, Chrome 131
+Screen width: e.g. 390 / 1440
+URL: full staging URL
+Time (UTC): when it happened
+
+Steps to reproduce:
+1.
+2.
+3.
+
+Expected:
+Actual:
+Reproducible: always | sometimes (x of y) | once
+Attachments: screenshot or screen recording; browser console errors if any
+```
+
+Severity guide:
+- **S1 blocker:** data lost or wrong (scores, results, brackets), a role sees another club's data, or a core flow cannot finish.
+- **S2 major:** a core flow works only with a workaround, or a wrong result that a user would notice.
+- **S3 minor:** a non-core feature fails, or a confusing message.
+- **S4 cosmetic:** layout, spelling, alignment.
+
+Never paste passwords, PINs or tokens in a bug report.
