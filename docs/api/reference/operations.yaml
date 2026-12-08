@@ -1,0 +1,471 @@
+# Operation docs for the API reference (scripts/api/docs-site.mjs), by operationId.
+#   description         with replaceDescription: true, replaces the spec's text on the site (for operations whose spec
+#                       text is written for maintainers). New descriptions go in api/openapi.yaml itself.
+#   request / response  example bodies, checked against the operation's schemas at build time
+# IDs in examples are ULIDs, like real CourtMastr IDs. Names and emails are made up.
+
+# --- Organizations and partner credentials -------------------------------------------------------------------------
+
+getOrganization:
+  response:
+    id: 01JD7Q6Z7Y8X9W0V1T2S3R4Q5P
+    name: Lakeside Badminton Club
+    slug: lakeside
+    contactEmail: hello@lakesidebadminton.example
+    city: Austin
+    timezone: America/Chicago
+    version: 4
+    createdAt: '2026-08-02T15:20:00Z'
+    updatedAt: '2026-10-01T09:12:44Z'
+
+listPartnerCredentials:
+  replaceDescription: true
+  description: Lists the organization's partner keys with their name, scope and status. Secrets are never returned; a secret is shown only once, when the key is created or rotated.
+
+createPartnerCredential:
+  replaceDescription: true
+  description: |-
+    Creates a partner API key for this organization. The response contains the key **once**: `cmk_live_<credentialId>.<secret>` in production, `cmk_test_<credentialId>.<secret>` on staging. Store it in a secret manager; CourtMastr keeps only a hash and cannot show it again.
+
+    The organization's plan must include the partner API (`403 PARTNER_API_NOT_IN_PLAN` otherwise).
+
+    This request does not take an `Idempotency-Key`, so the key is never stored anywhere for replay. If the response is lost, revoke the new credential and create another.
+  request: { name: CourtReserve sync, scope: sync }
+  response:
+    credential:
+      id: 01JD8A2B3C4D5E6F7G8H9J0K1M
+      orgId: 01JD7Q6Z7Y8X9W0V1T2S3R4Q5P
+      name: CourtReserve sync
+      scope: sync
+      mode: live
+      status: active
+      createdBy: 01JD7Q5A6B7C8D9E0F1G2H3J4K
+      createdAt: '2026-10-01T09:30:00Z'
+    token: cmk_live_01JD8A2B3C4D5E6F7G8H9J0K1M.k3f9Q2xV7mN4pR8tW1yZ6bC0dE5gH2jL
+
+revokePartnerCredential:
+  replaceDescription: true
+  description: Revokes the key. Every request with it is refused from the next request on, with `401` (or `403` when the gateway refuses it first). Revoking a key that is already revoked changes nothing.
+
+getPartnerCredentialUsage:
+  replaceDescription: true
+  description: Requests served and requests refused by the key's rate limit (`429`), per UTC day, for the last `days` days. Days without traffic are listed with zeros. Counts are kept for 400 days.
+
+rotatePartnerCredential:
+  replaceDescription: true
+  description: Replaces the key's secret. The old secret is refused from the next request on, and the new key is shown only in this response, with this environment's prefix (`cmk_live_` or `cmk_test_`), also when the old key had none. Like creating a key, this request takes no `Idempotency-Key`, and it needs the partner API in the organization's plan.
+
+resolveExternalRef:
+  replaceDescription: true
+  description: |-
+    Finds the CourtMastr record that carries your ID. External IDs are unique per organization, record type and system.
+
+    Court IDs are the exception: they are unique per tournament, because a club's events reuse the same physical courts. A court lookup needs `tournamentId` (`422 TOURNAMENT_REQUIRED` without it). If the record was deleted, the answer is `404`.
+  response:
+    entityType: tournament
+    entityId: 01JD7Q8R5W2X9K3M4N6P8S0T2V
+    system: courtreserve
+    externalId: evt-77
+    href: /v1/tournaments/01JD7Q8R5W2X9K3M4N6P8S0T2V
+
+listExternalRefs:
+  replaceDescription: true
+  description: |-
+    Lists the external IDs of one record type in this organization, optionally for one `system`.
+
+    With `entityId`, it answers the reverse question: your IDs for one CourtMastr record (at most one per system). Use it to map a match participant's registration, or a player from the member sync, back to your own ID.
+
+listOrgEvents:
+  replaceDescription: true
+  description: |-
+    The organization's change feed. One event per change to any of the organization's tournaments, categories, courts, registrations, matches and schedule entries, deletes included, oldest first. Events are kept for 30 days.
+
+    Poll with the previous page's `nextCursor` as `after`. An empty page still returns a cursor to keep. Events appear a few seconds after the change, and a cursor never skips a late change.
+
+    An event names the record; read the record for its current state. The same change can appear twice, so dedupe on `eventKey`. See the [Partner integration guide](#description/partner-integration-guide).
+
+upsertOrgPlayers:
+  replaceDescription: true
+  description: |-
+    Creates or updates up to 100 of your members in one call, keyed by `externalRef`. Running the same batch twice creates nothing the second time.
+
+    - The member record (the names and skill you send) belongs to your organization only.
+    - The first sync links the member to the CourtMastr player who holds that email, or creates one. The result is `created` either way and never reveals whether the email was already known.
+    - Players are shared across clubs, so a sync changes a player's own name only if your organization's sync created that player and nobody has claimed it with a login. A sync never changes an email.
+    - Members who share an email (a family account) each get their own player.
+    - With `dryRun: true` nothing is written and no player IDs are returned.
+
+    Each row reports `created`, `updated`, `unchanged` or `failed` with a `code`.
+  request:
+    players:
+      - externalRef: { system: courtreserve, externalId: m-1001 }
+        firstName: Ana
+        lastName: Lee
+        email: ana.lee@example.com
+        skillLevel: 6
+      - externalRef: { system: courtreserve, externalId: m-1002 }
+        firstName: Tomás
+        lastName: Ortega
+        skillLevel: 4
+  response:
+    dryRun: false
+    created: 1
+    updated: 1
+    unchanged: 0
+    failed: 0
+    results:
+      - { index: 0, externalId: m-1001, status: created, playerId: 01JD8B1C2D3E4F5G6H7J8K9M0N }
+      - { index: 1, externalId: m-1002, status: updated, playerId: 01JD8B1C2D3E4F5G6H7J8K9M0P }
+
+# --- Tournaments --------------------------------------------------------------------------------------------------
+
+createTournament:
+  request:
+    orgId: 01JD7Q6Z7Y8X9W0V1T2S3R4Q5P
+    name: Lakeside Autumn Classic 2026
+    format: pool_to_elimination
+    startDate: '2026-10-17T08:00:00Z'
+    endDate: '2026-10-18T20:00:00Z'
+    timezone: America/Chicago
+    location: Lakeside Sports Hall, Austin
+    settings: { matchDurationMinutes: 30, minRestTimeMinutes: 15, gamesPerMatch: 3, pointsToWin: 21, mustWinBy: 2, maxPoints: 30 }
+    externalRefs: [ { system: courtreserve, externalId: evt-77 } ]
+
+updateTournament:
+  request: { name: Lakeside Autumn Classic 2026 (rescheduled), startDate: '2026-10-24T08:00:00Z', endDate: '2026-10-25T20:00:00Z' }
+
+updateTournamentSettings:
+  request: { matchDurationMinutes: 35, minRestTimeMinutes: 20, requireCheckIn: true }
+
+transitionTournamentState:
+  request: { to: REG_OPEN }
+
+# --- Categories ---------------------------------------------------------------------------------------------------
+
+createCategory:
+  request:
+    name: Men's Doubles A
+    type: doubles
+    gender: men
+    ageGroup: open
+    format: pool_to_elimination
+    seedingEnabled: true
+    teamsPerPool: 4
+    poolQualifiersPerGroup: 2
+    qualifierCutMode: top_n_per_pool
+
+updateCategory:
+  request: { name: Men's Doubles Open, maxParticipants: 24 }
+
+setCategoryCheckInWindow:
+  request: { open: true }
+
+setCategorySeeds:
+  request:
+    seeds:
+      - { registrationId: 01JD7QB5G6H7J8K9M0N1P2Q3R4, seed: 1 }
+      - { registrationId: 01JD7QB5G6H7J8K9M0N1P2Q3R5, seed: 2 }
+      - { registrationId: 01JD7QB5G6H7J8K9M0N1P2Q3R6, seed: null }
+
+generateLevels:
+  request: { mode: global_bands, levelCount: 2, levelNames: [Gold, Silver], eliminationFormats: [single_elimination, single_elimination], globalBands: [8], dryRun: true }
+
+overrideLevelAssignment:
+  replaceDescription: true
+  description: Moves one registration to another level by hand, optionally with a new level seed. Refused with `409` once the source or target level has a bracket, or while levels are being generated.
+  request: { levelId: 01JD9C1D2E3F4G5H6J7K8M9N0P, levelSeed: 3 }
+
+createCourt:
+  request: { name: Court 3, number: 3, externalRefs: [ { system: courtreserve, externalId: court-3 } ] }
+
+getCourtBoard:
+  replaceDescription: true
+  description: The live floor in one call. For each court, the match playing and the match called next, with the time it was called. For each match waiting for a court, the reasons it can't go on yet (a player busy, resting or not checked in), with names, so a screen needs no rules of its own.
+
+updateCourt:
+  request: { name: Show Court, number: 1 }
+
+deleteCourt:
+  replaceDescription: true
+  description: Deletes the court. Refused with `409 COURT_IN_USE` while a match is assigned to it. Requires `manage` scope for partner keys.
+
+setCourtMaintenance:
+  request: { reason: Net post loose; maintenance on the way. }
+
+releaseCourt:
+  replaceDescription: true
+  description: Frees the court. Its match goes back to the waiting queue unless it is completed. A match already in progress keeps going without a court, and its players stay marked as playing.
+
+callCourtMatch:
+  replaceDescription: true
+  description: |-
+    Calls a ready match to the court as next up (on deck). The court may still be playing, but its on-deck slot must be empty. The players' linked accounts get a "match ready" alert.
+
+    The same checks as going on court apply. `PLAYER_BUSY` and `COURT_BUSY` can never be overridden. An organizer may override `REST_TIME` and `NOT_CHECKED_IN` with `override.reason`. A refusal is `409` with a `blockers` list.
+  request: { matchId: 01JD7QC7X8Y9Z0A1B2C3D4E5F6 }
+
+replaceCourtCall:
+  request: { matchId: 01JD7QC7X8Y9Z0A1B2C3D4E5F7, override: { reason: Player confirmed ready; rest waived by referee. } }
+
+createTournamentPlayer:
+  request: { firstName: Priya, lastName: Sharma, email: priya.sharma@example.com, phone: '+1 512 555 0142', skillLevel: 7 }
+
+updateTournamentPlayer:
+  request: { skillLevel: 8, phone: null }
+
+deleteTournamentPlayer:
+  replaceDescription: true
+  description: Removes the player from the roster. Refused with `409 PLAYER_HAS_REGISTRATIONS` while any registration names them, as player or partner. Requires `manage` scope for partner keys.
+
+recordPlayerAttendance:
+  request: { disposition: present, dateKey: '2026-10-17' }
+
+claimPlayerBib:
+  request: { from: 100 }
+
+changePlayerBib:
+  request: { bib: 142 }
+
+releasePlayerBib: {}
+
+createRegistration:
+  request: { categoryId: 01JD7Q9A1B2C3D4E5F6G7H8J9K, participantType: team, playerId: 01JD7QB2S3T4V5W6X7Y8Z9A0B1, partnerPlayerId: 01JD7QB2C3D4E5F6G7H8J9K0M1, teamName: Sharma / Okafor, seed: 1, paymentStatus: paid, status: approved }
+
+importRegistrations:
+  replaceDescription: true
+  description: |-
+    Creates players and registrations in bulk from `rows`, synchronously, and returns one result per row. One bad row never stops the others.
+
+    - Name the category by `categoryId` or `categoryName`. For doubles, add the partner's names or `partner.externalRef`.
+    - `mode: upsert` updates a registration that a row's `externalRef` already names, so an event roster can be re-synced as often as you like. `status: withdrawn` withdraws it.
+    - Partner keys send at most 100 rows per call (`422 TOO_MANY_ROWS`).
+    - Signed-in organizers can instead pass `uploadId` of an uploaded CSV file; that runs in the background and answers `202` with an operation.
+  request:
+    mode: upsert
+    rows:
+      - categoryName: Men's Doubles A
+        firstName: Arjun
+        lastName: Rao
+        partnerFirstName: Daniel
+        partnerLastName: Okafor
+        teamName: Rao / Okafor
+        paymentStatus: paid
+        externalRef: { system: courtreserve, externalId: reg-5001 }
+
+updateRegistration:
+  request: { paymentStatus: paid, paymentNote: 'Paid at the desk, cash.' }
+
+deleteRegistration:
+  replaceDescription: true
+  description: Deletes the registration. Refused with `409 IN_BRACKET` once it is in a bracket; withdraw it instead. Requires `manage` scope for partner keys.
+
+rejectRegistration:
+  request: { reason: Category is full. }
+
+withdrawRegistration:
+  request: { reason: Injury. }
+
+checkInRegistration:
+  replaceDescription: true
+  description: |-
+    Checks the entry's players in for one day (default: today in the tournament's time zone). For doubles, list `participantIds` to check in only one partner; leave it out to check in both. The source (desk, volunteer, kiosk or self) comes from your credential.
+
+    `If-Match` is optional here. If you send it, it is that day's check-in version (`dailyCheckIns[day].version`, 0 before the first check-in of the day), not the registration version; the response `ETag` carries the new one.
+  request: { dateKey: '2026-10-17' }
+
+generateBracket:
+  replaceDescription: true
+  description: |-
+    Draws the category: the pools for `pool_to_elimination`, the group for `round_robin`, or the elimination draw. It uses the category's registrations and seeds; pass `registrationIds` to draw only some, and override draw settings in the body for this draw only.
+
+    `409 BRACKET_EXISTS` if the category already has one. A large draw runs in the background and answers `202` with an operation to poll.
+  request: { seedingEnabled: true, rngSeed: autumn-2026 }
+
+deleteBracket: {}
+
+regeneratePools:
+  replaceDescription: true
+  description: Draws the pools again, for example after late entries. Refused with `409 POOL_PLAY_STARTED` once any pool match has started.
+  request: { teamsPerPool: 4, poolSeedingMethod: serpentine }
+
+generateEliminationFromPool:
+  request: { qualifierCutMode: top_n_per_pool, qualifiersPerPool: 2, eliminationFormat: single_elimination }
+
+generateLevelBracket:
+  request: { seedingEnabled: true }
+
+assignMatchCourt:
+  replaceDescription: true
+  description: |-
+    Puts the match on a court. Refused with `409 COURT_BUSY` or `PLAYER_BUSY` (with `errors` listing each reason) if the court is taken or a player is playing elsewhere.
+
+    An organizer may override soft rules (rest time, not checked in) with `force: true` and an `overrideReason`.
+  request: { courtId: 01JD7QA3M4N5P6Q7R8S9T0V1W2 }
+
+delayMatch:
+  request: { minutes: 20, reason: Player still on court in another event. }
+
+startMatch:
+  replaceDescription: true
+  description: |-
+    Starts the match (status `in_progress`), on its court or the `courtId` you name.
+
+    Starting checks that no player is busy, resting or absent, and that the court is free. A refusal is `409` with the first reason as `code` (`COURT_BUSY`, `COURT_MAINTENANCE`, `PARTICIPANT_MISSING`, `PLAYER_BUSY`, `REST_TIME` or `NOT_CHECKED_IN`) and a `blockers` list. An organizer may override `REST_TIME` and `NOT_CHECKED_IN` with `force` and `overrideReason`; scorekeepers and volunteers can't. `PLAYER_BUSY` and `COURT_BUSY` are never overridable.
+  request: { courtId: 01JD7QA3M4N5P6Q7R8S9T0V1W2 }
+
+scorePoint:
+  replaceDescription: true
+  description: |-
+    Adds (`delta: 1`) or undoes (`delta: -1`) one rally point, as a scorer app does. Viewers with live scores see it within seconds.
+
+    - `seq` orders points per match: start at 1 and add 1 each time. A different point at a `seq` already used returns `409 SEQ_CONFLICT` with the match's `lastSeq`.
+    - Use a new `Idempotency-Key` per point. A retry with the same key returns the current state without scoring twice.
+    - `If-Match` is optional, so an offline phone can catch up without knowing the latest version.
+    - A point never ends a game. When the score is final the response says so; confirm it with `completeGame`.
+    - `409 MATCH_FINAL` once the match is over.
+  request: { seq: 37, side: participant1, delta: 1, gameNumber: 2 }
+
+completeGame:
+  replaceDescription: true
+  description: |-
+    Confirms the current game is over. The score is checked against the scoring rules (`409 GAME_NOT_COMPLETABLE` if it isn't a valid final score), the game closes and the next one opens.
+
+    If this game decides the match, the match completes, the winner advances in the bracket and the court is freed, all in one step; the response has `matchCompleted: true`.
+  request: { gameNumber: 2 }
+
+replaceMatchScores:
+  replaceDescription: true
+  description: >-
+    Enters or replaces the game scores in one call, for example from a paper score sheet. Scores are checked against the scoring rules. Send `complete: true` to also complete the match. For organizers and account scorekeepers; PIN volunteers score rally by rally.
+  request:
+    scores:
+      - { gameNumber: 1, score1: 21, score2: 17 }
+      - { gameNumber: 2, score1: 19, score2: 21 }
+      - { gameNumber: 3, score1: 21, score2: 16 }
+    complete: true
+
+completeMatch:
+  replaceDescription: true
+  description: Completes the match, advances the winner in the bracket and frees the court, all together or not at all. Optionally send the final `scores` (and `winnerId`) in the same call.
+  request:
+    scores:
+      - { gameNumber: 1, score1: 21, score2: 17 }
+      - { gameNumber: 2, score1: 21, score2: 15 }
+
+recordWalkover:
+  request: { winnerId: 01JD7QB5G6H7J8K9M0N1P2Q3R4, reason: no_show, note: Opponent did not report by the call time. }
+
+correctMatchResult:
+  replaceDescription: true
+  description: |-
+    Corrects the official result of a completed match. Every correction is kept as a numbered result revision. `If-Match` carries the result revision (`resultRevision`), not the match version.
+
+    If later matches already used the old result, the call is refused with `409` and tells you what would change:
+
+    - `DOWNSTREAM_STARTED`: later matches started. The problem lists them in `affected`; resend with `choice: confirm_reset` and their IDs in `confirmedAffected`.
+    - `RESULTS_USED`: a later draw was made from these results. Choose `reopen_and_redraw` or `record_and_keep_draw`.
+    - `412 STALE_REVISION`: someone corrected it first; `current` holds the latest revision.
+  request:
+    scores:
+      - { gameNumber: 1, score1: 21, score2: 19 }
+      - { gameNumber: 2, score1: 21, score2: 18 }
+    reason: Umpire sheet shows 21-19 in game 1, not 21-17.
+
+resetMatch:
+  replaceDescription: true
+  description: Puts a match back to not played, optionally freeing its court and undoing its bracket advancement. For a completed match, `If-Match` carries the result revision and the same `409` rules as `correctMatchResult` apply. For a match not yet final, `If-Match` is the match version.
+  request: { reason: Started on the wrong court by mistake., releaseCourt: true }
+
+updateMatchSchedule:
+  replaceDescription: true
+  description: |-
+    Deprecated: kept for the web app until it moves to the venue-day operations. Plans a match at a start time on a court, on the venue day of `plannedStartAt` (seconds round up to the minute). A match planned on another day moves there.
+
+    A time needs a court (422 COURT_REQUIRED) and an unplanned match needs a time (422 TIME_REQUIRED); CourtMastr never picks the court for you. Send `plannedStartAt` null, or `plannedCourtId` null with no time, to unschedule. Moving a published match puts it back to draft.
+
+    409 SCHEDULE_CONFLICT when the slot would put a player in two matches at once (`PLAYER_OVERLAP`, checked across categories), inside the minimum rest around another match (`REST_TIME`), or on a court another match holds (`COURT_CAPACITY`). The problem's `conflicts` lists each `{matchId, reason, detail, playerId}`. An organizer can send `force: true` to lift `REST_TIME` only; the override is recorded in the audit log.
+  request: { plannedStartAt: '2026-10-17T10:30:00Z', plannedCourtId: 01JD7QA3M4N5P6Q7R8S9T0V1W2, lockedTime: true }
+
+submitScoreEvents:
+  replaceDescription: true
+  description: |-
+    Replays scoring events a device queued while offline. Each event is applied at most once (keyed by its `eventId`) and in `sequence` order per match. Stale or out-of-order events are reported in the result, not applied.
+
+    The batch's `Idempotency-Key` protects the HTTP retry; each `eventId` protects against replaying the same event in a later batch.
+  request:
+    events:
+      - eventId: 3f1c2b7a-9d4e-4c1a-8b2f-6e5d4c3b2a10
+        matchId: 01JD7QC7X8Y9Z0A1B2C3D4E5F6
+        type: point
+        sequence: 12
+        occurredAt: '2026-10-17T10:41:52Z'
+        point: { seq: 12, side: participant2, delta: 1, gameNumber: 1 }
+
+reorderQueue:
+  request: { matchIds: [01JD7QC7X8Y9Z0A1B2C3D4E5F7, 01JD7QC7X8Y9Z0A1B2C3D4E5F6] }
+
+resetQueue:
+  request: { mode: by_round }
+
+listCourtBlocks: {}
+
+unscheduleMatch:
+  replaceDescription: true
+  description: Deprecated, kept for the web app until it moves to the venue-day operations. Removes the match's planned time and court, even when locked or published. A match with no plan comes back unchanged.
+
+clearSchedule:
+  replaceDescription: true
+  description: Deprecated, kept for the web app until it moves to the venue-day operations. Removes the planned times of every match that is not on court or finished, on every day. Only drafts, unless `includePublished` is true.
+
+generateSchedule:
+  replaceDescription: true
+  description: |-
+    Deprecated: kept for the web app until it moves to the venue-day operations. Plans one venue day per request, the day of `startTime`, on every court the tournament may use. `endTime` on a later day returns 422 MULTI_DAY_NOT_SUPPORTED; call once per day.
+
+    `courtIds` is still required by the schema but, like `respectLockedTimes` and `includePublished`, it is ignored: locked and published slots always stay where they are. The result's `scheduleVersion` is the venue day's version.
+  request:
+    categoryIds: [01JD7Q9A1B2C3D4E5F6G7H8J9K]
+    courtIds: [01JD7QA3M4N5P6Q7R8S9T0V1W2]
+    startTime: '2026-10-17T09:00:00Z'
+    endTime: '2026-10-17T18:00:00Z'
+
+publishSchedule:
+  replaceDescription: true
+  description: |-
+    Deprecated: kept for the web app until it moves to the venue-day operations. Publishes the draft times of the listed categories (or of every category with drafts), day by day in date order. It stops at the first day that fails and returns that error; calling again skips what is already published. 409 NO_DRAFT_SCHEDULE when there is nothing to publish.
+  request: { scheduleVersion: 4 }
+
+createTbdScheduleEntry:
+  request: { categoryId: 01JD7Q9A1B2C3D4E5F6G7H8J9K, roundLabel: Quarter-finals, startTime: '14:00', endTime: '15:30', court: Courts 1-4 }
+
+updateTbdScheduleEntry:
+  request: { startTime: '14:30', endTime: '16:00' }
+
+# --- Venue-day scheduling (partner keys with manage scope) --------------------------------------------------------
+
+placeScheduleSlot:
+  request: { courtId: 01JD7QA3M4N5P6Q7R8S9T0V1W2, startAt: '2026-10-17T10:30:00Z', endAt: '2026-10-17T11:00:00Z' }
+
+setScheduleLocks:
+  request: { matchIds: [01JD7QC7X8Y9Z0A1B2C3D4E5F6, 01JD7QC7X8Y9Z0A1B2C3D4E5F7], locked: true }
+
+publishCategorySchedule:
+  request: { categoryId: 01JD7Q9A1B2C3D4E5F6G7H8J9K }
+
+unpublishCategorySchedule:
+  request: { categoryId: 01JD7Q9A1B2C3D4E5F6G7H8J9K }
+
+previewVenueDaySchedule:
+  requestSummary: Plan one category on every court from 9 AM
+  request: { categoryIds: [01JD7Q9A1B2C3D4E5F6G7H8J9K], mode: sequential, startAt: '2026-10-17T09:00:00Z', endAt: '2026-10-17T18:00:00Z', matchDurationMinutes: 30, minRestMinutes: 20 }
+
+generateVenueDaySchedule:
+  requestSummary: Plan one category on every court from 9 AM
+  request: { categoryIds: [01JD7Q9A1B2C3D4E5F6G7H8J9K], mode: sequential, startAt: '2026-10-17T09:00:00Z', endAt: '2026-10-17T18:00:00Z', matchDurationMinutes: 30, minRestMinutes: 20 }
+
+# ---------------------------------------------------------------------------------------------------------------
+# Internal reference only (not partner operations).
+
+getPublicSnapshot:
+  replaceDescription: true
+  description: Returns the whole published tournament in one document (header and every category with its matches), for public pages that render everything at once. It is rebuilt on every public change. Send `If-None-Match` with the last ETag to get 304 when nothing changed.

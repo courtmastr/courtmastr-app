@@ -1,4 +1,4 @@
-// The five deprecated schedule write routes (spec 03 PR 3b-3 part 2), kept for partners and the web app until 3c.
+// The five deprecated schedule write routes (spec 03 PR 3b-3 part 2), kept for the web app until 3c. Partner keys use the venue-day routes (closed to partners 2026-12-08, RamC).
 // Each one runs the venue-day ledger commands with a fresh read (no If-Match on the ledger) and retries a STALE_WRITE up
 // to 3 times. Their request and response shapes stay; what changed is listed in the PR under breaking changes.
 import type { Schema } from '@courtmastr/api-types';

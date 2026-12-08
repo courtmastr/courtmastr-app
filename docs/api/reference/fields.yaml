@@ -1,0 +1,588 @@
+# Field docs for the API reference (scripts/api/docs-site.mjs).
+# The spec's own description always wins. These fill fields the spec leaves blank.
+#   byName:   applies to every property with this name, so the text must be true wherever the name is used.
+#   bySchema: "<Schema>.<property>" (nested: "<Schema>.<object>.<property>"), wins over byName.
+# `example` is checked against each property's schema. A byName example that does not fit a property is skipped
+# there; a bySchema example that does not fit fails the build.
+byName:
+  # Identity and references
+  id: { description: "Unique identifier of this record.", example: 01JD7Q8R5W2X9K3M4N6P8S0T2V }
+  tournamentId: { description: "ID of the tournament.", example: 01JD7Q8R5W2X9K3M4N6P8S0T2V }
+  categoryId: { description: "ID of the category (event) within the tournament.", example: 01JD7Q9A1B2C3D4E5F6G7H8J9K }
+  courtId: { description: "ID of the court.", example: 01JD7QA3M4N5P6Q7R8S9T0V1W2 }
+  matchId: { description: "ID of the match.", example: 01JD7QC7X8Y9Z0A1B2C3D4E5F6 }
+  registrationId: { description: "ID of the registration (an entry of a player or pair in a category).", example: 01JD7QB5G6H7J8K9M0N1P2Q3R4 }
+  playerId: { description: "ID of the tournament player.", example: 01JD7QB2S3T4V5W6X7Y8Z9A0B1 }
+  partnerPlayerId: { description: "ID of the doubles partner's tournament player.", example: 01JD7QB2C3D4E5F6G7H8J9K0M1 }
+  personId: { description: "ID of the person (the global player behind every tournament entry).", example: 01JD7QD1E2F3G4H5J6K7M8N9P0 }
+  orgId: { description: "ID of the organization (club or facility).", example: 01JD7Q6Z7Y8X9W0V1T2S3R4Q5P }
+  userId: { description: "ID of the CourtMastr user account.", example: 01JD7Q5A6B7C8D9E0F1G2H3J4K }
+  venueId: { description: "ID of the venue that owns the courts.", example: 01JD7Q7K8M9N0P1Q2R3S4T5V6W }
+  levelId: { description: "ID of the level (A, B or C flight) when the category is split after pools; null otherwise." }
+  stageId: { description: "ID of the bracket stage (pools, or the elimination draw)." }
+  groupId: { description: "ID of the pool (group) within the stage, for pool matches." }
+  poolId: { description: "ID of the pool." }
+  credentialId: { description: "ID of the partner credential." }
+  uploadId: { description: "ID of the upload." }
+  entityId: { description: "ID of the record the entry is about." }
+  entityType: { description: "Kind of record the entry is about." }
+  createdBy: { description: "ID of the user who created it." }
+  winnerId: { description: "Registration ID of the winner; null until the match has a result." }
+  sourcePlayerId: { description: "The duplicate player identity that is merged away." }
+  targetPlayerId: { description: "The player identity that remains after the merge." }
+  globalPlayerId: { description: "ID of the global player identity this tournament player is linked to." }
+  plannedCourtId: { description: "Court the schedule plans this match on; null when unplanned." }
+  activeOrgId: { description: "The organization the user last worked in. The apps open it first." }
+  logoUploadId: { description: "ID of a finished upload to use as the logo; null removes it." }
+  key: { description: "Stable key of the record." }
+  requestId: { description: "Client-chosen ID echoed in the reply, to match replies to requests." }
+  matchIds: { description: "Match IDs, in the order given." }
+  categoryIds: { description: "Category IDs to include." }
+  levelIds: { description: "Level IDs to include. Leave out to include every level." }
+  courtIds: { description: "Court IDs to use, in order. Leave out to use every court." }
+  personIds: { description: "Person IDs." }
+  registrationIds: { description: "Registration IDs." }
+  affectedMatchIds: { description: "Matches this would change." }
+  affectedCategoryIds: { description: "Categories this would change." }
+
+  # Names and text
+  name: { description: "Display name.", example: Lakeside Autumn Classic 2026 }
+  displayName: { description: "Name shown in CourtMastr.", example: Priya Sharma }
+  firstName: { description: "First name.", example: Priya }
+  lastName: { description: "Last name.", example: Sharma }
+  teamName: { description: "Name of the doubles pair as shown in draws and schedules.", example: Sharma / Okafor }
+  categoryName: { description: "Name of the category.", example: Men's Doubles A }
+  tournamentName: { description: "Name of the tournament.", example: Lakeside Autumn Classic 2026 }
+  courtName: { description: "Name of the court.", example: Court 3 }
+  orgName: { description: "Name of the organization.", example: Lakeside Badminton Club }
+  levelName: { description: "Name of the level, such as A or Gold." }
+  levelNames: { description: "Level names, best level first." }
+  personName: { description: "Name of the person." }
+  partnerName: { description: "Name of the doubles partner." }
+  opponentName: { description: "Name of the opponent (player or pair)." }
+  participant1Name: { description: "Name of the first participant (player or pair); null while still to be decided." }
+  participant2Name: { description: "Name of the second participant (player or pair); null while still to be decided." }
+  player1: { description: "Name of the first participant as shown publicly." }
+  player2: { description: "Name of the second participant as shown publicly." }
+  holderName: { description: "Who holds the court at that time (this tournament, a league or an outside booking)." }
+  champion: { description: "Winner's name; null until the final is played." }
+  runnerUp: { description: "Runner-up's name; null until the final is played." }
+  description: { description: "Longer description, shown on the tournament page." }
+  label: { description: "Short label for display." }
+  roundLabel: { description: "Round shown on the schedule, such as Quarter-final." }
+  title: { description: "Short title." }
+  message: { description: "Message text." }
+  text: { description: "Text of the announcement." }
+  note: { description: "Free-text note." }
+  about: { description: "About the organization, shown on its public page." }
+  quote: { description: "The review text." }
+  organization: { description: "The reviewer's organization." }
+  location: { description: "Where the tournament is played, as free text.", example: 'Lakeside Sports Hall, Austin' }
+  address: { description: "Street address of the venue." }
+  city: { description: "City." }
+  sport: { description: "Sport. Badminton unless stated otherwise.", example: badminton }
+  detail: { description: "Human-readable explanation." }
+  score: { description: "Score as display text, such as 21-17 21-15." }
+  moderationNote: { description: "Moderator's note. Not shown publicly." }
+  browserInfo: { description: "Browser and device details sent with the report." }
+  reopenReasons: { description: "Why the session was reopened, one entry per reopen." }
+
+  # Contact and links
+  email: { description: "Email address.", example: priya.sharma@example.com }
+  contactEmail: { description: "Public contact email of the organization.", example: hello@lakesidebadminton.example }
+  phone: { description: "Phone number, in any format.", example: '+1 512 555 0142' }
+  website: { description: "Website URL.", example: https://lakesidebadminton.example }
+  logoUrl: { description: "URL of the logo image." }
+  bannerUrl: { description: "URL of the banner image." }
+  photoUrl: { description: "URL of the profile photo." }
+  logoPath: { description: "Storage path of the logo image." }
+  url: { description: "URL." }
+  socialLinks: { description: "Social media links." }
+  instagram: { description: "Instagram URL." }
+  facebook: { description: "Facebook URL." }
+  youtube: { description: "YouTube URL." }
+  twitter: { description: "X (Twitter) URL." }
+
+  # Time
+  createdAt: { description: "When the record was created.", example: '2026-10-01T14:03:22Z' }
+  updatedAt: { description: "When the record last changed.", example: '2026-10-03T09:15:40Z' }
+  startDate: { description: "When the tournament starts.", example: '2026-10-17T08:00:00Z' }
+  endDate: { description: "When the tournament ends.", example: '2026-10-18T20:00:00Z' }
+  registrationDeadline: { description: "Last moment players can register themselves." }
+  startAt: { description: "Start time.", example: '2026-10-17T09:00:00Z' }
+  endAt: { description: "End time.", example: '2026-10-17T13:00:00Z' }
+  startTime: { description: "Start time." }
+  endTime: { description: "End time." }
+  expiresAt: { description: "When it expires." }
+  completedAt: { description: "When it was completed." }
+  checkedInAt: { description: "When the check-in was recorded." }
+  calledAt: { description: "When the match was called to the court; null if not called." }
+  publishedAt: { description: "When it was published." }
+  plannedStartAt: { description: "Planned start time from the schedule." }
+  revokedAt: { description: "When it was revoked." }
+  rotatedAt: { description: "When the secret was last rotated." }
+  lockedAt: { description: "When the session was locked." }
+  closedAt: { description: "When the session was closed." }
+  suspendedAt: { description: "When the organization was suspended." }
+  lastLoginAt: { description: "Last sign-in." }
+  occurredAt: { description: "When it happened on the device." }
+  computedAt: { description: "When these numbers were computed." }
+  pushedAt: { description: "When the public snapshot was last published." }
+  at: { description: "When the change happened.", example: '2026-10-17T10:42:05Z' }
+  time: { description: "Time." }
+  day: { description: "Calendar day (YYYY-MM-DD) in the venue's time zone.", example: '2026-10-17' }
+  date: { description: "Calendar day (YYYY-MM-DD, UTC).", example: '2026-10-17' }
+  dateKey: { description: "Calendar day (YYYY-MM-DD) in the tournament's time zone.", example: '2026-10-17' }
+  timezone: { description: "IANA time zone.", example: America/Chicago }
+
+  # Status and kinds
+  status: { description: "Current status. The type lists every value." }
+  state: { description: "Current lifecycle state." }
+  type: { description: "Kind of record. The type lists every value." }
+  kind: { description: "Kind of record." }
+  mode: { description: "Mode. The type lists every value." }
+  format: { description: "Draw format." }
+  role: { description: "Role." }
+  scope: { description: "What the partner key may do. `read` < `sync` < `manage`.", example: sync }
+  source: { description: "Where it came from." }
+  reason: { description: "Why. Shown in the audit log." }
+  severity: { description: "How serious it is." }
+  category: { description: "Alert category." }
+  confidence: { description: "How sure the planner is." }
+  disposition: { description: "Attendance outcome." }
+  identityStatus: { description: "Whether the player identity is claimed by an account." }
+  choice: { description: "How to handle matches already played from this result." }
+  action: { description: "What was done." }
+  code: { description: "Machine-readable code." }
+  version: { description: "Version number of the record. It increases on every change; send it back in `If-Match`.", example: 3 }
+  scheduleVersion: { description: "Version of the schedule this match belongs to." }
+  pinRevision: { description: "Changes every time the PIN changes. Sessions from an older revision stop working." }
+  participantType: { description: "`player` for singles, `team` for a doubles pair." }
+  paymentStatus: { description: "Payment state of the entry.", example: paid }
+  paymentNote: { description: "Free-text payment note for the organizer." }
+  purpose: { description: "What the upload is for." }
+  contentType: { description: "MIME type of the file." }
+  platform: { description: "Device platform." }
+  appVersion: { description: "App version on the device." }
+  channel: { description: "Live channel name." }
+
+  # Booleans
+  isActive: { description: "Whether it is active." }
+  isVerified: { description: "Whether the player identity is verified." }
+  isFeatured: { description: "Whether the review is featured on the website." }
+  isTbd: { description: "True while a participant is still to be decided." }
+  enabled: { description: "Whether it is turned on." }
+  available: { description: "True when the slug is free." }
+  suspended: { description: "True while the organization is suspended." }
+  dryRun: { description: "When true, nothing is written; the response shows what would happen." }
+  locked: { description: "True when the slot is locked and the scheduler will not move it." }
+  lockedTime: { description: "True when the planned time is locked against rescheduling." }
+  checkInOpen: { description: "True while check-in is open for the category." }
+  present: { description: "True when the participant is checked in." }
+  borrowedCourt: { description: "True when the slot uses a court borrowed from another category." }
+  conflictOverrideConfirmed: { description: "True when the admin confirmed the merge despite conflicts." }
+  liveScores: { description: "Live score push to phones and web viewers (paid feature)." }
+
+  # Tournament settings
+  settings: { description: "Tournament settings." }
+  maxParticipants: { description: "Maximum number of entries." }
+  minParticipants: { description: "Minimum number of entries needed to draw." }
+  minRestTimeMinutes: { description: "Minimum rest for a player between matches, in minutes.", example: 15 }
+  matchDurationMinutes: { description: "Planned length of one match, in minutes.", example: 30 }
+  bufferMinutes: { description: "Gap between matches on a court, in minutes.", example: 5 }
+  allowSelfRegistration: { description: "Players can register themselves." }
+  requireApproval: { description: "Self-registrations wait for organizer approval." }
+  autoAssignEnabled: { description: "Ready matches are put on free courts automatically." }
+  autoStartEnabled: { description: "Matches start automatically when put on court." }
+  autoReadyLeadMinutes: { description: "How many minutes before its planned time a match becomes ready." }
+  emergencyScheduleBufferMinutes: { description: "Extra minutes the scheduler keeps free for delays." }
+  autoAssignDueWindowMinutes: { description: "Auto-assign only matches due within this many minutes." }
+  rankingPresetDefault: { description: "Tie-break rules used for standings unless a category overrides them." }
+  progressionModeDefault: { description: "Whether pool results carry into the next stage or reset." }
+  gamesPerMatch: { description: "Best of 1, 3 or 5 games.", example: 3 }
+  pointsToWin: { description: "Points needed to win a game.", example: 21 }
+  mustWinBy: { description: "Lead needed to win a game.", example: 2 }
+  maxPoints: { description: "Point cap that wins a game regardless of lead; null for no cap.", example: 30 }
+  scoringConfig: { description: "Scoring rules for this category; null uses the tournament's." }
+  eliminationScoringConfig: { description: "Scoring rules for the elimination stage; null uses the category's." }
+  scoringOverrideEnabled: { description: "True when the category uses its own scoring rules." }
+  eliminationScoringEnabled: { description: "True when the elimination stage uses its own scoring rules." }
+
+  # Categories and draws
+  gender: { description: "Gender of the category." }
+  ageGroup: { description: "Age group of the category." }
+  seedingEnabled: { description: "Whether seeds are used when drawing." }
+  seed: { description: "Seed number; 1 is the top seed." }
+  minGamesGuaranteed: { description: "Fewest matches every entry is guaranteed to play." }
+  poolGroupCount: { description: "Number of pools." }
+  teamsPerPool: { description: "Entries per pool." }
+  poolQualifiersPerGroup: { description: "How many from each pool go through to the elimination stage." }
+  qualifierCount: { description: "Total number of entries that go through to the elimination stage." }
+  qualifierCutMode: { description: "How qualifiers are picked from the pools." }
+  poolSeedingMethod: { description: "How seeds are spread across pools." }
+  levelingEnabled: { description: "Whether the category is split into levels after the pools." }
+  levelCount: { description: "Number of levels." }
+  rankingPresetOverride: { description: "Tie-break rules for this category; null uses the tournament default." }
+  progressionModeOverride: { description: "Progression mode for this category; null uses the tournament default." }
+  eliminationFormat: { description: "Elimination format of this level." }
+  order: { description: "Display order, lowest first." }
+  displayOrder: { description: "Display order, lowest first." }
+  poolLabel: { description: "Pool label, such as A or B." }
+  poolRank: { description: "Rank within the pool." }
+  globalRank: { description: "Rank across all pools." }
+  levelSeed: { description: "Seed within the level." }
+  poolMappings: { description: "Which pool ranks go to which level." }
+  globalBands: { description: "Global rank cut-offs between levels." }
+  round: { description: "Round number, 1 first." }
+  bracket: { description: "Bracket section." }
+  rounds: { description: "Rounds of the bracket." }
+  pools: { description: "Pools of the category." }
+  participants: { description: "Participants." }
+  bib: { description: "Bib number." }
+  bibNumber: { description: "Bib number worn by the player." }
+
+  # Courts and matches
+  number: { description: "Number used for ordering and display, such as the court number." }
+  court: { description: "The court." }
+  courts: { description: "Courts." }
+  currentMatch: { description: "Match being played on the court; null if none." }
+  onDeckMatch: { description: "Match called next to this court; null if none." }
+  nextMatch: { description: "Next match planned on this court; null if none." }
+  match: { description: "The match after the change." }
+  matches: { description: "Matches." }
+  scores: { description: "Game scores, one entry per game played." }
+  games: { description: "Game scores." }
+  gameNumber: { description: "Game number, 1 first.", example: 1 }
+  score1: { description: "Points of participant 1 in this game.", example: 21 }
+  score2: { description: "Points of participant 2 in this game.", example: 17 }
+  servingSide: { description: "Which side is serving." }
+  blockers: { description: "Reasons the match can't go on court now." }
+  override: { description: "Organizer override of a soft rule, with the reason." }
+
+  # Standings and stats
+  standings: { description: "Standings rows, best first." }
+  rank: { description: "Position, 1 first." }
+  wins: { description: "Matches won." }
+  losses: { description: "Matches lost." }
+  setWins: { description: "Games won." }
+  setLosses: { description: "Games lost." }
+  ptsFor: { description: "Points won." }
+  ptsAgainst: { description: "Points conceded." }
+  pointsDiff: { description: "Points won minus points conceded." }
+  played: { description: "Matches played." }
+  won: { description: "Matches won." }
+  pointsFor: { description: "Points won." }
+  pointsAgainst: { description: "Points conceded." }
+  pointsDifference: { description: "Points won minus points conceded." }
+  stats: { description: "Aggregated playing statistics." }
+  registrations: { description: "Number of registrations." }
+  matchesCompleted: { description: "Number of completed matches." }
+  busyMinutes: { description: "Minutes the court was in use." }
+  activeTournaments: { description: "Number of tournaments in progress." }
+  rating: { description: "Star rating, 1 to 5." }
+
+  # External IDs and partner sync
+  externalRefs: { description: "Your own IDs for this record, at most one per system." }
+  externalRef: { description: "Your ID for this record." }
+  externalId: { description: "The ID in your system.", example: m-1001 }
+  system: { description: "Name of your system, lower case.", example: courtreserve }
+  externalPaymentId: { description: "Payment ID in your system." }
+  currency: { description: "ISO 4217 currency code.", example: USD }
+  payment: { description: "Payment details from your system." }
+  requests: { description: "Requests served." }
+  throttled: { description: "Requests refused by the rate limit (429)." }
+
+  # Lists and envelopes
+  items: { description: "The records on this page." }
+  nextCursor: { description: "Pass as `cursor` to get the next page; null on the last page." }
+  results: { description: "One result per input row, in input order." }
+  errors: { description: "Problems, one per field or row." }
+  row: { description: "Index of the input row, 0 first." }
+  index: { description: "Index of the input row, 0 first." }
+  created: { description: "Number of records created." }
+  updated: { description: "Number of records updated." }
+  unchanged: { description: "Number of rows that changed nothing." }
+  failed: { description: "Number of rows that failed." }
+  data: { description: "Event payload." }
+  details: { description: "Extra details." }
+
+  # Misc
+  entitlements: { description: "Paid features turned on." }
+  freeDisplayLimit: { description: "Number of venue displays included for free." }
+  tournament: { description: "The tournament." }
+  tournaments: { description: "Tournaments." }
+  player: { description: "The player." }
+  partner: { description: "The doubles partner." }
+  sponsors: { description: "Sponsors, in display order." }
+  categories: { description: "Categories." }
+  org: { description: "The organization." }
+  orgs: { description: "Organizations." }
+  user: { description: "The user." }
+  types: { description: "Per-type switches." }
+  checkedIn: { description: "Check-in state." }
+  windows: { description: "Court time windows." }
+  busy: { description: "Times the courts are taken by others." }
+  unscheduled: { description: "Matches the scheduler could not place." }
+  assignments: { description: "Assignments." }
+  instance: { description: "URI of this occurrence of the problem." }
+  current: { description: "The current state, to retry against." }
+  foundedYear: { description: "Year the organization was founded." }
+  githubIssueNumber: { description: "Number of the tracking issue, once filed." }
+  events: { description: "Events, in order." }
+  lineup: { description: "People in the session's lineup." }
+  fixtures: { description: "Fixtures." }
+  session: { description: "The session." }
+  venueDay: { description: "The venue day after the change." }
+  fixed: { description: "Number of issues fixed." }
+  total: { description: "Total." }
+  done: { description: "Number done so far." }
+
+  # Remaining fields, by area
+  skillLevel: { description: "Playing level from 1 (beginner) to 10 (elite).", example: 6 }
+  totals: { description: "Totals over the whole period." }
+  matchCount: { description: "Number of matches inside the block." }
+  players: { description: "Members to create or update, at most 100." }
+  suspendedBy: { description: "ID of the platform admin who suspended the organization." }
+  bannerUploadId: { description: "ID of a finished upload to use as the banner; null removes it." }
+  sponsorIds: { description: "Every sponsor ID, in the new display order." }
+  announcementIds: { description: "Every announcement ID, in the new display order." }
+  joinedAt: { description: "When the member joined the organization." }
+  invitedAt: { description: "When the invite was sent." }
+  pendingRegistrations: { description: "Registrations waiting for approval." }
+  recentActivities: { description: "Latest activity across the organization's tournaments." }
+  storagePath: { description: "Storage path of the image." }
+  uploadedAt: { description: "When the image was uploaded." }
+  tournamentLogo: { description: "The tournament's own logo; null uses the organization's." }
+  publicSnapshot: { description: "State of the published public page; null if never published." }
+  storageUrl: { description: "URL of the published page data." }
+  addedBy: { description: "ID of the user who added this member." }
+  addedAt: { description: "When the member was added." }
+  pinSetAt: { description: "When the PIN was last set." }
+  updatedBy: { description: "ID of the user who made the last change." }
+  generate: { description: "When true, CourtMastr generates a new PIN and returns it once." }
+  pin: { description: "The 6 to 8 digit PIN from the organizer. Never stored or shown again." }
+  refreshableUntilMs: { description: "Last moment the session can be refreshed, in Unix milliseconds." }
+  expiresAtMs: { description: "When the session expires, in Unix milliseconds." }
+  poolStageId: { description: "ID of the pool stage, once drawn." }
+  eliminationStageId: { description: "ID of the elimination stage, once drawn." }
+  poolPhase: { description: "Where the pool stage is, for pool-to-elimination categories." }
+  poolQualifiedRegistrationIds: { description: "Registrations that qualified from the pools." }
+  levelingStatus: { description: "Where the split into levels is." }
+  recommendedLevelMode: { description: "The level split CourtMastr recommends for this field." }
+  selectedLevelMode: { description: "The level split the organizer chose." }
+  levelsVersion: { description: "Version of the level split; changes whenever levels are regenerated." }
+  poolCompletedAt: { description: "When the last pool match finished." }
+  checkInClosedAt: { description: "When check-in was closed." }
+  open: { description: "True opens check-in; false closes it." }
+  participantCount: { description: "Number of entries in this level." }
+  overridden: { description: "True when an organizer moved this entry by hand." }
+  overriddenAt: { description: "When the entry was moved by hand." }
+  levels: { description: "The levels, best first." }
+  slots: { description: "Planned match slots." }
+  planConflicts: { description: "Places where a person is planned in two matches at once." }
+  minRestMinutes: { description: "Minimum rest between a player's matches, in minutes. Overrides the tournament setting." }
+  basedOnVersion: { description: "Venue day version this preview was computed from. Send it as `If-Match` to apply it." }
+  recommendations: { description: "Suggestions to fit more matches in." }
+  published: { description: "True once the slot is published to players." }
+  people: { description: "People playing in this slot." }
+  currentMatchId: { description: "Match on the court now; null if none." }
+  onDeckCalledAt: { description: "When the next match was called to this court; null if none." }
+  maintenanceReason: { description: "Why the court is closed; null when open." }
+  gamesPlayed: { description: "Games played." }
+  tournamentsPlayed: { description: "Tournaments played." }
+  mergedIntoPlayerId: { description: "Player this identity was merged into; null if not merged." }
+  requestedBy: { description: "ID of the user who asked for the merge." }
+  reviewedBy: { description: "ID of the admin who decided; null while pending." }
+  reviewedAt: { description: "When it was decided; null while pending." }
+  conflictingUserIds: { description: "True when both identities are claimed by different accounts." }
+  result: { description: "Outcome for this player." }
+  isCheckedIn: { description: "True when every participant of the entry is checked in." }
+  participantPresence: { description: "Check-in state per participant, by tournament player ID." }
+  dailyCheckIns: { description: "Check-ins of a multi-day tournament, by calendar day (YYYY-MM-DD)." }
+  registeredBy: { description: "ID of the user or partner key that created the registration." }
+  registeredAt: { description: "When the registration was created." }
+  approvedAt: { description: "When the registration was approved." }
+  approvedBy: { description: "ID of the user who approved it." }
+  seeds: { description: "Seed for each registration." }
+  partnerFirstName: { description: "Doubles partner's first name." }
+  partnerLastName: { description: "Doubles partner's last name." }
+  partnerEmail: { description: "Doubles partner's email." }
+  rows: { description: "Rows, in order." }
+  defaultStatus: { description: "Status for rows that don't set one." }
+  skipped: { description: "Number of rows skipped (already present)." }
+  playersCreated: { description: "Number of new tournament players created." }
+  playersLinked: { description: "Number of rows matched to an existing player." }
+  checkedInPlayers: { description: "Players checked in." }
+  totalPlayers: { description: "Players expected." }
+  participantKey: { description: "`player` or `partner`: which person of the entry." }
+  inLineup: { description: "True when the caller is in this session's lineup." }
+  apnsSandbox: { description: "True for development builds that use the APNs sandbox." }
+  locale: { description: "Device language, such as en-US." }
+  match_ready: { description: "Alert when the player's match is ready." }
+  match_next_up: { description: "Alert when the player's match is next on a court." }
+  match_completed: { description: "Alert when the player's match result is in." }
+  schedule_change: { description: "Alert when the player's match time or court changes." }
+  check_in_open: { description: "Alert when check-in opens." }
+  registration_approved: { description: "Alert when a registration is approved." }
+  announcement: { description: "Alert for tournament announcements." }
+  push: { description: "False mutes every push alert." }
+  playerName: { description: "Name of the linked player." }
+  selfCheckInEnabled: { description: "True when players may check themselves in at this tournament." }
+  entries: { description: "The caller's entries." }
+  position: { description: "Position within the round, 1 first." }
+  isComplete: { description: "True when the game is finished." }
+  matchNumber: { description: "Match number within the round, 1 first." }
+  participant1Id: { description: "Registration ID of the first participant; null while still to be decided." }
+  participant2Id: { description: "Registration ID of the second participant; null while still to be decided." }
+  scheduledTime: { description: "Published start time; null when not scheduled." }
+  plannedEndAt: { description: "Planned end time from the schedule." }
+  scheduleStatus: { description: "`draft` until the schedule is published, then `published`; null when unscheduled." }
+  publishedBy: { description: "ID of the user who published the schedule." }
+  queuePosition: { description: "Place in the waiting queue, 1 first; null when not queued." }
+  queuedAt: { description: "When the match joined the waiting queue." }
+  startedAt: { description: "When the match started; null if not started." }
+  nextMatchId: { description: "Match the winner goes to; null for a final or a pool match." }
+  nextMatchSlot: { description: "Which side of the next match the winner takes." }
+  isLosersBracket: { description: "True for a losers-bracket match in double elimination." }
+  loserNextMatchId: { description: "Match the loser goes to in double elimination; null otherwise." }
+  loserNextMatchSlot: { description: "Which side of that match the loser takes." }
+  corrected: { description: "True when the result was corrected after it was final." }
+  correctionCount: { description: "Number of corrections to the result." }
+  conflictingMatchId: { description: "The other match that blocks this one; null if none." }
+  overriddenBlockers: { description: "Soft rules the organizer overrode for this call." }
+  changed: { description: "False when the request changed nothing." }
+  side: { description: "Which side won the rally." }
+  replaces: { description: "Revision number this one replaces; null for the first result." }
+  outcome: { description: "How the match ended." }
+  recordedAt: { description: "When the result was recorded." }
+  resetMatchIds: { description: "Later matches reset to be played again." }
+  voidMatchIds: { description: "Later matches voided." }
+  activateMatchIds: { description: "Matches that became playable." }
+  bye: { description: "True when the match is a bye." }
+  releaseCourt: { description: "True frees the match's court." }
+  minutes: { description: "Delay in minutes." }
+  eventId: { description: "The event's ID, as sent." }
+  matchVersion: { description: "Match version after the event." }
+  checked: { description: "Number of records checked." }
+  issues: { description: "Problems found." }
+  stages: { description: "Stages of the bracket." }
+  groups: { description: "Pools of the bracket." }
+  generatedAt: { description: "When the bracket was drawn." }
+  resourceUrl: { description: "Where to read the result once the operation succeeds." }
+  progress: { description: "Progress so far." }
+  error: { description: "Why the operation failed; null unless it failed." }
+  qualified: { description: "True when the entry qualified for the next stage." }
+  poolsComplete: { description: "True when every pool match is finished." }
+  qualifiedRegistrationIds: { description: "Registrations that qualify." }
+  qualifiersPerPool: { description: "How many from each pool go through." }
+  excludeRegistrationIds: { description: "Registrations to leave out of the elimination draw." }
+  allowIncompletePools: { description: "True draws even if some pool matches are unplayed." }
+  respectLockedTimes: { description: "True keeps matches with a locked time where they are." }
+  scheduledCount: { description: "Number of matches scheduled." }
+  publishedCount: { description: "Number of matches published." }
+  phase: { description: "Pool phase the standings are from." }
+  schedule: { description: "Schedule entries." }
+  meta: { description: "Tournament details." }
+  lastPublishedAt: { description: "When the page was last published." }
+  tbd: { description: "Placeholder entries for matches still to be decided." }
+  sessionsPlayed: { description: "Sessions played." }
+  upcomingTournaments: { description: "Published tournaments that have not ended." }
+  recentTournaments: { description: "Latest tournaments the player played." }
+  active: { description: "True while the display key works." }
+  activeCount: { description: "Number of active displays." }
+  wsUrl: { description: "WebSocket URL to connect to with this ticket." }
+  etag: { description: "ETag of the published page data." }
+  submitterUserId: { description: "Account that submitted the review; null if anonymous." }
+  submitterEmail: { description: "Email given with the review. Never shown publicly." }
+  moderatedAt: { description: "When the review was moderated." }
+  level: { description: "Severity." }
+  errorName: { description: "Error name." }
+  stack: { description: "Stack trace." }
+  success: { description: "True when it was accepted." }
+  pageUrl: { description: "Page the report was sent from." }
+  githubIssueUrl: { description: "URL of the tracking issue, once filed." }
+  read: { description: "True once the user has read it." }
+  actorName: { description: "Name of who did it." }
+  entityName: { description: "Name of the record." }
+  before: { description: "Values before the change." }
+  after: { description: "Values after the change." }
+  metadata: { description: "Extra context." }
+  timestamp: { description: "When it happened." }
+  acknowledgedAt: { description: "When someone acknowledged the alert." }
+  resolvedAt: { description: "When the alert was resolved." }
+  noShows: { description: "Number of no-shows." }
+  matchesTotal: { description: "Number of matches." }
+  walkovers: { description: "Number of walkovers." }
+  averageMatchMinutes: { description: "Average match length in minutes; null before any match finished." }
+  courtUtilization: { description: "Use of each court." }
+  orgIds: { description: "Organizations the player belongs to." }
+  users: { description: "Number of users." }
+  tournamentsCreatedLast30d: { description: "Tournaments created in the last 30 days." }
+  activeTournamentList: { description: "Tournaments in progress." }
+  fileName: { description: "Original file name." }
+  method: { description: "HTTP method to upload with." }
+  objectKey: { description: "Storage key of the upload." }
+  contentLength: { description: "Size in bytes." }
+  sentAt: { description: "When the message was sent." }
+  since: { description: "Resync from this time." }
+  snapshotCount: { description: "Number of results snapshots taken." }
+  expectedCounter: { description: "Close counter you last read; guards against closing twice." }
+  fixtureKey: { description: "Stable key of the fixture within the session." }
+  group: { description: "Rotation group number." }
+  sideA: { description: "People on side A." }
+  sideB: { description: "People on side B." }
+  standby: { description: "People on standby." }
+  enrolledNotPresent: { description: "Enrolled people not checked in." }
+  incomplete: { description: "People missing results." }
+  pendingResults: { description: "Fixtures without a result." }
+
+bySchema:
+  OrgEntitlementsUpdate.partnerApi: { description: "Turns partner API keys on or off for the organization. Off keeps existing keys but refuses them (403 PARTNER_API_NOT_IN_PLAN)." }
+  ScheduleGenerationRequest.courtIds: { replace: true, description: "Required, but ignored: every court the tournament may use is planned." }
+  ScheduleGenerationRequest.respectLockedTimes: { replace: true, description: "Ignored. Locked times always stay where they are." }
+  ScheduleGenerationRequest.includePublished: { replace: true, description: "Ignored. Published times always stay where they are." }
+  ScheduleGenerationRequest.startTime: { replace: true, description: "Start of the planning window. Its venue day is the day planned." }
+  ScheduleGenerationRequest.endTime: { replace: true, description: "End of the planning window. Must fall on the same venue day as `startTime`." }
+  DailyCheckIn.version: { replace: true, description: "Version of this day's check-in record. Send it as If-Match to the check-in operations; they return the new one as ETag." }
+  TournamentStateTransition.status: { replace: true, description: "Older simple status. Filled in from `to` when you leave it out." }
+  BracketParticipant.id: { replace: true, description: "Numeric position of the participant inside this bracket." }
+  Match.id: { replace: true, description: "Match ID. Unique across CourtMastr, so a match is addressed by tournament and match ID alone, without its category." }
+  Match.bracketMatchId: { replace: true, description: "Numeric position of the match inside its bracket. Informational only; address matches by `id`." }
+  Match.fixtureKey: { replace: true, description: "League fixture key in the form `<sessionId>-G<group>-R<round>`." }
+  MatchScoreResult.advancedMatchIds: { replace: true, description: "Later matches that were updated in the same request because the winner advanced into them." }
+  SchedulePublishRequest.scheduleVersion: { replace: true, description: "Accepted for compatibility and not checked. Returned unchanged in the result." }
+  Tournament.timezone: { replace: true, description: "IANA timezone of the venue, such as America/Chicago. It sets where each check-in day starts and ends. When null, the organization's timezone applies, then America/Chicago." }
+  TournamentCreate.timezone: { replace: true, description: "IANA timezone of the venue, such as America/Chicago. An unknown name returns 422 INVALID_TIMEZONE." }
+  TournamentUpdate.timezone: { replace: true, description: "IANA timezone of the venue, such as America/Chicago. An unknown name returns 422 INVALID_TIMEZONE; null falls back to the organization's timezone." }
+  TournamentSettings.bibsEnabled: { replace: true, description: "Turns the bib workflow on or off. Leagues start with bibs off." }
+  Tournament.status: { description: "Simple status: `draft`, `registration` (open for entries), `active` (being played), `completed` or `cancelled`." }
+  Tournament.state: { description: "Detailed lifecycle state. Move it with `transitionTournamentState`: DRAFT, REG_OPEN, REG_CLOSED, SEEDING, BRACKET_GENERATED, BRACKET_LOCKED, LIVE, COMPLETED." }
+  Match.status: { description: "`scheduled` (waiting for players or time), `ready` (both sides known, can go on court), `in_progress`, `completed`, `walkover` or `cancelled`." }
+  Registration.status: { description: "`pending` (waiting for approval), `approved`, `rejected`, `withdrawn`, `checked_in` or `no_show`." }
+  Court.status: { description: "`available`, `in_use` (a match is on it) or `maintenance` (closed)." }
+  PartnerCredential.status: { description: "`active`, or `revoked` (refused on every request)." }
+  Operation.status: { description: "`pending`, `running`, `succeeded` or `failed`. Poll until it is `succeeded` or `failed`." }
+  Operation.type: { description: "What the operation does." }
+  MatchSnapshot.round: { description: "Round name as shown publicly, such as Final." }
+  PublicMatch.round: { description: "Round name as shown publicly, such as Final." }
+  Health.version: { description: "Version of the deployed API." }
+  Health.time: { description: "Server time." }
+  Health.status: { description: "`ok`, or `degraded` when a dependency is slow or failing." }
+  PlayerBib.created: { description: "True when this call assigned a new bib." }
+  TournamentHistoryEntry.matches: { description: "Matches played in this tournament." }
+
+# Schema-level text for the published reference. Replaces the spec's maintainer notes.
+schemas:
+  Id: "Opaque string ID: letters, digits, `_` and `-`, up to 64 characters. Treat it as a string; never parse it."
+  BracketGenerationRequest: "Options for drawing a bracket. The tournament, category and (for level brackets) level come from the path."
+  CategoryStanding: "One player's or pair's standing row, with the registration it belongs to."
+  CourtAssignmentRequest: "Puts a match on a court. Two assignments can never take the same court; the second gets 409 COURT_BUSY."
+  Match: "A match: its place in the bracket, its players, its court and time, and its live score. `status` tells you where it is in its life."
+  Operation: "Long-running work, such as a large import or a bracket rebuild, that runs in steps. Poll it until `status` is `succeeded` or `failed`. Steps are safe to retry."
+  Registration: "An entry of a player or pair into one category. The registration ID never changes, and matches name their sides by it."
+  Standings: "Current standings of a pool or league, computed by CourtMastr from completed matches. Updated a few seconds after each result."
+  Tournament: "A tournament as staff see it. Volunteer PINs are never included. Manage organizers and staff through the tournament members operations."
+  TournamentCreate: "New tournament. The caller becomes its owner. `orgId` is required. If you leave out `slug`, CourtMastr makes one from the name; slugs are unique and form the public page address."
+  TournamentStateTransition: "Moves the tournament one step through its lifecycle. Completing a tournament updates player statistics once."
+  ScoreEvent: "One scoring action a device queued while offline, replayed later with submitScoreEvents. Never put the session token in an event."
+  PointRequest: "One rally point. CourtMastr applies the category's scoring rules (points to win, win by, maximum points) and tells you whether the game can now be completed. Complete games with completeGame."

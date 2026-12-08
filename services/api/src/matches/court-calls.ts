@@ -150,7 +150,7 @@ export const getCourtBoard = async (ctx: RequestContext, tournamentId: string): 
   return json(200, body);
 };
 
-/** Sunset of the deprecated announce alias (docs/api/COMPATIBILITY.md: at least 180 days after the notice). */
+/** Sunset of the deprecated announce alias (docs/api/guides/10-versioning.md: at least 180 days after the notice). */
 const ANNOUNCE_DEPRECATED_AT = Date.UTC(2026, 10, 30) / 1000;
 const ANNOUNCE_SUNSET = new Date(Date.UTC(2027, 4, 29)).toUTCString();
 

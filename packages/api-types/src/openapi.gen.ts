@@ -26,7 +26,10 @@ export interface paths {
         delete: operations["deleteMyAccount"];
         options?: never;
         head?: never;
-        /** Update the caller's profile */
+        /**
+         * Update the caller's profile
+         * @description Updates the signed-in user's own profile. Only the profile fields in the request schema can change; sending `role` or any other field returns 400 with an `unknown_field` error.
+         */
         patch: operations["updateMyProfile"];
         trace?: never;
     };
@@ -37,7 +40,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the caller's notifications (newest first) */
+        /**
+         * List the caller's notifications (newest first)
+         * @description Lists the signed-in user's notifications, newest first. Set `unreadOnly` to see only unread ones.
+         */
         get: operations["listMyNotifications"];
         put?: never;
         post?: never;
@@ -76,7 +82,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark a notification read */
+        /**
+         * Mark a notification read
+         * @description Marks one of the signed-in user's notifications as read. Safe to repeat; a notification that is already read also returns 204.
+         */
         post: operations["markNotificationRead"];
         delete?: never;
         options?: never;
@@ -94,7 +103,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a notification */
+        /**
+         * Delete a notification
+         * @description Deletes one of the signed-in user's notifications.
+         */
         delete: operations["deleteNotification"];
         options?: never;
         head?: never;
@@ -108,7 +120,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the caller's registrations across tournaments */
+        /**
+         * List the caller's registrations across tournaments
+         * @description Lists the signed-in user's registrations across all tournaments, newest first. Covers every tournament player record linked to the user.
+         */
         get: operations["listMyRegistrations"];
         put?: never;
         post?: never;
@@ -258,7 +273,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List users */
+        /**
+         * List users
+         * @description Lists user accounts, newest first. `q` filters by display-name or email prefix and `role` by platform role (`admin`, or anything else for everyone else). Each entry shows the user's highest access and the organizations it comes from.
+         */
         get: operations["listUsers"];
         put?: never;
         post?: never;
@@ -275,14 +293,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a user */
+        /**
+         * Get a user
+         * @description Returns one user account, including contact details. Only platform admins and the user themselves can read it; contact details are never shown to other users.
+         */
         get: operations["getUser"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Activate, deactivate or rename a user */
+        /**
+         * Activate, deactivate or rename a user
+         * @description Activates, deactivates or renames a user. Deactivating also disables their sign-in and revokes their refresh tokens. An admin cannot deactivate themselves. Every change is audited.
+         */
         patch: operations["updateUser"];
         trace?: never;
     };
@@ -294,7 +318,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set a user's platform role (Cognito group) */
+        /**
+         * Set a user's platform role (Cognito group)
+         * @description Makes a user a platform admin (`admin`) or removes that role (`viewer`). This is the only way to change platform authority. Organizer, scorekeeper and player are not platform roles (they come from organization and tournament membership) and are refused.
+         *
+         *     An admin cannot remove their own admin role. A demoted user's refresh tokens are revoked at once; access tokens they already hold keep admin rights until they expire, within one hour.
+         */
         put: operations["setUserPlatformRole"];
         post?: never;
         delete?: never;
@@ -310,10 +339,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all organizations */
+        /**
+         * List all organizations
+         * @description Lists every organization, newest first. `q` filters by name or slug; you can also filter by suspension.
+         */
         get: operations["listOrganizations"];
         put?: never;
-        /** Create an organization */
+        /**
+         * Create an organization
+         * @description Creates an organization. `initialAdminUserId` becomes its first admin (the caller when left out). The slug must be free; of two requests for the same slug, exactly one succeeds and the other gets 409.
+         */
         post: operations["createOrganization"];
         delete?: never;
         options?: never;
@@ -328,7 +363,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Check whether an org slug is free */
+        /**
+         * Check whether an org slug is free
+         * @description Tells you whether an organization slug is still free. Use it to give feedback while someone types; the slug is only reserved when the organization is created.
+         */
         get: operations["checkOrgSlug"];
         put?: never;
         post?: never;
@@ -345,14 +383,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get an organization (staff view) */
+        /**
+         * Get an organization (staff view)
+         * @description Returns the organization's full profile as its staff see it, including branding, sponsors, paid features and suspension state. Use `getPublicOrganization` for the public view.
+         */
         get: operations["getOrganization"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Update allow-listed org profile fields */
+        /**
+         * Update allow-listed org profile fields
+         * @description Updates the organization's profile fields. Slug, branding, sponsors and suspension have their own operations.
+         */
         patch: operations["updateOrganization"];
         trace?: never;
     };
@@ -384,7 +428,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set or clear org logo and banner */
+        /**
+         * Set or clear org logo and banner
+         * @description Sets the organization's logo and banner from finished uploads of this organization (`org_logo`, `org_banner`). Send null to clear one.
+         */
         put: operations["updateOrgBranding"];
         post?: never;
         delete?: never;
@@ -402,7 +449,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add an org sponsor */
+        /**
+         * Add an org sponsor
+         * @description Adds a sponsor to the organization. The logo must be a finished `org_sponsor_logo` upload of this organization.
+         */
         post: operations["addOrgSponsor"];
         delete?: never;
         options?: never;
@@ -420,11 +470,17 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove an org sponsor */
+        /**
+         * Remove an org sponsor
+         * @description Removes a sponsor from the organization.
+         */
         delete: operations["removeOrgSponsor"];
         options?: never;
         head?: never;
-        /** Update an org sponsor */
+        /**
+         * Update an org sponsor
+         * @description Changes an organization sponsor's name, website or logo. A new logo must be a finished `org_sponsor_logo` upload.
+         */
         patch: operations["updateOrgSponsor"];
         trace?: never;
     };
@@ -436,7 +492,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Reorder org sponsors */
+        /**
+         * Reorder org sponsors
+         * @description Sets the display order of the organization's sponsors. `sponsorIds` must list every sponsor exactly once.
+         */
         put: operations["reorderOrgSponsors"];
         post?: never;
         delete?: never;
@@ -473,10 +532,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Suspend an organization */
+        /**
+         * Suspend an organization
+         * @description Suspends an organization. Safe to repeat. The suspension is audited.
+         */
         put: operations["suspendOrganization"];
         post?: never;
-        /** Lift an organization suspension */
+        /**
+         * Lift an organization suspension
+         * @description Lifts an organization's suspension. Safe to repeat. The change is audited.
+         */
         delete: operations["unsuspendOrganization"];
         options?: never;
         head?: never;
@@ -490,7 +555,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List org members */
+        /**
+         * List org members
+         * @description Lists the organization's members and their roles (admin or organizer).
+         */
         get: operations["listOrgMembers"];
         put?: never;
         /**
@@ -514,11 +582,17 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove an org member */
+        /**
+         * Remove an org member
+         * @description Removes a member from the organization. Members may also remove themselves to leave. The last admin cannot be removed or leave (409).
+         */
         delete: operations["removeOrgMember"];
         options?: never;
         head?: never;
-        /** Change an org member's role */
+        /**
+         * Change an org member's role
+         * @description Changes a member's organization role. The last admin cannot be demoted (409), and nobody can change their own role; an admin who wants to step down asks another admin, or leaves.
+         */
         patch: operations["updateOrgMember"];
         trace?: never;
     };
@@ -713,7 +787,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List an org's tournaments */
+        /**
+         * List an org's tournaments
+         * @description Lists the organization's tournaments, newest first by start date (or by creation time with `sort=createdAt`). Filter by `status`. Archived tournaments are left out.
+         */
         get: operations["listOrgTournaments"];
         put?: never;
         post?: never;
@@ -730,7 +807,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List players who registered in the org's tournaments */
+        /**
+         * List players who registered in the org's tournaments
+         * @description Lists the people who have entered any of the organization's tournaments, one entry per person, with how many of the organization's tournaments they entered. Use `q` to search by name prefix. Names only, never contact details.
+         */
         get: operations["listOrgPlayers"];
         put?: never;
         post?: never;
@@ -747,10 +827,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List an org's venues */
+        /**
+         * List an org's venues
+         * @description Lists the organization's venues, by name.
+         */
         get: operations["listVenues"];
         put?: never;
-        /** Create a venue */
+        /**
+         * Create a venue
+         * @description Creates a venue for the organization, with its name, timezone and address. Add courts with createVenueCourt.
+         */
         post: operations["createVenue"];
         delete?: never;
         options?: never;
@@ -765,14 +851,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a venue with its courts */
+        /**
+         * Get a venue with its courts
+         * @description Returns a venue with its courts. Matches on the courts are not included.
+         */
         get: operations["getVenue"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Update a venue */
+        /**
+         * Update a venue
+         * @description Changes a venue's name, timezone or address.
+         */
         patch: operations["updateVenue"];
         trace?: never;
     };
@@ -785,7 +877,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add a court to a venue */
+        /**
+         * Add a court to a venue
+         * @description Adds a court to a venue. Court numbers are unique within the venue.
+         */
         post: operations["createVenueCourt"];
         delete?: never;
         options?: never;
@@ -823,11 +918,17 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a venue court */
+        /**
+         * Remove a venue court
+         * @description Removes a court from a venue. Refused with 409 COURT_IN_USE while any tournament has a match on it.
+         */
         delete: operations["deleteVenueCourt"];
         options?: never;
         head?: never;
-        /** Rename or renumber a venue court */
+        /**
+         * Rename or renumber a venue court
+         * @description Renames or renumbers a venue court. Numbers stay unique within the venue.
+         */
         patch: operations["updateVenueCourt"];
         trace?: never;
     };
@@ -898,7 +999,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Org dashboard counters and recent activity */
+        /**
+         * Org dashboard counters and recent activity
+         * @description Returns the organization dashboard. It counts pending registrations and active tournaments across the organization's tournaments (archived ones excluded) and lists the ten most recent activity entries.
+         */
         get: operations["getOrgDashboard"];
         put?: never;
         post?: never;
@@ -921,7 +1025,12 @@ export interface paths {
          */
         get: operations["listTournaments"];
         put?: never;
-        /** Create a tournament */
+        /**
+         * Create a tournament
+         * @description Creates a tournament in the organization, in state `DRAFT`. Settings you leave out get CourtMastr's defaults (best of 3 games to 21, win by 2, capped at 30).
+         *
+         *     A slug for the public page is generated from the name unless you send one. Add `externalRefs` to keep your event ID on it.
+         */
         post: operations["createTournament"];
         delete?: never;
         options?: never;
@@ -936,15 +1045,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a tournament (staff view) */
+        /**
+         * Get a tournament (staff view)
+         * @description Returns the tournament with its settings, lifecycle state, branding and paid features, as its staff see it. Send `If-None-Match` with a previous `ETag` to get `304` when nothing changed.
+         */
         get: operations["getTournament"];
         put?: never;
         post?: never;
-        /** Archive (soft-delete) a tournament */
+        /**
+         * Archive (soft-delete) a tournament
+         * @description Archives the tournament. It disappears from lists and public pages, and its data is kept. Requires `manage` scope for partner keys.
+         */
         delete: operations["deleteTournament"];
         options?: never;
         head?: never;
-        /** Update allow-listed tournament fields */
+        /**
+         * Update allow-listed tournament fields
+         * @description Changes the tournament's name, description, dates, location, time zone, size limit, format or slug. Send only the fields you change. Settings have their own operation, `updateTournamentSettings`.
+         */
         patch: operations["updateTournament"];
         trace?: never;
     };
@@ -961,7 +1079,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update tournament settings */
+        /**
+         * Update tournament settings
+         * @description Changes tournament settings such as match length, rest time, scoring rules, check-in rules and automatic court assignment. Send only the settings you change.
+         */
         patch: operations["updateTournamentSettings"];
         trace?: never;
     };
@@ -974,7 +1095,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Move the tournament through its lifecycle */
+        /**
+         * Move the tournament through its lifecycle
+         * @description Moves the tournament to the next lifecycle state: `DRAFT` → `REG_OPEN` → `REG_CLOSED` → `SEEDING` → `BRACKET_GENERATED` → `BRACKET_LOCKED` → `LIVE` → `COMPLETED`.
+         *
+         *     Moves go one step forward at a time. Two moves go back, and both need `unlock: true`: `BRACKET_LOCKED` → `BRACKET_GENERATED`, and reopening a `COMPLETED` tournament (`COMPLETED` → `LIVE`). Add a `reason`; it is kept in the audit log. A move the current state does not allow is refused with `409`.
+         */
         post: operations["transitionTournamentState"];
         delete?: never;
         options?: never;
@@ -990,7 +1116,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set or clear the tournament logo */
+        /**
+         * Set or clear the tournament logo
+         * @description Sets the tournament logo from a finished `tournament_logo` upload, or clears it with null.
+         */
         put: operations["updateTournamentBranding"];
         post?: never;
         delete?: never;
@@ -1008,7 +1137,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add a tournament sponsor */
+        /**
+         * Add a tournament sponsor
+         * @description Adds a sponsor to the tournament. The logo must be a finished `tournament_sponsor_logo` upload.
+         */
         post: operations["addTournamentSponsor"];
         delete?: never;
         options?: never;
@@ -1026,11 +1158,17 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a tournament sponsor */
+        /**
+         * Remove a tournament sponsor
+         * @description Removes a sponsor from the tournament. Its logo no longer shows on the public page.
+         */
         delete: operations["removeTournamentSponsor"];
         options?: never;
         head?: never;
-        /** Update a tournament sponsor */
+        /**
+         * Update a tournament sponsor
+         * @description Changes a tournament sponsor's name, website or logo.
+         */
         patch: operations["updateTournamentSponsor"];
         trace?: never;
     };
@@ -1042,7 +1180,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Reorder tournament sponsors */
+        /**
+         * Reorder tournament sponsors
+         * @description Sets the display order of the tournament's sponsors. `sponsorIds` must list every sponsor exactly once.
+         */
         put: operations["reorderTournamentSponsors"];
         post?: never;
         delete?: never;
@@ -1058,7 +1199,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List tournament organizers and staff */
+        /**
+         * List tournament organizers and staff
+         * @description Lists the tournament's organizers and staff (scorekeepers and check-in), with their roles and who owns the tournament.
+         */
         get: operations["listTournamentMembers"];
         put?: never;
         /**
@@ -1082,11 +1226,24 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a tournament member */
+        /**
+         * Remove a tournament member
+         * @description Removes a member from the tournament. Organizers can remove scorekeepers and check-in staff. Removing an organizer needs an owner, an organization admin or a platform admin. Anyone may remove themselves to leave.
+         *
+         *     The last organizer and the last owner cannot be removed (409).
+         */
         delete: operations["removeTournamentMember"];
         options?: never;
         head?: never;
-        /** Change a member's tournament role */
+        /**
+         * Change a member's tournament role
+         * @description Changes a member's tournament role or owner flag.
+         *
+         *     - Organizers can move members between scorekeeper and check-in.
+         *     - Anything that touches an organizer (promoting, demoting, the owner flag) needs an owner, an organization admin or a platform admin, so a co-organizer cannot remove or out-rank the creator.
+         *     - Nobody can raise their own role or make themselves an owner. Stepping down is allowed.
+         *     - The last organizer and the last owner cannot be demoted (409).
+         */
         patch: operations["updateTournamentMember"];
         trace?: never;
     };
@@ -1097,7 +1254,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get volunteer PIN status per role */
+        /**
+         * Get volunteer PIN status per role
+         * @description Shows, per volunteer role, whether a PIN is set, and the tournament's join code. The join code is created on first read. PINs are never returned in any form.
+         */
         get: operations["getVolunteerAccess"];
         put?: never;
         post?: never;
@@ -1154,11 +1314,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Describe the caller's volunteer session */
+        /**
+         * Describe the caller's volunteer session
+         * @description Describes the caller's volunteer session (tournament, role and expiry). The token is never echoed back.
+         */
         get: operations["getCurrentVolunteerSession"];
         put?: never;
         post?: never;
-        /** Sign out of the volunteer session */
+        /**
+         * Sign out of the volunteer session
+         * @description Signs the device out of its volunteer session. The token stops working at once.
+         */
         delete: operations["endVolunteerSession"];
         options?: never;
         head?: never;
@@ -1174,7 +1340,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Exchange a valid session for a fresh 2h token */
+        /**
+         * Exchange a valid session for a fresh 2h token
+         * @description Exchanges a valid volunteer session token for a fresh two-hour token for the same session, up to 12 hours after the session was first issued (`refreshableUntil`). A changed PIN or a sign-out already makes the current token fail with 401.
+         */
         post: operations["refreshVolunteerSession"];
         delete?: never;
         options?: never;
@@ -1189,10 +1358,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List categories */
+        /**
+         * List categories
+         * @description Lists the tournament's categories in display order.
+         */
         get: operations["listCategories"];
         put?: never;
-        /** Create a category */
+        /**
+         * Create a category
+         * @description Adds a category (an event such as Men's Doubles A) to the tournament. `type` sets singles or doubles; `format` sets the draw.
+         *
+         *     For `pool_to_elimination`, set the pool size and how many go through: `teamsPerPool` or `poolGroupCount`, plus `poolQualifiersPerGroup` or `qualifierCount`. Scoring rules default to the tournament's.
+         */
         post: operations["createCategory"];
         delete?: never;
         options?: never;
@@ -1207,15 +1384,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a category */
+        /**
+         * Get a category
+         * @description Returns one category with its draw settings, check-in state and progress through pools and levels.
+         */
         get: operations["getCategory"];
         put?: never;
         post?: never;
-        /** Delete a category and its bracket */
+        /**
+         * Delete a category and its bracket
+         * @description Deletes the category with its bracket, matches, registrations and levels. Refused while a match is in progress or level brackets exist. Requires `manage` scope for partner keys.
+         */
         delete: operations["deleteCategory"];
         options?: never;
         head?: never;
-        /** Update a category */
+        /**
+         * Update a category
+         * @description Changes a category. Send only the fields you change. Fields that shape the draw can't change once the bracket exists (`409 BRACKET_EXISTS`); delete the bracket first.
+         */
         patch: operations["updateCategory"];
         trace?: never;
     };
@@ -1227,7 +1413,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Open or close check-in for a category */
+        /**
+         * Open or close check-in for a category
+         * @description Opens or closes check-in for one category. While it is open, staff, volunteers, kiosks and (if allowed) players themselves can check entries in.
+         */
         put: operations["setCategoryCheckInWindow"];
         post?: never;
         delete?: never;
@@ -1244,7 +1433,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set seeds for many registrations */
+        /**
+         * Set seeds for many registrations
+         * @description Sets the seed of many registrations at once. A `null` seed removes it. Seeds must be unique within the category.
+         */
         put: operations["setCategorySeeds"];
         post?: never;
         delete?: never;
@@ -1260,10 +1452,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List level definitions of a category */
+        /**
+         * List level definitions of a category
+         * @description Lists the levels (such as A, B and C) a category is split into after its pools, with the entries in each.
+         */
         get: operations["listLevels"];
         put?: never;
-        /** Generate (or preview) levels from pool results */
+        /**
+         * Generate (or preview) levels from pool results
+         * @description Splits a pool category into levels (such as A, B and C) from the finished pool results. Each level then gets its own elimination draw.
+         *
+         *     - `mode: pool_position` sends pool winners to one level, runners-up to another, and so on, as set in `poolMappings`.
+         *     - `mode: global_bands` ranks everyone across pools and cuts the ranking at `globalBands`.
+         *
+         *     Send `dryRun: true` to see the plan without saving it.
+         */
         post: operations["generateLevels"];
         delete?: never;
         options?: never;
@@ -1278,7 +1481,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the saved level generation config */
+        /**
+         * Get the saved level generation config
+         * @description Returns the level settings last used to generate the category's levels, so a screen can show or reuse them.
+         */
         get: operations["getLevelConfig"];
         put?: never;
         post?: never;
@@ -1295,7 +1501,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List registration-to-level assignments */
+        /**
+         * List registration-to-level assignments
+         * @description Lists which level each registration is in, with its pool rank and level seed. Filter by `levelId`.
+         */
         get: operations["listLevelAssignments"];
         put?: never;
         post?: never;
@@ -1536,10 +1745,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List courts */
+        /**
+         * List courts
+         * @description Lists the tournament's courts in court-number order, with their live state (available, in use or in maintenance) and the match on them.
+         */
         get: operations["listCourts"];
         put?: never;
-        /** Add a court */
+        /**
+         * Add a court
+         * @description Adds a court to the tournament. `number` orders the courts on screens. Add `externalRefs` to keep your facility's court ID on it; court IDs are unique per tournament.
+         */
         post: operations["createCourt"];
         delete?: never;
         options?: never;
@@ -1594,7 +1809,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a court */
+        /**
+         * Get a court
+         * @description Returns one court with its live state, the match on it and the match called next.
+         */
         get: operations["getCourt"];
         put?: never;
         post?: never;
@@ -1605,7 +1823,10 @@ export interface paths {
         delete: operations["deleteCourt"];
         options?: never;
         head?: never;
-        /** Rename or renumber a court */
+        /**
+         * Rename or renumber a court
+         * @description Renames or renumbers a court. The court keeps its ID, matches and external IDs.
+         */
         patch: operations["updateCourt"];
         trace?: never;
     };
@@ -1617,10 +1838,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Put a court into maintenance */
+        /**
+         * Put a court into maintenance
+         * @description Takes an idle court out of rotation, for example for a broken net or a wet floor. No match can be assigned to it until maintenance is cleared. The change is audited.
+         */
         put: operations["setCourtMaintenance"];
         post?: never;
-        /** Return a court from maintenance */
+        /**
+         * Return a court from maintenance
+         * @description Returns a court from maintenance to rotation. The change is audited.
+         */
         delete: operations["clearCourtMaintenance"];
         options?: never;
         head?: never;
@@ -1682,7 +1909,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the current and upcoming matches of a court */
+        /**
+         * List the current and upcoming matches of a court
+         * @description Lists the court's current match and the matches planned or assigned to it.
+         */
         get: operations["listCourtMatches"];
         put?: never;
         post?: never;
@@ -1719,10 +1949,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List tournament players */
+        /**
+         * List tournament players
+         * @description Lists the tournament's players. Search by name prefix with `q`. Check-in staff and partner keys get the list without email addresses and phone numbers.
+         */
         get: operations["listTournamentPlayers"];
         put?: never;
-        /** Add a tournament player */
+        /**
+         * Add a tournament player
+         * @description Adds a player to the tournament roster. Every roster entry is linked to a person (a global player identity) so their results follow them across tournaments:
+         *
+         *     - with `globalPlayerId`, that player;
+         *     - otherwise with `email`, the person who holds that email, or a new one;
+         *     - with neither, a new person.
+         */
         post: operations["createTournamentPlayer"];
         delete?: never;
         options?: never;
@@ -1747,7 +1987,10 @@ export interface paths {
         delete: operations["deleteTournamentPlayer"];
         options?: never;
         head?: never;
-        /** Update a tournament player */
+        /**
+         * Update a tournament player
+         * @description Changes a roster entry's name, contact details or skill level. Send `null` to clear email or phone.
+         */
         patch: operations["updateTournamentPlayer"];
         trace?: never;
     };
@@ -1826,10 +2069,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search global players (no contact data) */
+        /**
+         * Search global players (no contact data)
+         * @description Searches the global player directory by name with `q`, or finds one player by exact `email`. Returns names and identity flags only, never contact details. For organization staff.
+         */
         get: operations["searchPlayers"];
         put?: never;
-        /** Find or create a global player identity */
+        /**
+         * Find or create a global player identity
+         * @description Returns the global player with this email, or creates one (201). Organization staff can do this for anyone. Any other signed-in user can do it only for their own verified email, and the player is then linked to their account.
+         *
+         *     The response never includes contact details. An email belongs to at most one player.
+         */
         post: operations["findOrCreatePlayer"];
         delete?: never;
         options?: never;
@@ -1844,14 +2095,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a global player */
+        /**
+         * Get a global player
+         * @description Returns a global player's public profile and statistics. Never includes contact details.
+         */
         get: operations["getPlayer"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Update a global player */
+        /**
+         * Update a global player
+         * @description Updates a global player. Only the linked user or a platform admin can. A linked user can only change the email to their own verified email (403 EMAIL_MISMATCH); a platform admin can set any address. An email another player already has returns 409.
+         */
         patch: operations["updatePlayer"];
         trace?: never;
     };
@@ -1862,7 +2119,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a player's email and phone */
+        /**
+         * Get a player's email and phone
+         * @description Returns a global player's email and phone. Only the linked user or a platform admin can read it, and every read is audited.
+         */
         get: operations["getPlayerContact"];
         put?: never;
         post?: never;
@@ -1881,7 +2141,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Link the caller's account to a player identity */
+        /**
+         * Link the caller's account to a player identity
+         * @description Links the signed-in user to a global player whose email equals the user's verified email. If the emails differ, file a merge request instead. A player can be linked to one user only.
+         */
         post: operations["claimPlayerIdentity"];
         delete?: never;
         options?: never;
@@ -1896,7 +2159,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a player's aggregated stats */
+        /**
+         * Get a player's aggregated stats
+         * @description Returns a player's statistics totalled over all completed tournaments.
+         */
         get: operations["getPlayerStats"];
         put?: never;
         post?: never;
@@ -1913,7 +2179,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a player's tournament and match history */
+        /**
+         * Get a player's tournament and match history
+         * @description Returns a player's match history, grouped by tournament and category.
+         */
         get: operations["getPlayerHistory"];
         put?: never;
         post?: never;
@@ -1930,10 +2199,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List merge requests */
+        /**
+         * List merge requests
+         * @description Lists player merge requests, newest first. Platform admins see every request and can filter by status; everyone else sees the requests they filed.
+         */
         get: operations["listMergeRequests"];
         put?: never;
-        /** Request a merge of two player identities */
+        /**
+         * Request a merge of two player identities
+         * @description Asks for two player identities to be merged into one, for example when a player has two profiles. A player can only ask for an identity linked to them. The source identity is marked `pending_merge`, so it can have only one open request at a time.
+         */
         post: operations["createMergeRequest"];
         delete?: never;
         options?: never;
@@ -1948,7 +2223,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a merge request */
+        /**
+         * Get a merge request
+         * @description Returns one merge request. Platform admins and the person who filed it can read it.
+         */
         get: operations["getMergeRequest"];
         put?: never;
         post?: never;
@@ -1967,7 +2245,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a merge request */
+        /**
+         * Approve a merge request
+         * @description Approves a pending merge request. A platform admin who did not file it must approve it. When the two identities are linked to different users, set `conflictOverrideConfirmed`. Run the merge with executeMerge.
+         */
         post: operations["approveMergeRequest"];
         delete?: never;
         options?: never;
@@ -1984,7 +2265,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reject a merge request */
+        /**
+         * Reject a merge request
+         * @description Rejects a pending merge request. A platform admin who did not file it must reject it. The source player goes back to active.
+         */
         post: operations["rejectMergeRequest"];
         delete?: never;
         options?: never;
@@ -2001,7 +2285,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Execute an approved merge */
+        /**
+         * Execute an approved merge
+         * @description Runs an approved merge. Returns 202 with an Operation; poll it with getPlatformOperation. Steps are safe to retry, and a merge left unfinished can be taken over by a later call. The merge is audited.
+         */
         post: operations["executeMerge"];
         delete?: never;
         options?: never;
@@ -2016,10 +2303,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List registrations */
+        /**
+         * List registrations
+         * @description Lists the tournament's registrations. Filter by `categoryId` and `status`, or search by player name with `q`.
+         */
         get: operations["listRegistrations"];
         put?: never;
-        /** Create a registration (organizer) */
+        /**
+         * Create a registration (organizer)
+         * @description Enters a player (singles) or a pair (doubles, `participantType: team` with `partnerPlayerId`) in a category. Create the players first with `createTournamentPlayer`. An organizer entry may be created `approved` straight away.
+         */
         post: operations["createRegistration"];
         delete?: never;
         options?: never;
@@ -2036,7 +2329,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register the caller for a category */
+        /**
+         * Register the caller for a category
+         * @description Registers the signed-in user for a category, as their own global player (linked, or created from their verified email). The status is set by the category's approval setting, not by the caller.
+         *
+         *     A player can register for a category only once, even with simultaneous requests. After the registration is withdrawn, rejected or deleted, they can register again.
+         */
         post: operations["selfRegister"];
         delete?: never;
         options?: never;
@@ -2071,7 +2369,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a registration */
+        /**
+         * Get a registration
+         * @description Returns one registration with its status, check-in state, payment and seed. Staff can read any registration; a player can read their own.
+         */
         get: operations["getRegistration"];
         put?: never;
         post?: never;
@@ -2082,7 +2383,10 @@ export interface paths {
         delete: operations["deleteRegistration"];
         options?: never;
         head?: never;
-        /** Update seed, bib, payment or players */
+        /**
+         * Update seed, bib, payment or players
+         * @description Changes a registration's seed, bib, payment, team name or players. Status has its own operations (approve, reject, withdraw). Seeds can't change once the bracket exists.
+         */
         patch: operations["updateRegistration"];
         trace?: never;
     };
@@ -2095,7 +2399,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a pending registration */
+        /**
+         * Approve a pending registration
+         * @description Approves a pending registration. The change is versioned and audited.
+         */
         post: operations["approveRegistration"];
         delete?: never;
         options?: never;
@@ -2112,7 +2419,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reject a pending registration */
+        /**
+         * Reject a pending registration
+         * @description Rejects a pending registration, with an optional reason. The change is versioned and audited.
+         */
         post: operations["rejectRegistration"];
         delete?: never;
         options?: never;
@@ -2129,7 +2439,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Withdraw a registration */
+        /**
+         * Withdraw a registration
+         * @description Withdraws a registration, for example after a cancellation or refund. The change is versioned and audited.
+         */
         post: operations["withdrawRegistration"];
         delete?: never;
         options?: never;
@@ -2146,7 +2459,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reinstate a withdrawn or rejected registration */
+        /**
+         * Reinstate a withdrawn or rejected registration
+         * @description Puts a withdrawn or rejected registration back to approved. The change is versioned and audited.
+         */
         post: operations["reinstateRegistration"];
         delete?: never;
         options?: never;
@@ -2168,7 +2484,10 @@ export interface paths {
          */
         put: operations["checkInRegistration"];
         post?: never;
-        /** Undo a check-in */
+        /**
+         * Undo a check-in
+         * @description Marks the entry's players absent for the day. `If-Match` is the day's check-in version, so a desk holding an older version can't undo a newer check-in. Refused while a player is called or on court.
+         */
         delete: operations["undoCheckIn"];
         options?: never;
         head?: never;
@@ -2183,10 +2502,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Mark a registration as no-show */
+        /**
+         * Mark a registration as no-show
+         * @description Marks an approved registration as a no-show. The change is audited.
+         */
         put: operations["markNoShow"];
         post?: never;
-        /** Restore a no-show registration */
+        /**
+         * Restore a no-show registration
+         * @description Returns a no-show registration to approved. The change is audited.
+         */
         delete: operations["undoNoShow"];
         options?: never;
         head?: never;
@@ -2280,7 +2605,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the bracket structure of a category */
+        /**
+         * Get the bracket structure of a category
+         * @description Returns the category's bracket in one call, with its stages, pools, rounds, participants and matches. Use it to draw a bracket view.
+         */
         get: operations["getBracket"];
         put?: never;
         /**
@@ -2325,7 +2653,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Preview pool standings and the qualifier cut */
+        /**
+         * Preview pool standings and the qualifier cut
+         * @description Shows the pool standings and who would advance to the elimination stage under a cut mode. Read only; nothing changes.
+         */
         get: operations["previewPoolCut"];
         put?: never;
         post?: never;
@@ -2344,9 +2675,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Advance pool qualifiers into the elimination stage */
+        /**
+         * Advance pool qualifiers into the elimination stage
+         * @description Builds the elimination draw from the finished pools. `qualifierCutMode` picks who goes through: the top N of each pool (`top_n_per_pool` with `qualifiersPerPool`), the best N overall (`global_top_n` with `qualifierCount`), or pool winners first, then the best of the rest (`pool_first_global`).
+         *
+         *     If a pool ends in a tie that rules can't break, the call is refused with the tied entries; send the decision in `tieResolutions`. Use `previewPoolCut` to see the cut first.
+         */
         post: operations["generateEliminationFromPool"];
-        /** Delete the elimination stage, keeping pools */
+        /**
+         * Delete the elimination stage, keeping pools
+         * @description Deletes the elimination draw and keeps the pools and their results, so it can be drawn again.
+         */
         delete: operations["deleteEliminationStage"];
         options?: never;
         head?: never;
@@ -2360,12 +2699,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a level bracket */
+        /**
+         * Get a level bracket
+         * @description Returns the bracket of one level, in the same shape as `getBracket`.
+         */
         get: operations["getLevelBracket"];
         put?: never;
-        /** Generate the bracket of one level */
+        /**
+         * Generate the bracket of one level
+         * @description Draws the bracket of one level from the entries assigned to it.
+         */
         post: operations["generateLevelBracket"];
-        /** Delete the bracket of one level */
+        /**
+         * Delete the bracket of one level
+         * @description Deletes the bracket of one level, so the level can be changed or drawn again.
+         */
         delete: operations["deleteLevelBracket"];
         options?: never;
         head?: never;
@@ -2379,7 +2727,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Poll a long-running operation */
+        /**
+         * Poll a long-running operation
+         * @description Returns the progress of a long-running operation of this tournament. Poll it until `status` is `succeeded` or `failed`. An operation of another tournament returns 404.
+         */
         get: operations["getOperation"];
         put?: never;
         post?: never;
@@ -2396,7 +2747,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Poll a long-running operation not tied to a tournament */
+        /**
+         * Poll a long-running operation not tied to a tournament
+         * @description Returns the progress of a long-running operation that is not tied to a tournament, such as a player merge. Platform admins and the operation's creator can read it; anyone else gets 404.
+         */
         get: operations["getPlatformOperation"];
         put?: never;
         post?: never;
@@ -2413,7 +2767,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List matches */
+        /**
+         * List matches
+         * @description Lists the tournament's matches. Filter by `categoryId`, `levelId`, `courtId`, `status`, `registrationId`, or `queued=true` for the waiting queue. Poll with `updatedSince` to get only matches changed since your last call.
+         */
         get: operations["listMatches"];
         put?: never;
         post?: never;
@@ -2430,7 +2787,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List matches of a category */
+        /**
+         * List matches of a category
+         * @description Lists the matches of one category. Filter by `levelId` and `status`.
+         */
         get: operations["listCategoryMatches"];
         put?: never;
         post?: never;
@@ -2447,7 +2807,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a match */
+        /**
+         * Get a match
+         * @description Returns one match with its participants, scores, court and schedule. The `ETag` header (and `version`) is what match commands expect in `If-Match`.
+         */
         get: operations["getMatch"];
         put?: never;
         post?: never;
@@ -2464,7 +2827,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Match timeline events */
+        /**
+         * Match timeline events
+         * @description Returns the match's timeline (court assigned, announced, started, delayed, finished, walkover), oldest first. Single points are not listed; the score is on the match.
+         */
         get: operations["listMatchEvents"];
         put?: never;
         post?: never;
@@ -2488,7 +2854,10 @@ export interface paths {
          */
         put: operations["assignMatchCourt"];
         post?: never;
-        /** Remove the match from its court and requeue it */
+        /**
+         * Remove the match from its court and requeue it
+         * @description Takes the match off its court and puts it back in the waiting queue.
+         */
         delete: operations["unassignMatchCourt"];
         options?: never;
         head?: never;
@@ -2504,7 +2873,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark a match ready to be called */
+        /**
+         * Mark a match ready to be called
+         * @description Marks a match as ready to be called, onto its planned court if it has one.
+         */
         post: operations["markMatchReady"];
         delete?: never;
         options?: never;
@@ -2542,7 +2914,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Delay a match */
+        /**
+         * Delay a match
+         * @description Delays a match. It goes to the back of the waiting queue, its court or call is released, and its planned time moves later by `minutes`.
+         */
         post: operations["delayMatch"];
         delete?: never;
         options?: never;
@@ -2659,7 +3034,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record a walkover */
+        /**
+         * Record a walkover
+         * @description Ends the match without play. The winner advances; `reason` records why (no-show, injury, withdrawal, disqualification). Use `outcome: retired` when a player stopped during the match.
+         */
         post: operations["recordWalkover"];
         delete?: never;
         options?: never;
@@ -2781,7 +3159,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set the order of the waiting queue */
+        /**
+         * Set the order of the waiting queue
+         * @description Puts the listed matches at the front of the waiting queue, in that order. Matches you don't list keep their order behind them.
+         */
         put: operations["reorderQueue"];
         post?: never;
         delete?: never;
@@ -2799,7 +3180,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reset the queue order (FIFO or by round) */
+        /**
+         * Reset the queue order (FIFO or by round)
+         * @description Re-sorts the waiting queue, first come first served (`fifo`) or by round (`by_round`), for the whole tournament or one category.
+         */
         post: operations["resetQueue"];
         delete?: never;
         options?: never;
@@ -2816,7 +3200,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Detect and repair match/bracket drift */
+        /**
+         * Detect and repair match/bracket drift
+         * @description Compares each match with its bracket position and court, and reports any mismatch. With `repair=true` it also fixes what it found.
+         */
         post: operations["checkMatchConsistency"];
         delete?: never;
         options?: never;
@@ -2851,7 +3238,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the draft and published schedule */
+        /**
+         * Get the draft and published schedule
+         * @description Returns the planned matches in start order, draft and published, with the newest schedule version.
+         */
         get: operations["getSchedule"];
         put?: never;
         /**
@@ -2899,10 +3289,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List placeholder schedule slots */
+        /**
+         * List placeholder schedule slots
+         * @description Lists placeholder schedule rows, for rounds whose matches don't exist yet (such as "Quarter-finals, 2 PM, Courts 1-4"), in start order.
+         */
         get: operations["listTbdSchedule"];
         put?: never;
-        /** Add a placeholder schedule slot */
+        /**
+         * Add a placeholder schedule slot
+         * @description Adds a placeholder schedule row for a round whose matches don't exist yet, so players and spectators can see when it will be played. Times and court are display text.
+         */
         post: operations["createTbdScheduleEntry"];
         delete?: never;
         options?: never;
@@ -2920,11 +3316,17 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a placeholder slot */
+        /**
+         * Delete a placeholder slot
+         * @description Deletes a placeholder schedule row, for example once the round's real matches are scheduled.
+         */
         delete: operations["deleteTbdScheduleEntry"];
         options?: never;
         head?: never;
-        /** Update a placeholder slot */
+        /**
+         * Update a placeholder slot
+         * @description Changes a placeholder schedule row. Send `court: null` to clear the court.
+         */
         patch: operations["updateTbdScheduleEntry"];
         trace?: never;
     };
@@ -2935,7 +3337,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tournament leaderboard (all categories) */
+        /**
+         * Tournament leaderboard (all categories)
+         * @description Returns the standings of every category of the tournament, or one with `categoryId`, computed from the latest results.
+         */
         get: operations["getLeaderboard"];
         put?: never;
         post?: never;
@@ -2952,7 +3357,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Category or level standings */
+        /**
+         * Category or level standings
+         * @description Returns the standings of one category, or one level with `levelId`, computed from the latest results with the category's tie-break rules. For pool categories, `phase` picks pools or elimination.
+         */
         get: operations["getCategoryStandings"];
         put?: never;
         post?: never;
@@ -2969,7 +3377,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tournament summary report */
+        /**
+         * Tournament summary report
+         * @description Returns the tournament report. It covers registration, check-in and match counts, average match length, court use, and progress per category with the champion of each finished elimination category.
+         */
         get: operations["getTournamentSummary"];
         put?: never;
         post?: never;
@@ -2986,7 +3397,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tournament activity feed */
+        /**
+         * Tournament activity feed
+         * @description Lists the tournament's activity feed, newest first. CourtMastr writes the entries itself, such as results and announcements.
+         */
         get: operations["listActivities"];
         put?: never;
         post?: never;
@@ -3003,7 +3417,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tournament audit log */
+        /**
+         * Tournament audit log
+         * @description Lists the tournament's audit log, newest first. Filter by `action`, `entityType`, `entityId` or `actorId`, and by a time window on `createdAt`. Organizer level.
+         */
         get: operations["listAuditLogs"];
         put?: never;
         post?: never;
@@ -3020,10 +3437,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List live-ops alerts */
+        /**
+         * List live-ops alerts
+         * @description Lists the tournament's live alerts, newest first. Filter by severity, category or status.
+         */
         get: operations["listAlerts"];
         put?: never;
-        /** Raise a live-ops alert */
+        /**
+         * Raise a live-ops alert
+         * @description Raises a live alert for the tournament staff, such as a court problem. New alerts are always `active`.
+         */
         post: operations["createAlert"];
         delete?: never;
         options?: never;
@@ -3044,7 +3467,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Acknowledge or resolve an alert */
+        /**
+         * Acknowledge or resolve an alert
+         * @description Acknowledges or resolves an alert. Allowed moves are active to acknowledged to resolved, or active straight to resolved. Repeating a move changes nothing.
+         */
         patch: operations["updateAlert"];
         trace?: never;
     };
@@ -3055,10 +3481,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List announcements */
+        /**
+         * List announcements
+         * @description Lists the tournament's announcements, active and inactive, in display order.
+         */
         get: operations["listAnnouncements"];
         put?: never;
-        /** Create an announcement */
+        /**
+         * Create an announcement
+         * @description Adds an announcement at the end of the list. An active announcement also appears in the activity feed.
+         */
         post: operations["createAnnouncement"];
         delete?: never;
         options?: never;
@@ -3076,11 +3508,17 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete an announcement */
+        /**
+         * Delete an announcement
+         * @description Deletes an announcement. To hide it but keep it, set `isActive` to false instead.
+         */
         delete: operations["deleteAnnouncement"];
         options?: never;
         head?: never;
-        /** Edit or toggle an announcement */
+        /**
+         * Edit or toggle an announcement
+         * @description Edits an announcement's text, or turns it on or off with `isActive`.
+         */
         patch: operations["updateAnnouncement"];
         trace?: never;
     };
@@ -3092,7 +3530,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Reorder announcements */
+        /**
+         * Reorder announcements
+         * @description Sets the display order of announcements. `announcementIds` must list every announcement exactly once.
+         */
         put: operations["reorderAnnouncements"];
         post?: never;
         delete?: never;
@@ -3128,10 +3569,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List reviews for moderation */
+        /**
+         * List reviews for moderation
+         * @description Lists reviews for moderation, newest first. Filter by status, tournament and featured flag.
+         */
         get: operations["listReviews"];
         put?: never;
-        /** Submit a review as a signed-in user */
+        /**
+         * Submit a review as a signed-in user
+         * @description Submits a review as the signed-in user. It stays `pending` until a platform admin approves it.
+         */
         post: operations["submitReview"];
         delete?: never;
         options?: never;
@@ -3152,7 +3599,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Approve, reject or feature a review */
+        /**
+         * Approve, reject or feature a review
+         * @description Approves or rejects a review, sets its featured flag, or adds a note. Only an approved review can be featured. Every change is audited.
+         */
         patch: operations["moderateReview"];
         trace?: never;
     };
@@ -3163,7 +3613,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List bug reports */
+        /**
+         * List bug reports
+         * @description Lists bug reports, newest first. Screenshots are linked only on the detail.
+         */
         get: operations["listBugReports"];
         put?: never;
         /**
@@ -3184,7 +3637,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a bug report */
+        /**
+         * Get a bug report
+         * @description Returns one bug report, with a link to its screenshot that works for five minutes.
+         */
         get: operations["getBugReport"];
         put?: never;
         post?: never;
@@ -3203,7 +3659,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Get a presigned S3 PUT for an upload */
+        /**
+         * Get a presigned S3 PUT for an upload
+         * @description Starts a file upload. The response holds a URL to PUT the file to directly. The content type and size you declare are part of the signature, so the PUT must match them.
+         *
+         *     `purpose` sets what the file may be used for (for example `tournament_logo`). Use the upload's ID in the operation that needs the file.
+         */
         post: operations["createUpload"];
         delete?: never;
         options?: never;
@@ -3238,7 +3699,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get upload status */
+        /**
+         * Get upload status
+         * @description Returns an upload's status. Only its owner or a platform admin can read it.
+         */
         get: operations["getUpload"];
         put?: never;
         post?: never;
@@ -3255,7 +3719,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Platform-wide counters (super admin dashboard) */
+        /**
+         * Platform-wide counters (super admin dashboard)
+         * @description Returns platform-wide counts for the admin dashboard (organizations, users, tournaments by status). The counts always equal the totals of the matching admin lists.
+         */
         get: operations["getPlatformOverview"];
         put?: never;
         post?: never;
@@ -3292,7 +3759,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health check */
+        /**
+         * Health check
+         * @description Tells you the API is up, with its version and server time. Needs no authentication and reads no data.
+         */
         get: operations["healthCheck"];
         put?: never;
         post?: never;
@@ -3309,7 +3779,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public tournament page header and categories */
+        /**
+         * Public tournament page header and categories
+         * @description Returns the public tournament page header (name, dates, venue, branding) and its categories. Send `If-None-Match` with the last ETag to get 304 when nothing changed.
+         */
         get: operations["getPublicTournament"];
         put?: never;
         post?: never;
@@ -3346,7 +3819,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Published schedule */
+        /**
+         * Published schedule
+         * @description Returns the published schedule. Draft times are never included.
+         */
         get: operations["getPublicSchedule"];
         put?: never;
         post?: never;
@@ -3363,7 +3839,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public pools and bracket of a category */
+        /**
+         * Public pools and bracket of a category
+         * @description Returns a category's pools and bracket, or one level's with `levelId`.
+         */
         get: operations["getPublicBracket"];
         put?: never;
         post?: never;
@@ -3380,7 +3859,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public standings of a category */
+        /**
+         * Public standings of a category
+         * @description Returns a category's standings, or one level's with `levelId`.
+         */
         get: operations["getPublicStandings"];
         put?: never;
         post?: never;
@@ -3397,7 +3879,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Matches in progress and on deck */
+        /**
+         * Matches in progress and on deck
+         * @description Returns the matches in progress, with live scores, and the matches on deck.
+         */
         get: operations["getPublicLiveMatches"];
         put?: never;
         post?: never;
@@ -3414,7 +3899,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One match (OBS score bug, public scoring view) */
+        /**
+         * One match (OBS score bug, public scoring view)
+         * @description Returns one match with its live score. Built for score overlays and the public scoring view.
+         */
         get: operations["getPublicMatch"];
         put?: never;
         post?: never;
@@ -3431,7 +3919,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Court board (overlays and TV boards) */
+        /**
+         * Court board (overlays and TV boards)
+         * @description Returns every court with its current and next match. Built for TV boards and stream overlays.
+         */
         get: operations["getPublicCourtBoard"];
         put?: never;
         post?: never;
@@ -3448,7 +3939,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Participant names for the public player lookup */
+        /**
+         * Participant names for the public player lookup
+         * @description Lists participant names with their registration IDs, for the public "find my matches" lookup. No contact details.
+         */
         get: operations["listPublicParticipants"];
         put?: never;
         post?: never;
@@ -3465,7 +3959,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One participant's matches */
+        /**
+         * One participant's matches
+         * @description Returns one participant's matches, past and upcoming, by registration ID.
+         */
         get: operations["getPublicParticipantSchedule"];
         put?: never;
         post?: never;
@@ -3482,7 +3979,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Champions per category */
+        /**
+         * Champions per category
+         * @description Returns the champion and runner-up of each finished category.
+         */
         get: operations["getPublicChampions"];
         put?: never;
         post?: never;
@@ -3519,7 +4019,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Active announcements */
+        /**
+         * Active announcements
+         * @description Returns the tournament's active announcements, in display order.
+         */
         get: operations["listPublicAnnouncements"];
         put?: never;
         post?: never;
@@ -3660,7 +4163,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public org home page */
+        /**
+         * Public org home page
+         * @description Returns an organization's public home page (name, branding, sponsors).
+         */
         get: operations["getPublicOrganization"];
         put?: never;
         post?: never;
@@ -3677,7 +4183,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public tournaments of an org */
+        /**
+         * Public tournaments of an org
+         * @description Lists an organization's public tournaments. `when` picks `upcoming`, `past` or `all`.
+         */
         get: operations["listPublicOrgTournaments"];
         put?: never;
         post?: never;
@@ -3734,7 +4243,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public player profile and stats */
+        /**
+         * Public player profile and stats
+         * @description Returns a player's public profile, statistics and recent tournaments. No contact details.
+         */
         get: operations["getPublicPlayer"];
         put?: never;
         post?: never;
@@ -3751,7 +4263,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Approved reviews */
+        /**
+         * Approved reviews
+         * @description Lists approved reviews, optionally only featured ones or one tournament's. The reviewer's identity is never shown.
+         */
         get: operations["listPublicReviews"];
         put?: never;
         /**

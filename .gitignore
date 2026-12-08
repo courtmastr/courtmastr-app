@@ -100,3 +100,4 @@ google-services.json
 GoogleService-Info.plist
 # Registration workbooks hold real player emails and phone numbers.
 /*.xlsx
+dist-docs-internal/

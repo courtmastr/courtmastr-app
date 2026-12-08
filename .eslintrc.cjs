@@ -21,6 +21,7 @@ module.exports = {
     'dist/',
     'node_modules/',
     'docs/debug-kb/_artifacts/',
+    'vendor/',
   ],
   rules: {
     'no-unused-vars': 'off',

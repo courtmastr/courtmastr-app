@@ -2,6 +2,7 @@
 // The generated gateway artifacts of infra/terraform/aws (npm run api:gen, scripts/api/gateway.mjs) against the code
 // they must agree with: the HTTP API route table covers exactly the Lambda-served operations with the right per-tag
 // function and authorizer, and the CloudFront read-model rewrite computes the same S3 keys as the projector.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -162,6 +163,48 @@ describe('CloudFront SPA fallback (modules/cdn/spa-fallback.js)', () => {
     expect(uriFor('/developers')).toBe('/developers/index.html');
     expect(uriFor('/developers/')).toBe('/developers/index.html');
     expect(uriFor('/developers/openapi.yaml')).toBe('/developers/openapi.yaml');
+  });
+});
+
+// Full API reference on staging: Basic auth in a CloudFront Function that holds only the header's SHA-256.
+describe('CloudFront internal docs auth (modules/cdn/internal-docs-auth.js.tftpl)', () => {
+  const template = readFileSync(path.join(MODULES, 'cdn', 'internal-docs-auth.js.tftpl'), 'utf8');
+  const header = `Basic ${Buffer.from('courtmastr:correct horse battery staple').toString('base64')}`;
+  const hash = createHash('sha256').update(header).digest('hex');
+  const run = (expected: string, uri: string, authorization?: string): CfRequestWithHeaders | CfResponse => {
+    const source = template.replace('${auth_sha256}', expected);
+    const request: CfRequestWithHeaders = { method: 'GET', uri, querystring: {}, headers: authorization ? { authorization: { value: authorization } } : {} };
+    const sandbox: { event: { request: CfRequestWithHeaders }; require: (m: string) => unknown; result?: CfRequestWithHeaders | CfResponse } = {
+      event: { request },
+      require: (m: string) => (m === 'crypto' ? { createHash } : undefined),
+    };
+    runInNewContext(`${source}\nresult = handler(event);`, sandbox);
+    if (!sandbox.result) throw new Error('handler returned nothing');
+    return sandbox.result;
+  };
+
+  it('asks for credentials when the header is missing or wrong', () => {
+    const missing = run(hash, '/developers/internal/') as CfResponse;
+    expect(missing.statusCode).toBe(401);
+    expect(missing.headers['www-authenticate'].value).toMatch(/^Basic realm=/);
+    expect(missing.headers['cache-control'].value).toBe('no-store');
+    expect((run(hash, '/developers/internal/openapi.json', 'Basic d3Jvbmc6d3Jvbmc=') as CfResponse).statusCode).toBe(401);
+  });
+
+  it('refuses everyone when no hash is configured (production)', () => {
+    expect((run('', '/developers/internal/', header) as CfResponse).statusCode).toBe(401);
+  });
+
+  it('passes the right header through and serves index.html for the folder', () => {
+    expect((run(hash, '/developers/internal', header) as CfRequestWithHeaders).uri).toBe('/developers/internal/index.html');
+    expect((run(hash, '/developers/internal/', header) as CfRequestWithHeaders).uri).toBe('/developers/internal/index.html');
+    expect((run(hash, '/developers/internal/init.js', header) as CfRequestWithHeaders).uri).toBe('/developers/internal/init.js');
+  });
+
+  it('keeps the password out of the code and puts the behavior on the distribution', () => {
+    expect(template).not.toMatch(/password\s*=/i);
+    expect(cdnMain).toContain('path_pattern               = "/developers/internal*"');
+    expect(cdnMain).toContain('aws_cloudfront_function.internal_docs_auth.arn');
   });
 });
 

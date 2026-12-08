@@ -22,6 +22,8 @@ module "courtmastr" {
   public_ws_enabled = true
   lambda_artifacts  = local.lambda_artifacts
   spa_release       = var.spa_release
+  # Full API reference at /developers/internal, behind Basic auth (staging only; production keeps it refused).
+  internal_docs_auth_sha256 = var.internal_docs_auth_sha256
 
   domain_names          = var.domain_names
   certificate_validated = var.certificate_validated

@@ -1,0 +1,38 @@
+# The generated error catalog (scripts/api/docs-site.mjs).
+# hints: "What to do" text by code. Codes without an entry get the default for their status.
+# raised: codes raised through a lookup table the source scan cannot read (status, detail); each must still appear in
+#   services/api/src.
+# blockers: the detail of each AssignmentBlocker code. Assign, call and start raise the first blocker as a 409 code,
+#   so these codes do not appear literally in the handler source.
+raised:
+  PARTNER_API_NOT_IN_PLAN: { status: 403, detail: "Partner API keys need a paid plan. The organization's keys are kept and work again after an upgrade." }
+hints:
+  VALIDATION_FAILED: Fix the fields listed in `errors[]`.
+  UNAUTHORIZED: Send a valid credential. A user token lasts one hour; sign in again.
+  FORBIDDEN: Use a credential with the role or scope listed under Who can call.
+  PARTNER_API_NOT_IN_PLAN: The organization's plan doesn't include the partner API. Its keys are kept and work again once the plan is upgraded; ask the organization to contact CourtMastr.
+  ORG_SUSPENDED: The organization is suspended. Its keys are kept and work again once the suspension is lifted.
+  VERSION_CONFLICT: Retry with the version in the problem's `current`, or read the record again.
+  PRECONDITION_REQUIRED: Send `If-Match` with the version from your last read.
+  IDEMPOTENCY_KEY_REUSED: Use a new Idempotency-Key for a different request.
+  RATE_LIMITED: Wait `Retry-After` seconds.
+  PIN_LOCKED: Too many wrong PINs. Wait `Retry-After` seconds, then ask the organizer for the PIN.
+  INVALID_PIN: Check the tournament, the role and the PIN.
+  SEQ_CONFLICT: Another point already has this `seq`. Read the match and continue from its `lastSeq`.
+  MATCH_FINAL: The match is over. Use a score correction instead.
+  COURT_BUSY: Pick a free court, or finish the match on this one first.
+  PLAYER_BUSY: Wait until the player's other match ends.
+  TOO_MANY_ROWS: Split the request into calls of 100 rows or fewer.
+  MEMBER_NOT_FOUND: Sync the member with the member upsert first.
+  INTERNAL_ERROR: Retry with backoff. If it keeps failing, send the `correlationId` to support.
+blockers:
+  COURT_BUSY: The court is playing another match.
+  COURT_MAINTENANCE: The court is closed for maintenance.
+  PLAYER_BUSY: A player is playing another match.
+  REST_TIME: A player has not had the minimum rest since their last match. An organizer may override it.
+  PARTICIPANT_MISSING: The match does not have both participants yet.
+  NOT_CHECKED_IN: A player is not checked in. An organizer may override it.
+  ON_DECK_TAKEN: Another match is already called to this court.
+  WRONG_STATE: The match is not in a state that allows this.
+  PERSON_ON_COURT: A player is already on a court.
+  OUTSIDE_WINDOW: The court is not available to this tournament at that time.

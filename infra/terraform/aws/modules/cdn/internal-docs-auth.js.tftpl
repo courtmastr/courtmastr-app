@@ -1,0 +1,24 @@
+// CloudFront Function (cloudfront-js-2.0, viewer request) for /developers/internal*: the full API reference on
+// staging, behind HTTP Basic auth. The code holds only the SHA-256 of the expected Authorization header, never the
+// password. No hash configured (production, or staging before the secret is set) means every request is refused.
+// It runs before the cache lookup, so a cached page is never served without the header.
+var crypto = require('crypto');
+var EXPECTED = '${auth_sha256}';
+
+function handler(event) {
+  var request = event.request;
+  var header = request.headers.authorization;
+  var given = header ? crypto.createHash('sha256').update(header.value).digest('hex') : '';
+  if (EXPECTED.length !== 64 || given !== EXPECTED) {
+    return {
+      statusCode: 401,
+      statusDescription: 'Unauthorized',
+      headers: {
+        'www-authenticate': { value: 'Basic realm="CourtMastr internal API reference", charset="UTF-8"' },
+        'cache-control': { value: 'no-store' },
+      },
+    };
+  }
+  if (request.uri === '/developers/internal' || request.uri === '/developers/internal/') request.uri = '/developers/internal/index.html';
+  return request;
+}
