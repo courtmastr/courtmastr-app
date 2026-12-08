@@ -382,24 +382,60 @@ const playPartly = async (t: Tournament, scorers: readonly Tournament[], categor
   }
 };
 
-/** Category ids of an existing tournament. */
-const categoryIdsOf = async (t: Tournament): Promise<string[]> =>
-  expectOk<{ items: { id: string }[] }>('list categories', await request('GET', `/v1/tournaments/${t.id}/categories?limit=100`, t.token), [200]).items.map((c) => c.id);
+interface ApiCourt {
+  readonly id: string;
+  readonly status: string;
+  readonly currentMatchId?: string | null;
+  readonly onDeckMatchId?: string | null;
+}
+
+/** Every match of the tournament, all pages: the same read the demo checks (TC-02) use. */
+const allMatches = async (t: Tournament): Promise<ApiMatch[]> => {
+  const out: ApiMatch[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = expectOk<{ items: ApiMatch[]; nextCursor?: string | null }>('list matches', await request('GET', `/v1/tournaments/${t.id}/matches?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, t.token), [200]);
+    out.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return out;
+};
 
 /**
  * Re-seed of an existing LIVE tournament: testers may have finished the matches that were on court.
- * Keeps a match in play: 'kept' when one already is, 'topped-up' after starting the next playable match,
- * 'exhausted' when nothing is left to play (the caller archives and rebuilds the tournament).
+ * Works with the floor (a court is busy while it holds a called, on-court or playing match):
+ *   'kept'       a match is already in progress
+ *   'topped-up'  started the match a court already holds, or put the next playable match on a free court
+ *   'exhausted'  nothing is left to play (the caller archives and rebuilds the tournament)
+ *   'stuck'      playable matches exist but no court can take one (warn, change nothing)
  */
-const keepMatchInPlay = async (t: Tournament, courtId: string | undefined): Promise<'kept' | 'topped-up' | 'exhausted'> => {
-  const all: ApiMatch[] = [];
-  for (const id of await categoryIdsOf(t)) all.push(...(await t.matches(id)));
-  if (all.some((m) => m.status === 'in_progress')) return 'kept';
-  const next = all.filter(playable).sort(byOrder)[0];
-  if (!next || !courtId) return 'exhausted';
-  await t.command(next.id, 'PUT', '/court-assignment', { courtId, force: true, overrideReason: 'Demo seed' });
-  await t.command(next.id, 'POST', '/start', {});
-  await t.command(next.id, 'PUT', '/scores', { scores: IN_PROGRESS_SCORES[0], complete: false });
+const keepMatchInPlay = async (t: Tournament): Promise<'kept' | 'topped-up' | 'exhausted' | 'stuck'> => {
+  const matches = await allMatches(t);
+  if (matches.some((m) => m.status === 'in_progress')) return 'kept';
+  const byId = new Map(matches.map((m) => [m.id, m]));
+  const courts = expectOk<{ items: ApiCourt[] }>('list courts', await request('GET', `/v1/tournaments/${t.id}/courts?limit=100`, t.token), [200]).items;
+  const startIt = async (matchId: string, courtId: string): Promise<void> => {
+    await t.command(matchId, 'POST', '/start', { courtId, force: true, overrideReason: 'Demo seed' });
+    await t.command(matchId, 'PUT', '/scores', { scores: IN_PROGRESS_SCORES[0], complete: false });
+  };
+  // 1. A court already holds a match that is not finished: start it where it stands.
+  const held = courts.find((c) => c.currentMatchId && byId.get(c.currentMatchId) && playable(byId.get(c.currentMatchId) as ApiMatch));
+  if (held?.currentMatchId) {
+    await startIt(held.currentMatchId, held.id);
+    return 'topped-up';
+  }
+  // 2. A match called to a court (on deck) whose court is empty: walk it on and start.
+  const deck = courts.find((c) => !c.currentMatchId && c.onDeckMatchId && byId.get(c.onDeckMatchId) && playable(byId.get(c.onDeckMatchId) as ApiMatch));
+  if (deck?.onDeckMatchId) {
+    await startIt(deck.onDeckMatchId, deck.id);
+    return 'topped-up';
+  }
+  // 3. The next playable match onto a free court.
+  const next = matches.filter(playable).sort(byOrder)[0];
+  if (!next) return 'exhausted';
+  const free = courts.find((c) => c.status === 'available' && !c.currentMatchId && !c.onDeckMatchId);
+  if (!free) return 'stuck';
+  await startIt(next.id, free.id);
   return 'topped-up';
 };
 
@@ -557,16 +593,16 @@ const main = async (): Promise<void> => {
     for (const u of [...owners, ...organizers, ...scorekeepers, ...checkins]) await request('PATCH', '/v1/me', u.token, { activeOrgId: orgId });
 
     const creator = club.creator === 'owner' && owners[0] ? owners[0] : admin;
-    const listed = expectOk<{ items: { id: string; name: string; slug?: string }[] }>('list tournaments', await request('GET', `/v1/tournaments?limit=100&orgId=${orgId}`, admin.token), [200]).items;
+    const listed = expectOk<{ items: { id: string; name: string; slug?: string; state?: string }[] }>('list tournaments', await request('GET', `/v1/tournaments?limit=100&orgId=${orgId}`, admin.token), [200]).items;
     const clubSummary: SeedSummary['clubs'][number] = { key: club.key, name: club.name, slug: club.slug, orgId, tournaments: [] };
 
     for (const [ti, plan] of club.tournaments.entries()) {
       let t: Tournament;
-      let existing = listed.find((x) => x.name === plan.name);
+      // Prefer a same-named tournament in the planned state (testers may have made copies).
+      let existing = listed.find((x) => x.name === plan.name && x.state === plan.stage) ?? listed.find((x) => x.name === plan.name);
       if (existing && plan.stage === 'LIVE') {
         const live = new Tournament(existing.id, creator.token);
-        const courts = expectOk<{ items: { id: string }[] }>('list courts', await request('GET', `/v1/tournaments/${live.id}/courts?limit=100`, creator.token), [200]).items;
-        const state = await keepMatchInPlay(live, courts[0]?.id);
+        const state = await keepMatchInPlay(live);
         if (state === 'exhausted') {
           // Every match was played: complete and archive it, so the block below rebuilds a fresh live tournament.
           await live.transition('COMPLETED');
@@ -574,7 +610,9 @@ const main = async (): Promise<void> => {
           console.log(`  ${plan.name}: played out, archived and rebuilt`);
           existing = undefined;
         } else if (state === 'topped-up') {
-          console.log(`  ${plan.name}: next match put on court`);
+          console.log(`  ${plan.name}: a match put back in play`);
+        } else if (state === 'stuck') {
+          console.warn(`  ${plan.name}: no match in play and no free court; left as is`);
         }
       }
       if (existing) {

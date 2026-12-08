@@ -154,8 +154,16 @@ export const discoverClubs = async (): Promise<Record<string, DemoClub>> => {
   return out;
 };
 
+/** The seeded live tournament of each club (scripts/seed/demo-api.ts). Testers may add other LIVE tournaments. */
+const SEEDED_LIVE: Record<string, string> = {
+  lakeside: 'Lakeside Autumn Classic 2026',
+  riverside: 'Riverside City Championships 2026',
+  summit: 'Summit Grand Prix 2026',
+};
+
 export const liveOf = (club: DemoClub): DemoTournament => {
-  const t = club.tournaments.find((x) => x.state === 'LIVE');
+  const live = club.tournaments.filter((x) => x.state === 'LIVE');
+  const t = live.find((x) => x.name === SEEDED_LIVE[club.key]) ?? live[0];
   if (!t) throw new Error(`${club.slug} has no LIVE tournament`);
   return t;
 };
@@ -169,8 +177,16 @@ export interface DemoMatch {
   readonly participant2Id?: string | null;
 }
 
-export const inProgressMatches = async (tournamentId: string, token: string): Promise<DemoMatch[]> =>
-  ok<{ items: DemoMatch[] }>('list matches', await call('GET', `/v1/tournaments/${tournamentId}/matches?limit=100`, token)).items.filter((m) => m.status === 'in_progress');
+export const inProgressMatches = async (tournamentId: string, token: string): Promise<DemoMatch[]> => {
+  const out: DemoMatch[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = ok<{ items: DemoMatch[]; nextCursor?: string | null }>('list matches', await call('GET', `/v1/tournaments/${tournamentId}/matches?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, token));
+    out.push(...page.items.filter((m) => m.status === 'in_progress'));
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return out;
+};
 
 /** The match's current in-progress score as a scores write body (resending it changes nothing but the version). */
 export const sameScores = (m: DemoMatch): { scores: Array<{ gameNumber: number; score1: number; score2: number }>; complete: false } => ({
