@@ -23,6 +23,8 @@ on:
     workflows: [CI-CD]
     types: [completed]
     branches: [master]
+  # Re-seed staging demo data and re-run the demo checks on demand (between QA rounds). Seed job only; never applies.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -318,19 +320,21 @@ jobs:
 
   # Demo data for people trying staging: three badminton clubs, each with a completed, a live and an upcoming tournament
   # (scripts/seed/demo-api.ts, through the public API), then the multi-club Playwright checks (e2e/demo) against it.
-  # Runs on a same-repo PR with the `seed-staging-demo` label. Signs in as the Cognito users of
+  # Runs on a same-repo PR with the `seed-staging-demo` label, or by hand (Actions > AWS staging > Run workflow). Signs in as the Cognito users of
   # scripts/seed/demo-accounts.json (created when missing); passwords are SecureStrings under /courtmastr/staging/demo/.
   # Nothing secret is printed.
   seed-demo:
     name: Seed demo data (staging)
     needs: [deploy]
     if: >-
-      always() && vars.AWS_PLAN_ROLE_ARN_STAGING != '' && github.event_name == 'pull_request' &&
-      contains(github.event.pull_request.labels.*.name, 'seed-staging-demo') &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') &&
-      github.event.action != 'ready_for_review' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'seed-staging-demo')
+      always() && vars.AWS_PLAN_ROLE_ARN_STAGING != '' &&
+      (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         contains(github.event.pull_request.labels.*.name, 'seed-staging-demo') &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.action != 'ready_for_review' &&
+         (github.event.action != 'labeled' || github.event.label.name == 'seed-staging-demo')))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: staging
@@ -341,7 +345,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
