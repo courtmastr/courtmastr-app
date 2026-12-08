@@ -87,7 +87,7 @@ describe('live tickets', () => {
 
     expectStatus(await h.call('PUT', `/v1/orgs/${orgId}/entitlements`, { token: admin.token, body: { liveScores: true }, headers: cmd() }), 200);
     const org = expectStatus(await h.call<{ entitlements: unknown }>('GET', `/v1/orgs/${orgId}`, { token: owner.token }), 200);
-    expect(org.body.entitlements).toEqual({ liveScores: true, freeDisplayLimit: 2 });
+    expect(org.body.entitlements).toEqual({ liveScores: true, freeDisplayLimit: 2, partnerApi: false });
     expectStatus(await liveTicket(t.slug), 201);
 
     await entitle(h, t.id, false);

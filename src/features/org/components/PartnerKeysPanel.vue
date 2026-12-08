@@ -1,5 +1,7 @@
 <script setup lang="ts">
 // Partner keys of one org (#290, design review item 14): list, create, rotate, revoke; the key is shown once.
+// Keys need a paid plan (the org's partnerApi entitlement) and an org that is not suspended. Without them the keys
+// are kept but refused by the API, so creating and rotating are hidden and a notice says why; revoking stays.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useDisplay } from 'vuetify';
 import { usePartnerCredentialsStore, keyPrefix, type IssuedPartnerKey, type PartnerKey, type PartnerKeyScope } from '@/stores/partnerCredentials';
@@ -7,7 +9,15 @@ import { useNotificationStore } from '@/stores/notifications';
 import BaseDialog from '@/components/common/BaseDialog.vue';
 import EmptyState from '@/components/common/EmptyState.vue';
 
-const props = defineProps<{ orgId: string }>();
+const props = withDefaults(defineProps<{ orgId: string; partnerApi?: boolean; suspended?: boolean }>(), { partnerApi: false, suspended: false });
+
+/** Keys can be issued and used right now. */
+const keysUsable = computed(() => props.partnerApi && !props.suspended);
+const pausedMessage = computed(() =>
+  props.suspended
+    ? 'This organization is suspended, so its partner keys are turned off until the suspension is lifted.'
+    : 'Partner API keys are part of paid plans. Contact CourtMastr support to upgrade. Existing keys are kept and work again after an upgrade.',
+);
 
 const store = usePartnerCredentialsStore();
 const notificationStore = useNotificationStore();
@@ -168,6 +178,7 @@ watch(() => props.orgId, () => {
         </p>
       </div>
       <v-btn
+        v-if="keysUsable"
         color="primary"
         prepend-icon="mdi-key-plus"
         min-height="44"
@@ -177,6 +188,16 @@ watch(() => props.orgId, () => {
         Create key
       </v-btn>
     </div>
+
+    <v-alert
+      v-if="!keysUsable"
+      type="info"
+      variant="tonal"
+      class="mb-4"
+      data-testid="partner-keys-paused"
+    >
+      {{ pausedMessage }}
+    </v-alert>
 
     <v-skeleton-loader
       v-if="store.loading && store.keys.length === 0"
@@ -205,9 +226,9 @@ watch(() => props.orgId, () => {
       v-else-if="store.keys.length === 0"
       icon="mdi-key-variant"
       title="No partner keys yet"
-      message="Create a key to connect a facility system."
+      :message="keysUsable ? 'Create a key to connect a facility system.' : 'Keys you create on a paid plan show here.'"
       color="surface"
-      :action="{ label: 'Create key', handler: openCreate }"
+      :action="keysUsable ? { label: 'Create key', handler: openCreate } : undefined"
     />
 
     <!-- Phone: one card per key -->
@@ -249,6 +270,7 @@ watch(() => props.orgId, () => {
           class="flex-column align-stretch ga-2 px-4 pb-4"
         >
           <v-btn
+            v-if="keysUsable"
             variant="outlined"
             block
             min-height="44"
@@ -319,6 +341,7 @@ watch(() => props.orgId, () => {
             class="d-flex justify-end ga-2"
           >
             <v-btn
+              v-if="keysUsable"
               variant="outlined"
               size="small"
               @click="rotateTarget = item"

@@ -37,7 +37,7 @@ export interface OrgProfileRecord {
   readonly suspendedBy?: string;
   readonly suspensionReason?: string;
   /** Paid features (spec 01). Platform admins write it. */
-  readonly entitlements?: { readonly liveScores?: boolean; readonly freeDisplayLimit?: number };
+  readonly entitlements?: { readonly liveScores?: boolean; readonly freeDisplayLimit?: number; readonly partnerApi?: boolean };
   readonly adminCount?: number;
   readonly createdBy?: string;
   readonly ver: number;

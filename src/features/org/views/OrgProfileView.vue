@@ -1197,7 +1197,11 @@ onMounted(loadOrg);
         v-if="canManagePartnerKeys"
         value="integrations"
       >
-        <PartnerKeysPanel :org-id="org.id" />
+        <PartnerKeysPanel
+          :org-id="org.id"
+          :partner-api="org.entitlements?.partnerApi === true"
+          :suspended="org.suspended === true"
+        />
       </v-window-item>
     </v-window>
   </template>

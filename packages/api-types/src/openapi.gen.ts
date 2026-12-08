@@ -557,7 +557,7 @@ export interface paths {
         put?: never;
         /**
          * Create a partner API credential
-         * @description Issues an API key for a partner system (facility software). The response carries the key (`cmk_<credentialId>.<secret>`) exactly once; only a SHA-256 hash of the secret is stored. The request is not replayable (no Idempotency-Key), so the key is never written to an idempotency record.
+         * @description Issues an API key for a partner system (facility software). The response carries the key (`cmk_live_<credentialId>.<secret>` in production, `cmk_test_<credentialId>.<secret>` in staging) exactly once; only a SHA-256 hash of the secret is stored. The request is not replayable (no Idempotency-Key), so the key is never written to an idempotency record. Needs a paid plan with the partner API (403 PARTNER_API_NOT_IN_PLAN) and an org that is not suspended (403 ORG_SUSPENDED).
          */
         post: operations["createPartnerCredential"];
         delete?: never;
@@ -617,7 +617,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate the secret of a partner API credential
-         * @description Replaces the secret. The previous key answers 401 from the next request on; the new key is shown only in this response. The request is not replayable (no Idempotency-Key).
+         * @description Replaces the secret. The previous key answers 401 from the next request on; the new key is shown only in this response. The request is not replayable (no Idempotency-Key). Needs the same plan as creating a key (403 PARTNER_API_NOT_IN_PLAN, 403 ORG_SUSPENDED).
          */
         post: operations["rotatePartnerCredential"];
         delete?: never;
@@ -4431,6 +4431,11 @@ export interface components {
         PartnerCredentialScope: "read" | "sync" | "manage";
         /** @enum {string} */
         PartnerCredentialStatus: "active" | "revoked";
+        /**
+         * @description `live` keys work only in production, `test` keys only in staging.
+         * @enum {string}
+         */
+        PartnerKeyMode: "live" | "test";
         PartnerCredentialCreate: {
             /** @description A label for the partner system, for example "CourtReserve". */
             name: string;
@@ -4443,6 +4448,7 @@ export interface components {
             name: string;
             scope: components["schemas"]["PartnerCredentialScope"];
             status: components["schemas"]["PartnerCredentialStatus"];
+            mode: components["schemas"]["PartnerKeyMode"];
             createdBy: components["schemas"]["Id"];
             /** Format: date-time */
             createdAt: string;
@@ -6856,10 +6862,13 @@ export interface components {
             liveScores: boolean;
             /** @description Active venue displays per tournament without live scores. Tournaments with live scores have no limit. */
             freeDisplayLimit: number;
+            /** @description Partner API keys (paid plans). When off, keys cannot be created or rotated and existing keys are refused (kept, not revoked) until it is on again. */
+            partnerApi: boolean;
         };
         OrgEntitlementsUpdate: {
             liveScores?: boolean;
             freeDisplayLimit?: number;
+            partnerApi?: boolean;
         };
         /** @description Per-tournament overrides of the organization's paid features; null inherits. */
         TournamentEntitlements: {

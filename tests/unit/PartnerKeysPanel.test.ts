@@ -51,7 +51,8 @@ interface PanelVm {
 
 const key = { id: 'K1', name: 'CourtReserve', scope: 'sync', status: 'active', createdAt: new Date(), lastUsedOn: null };
 
-const mountPanel = () => shallowMount(PartnerKeysPanel, { props: { orgId: 'org-1' } });
+const mountPanel = (props: { partnerApi?: boolean; suspended?: boolean } = { partnerApi: true }) =>
+  shallowMount(PartnerKeysPanel, { props: { orgId: 'org-1', ...props } });
 
 describe('PartnerKeysPanel', () => {
   beforeEach(() => {
@@ -114,6 +115,26 @@ describe('PartnerKeysPanel', () => {
     expect(deps.rotateKey).toHaveBeenCalledWith('org-1', 'K1');
     expect(vm.rotateTarget).toBeNull();
     expect(vm.issued?.token).toBe('cmk_K1.new');
+  });
+
+  it('hides create and shows why when the org has no paid plan with the partner API', () => {
+    const wrapper = mountPanel({ partnerApi: false });
+    const notice = wrapper.find('[data-testid="partner-keys-paused"]');
+    expect(notice.exists()).toBe(true);
+    expect(notice.text()).toContain('paid plans');
+    expect(wrapper.find('[prepend-icon="mdi-key-plus"]').exists()).toBe(false);
+    expect(deps.fetchKeys).toHaveBeenCalledWith('org-1');
+  });
+
+  it('says the keys are off while the org is suspended, even on a paid plan', () => {
+    const notice = mountPanel({ partnerApi: true, suspended: true }).find('[data-testid="partner-keys-paused"]');
+    expect(notice.text()).toContain('suspended');
+  });
+
+  it('shows no notice on a paid plan', () => {
+    const wrapper = mountPanel();
+    expect(wrapper.find('[data-testid="partner-keys-paused"]').exists()).toBe(false);
+    expect(wrapper.find('[prepend-icon="mdi-key-plus"]').exists()).toBe(true);
   });
 
   it('describes when a key was last used', () => {

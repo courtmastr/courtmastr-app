@@ -9,7 +9,7 @@ import { IntegrationUnavailable, LOCAL_WORKSPACE_CONFIG, type BugReportForwarder
 import { createLogger, type AppLogger } from './logging';
 import { metricsFromEnv, type MetricsSink } from './metrics';
 import { MembershipCache } from './middleware/membership-cache';
-import { PartnerCredentials, type PartnerKeyVerifier } from './partner/credentials';
+import { PartnerCredentials, partnerKeyModeFor, type PartnerKeyMode, type PartnerKeyVerifier } from './partner/credentials';
 import type { SecretProvider } from './secrets';
 import { DEFAULT_SCRYPT_COST, createPinHasher, type ScryptCost } from './volunteer/pin';
 import { VolunteerSessions } from './volunteer/sessions';
@@ -23,6 +23,8 @@ export interface DepsOptions {
   /** Overrides the table-backed partner key verifier (unit tests only). */
   readonly partnerKeys?: PartnerKeyVerifier;
   readonly partnerRateLimit?: AppDeps['partnerRateLimit'];
+  /** live or test partner keys. Unset: from COURTMASTR_ENV (prod is live, everything else test). */
+  readonly partnerKeyMode?: PartnerKeyMode;
   readonly clock?: Clock;
   readonly ids?: IdSource;
   readonly logger?: AppLogger;
@@ -69,7 +71,7 @@ export const createDeps = (options: DepsOptions): AppDeps => {
   const secrets = options.secrets ?? unconfiguredSecrets;
   const pins = createPinHasher(() => secrets.get('volunteerPinPepper'), options.scryptCost ?? DEFAULT_SCRYPT_COST);
   const volunteerSessions = new VolunteerSessions({ table, repos, clock, ids, secrets, pins, cache: membershipCache, logger });
-  const partnerCredentials = new PartnerCredentials({ table, clock, ids });
+  const partnerCredentials = new PartnerCredentials({ table, clock, ids, mode: options.partnerKeyMode ?? partnerKeyModeFor(process.env.COURTMASTR_ENV) });
   return {
     table,
     repos,
