@@ -296,6 +296,10 @@ describe('partner authorization (allow-list, default deny)', () => {
     const sync = await issue(w.adminA, w.orgA, 'sync', 'Sync for scheduling');
     expect((await h.call('PUT', `${day}/schedule/slots/no-such-match`, { token: sync.token, body: slot, headers: { 'if-match': '"0"', 'idempotency-key': uuid() } })).status).toBe(403);
     expect(denied((await h.call('PUT', `${day}/schedule/slots/no-such-match`, { token: w.writeA.token, body: slot, headers: { 'if-match': '"0"', 'idempotency-key': uuid() } })).status)).toBe(false);
+    // Another organization's tournament stays closed, for reads and writes.
+    const other = `/v1/tournaments/${w.tournamentB}/venue-days/2026-12-10`;
+    expect((await h.call('GET', other, { token: w.writeA.token })).status).toBe(403);
+    expect((await h.call('PUT', `${other}/schedule/slots/no-such-match`, { token: w.writeA.token, body: slot, headers: { 'if-match': '"0"', 'idempotency-key': uuid() } })).status).toBe(403);
     // The deprecated schedule routes no longer take partner keys at all: like any user-only route, 401.
     expect((await h.call('PATCH', `/v1/tournaments/${t}/matches/no-such-match/schedule`, { token: w.writeA.token, body: { lockedTime: true } })).status).toBe(401);
     expect((await h.call('POST', `/v1/tournaments/${t}/schedule/publish`, { token: w.writeA.token, body: {}, headers: { 'idempotency-key': uuid() } })).status).toBe(401);
