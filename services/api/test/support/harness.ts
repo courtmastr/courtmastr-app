@@ -6,6 +6,7 @@ import { DeleteTableCommand, UpdateTableCommand } from '@aws-sdk/client-dynamodb
 import { ScanCommand } from '@aws-sdk/lib-dynamodb';
 import type { OperationId, RateLimit } from '@courtmastr/api-schema';
 import { createLocalRuntime, createRequestListener, listen, type LocalRealtimeOptions, type LocalRuntime, type RunningServer } from '../../dev/server';
+import { keys } from '../../src/data/keys';
 import type { Clock } from '../../src/ids';
 import { MemoryLogger } from '../../src/logging';
 import { MemoryMetrics } from '../../src/metrics';
@@ -63,7 +64,10 @@ export interface Harness {
   /** A volunteer session token (201 expected). */
   volunteer(tournamentId: string, role: 'scorekeeper' | 'checkin', pin: string, options?: { mode?: 'staff' | 'kiosk'; ip?: string }): Promise<string>;
   /** A partner API key of `orgId`, created by its org admin through createPartnerCredential (201 expected). */
+  /** Issues a partner key; turns the org's `partnerApi` entitlement on first (keys need a paid plan). */
   partnerKey(admin: TestUser, orgId: string, scope: 'read' | 'sync' | 'manage', name?: string): Promise<PartnerKey>;
+  /** Sets the org's `partnerApi` entitlement directly on the org item, as billing or a platform admin would. */
+  setPartnerApi(orgId: string, on: boolean): Promise<void>;
   /** Every item in the table (in-process fake or DynamoDB Local). */
   scanTable(): Promise<Record<string, unknown>[]>;
   close(): Promise<void>;
@@ -205,7 +209,19 @@ export const startHarness = async (
     return (res.body as { sessionToken: string }).sessionToken;
   };
 
+  const setPartnerApi = async (orgId: string, on: boolean): Promise<void> => {
+    const key = keys.org(orgId);
+    const current = (await runtime.deps.table.get(key, { consistent: true }))?.entitlements as Record<string, unknown> | undefined;
+    await runtime.deps.table.update({
+      Key: key,
+      UpdateExpression: 'SET entitlements = :e',
+      ConditionExpression: 'attribute_exists(PK)',
+      ExpressionAttributeValues: { ':e': { ...current, partnerApi: on } },
+    });
+  };
+
   const partnerKey = async (admin: TestUser, orgId: string, scope: 'read' | 'sync' | 'manage', name = `partner-${scope}`): Promise<PartnerKey> => {
+    await setPartnerApi(orgId, true);
     const res = await call<{ credential: { id: string }; token: string }>('POST', `/v1/orgs/${orgId}/partner-credentials`, { token: admin.token, body: { name, scope } });
     if (res.status !== 201) throw new Error(`partner credential: ${res.status} ${JSON.stringify(res.body)}`);
     return { id: res.body.credential.id, token: res.body.token };
@@ -231,7 +247,7 @@ export const startHarness = async (
     if (endpoint) await runtime.client.send(new DeleteTableCommand({ TableName: runtime.tableName }));
   };
 
-  return { runtime, server, clock, logger, metrics, prefix, call, token, user, org, tournament, addMember, refreshToken, setPin, exchangePin, volunteer, partnerKey, scanTable, close };
+  return { runtime, server, clock, logger, metrics, prefix, call, token, user, org, tournament, addMember, refreshToken, setPin, exchangePin, volunteer, partnerKey, setPartnerApi, scanTable, close };
 };
 
 export const uuid = (): string => randomUUID();

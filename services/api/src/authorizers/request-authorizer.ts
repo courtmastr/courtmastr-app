@@ -11,6 +11,10 @@
 //   - a volunteer token whose role/mode matches none of the operation's volunteer:* terms;
 //   - an unknown, revoked, rotated-out or malformed partner key, and a partner key whose scope matches none of the
 //     operation's partner:* terms (a `read` key on a write route).
+// One exception: a valid partner key whose org is suspended or lacks the partner API in its plan is let through
+// (context `blocked`), so the API function answers the named 403 (ORG_SUSPENDED, PARTNER_API_NOT_IN_PLAN) and a
+// restored org works on the next request instead of after a cached deny expires. The API function re-verifies the
+// key and refuses before any handler runs.
 // Whether a partner key's org owns the addressed tournament needs the table, like the membership terms.
 // Membership-based terms still need the table, so they are left to the authz middleware, which re-verifies the
 // credential (defence in depth; the per-tag Lambda never trusts this context alone).
@@ -29,9 +33,13 @@ import { ID_PATTERN } from '../data/keys';
 import { isApiError } from '../http/problem';
 import type { ApiRequest } from '../http/types';
 import { authenticate } from '../middleware/authenticate';
+import type { PartnerKeyBlockedCode } from '../partner/credentials';
 
 const operations = OPERATIONS as Record<OperationId, OperationAuthz>;
 const BY_ROUTE_KEY = new Map<string, OperationAuthz>(Object.values(operations).map((op) => [`${op.method} ${op.path}`, op]));
+
+/** Refusals the API function names itself (see PartnerKeyBlocked); the authorizer lets these through. */
+const PARTNER_BLOCKED_CODES: ReadonlySet<string> = new Set<PartnerKeyBlockedCode>(['ORG_SUSPENDED', 'PARTNER_API_NOT_IN_PLAN']);
 
 const KIOSK_PATH = /^\/tournaments\/\{tournamentId\}\/kiosk\//;
 const SESSION_PATH = /^\/volunteer-sessions\//;
@@ -75,6 +83,9 @@ export const decideAccess = async (input: AuthorizerRequest, deps: AppDeps): Pro
   try {
     principal = await authenticate(operation, request, deps, deps.logger);
   } catch (err) {
+    if (isApiError(err) && err.status === 403 && PARTNER_BLOCKED_CODES.has(err.code)) {
+      return { isAuthorized: true, context: { principal: 'partner', blocked: err.code } };
+    }
     if (isApiError(err)) return deny('invalid credential');
     throw err;
   }

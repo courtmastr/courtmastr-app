@@ -12,6 +12,8 @@ export const DEFAULT_FREE_DISPLAY_LIMIT = 2;
 export interface EntitlementValues {
   readonly liveScores?: boolean | null;
   readonly freeDisplayLimit?: number | null;
+  /** Org only: partner API keys may be created and used (paid plans). */
+  readonly partnerApi?: boolean | null;
 }
 
 export interface Entitled {
@@ -25,9 +27,13 @@ export const liveScoresEnabled = (tournament: Entitled, org: Entitled | null): b
 export const displayLimit = (tournament: Entitled, org: Entitled | null): number | null =>
   liveScoresEnabled(tournament, org) ? null : (tournament.entitlements?.freeDisplayLimit ?? org?.entitlements?.freeDisplayLimit ?? DEFAULT_FREE_DISPLAY_LIMIT);
 
+/** Partner API keys are a paid feature of the org (no tournament override); off unless a plan turns it on. */
+export const partnerApiEnabled = (org: Entitled): boolean => org.entitlements?.partnerApi === true;
+
 export const orgEntitlementsToApi = (org: Entitled): Schema<'OrgEntitlements'> => ({
   liveScores: org.entitlements?.liveScores === true,
   freeDisplayLimit: org.entitlements?.freeDisplayLimit ?? DEFAULT_FREE_DISPLAY_LIMIT,
+  partnerApi: partnerApiEnabled(org),
 });
 
 export const tournamentEntitlementsToApi = (tournament: Entitled): Schema<'TournamentEntitlements'> => ({

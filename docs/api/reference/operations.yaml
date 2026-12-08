@@ -25,7 +25,9 @@ listPartnerCredentials:
 createPartnerCredential:
   replaceDescription: true
   description: |-
-    Creates a partner API key for this organization. The response contains the key, `cmk_<credentialId>.<secret>`, **once**. Store it in a secret manager; CourtMastr keeps only a hash and cannot show it again.
+    Creates a partner API key for this organization. The response contains the key **once**: `cmk_live_<credentialId>.<secret>` in production, `cmk_test_<credentialId>.<secret>` on staging. Store it in a secret manager; CourtMastr keeps only a hash and cannot show it again.
+
+    The organization's plan must include the partner API (`403 PARTNER_API_NOT_IN_PLAN` otherwise).
 
     This request does not take an `Idempotency-Key`, so the key is never stored anywhere for replay. If the response is lost, revoke the new credential and create another.
   request: { name: CourtReserve sync, scope: sync }
@@ -35,10 +37,11 @@ createPartnerCredential:
       orgId: 01JD7Q6Z7Y8X9W0V1T2S3R4Q5P
       name: CourtReserve sync
       scope: sync
+      mode: live
       status: active
       createdBy: 01JD7Q5A6B7C8D9E0F1G2H3J4K
       createdAt: '2026-10-01T09:30:00Z'
-    token: cmk_01JD8A2B3C4D5E6F7G8H9J0K1M.k3f9Q2xV7mN4pR8tW1yZ6bC0dE5gH2jL
+    token: cmk_live_01JD8A2B3C4D5E6F7G8H9J0K1M.k3f9Q2xV7mN4pR8tW1yZ6bC0dE5gH2jL
 
 revokePartnerCredential:
   replaceDescription: true
@@ -50,7 +53,7 @@ getPartnerCredentialUsage:
 
 rotatePartnerCredential:
   replaceDescription: true
-  description: Replaces the key's secret. The old secret is refused from the next request on, and the new key is shown only in this response. Like creating a key, this request takes no `Idempotency-Key`.
+  description: Replaces the key's secret. The old secret is refused from the next request on, and the new key is shown only in this response, with this environment's prefix (`cmk_live_` or `cmk_test_`), also when the old key had none. Like creating a key, this request takes no `Idempotency-Key`, and it needs the partner API in the organization's plan.
 
 resolveExternalRef:
   replaceDescription: true

@@ -31,8 +31,8 @@ describe('partner sandbox', () => {
     expect(sandbox.courtIds).toHaveLength(4);
     expect(sandbox.playerIds).toHaveLength(16);
     expect(sandbox.registrationIds).toHaveLength(12);
-    expect(sandbox.writeKey.token).toMatch(/^cmk_/);
-    expect(sandbox.readKey.token).toMatch(/^cmk_/);
+    expect(sandbox.writeKey.token).toMatch(/^cmk_test_/);
+    expect(sandbox.readKey.token).toMatch(/^cmk_test_/);
   });
 
   it('hands the partner a key that works immediately against the demo data', async () => {

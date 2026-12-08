@@ -11,7 +11,7 @@ import { keys } from '../src/data/keys';
 import { PARTNER_FORBIDDEN_ROUTES } from '../src/middleware/authorize';
 import { PARTNER_RATE_LIMIT } from '../src/middleware/rate-limit';
 import { redactText } from '../src/logging';
-import { hashPartnerSecret, parsePartnerKey, storedScope } from '../src/partner/credentials';
+import { hashPartnerSecret, parsePartnerKey, partnerKeyModeFor, storedScope } from '../src/partner/credentials';
 import { startHarness, uuid, type Harness, type PartnerKey, type TestUser } from './support/harness';
 
 const operations = OPERATIONS as Record<OperationId, OperationAuthz>;
@@ -87,7 +87,10 @@ describe('partner credential management (org admins only)', () => {
     expect(res.status).toBe(201);
     expect(res.headers.get('cache-control')).toBe('no-store');
     issuedTokens.push(res.body.token);
+    // Local and staging issue test keys; prod issues live keys.
+    expect(res.body.token.startsWith(`cmk_test_${String(res.body.credential.id)}.`)).toBe(true);
     const parsed = parsePartnerKey(res.body.token);
+    expect(parsed?.mode).toBe('test');
     expect(parsed?.credentialId).toBe(res.body.credential.id);
     // 32 random bytes, base64url.
     expect(Buffer.from(parsed?.secret ?? '', 'base64url').length).toBeGreaterThanOrEqual(32);
@@ -97,6 +100,7 @@ describe('partner credential management (org admins only)', () => {
       name: 'Format check',
       scope: 'read',
       status: 'active',
+      mode: 'test',
       createdBy: w.adminA.id,
       createdAt: expect.any(String),
     });
@@ -111,7 +115,7 @@ describe('partner credential management (org admins only)', () => {
     expect(res.status).toBe(200);
     expect(res.body.items.map((c) => c.id)).toEqual(expect.arrayContaining([w.readA.id, w.writeA.id]));
     expect(res.body.items.every((c) => c.orgId === w.orgA)).toBe(true);
-    const allowed = new Set(['id', 'orgId', 'name', 'scope', 'status', 'createdBy', 'createdAt', 'rotatedAt', 'revokedAt', 'revokedBy']);
+    const allowed = new Set(['id', 'orgId', 'name', 'scope', 'status', 'mode', 'createdBy', 'createdAt', 'rotatedAt', 'revokedAt', 'revokedBy']);
     for (const item of res.body.items) expect(Object.keys(item).filter((k) => !allowed.has(k))).toEqual([]);
     const text = JSON.stringify(res.body);
     for (const token of issuedTokens) {
@@ -506,6 +510,99 @@ describe('the partner allow-list in the contract', () => {
     for (const routeKey of ['GET /orgs/{orgId}', 'GET /orgs/{orgId}/tournaments', 'POST /tournaments', 'DELETE /tournaments/{tournamentId}', 'GET /tournaments/{tournamentId}/players']) {
       expect(PARTNER_FORBIDDEN_ROUTES.some((route) => route.test(routeKey)), routeKey).toBe(false);
     }
+  });
+});
+
+describe('plan gate, suspension (A-06) and key mode', () => {
+  const tournamentsOf = (orgId: string): string => `/v1/orgs/${orgId}/tournaments`;
+
+  it('refuses to create a key for an org without the partner API in its plan, and still lists its keys', async () => {
+    const admin = await h.user('noPlanAdmin');
+    const orgId = await h.org(admin);
+    const created = await h.call<{ code: string }>('POST', `/v1/orgs/${orgId}/partner-credentials`, { token: admin.token, body: { name: 'Free', scope: 'read' } });
+    expect(created.status).toBe(403);
+    expect(created.body.code).toBe('PARTNER_API_NOT_IN_PLAN');
+    expect((await h.call('GET', `/v1/orgs/${orgId}/partner-credentials`, { token: admin.token })).status).toBe(200);
+  });
+
+  it('stops every key of a downgraded org on the next request, keeps them, and lets them work again after an upgrade', async () => {
+    const admin = await h.user('downgradeAdmin');
+    const orgId = await h.org(admin);
+    const key = await issue(admin, orgId, 'sync', 'Downgrade');
+    expect((await h.call('GET', tournamentsOf(orgId), { token: key.token })).status).toBe(200);
+
+    await h.setPartnerApi(orgId, false);
+    const refused = await h.call<{ code: string }>('GET', tournamentsOf(orgId), { token: key.token });
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe('PARTNER_API_NOT_IN_PLAN');
+    // Kept, not revoked; it cannot be rotated without the plan, but it can still be revoked.
+    const list = await h.call<{ items: { id: string; status: string }[] }>('GET', `/v1/orgs/${orgId}/partner-credentials`, { token: admin.token });
+    expect(list.body.items.find((c) => c.id === key.id)?.status).toBe('active');
+    const rotated = await h.call<{ code: string }>('POST', `/v1/orgs/${orgId}/partner-credentials/${key.id}/rotate`, { token: admin.token });
+    expect(rotated.status).toBe(403);
+    expect(rotated.body.code).toBe('PARTNER_API_NOT_IN_PLAN');
+
+    await h.setPartnerApi(orgId, true);
+    expect((await h.call('GET', tournamentsOf(orgId), { token: key.token })).status).toBe(200);
+    expect((await h.call('DELETE', `/v1/orgs/${orgId}/partner-credentials/${key.id}`, { token: admin.token })).status).toBe(204);
+  });
+
+  it('lets only a platform admin turn the partner API on or off', async () => {
+    const admin = await h.user('entitleAdmin');
+    const orgId = await h.org(admin);
+    expect((await h.call('PUT', `/v1/orgs/${orgId}/entitlements`, { token: admin.token, body: { partnerApi: true } })).status).toBe(403);
+    const set = await h.call<{ partnerApi: boolean; liveScores: boolean }>('PUT', `/v1/orgs/${orgId}/entitlements`, { token: w.platformAdmin.token, body: { partnerApi: true } });
+    expect(set.status).toBe(200);
+    expect(set.body).toMatchObject({ partnerApi: true, liveScores: false });
+    const org = await h.call<{ entitlements: { partnerApi: boolean } }>('GET', `/v1/orgs/${orgId}`, { token: admin.token });
+    expect(org.body.entitlements.partnerApi).toBe(true);
+    expect((await h.call('POST', `/v1/orgs/${orgId}/partner-credentials`, { token: admin.token, body: { name: 'Paid', scope: 'read' } })).status).toBe(201);
+  });
+
+  it('turns every key of a suspended org off until the suspension is lifted', async () => {
+    const admin = await h.user('suspendKeysAdmin');
+    const orgId = await h.org(admin);
+    const key = await issue(admin, orgId, 'read', 'Suspension');
+    expect((await h.call('PUT', `/v1/orgs/${orgId}/suspension`, { token: w.platformAdmin.token, body: { reason: 'billing' } })).status).toBe(200);
+    const refused = await h.call<{ code: string }>('GET', tournamentsOf(orgId), { token: key.token });
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe('ORG_SUSPENDED');
+    expect((await h.call('DELETE', `/v1/orgs/${orgId}/suspension`, { token: w.platformAdmin.token })).status).toBe(200);
+    expect((await h.call('GET', tournamentsOf(orgId), { token: key.token })).status).toBe(200);
+  });
+
+  it('refuses a live key in a test environment and a prefixed key without its prefix; keys issued before the prefix keep working', async () => {
+    const admin = await h.user('modeAdmin');
+    const orgId = await h.org(admin);
+    const key = await issue(admin, orgId, 'read', 'Mode');
+    const parsed = parsePartnerKey(key.token);
+    if (!parsed) throw new Error('not a partner key');
+    const bare = `cmk_${parsed.credentialId}.${parsed.secret}`;
+    expect((await h.call('GET', tournamentsOf(orgId), { token: `cmk_live_${parsed.credentialId}.${parsed.secret}` })).status).toBe(401);
+    expect(parsePartnerKey(bare)?.mode).toBeNull();
+    expect((await h.call('GET', tournamentsOf(orgId), { token: bare })).status).toBe(401);
+    // A secret item written before the prefix existed (no `prefixed` flag) accepts the bare form.
+    await h.runtime.deps.table.update({ Key: keys.partnerSecret(parsed.credentialId), UpdateExpression: 'REMOVE prefixed' });
+    expect((await h.call('GET', tournamentsOf(orgId), { token: bare })).status).toBe(200);
+    expect((await h.call('GET', tournamentsOf(orgId), { token: key.token })).status).toBe(200);
+  });
+
+  it('lets a blocked key through the gateway authorizer so the API function names the refusal', async () => {
+    const admin = await h.user('gatewayBlockedAdmin');
+    const orgId = await h.org(admin);
+    const key = await issue(admin, orgId, 'read', 'Gateway');
+    await h.setPartnerApi(orgId, false);
+    const decision = await decideAccess({ routeKey: 'GET /orgs/{orgId}/tournaments', authorization: `Bearer ${key.token}`, pathParameters: { orgId } }, h.runtime.deps);
+    expect(decision).toEqual({ isAuthorized: true, context: { principal: 'partner', blocked: 'PARTNER_API_NOT_IN_PLAN' } });
+    expect((await h.call('GET', tournamentsOf(orgId), { token: key.token })).status).toBe(403);
+    // An unknown key is still denied at the gateway.
+    expect((await decideAccess({ routeKey: 'GET /orgs/{orgId}/tournaments', authorization: `Bearer cmk_test_NOSUCH.${'A'.repeat(43)}` }, h.runtime.deps)).isAuthorized).toBe(false);
+  });
+
+  it('derives the key mode from the deployment: prod is live, everything else test', () => {
+    expect(partnerKeyModeFor('prod')).toBe('live');
+    expect(partnerKeyModeFor('staging')).toBe('test');
+    expect(partnerKeyModeFor(undefined)).toBe('test');
   });
 });
 

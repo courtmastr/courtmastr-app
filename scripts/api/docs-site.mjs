@@ -39,9 +39,16 @@ export const loadSources = async () => {
   for (const [code, message] of Object.entries(errorHints.blockers ?? {})) {
     if (!errors.some((e) => e.code === code)) errors.push({ code, statuses: [409], message });
   }
+  // Codes raised through a lookup table the scan cannot read (status and detail given in error-hints.yaml).
+  for (const [code, { status, detail }] of Object.entries(errorHints.raised ?? {})) {
+    if (!errors.some((e) => e.code === code)) errors.push({ code, statuses: [status], message: detail });
+  }
   errors.sort((a, b) => a.statuses[0] - b.statuses[0] || a.code.localeCompare(b.code));
+  const srcText = (await Promise.all((await walkTs(path.join(ROOT, 'services', 'api', 'src'))).map((f) => readFile(f, 'utf8')))).join('\n');
+  const unraisedDeclared = Object.keys(errorHints.raised ?? {}).filter((code) => !srcText.includes(`'${code}'`));
   return {
     spec,
+    unraisedDeclared,
     errors,
     errorHints,
     site: await readYaml(path.join(DOCS_DIR, 'reference', 'site.yaml')),
@@ -449,6 +456,7 @@ export const publishSpec = (sources, variant) => {
   const blockerCodes = sources.spec.components?.schemas?.AssignmentBlocker?.properties?.code?.enum ?? [];
   const blockerText = sources.errorHints?.blockers ?? {};
   for (const code of blockerCodes) if (!blockerText[code]) problems.push(`error-hints.yaml: blockers.${code} has no text`);
+  for (const code of sources.unraisedDeclared ?? []) problems.push(`error-hints.yaml: raised.${code} does not appear in services/api/src`);
   const thrown = new Set(sources.errors.map((e) => e.code));
   for (const code of Object.keys(sources.errorHints?.hints ?? {})) if (!thrown.has(code)) problems.push(`error-hints.yaml: ${code} is not an error code the API raises`);
   const site = sources.site ?? {};

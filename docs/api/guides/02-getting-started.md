@@ -16,14 +16,14 @@ curl https://d29e0184zifyr7.cloudfront.net/v1/public/health
 
 ### 2. Get a credential
 
-- **Partner system:** ask the club's CourtMastr organization admin for a partner key with the scope you need. It looks like `cmk_<credentialId>.<secret>`. See [Authentication](#description/authentication).
+- **Partner system:** ask the club's CourtMastr organization admin for a partner key with the scope you need. On staging it looks like `cmk_test_<credentialId>.<secret>`; production keys start `cmk_live_`. The organization's plan must include the partner API. See [Authentication](#description/authentication).
 - **Tester or integrator:** sign in and use your user access token. See [Get a user token](#description/get-a-user-token).
 
 Keep it in an environment variable, never in code:
 
 ```bash
 export CM=https://d29e0184zifyr7.cloudfront.net/v1
-export TOKEN='cmk_...'     # or a user access token
+export TOKEN='cmk_test_...'     # or a user access token
 export ORG='<your organization id>'
 ```
 

@@ -1,11 +1,17 @@
 # The generated error catalog (scripts/api/docs-site.mjs).
 # hints: "What to do" text by code. Codes without an entry get the default for their status.
+# raised: codes raised through a lookup table the source scan cannot read (status, detail); each must still appear in
+#   services/api/src.
 # blockers: the detail of each AssignmentBlocker code. Assign, call and start raise the first blocker as a 409 code,
 #   so these codes do not appear literally in the handler source.
+raised:
+  PARTNER_API_NOT_IN_PLAN: { status: 403, detail: "Partner API keys need a paid plan. The organization's keys are kept and work again after an upgrade." }
 hints:
   VALIDATION_FAILED: Fix the fields listed in `errors[]`.
   UNAUTHORIZED: Send a valid credential. A user token lasts one hour; sign in again.
   FORBIDDEN: Use a credential with the role or scope listed under Who can call.
+  PARTNER_API_NOT_IN_PLAN: The organization's plan doesn't include the partner API. Its keys are kept and work again once the plan is upgraded; ask the organization to contact CourtMastr.
+  ORG_SUSPENDED: The organization is suspended. Its keys are kept and work again once the suspension is lifted.
   VERSION_CONFLICT: Retry with the version in the problem's `current`, or read the record again.
   PRECONDITION_REQUIRED: Send `If-Match` with the version from your last read.
   IDEMPOTENCY_KEY_REUSED: Use a new Idempotency-Key for a different request.

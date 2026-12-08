@@ -537,6 +537,7 @@ byName:
   pendingResults: { description: "Fixtures without a result." }
 
 bySchema:
+  OrgEntitlementsUpdate.partnerApi: { description: "Turns partner API keys on or off for the organization. Off keeps existing keys but refuses them (403 PARTNER_API_NOT_IN_PLAN)." }
   ScheduleGenerationRequest.courtIds: { replace: true, description: "Required, but ignored: every court the tournament may use is planned." }
   ScheduleGenerationRequest.respectLockedTimes: { replace: true, description: "Ignored. Locked times always stay where they are." }
   ScheduleGenerationRequest.includePublished: { replace: true, description: "Ignored. Published times always stay where they are." }

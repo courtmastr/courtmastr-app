@@ -16,6 +16,7 @@ const statusFilter = ref<'all' | 'active' | 'suspended'>('all')
 const enteringOrgId = ref<string | null>(null)
 const viewingProfileOrgId = ref<string | null>(null)
 const savingLiveScoresOrgId = ref<string | null>(null)
+const savingPartnerApiOrgId = ref<string | null>(null)
 
 const filteredOrgs = computed(() => {
   return superAdminStore.allOrgs.filter((org) => {
@@ -52,6 +53,17 @@ async function handleViewProfile(org: Organization): Promise<void> {
     router.push({ path: '/org/profile', query: { orgId: org.id } })
   } finally {
     viewingProfileOrgId.value = null
+  }
+}
+
+async function handlePartnerApi(org: Organization, on: boolean | null): Promise<void> {
+  savingPartnerApiOrgId.value = org.id
+  try {
+    await superAdminStore.setOrgPartnerApi(org.id, on === true)
+  } catch (err) {
+    logger.error('Error changing the partner API:', err)
+  } finally {
+    savingPartnerApiOrgId.value = null
   }
 }
 
@@ -141,6 +153,7 @@ onMounted(() => {
             <th>Organization</th>
             <th>Status</th>
             <th>Live scores</th>
+            <th>Partner API</th>
             <th>Created</th>
             <th />
           </tr>
@@ -179,6 +192,18 @@ onMounted(() => {
                 @update:model-value="handleLiveScores(org, $event)"
               />
             </td>
+            <td>
+              <v-switch
+                :model-value="org.entitlements?.partnerApi === true"
+                :loading="savingPartnerApiOrgId === org.id"
+                :disabled="savingPartnerApiOrgId === org.id"
+                density="compact"
+                hide-details
+                inset
+                :aria-label="`Partner API for ${org.name}`"
+                @update:model-value="handlePartnerApi(org, $event)"
+              />
+            </td>
             <td class="text-medium-emphasis text-caption">
               {{ org.createdAt instanceof Date ? org.createdAt.toLocaleDateString() : '—' }}
             </td>
@@ -207,7 +232,7 @@ onMounted(() => {
           </tr>
           <tr v-if="filteredOrgs.length === 0">
             <td
-              colspan="5"
+              colspan="6"
               class="text-center text-medium-emphasis py-6"
             >
               No organizations found

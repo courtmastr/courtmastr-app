@@ -9,6 +9,7 @@ export const partnerCredentialToApi = (c: PartnerCredentialRecord): Schema<'Part
   name: c.name,
   scope: c.scope,
   status: c.status,
+  mode: c.mode,
   createdBy: c.createdBy,
   createdAt: c.createdAt,
   ...(c.rotatedAt ? { rotatedAt: c.rotatedAt } : {}),

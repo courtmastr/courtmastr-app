@@ -4,8 +4,8 @@ For facility, booking and middleware software that pushes members and event rost
 
 ### Credentials
 
-- **Sandbox.** CourtMastr creates a sandbox organization on staging with demo data, and sends you a `sync` key and a `read` key. Use the external ID system name `sandbox` there.
-- **Production.** The club's CourtMastr organization admin creates a key and gives it to you. One key reaches one organization.
+- **Sandbox.** CourtMastr creates a sandbox organization on staging with demo data, and sends you a `sync` key and a `read` key. Both are test keys (`cmk_test_`) and work only on staging. Use the external ID system name `sandbox` there.
+- **Production.** The club's CourtMastr organization admin creates a live key (`cmk_live_`) and gives it to you. One key reaches one organization. The club's plan must include the partner API; if the club is downgraded or suspended, your requests get `403 PARTNER_API_NOT_IN_PLAN` or `403 ORG_SUSPENDED` until it is restored, and the same key then works again. Don't treat those two as a broken key.
 
 ### Your IDs, our IDs
 

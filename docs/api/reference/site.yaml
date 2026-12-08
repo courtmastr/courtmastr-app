@@ -14,9 +14,11 @@ servers:
 
 securitySchemes:
   partnerKey: |
-    A partner API key, sent as `Authorization: Bearer cmk_<credentialId>.<secret>`.
+    A partner API key, sent as `Authorization: Bearer cmk_live_<credentialId>.<secret>` in production or
+    `cmk_test_<credentialId>.<secret>` on staging. A key works only in its own environment.
 
     An organization admin creates it in CourtMastr (or with `createPartnerCredential`) and sees the secret once.
+    Keys need the partner API in the organization's plan.
     A key belongs to one organization and has one scope:
 
     - `read`: every GET a partner can call.
