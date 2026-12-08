@@ -818,8 +818,8 @@ export interface Organization {
   suspended?: boolean;
   suspendedAt?: Date;
   suspendedBy?: string;
-  /** Paid features (platform admins only): live push to phones and web, free venue displays per tournament. */
-  entitlements?: { liveScores: boolean; freeDisplayLimit: number };
+  /** Paid features (platform admins only): live push to phones and web, free venue displays per tournament, partner API keys. */
+  entitlements?: { liveScores: boolean; freeDisplayLimit: number; partnerApi: boolean };
   createdAt: Date;
   updatedAt: Date;
 }

@@ -1722,8 +1722,10 @@ paths:
       operationId: createPartnerCredential
       summary: Create a partner API credential
       description: Issues an API key for a partner system (facility software). The response carries the key
-        (`cmk_<credentialId>.<secret>`) exactly once; only a SHA-256 hash of the secret is stored. The request is not replayable (no
-        Idempotency-Key), so the key is never written to an idempotency record.
+        (`cmk_live_<credentialId>.<secret>` in production, `cmk_test_<credentialId>.<secret>` in staging) exactly once; only a SHA-256
+        hash of the secret is stored. The request is not replayable (no Idempotency-Key), so the key is never written to an idempotency
+        record. Needs a paid plan with the partner API (403 PARTNER_API_NOT_IN_PLAN) and an org that is not suspended (403
+        ORG_SUSPENDED).
       tags:
       - Organizations
       security:
@@ -1852,7 +1854,8 @@ paths:
       operationId: rotatePartnerCredential
       summary: Rotate the secret of a partner API credential
       description: Replaces the secret. The previous key answers 401 from the next request on; the new key is shown only in this
-        response. The request is not replayable (no Idempotency-Key).
+        response. The request is not replayable (no Idempotency-Key). Needs the same plan as creating a key (403 PARTNER_API_NOT_IN_PLAN,
+        403 ORG_SUSPENDED).
       tags:
       - Organizations
       security:
@@ -12563,10 +12566,16 @@ components:
       type: http
       scheme: bearer
       bearerFormat: CourtMastr-PartnerKey
-      description: Partner API key `cmk_<credentialId>.<secret>` (INT-01), issued to one organization with scope `read` or `write` by an org
-        admin. Only a SHA-256 hash of the secret is stored. Validated by the cached Lambda authorizer and again by the API function on every
-        request, so a revoked or rotated-out key is refused immediately (401 from the API function, or 403 when the gateway authorizer refuses
-        it first, as an HTTP API simple-response deny is always 403).
+      description: Partner API key (INT-01), issued to one organization by an org admin with scope `read`, `sync` or `manage` (ordered;
+        each includes the one before). Live keys `cmk_live_<credentialId>.<secret>` work only in production and test keys
+        `cmk_test_<credentialId>.<secret>` only in staging, so testing never touches production data. Keys issued before the mode prefix
+        (`cmk_<credentialId>.<secret>`) keep working in the environment that issued them. A key works only while its organization has the
+        partner API in its plan and is not suspended; after a downgrade or a suspension the keys are kept but refused (403
+        PARTNER_API_NOT_IN_PLAN or ORG_SUSPENDED) until the plan or status is restored, and work again on the next request after that. A
+        key issued with the mode prefix must be sent with it. Only a SHA-256 hash of the secret is stored. Validated by the cached Lambda
+        authorizer and again by the API function on every request, so a revoked, rotated-out, downgraded or suspended key is refused
+        immediately (401 or a named 403 from the API function; an unknown, malformed or wrong-scope key may instead get a bare 403 from
+        the gateway authorizer, as an HTTP API simple-response deny is always 403).
   parameters:
     LeagueSessionId:
       name: sessionId
@@ -14308,6 +14317,12 @@ components:
       enum:
       - active
       - revoked
+    PartnerKeyMode:
+      type: string
+      description: '`live` keys work only in production, `test` keys only in staging.'
+      enum:
+      - live
+      - test
     PartnerCredentialCreate:
       type: object
       required:
@@ -14331,6 +14346,7 @@ components:
       - name
       - scope
       - status
+      - mode
       - createdBy
       - createdAt
       properties:
@@ -14344,6 +14360,8 @@ components:
           $ref: '#/components/schemas/PartnerCredentialScope'
         status:
           $ref: '#/components/schemas/PartnerCredentialStatus'
+        mode:
+          $ref: '#/components/schemas/PartnerKeyMode'
         createdBy:
           $ref: '#/components/schemas/Id'
         createdAt:
@@ -20836,6 +20854,7 @@ components:
       required:
       - liveScores
       - freeDisplayLimit
+      - partnerApi
       properties:
         liveScores:
           type: boolean
@@ -20845,6 +20864,10 @@ components:
           minimum: 0
           maximum: 50
           description: Active venue displays per tournament without live scores. Tournaments with live scores have no limit.
+        partnerApi:
+          type: boolean
+          description: Partner API keys (paid plans). When off, keys cannot be created or rotated and existing keys are refused (kept,
+            not revoked) until it is on again.
       additionalProperties: false
     OrgEntitlementsUpdate:
       type: object
@@ -20856,6 +20879,8 @@ components:
           type: integer
           minimum: 0
           maximum: 50
+        partnerApi:
+          type: boolean
       additionalProperties: false
     TournamentEntitlements:
       type: object

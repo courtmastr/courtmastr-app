@@ -98,14 +98,20 @@ export const useSuperAdminStore = defineStore('superAdmin', () => {
     replaceOrg(mapOrganization(org))
   }
 
-  /** Turns live push to phone and web viewers on or off for every tournament of the org that does not override it. */
-  async function setOrgLiveScores(orgId: string, liveScores: boolean): Promise<void> {
-    const entitlements = await call(
-      api.PUT('/orgs/{orgId}/entitlements', { params: { path: { orgId } }, body: { liveScores } }),
-      { toast: 'Failed to change live scores' },
-    )
+  async function setOrgEntitlements(orgId: string, body: { liveScores?: boolean; partnerApi?: boolean }, toast: string): Promise<void> {
+    const entitlements = await call(api.PUT('/orgs/{orgId}/entitlements', { params: { path: { orgId } }, body }), { toast })
     const org = allOrgs.value.find((o) => o.id === orgId)
     if (org) replaceOrg({ ...org, entitlements })
+  }
+
+  /** Turns live push to phone and web viewers on or off for every tournament of the org that does not override it. */
+  async function setOrgLiveScores(orgId: string, liveScores: boolean): Promise<void> {
+    await setOrgEntitlements(orgId, { liveScores }, 'Failed to change live scores')
+  }
+
+  /** Turns partner API keys on or off for the org. Off keeps its keys but the API refuses them. */
+  async function setOrgPartnerApi(orgId: string, partnerApi: boolean): Promise<void> {
+    await setOrgEntitlements(orgId, { partnerApi }, 'Failed to change the partner API')
   }
 
   return {
@@ -122,5 +128,6 @@ export const useSuperAdminStore = defineStore('superAdmin', () => {
     suspendOrg,
     unsuspendOrg,
     setOrgLiveScores,
+    setOrgPartnerApi,
   }
 })

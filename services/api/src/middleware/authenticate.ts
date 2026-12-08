@@ -9,7 +9,7 @@ import { ID_PATTERN } from '../data/keys';
 import { errors } from '../http/problem';
 import type { ApiRequest } from '../http/types';
 import type { AppLogger } from '../logging';
-import { InvalidPartnerKey, looksLikePartnerKey } from '../partner/credentials';
+import { InvalidPartnerKey, looksLikePartnerKey, PartnerKeyBlocked, partnerKeyBlockedError } from '../partner/credentials';
 import { cacheKeys } from './membership-cache';
 
 const SUB_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -45,6 +45,8 @@ export const authenticate = async (operation: OperationAuthz, request: ApiReques
       if (!(err instanceof InvalidPartnerKey)) throw err;
       // The reason is a fixed phrase from the verifier; the key itself is never logged.
       logger.info('partner key rejected', { reason: err.message });
+      // A valid key of a suspended org, or of an org without the partner API in its plan: 403 with the reason.
+      if (err instanceof PartnerKeyBlocked) throw partnerKeyBlockedError(err.code);
       throw errors.unauthorized('The partner key is invalid or revoked.');
     }
   }
