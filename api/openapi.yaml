@@ -51,10 +51,10 @@ info:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
-- url: https://api.courtmastr.app/v1
+- url: https://courtmastr.com/v1
   description: Production
-- url: https://api.staging.courtmastr.app/v1
-  description: Staging
+- url: https://d29e0184zifyr7.cloudfront.net/v1
+  description: Staging (test data only)
 security:
 - cognitoJwt: []
 tags:
@@ -12563,8 +12563,8 @@ components:
       type: http
       scheme: bearer
       bearerFormat: CourtMastr-PartnerKey
-      description: Partner API key `cmk_<credentialId>.<secret>` (INT-01), issued to one organization with scope `read` or `write` by an org
-        admin. Only a SHA-256 hash of the secret is stored. Validated by the cached Lambda authorizer and again by the API function on every
+      description: Partner API key `cmk_<credentialId>.<secret>` (INT-01), issued to one organization with scope `read`, `sync` or `manage` by an org
+        admin (a stored `write` scope reads as `manage`). Only a SHA-256 hash of the secret is stored. Validated by the cached Lambda authorizer and again by the API function on every
         request, so a revoked or rotated-out key is refused immediately (401 from the API function, or 403 when the gateway authorizer refuses
         it first, as an HTTP API simple-response deny is always 403).
   parameters:

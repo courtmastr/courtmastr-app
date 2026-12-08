@@ -1,0 +1,86 @@
+# Site settings of the API docs (scripts/api/docs-site.mjs). Text here replaces the spec's own wording on the
+# published site only; api/openapi.yaml stays the contract.
+summary: Run badminton tournaments, sync facility members and read live results over one REST API.
+
+contact:
+  name: CourtMastr developer support
+  url: https://courtmastr.com
+
+servers:
+  - url: https://courtmastr.com/v1
+    description: Production
+  - url: https://d29e0184zifyr7.cloudfront.net/v1
+    description: Staging (test data only)
+
+securitySchemes:
+  partnerKey: |
+    A partner API key, sent as `Authorization: Bearer cmk_<credentialId>.<secret>`.
+
+    An organization admin creates it in CourtMastr (or with `createPartnerCredential`) and sees the secret once.
+    A key belongs to one organization and has one scope:
+
+    - `read`: every GET a partner can call.
+    - `sync`: `read`, plus creating and updating tournaments, categories, courts, players and registrations, member and roster sync, and court maintenance.
+    - `manage`: `sync`, plus deletes, brackets, scheduling and score corrections. Ask for it only if you need it.
+
+    Each key may make 600 requests per minute. A revoked or rotated key is refused on the next request.
+  cognitoJwt: |
+    A user access token, sent as `Authorization: Bearer <token>`. It comes from signing in to CourtMastr and lasts one hour.
+
+    What the user may do depends on their roles: organization admin or organizer, tournament organizer, scorekeeper or check-in staff.
+    Roles are stored by CourtMastr, never taken from the token.
+  volunteerSession: |
+    A volunteer session token, sent as `Authorization: Bearer <token>`. Get one from `issueVolunteerSession` with the
+    tournament, the role (scorekeeper or check-in) and the PIN the organizer handed out.
+
+    It works for that one tournament and role, lasts 2 hours, can be refreshed up to 12 hours, and stops working when the organizer changes the PIN.
+
+tags:
+  Me: The signed-in user's own profile, devices, notifications, matches and check-in.
+  Users: Platform user administration.
+  Organizations: Clubs and facilities. Profile, members, branding, sponsors, partner credentials, member sync and the change feed.
+  Tournaments: Create, configure, publish and close tournaments.
+  Leagues: League sessions with rotating doubles, lineups and standings.
+  Tournament staff: Who can run a tournament (organizers, scorekeepers, check-in staff).
+  Volunteer access: PIN-based access for scorekeepers and check-in volunteers.
+  Categories: Events inside a tournament, such as Men's Doubles A or U15 Singles.
+  Registrations: Entries of a player or a pair into a category, with payment and withdrawal state.
+  Levels: Splitting a category into A, B and C flights after the pools.
+  Courts: Courts, their live state, maintenance blocks and the venues that own them.
+  Matches: Read matches, scores and result history.
+  Players: Tournament players and the global player identities behind them.
+  Player stats: Player history and aggregated statistics.
+  Merge requests: Merging duplicate player identities.
+  Check-in: Checking players in at the desk, by volunteer PIN or on a kiosk.
+  Brackets: Drawing pools and elimination brackets, and moving players from pools to knockouts.
+  Operations: Long-running jobs. Poll them until they finish.
+  Match commands: Putting matches on court, scoring, finishing and correcting them.
+  Scheduling: Planning match times and courts, the waiting queue and TBD slots.
+  Standings: Pool standings and leaderboards.
+  Reports: Organizer reports.
+  Feeds: Activity feed, audit log and alerts.
+  Announcements: Messages to players and spectators.
+  Public pages admin: Publishing the public tournament page.
+  Reviews: Testimonials and their moderation.
+  Bug reports: In-app bug reports.
+  Uploads: Uploading logos and images.
+  Platform admin: CourtMastr platform administration.
+  Public: Read-only tournament pages, live scores and the few public actions. No authentication.
+
+tagGroups:
+  - name: Organizations and partners
+    tags: [Organizations, Users]
+  - name: Set up a tournament
+    tags: [Tournaments, Categories, Courts, Players, Registrations, Tournament staff, Volunteer access]
+  - name: Run a tournament
+    tags: [Check-in, Brackets, Levels, Scheduling, Matches, Match commands, Operations, Standings]
+  - name: Leagues
+    tags: [Leagues]
+  - name: Publish and communicate
+    tags: [Public pages admin, Announcements, Feeds, Reports, Uploads]
+  - name: Players
+    tags: [Player stats, Merge requests, Me]
+  - name: Public pages
+    tags: [Public]
+  - name: Platform
+    tags: [Reviews, Bug reports, Platform admin]
