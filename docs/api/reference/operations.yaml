@@ -515,6 +515,13 @@ resetMatch:
   request: { reason: Started on the wrong court by mistake., releaseCourt: true }
 
 updateMatchSchedule:
+  replaceDescription: true
+  description: |-
+    Deprecated: kept working for existing integrations. Plans a match at a start time on a court, on the venue day of `plannedStartAt` (seconds round up to the minute). A match planned on another day moves there.
+
+    A time needs a court (422 COURT_REQUIRED) and an unplanned match needs a time (422 TIME_REQUIRED); CourtMastr never picks the court for you. Send `plannedStartAt` null, or `plannedCourtId` null with no time, to unschedule. Moving a published match puts it back to draft.
+
+    409 SCHEDULE_CONFLICT when the slot would put a player in two matches at once (`PLAYER_OVERLAP`, checked across categories), inside the minimum rest around another match (`REST_TIME`), or on a court another match holds (`COURT_CAPACITY`). The problem's `conflicts` lists each `{matchId, reason, detail, playerId}`. An organizer can send `force: true` to lift `REST_TIME` only; the override is recorded in the audit log.
   request: { plannedStartAt: '2026-10-17T10:30:00Z', plannedCourtId: 01JD7QA3M4N5P6Q7R8S9T0V1W2, lockedTime: true }
 
 submitScoreEvents:
@@ -542,10 +549,23 @@ resetQueue:
 
 listCourtBlocks: {}
 
+unscheduleMatch:
+  replaceDescription: true
+  description: Deprecated, kept working for existing integrations. Removes the match's planned time and court, even when locked or published. A match with no plan comes back unchanged.
+
+clearSchedule:
+  replaceDescription: true
+  description: Deprecated, kept working for existing integrations. Removes the planned times of every match that is not on court or finished, on every day. Only drafts, unless `includePublished` is true.
+
 getSchedule:
   description: Returns the planned matches in start order, draft and published, with the newest schedule version.
 
 generateSchedule:
+  replaceDescription: true
+  description: |-
+    Deprecated: kept working for existing integrations. Plans one venue day per request, the day of `startTime`, on every court the tournament may use. `endTime` on a later day returns 422 MULTI_DAY_NOT_SUPPORTED; call once per day.
+
+    `courtIds` is still required by the schema but, like `respectLockedTimes` and `includePublished`, it is ignored: locked and published slots always stay where they are. The result's `scheduleVersion` is the venue day's version.
   request:
     categoryIds: [01JD7Q9A1B2C3D4E5F6G7H8J9K]
     courtIds: [01JD7QA3M4N5P6Q7R8S9T0V1W2]
@@ -553,6 +573,9 @@ generateSchedule:
     endTime: '2026-10-17T18:00:00Z'
 
 publishSchedule:
+  replaceDescription: true
+  description: |-
+    Deprecated: kept working for existing integrations. Publishes the draft times of the listed categories (or of every category with drafts), day by day in date order. It stops at the first day that fails and returns that error; calling again skips what is already published. 409 NO_DRAFT_SCHEDULE when there is nothing to publish.
   request: { scheduleVersion: 4 }
 
 listTbdSchedule:
@@ -575,3 +598,423 @@ getLeaderboard:
 
 getCategoryStandings:
   description: Returns the standings of one category, or one level with `levelId`, computed from the latest results with the category's tie-break rules. For pool categories, `phase` picks pools or elimination.
+
+# ---------------------------------------------------------------------------------------------------------------
+# Internal reference only (not partner operations). Written from the handlers' behaviour.
+
+updateMyProfile:
+  replaceDescription: true
+  description: Updates the signed-in user's own profile. Only the profile fields in the request schema can change; sending `role` or any other field returns 400 with an `unknown_field` error.
+
+listMyNotifications:
+  replaceDescription: true
+  description: Lists the signed-in user's notifications, newest first. Set `unreadOnly` to see only unread ones.
+
+markNotificationRead:
+  replaceDescription: true
+  description: Marks one of the signed-in user's notifications as read. Safe to repeat; a notification that is already read also returns 204.
+
+deleteNotification:
+  replaceDescription: true
+  description: Deletes one of the signed-in user's notifications.
+
+listMyRegistrations:
+  replaceDescription: true
+  description: Lists the signed-in user's registrations across all tournaments, newest first. Covers every tournament player record linked to the user.
+
+listUsers:
+  replaceDescription: true
+  description: Lists user accounts, newest first. `q` filters by display-name or email prefix and `role` by platform role (`admin`, or anything else for everyone else). Each entry shows the user's highest access and the organizations it comes from.
+
+getUser:
+  replaceDescription: true
+  description: Returns one user account, including contact details. Only platform admins and the user themselves can read it; contact details are never shown to other users.
+
+updateUser:
+  replaceDescription: true
+  description: Activates, deactivates or renames a user. Deactivating also disables their sign-in and revokes their refresh tokens. An admin cannot deactivate themselves. Every change is audited.
+
+setUserPlatformRole:
+  replaceDescription: true
+  description: |-
+    Makes a user a platform admin (`admin`) or removes that role (`viewer`). This is the only way to change platform authority. Organizer, scorekeeper and player are not platform roles (they come from organization and tournament membership) and are refused.
+
+    An admin cannot remove their own admin role. A demoted user's refresh tokens are revoked at once; access tokens they already hold keep admin rights until they expire, within one hour.
+
+listOrganizations:
+  replaceDescription: true
+  description: Lists every organization, newest first. `q` filters by name or slug; you can also filter by suspension.
+
+createOrganization:
+  replaceDescription: true
+  description: Creates an organization. `initialAdminUserId` becomes its first admin (the caller when left out). The slug must be free; of two requests for the same slug, exactly one succeeds and the other gets 409.
+
+checkOrgSlug:
+  replaceDescription: true
+  description: Tells you whether an organization slug is still free. Use it to give feedback while someone types; the slug is only reserved when the organization is created.
+
+updateOrganization:
+  replaceDescription: true
+  description: Updates the organization's profile fields. Slug, branding, sponsors and suspension have their own operations.
+
+updateOrgBranding:
+  replaceDescription: true
+  description: Sets the organization's logo and banner from finished uploads of this organization (`org_logo`, `org_banner`). Send null to clear one.
+
+addOrgSponsor:
+  replaceDescription: true
+  description: Adds a sponsor to the organization. The logo must be a finished `org_sponsor_logo` upload of this organization.
+
+removeOrgSponsor:
+  replaceDescription: true
+  description: Removes a sponsor from the organization.
+
+updateOrgSponsor:
+  replaceDescription: true
+  description: Changes an organization sponsor's name, website or logo. A new logo must be a finished `org_sponsor_logo` upload.
+
+reorderOrgSponsors:
+  replaceDescription: true
+  description: Sets the display order of the organization's sponsors. `sponsorIds` must list every sponsor exactly once.
+
+suspendOrganization:
+  replaceDescription: true
+  description: Suspends an organization. Safe to repeat. The suspension is audited.
+
+unsuspendOrganization:
+  replaceDescription: true
+  description: Lifts an organization's suspension. Safe to repeat. The change is audited.
+
+listOrgMembers:
+  replaceDescription: true
+  description: Lists the organization's members and their roles (admin or organizer).
+
+removeOrgMember:
+  replaceDescription: true
+  description: Removes a member from the organization. Members may also remove themselves to leave. The last admin cannot be removed or leave (409).
+
+updateOrgMember:
+  replaceDescription: true
+  description: Changes a member's organization role. The last admin cannot be demoted (409), and nobody can change their own role; an admin who wants to step down asks another admin, or leaves.
+
+listVenues:
+  replaceDescription: true
+  description: Lists the organization's venues, by name.
+
+createVenue:
+  replaceDescription: true
+  description: Creates a venue for the organization, with its name, timezone and address. Add courts with createVenueCourt.
+
+getVenue:
+  replaceDescription: true
+  description: Returns a venue with its courts. Matches on the courts are not included.
+
+updateVenue:
+  replaceDescription: true
+  description: Changes a venue's name, timezone or address.
+
+createVenueCourt:
+  replaceDescription: true
+  description: Adds a court to a venue. Court numbers are unique within the venue.
+
+deleteVenueCourt:
+  replaceDescription: true
+  description: Removes a court from a venue. Refused with 409 COURT_IN_USE while any tournament has a match on it.
+
+updateVenueCourt:
+  replaceDescription: true
+  description: Renames or renumbers a venue court. Numbers stay unique within the venue.
+
+getOrgDashboard:
+  replaceDescription: true
+  description: Returns the organization dashboard. It counts pending registrations and active tournaments across the organization's tournaments (archived ones excluded) and lists the ten most recent activity entries.
+
+updateTournamentBranding:
+  replaceDescription: true
+  description: Sets the tournament logo from a finished `tournament_logo` upload, or clears it with null.
+
+addTournamentSponsor:
+  replaceDescription: true
+  description: Adds a sponsor to the tournament. The logo must be a finished `tournament_sponsor_logo` upload.
+
+removeTournamentSponsor:
+  replaceDescription: true
+  description: Removes a sponsor from the tournament. Its logo no longer shows on the public page.
+
+updateTournamentSponsor:
+  replaceDescription: true
+  description: Changes a tournament sponsor's name, website or logo.
+
+reorderTournamentSponsors:
+  replaceDescription: true
+  description: Sets the display order of the tournament's sponsors. `sponsorIds` must list every sponsor exactly once.
+
+listTournamentMembers:
+  replaceDescription: true
+  description: Lists the tournament's organizers and staff (scorekeepers and check-in), with their roles and who owns the tournament.
+
+removeTournamentMember:
+  replaceDescription: true
+  description: |-
+    Removes a member from the tournament. Organizers can remove scorekeepers and check-in staff. Removing an organizer needs an owner, an organization admin or a platform admin. Anyone may remove themselves to leave.
+
+    The last organizer and the last owner cannot be removed (409).
+
+updateTournamentMember:
+  replaceDescription: true
+  description: |-
+    Changes a member's tournament role or owner flag.
+
+    - Organizers can move members between scorekeeper and check-in.
+    - Anything that touches an organizer (promoting, demoting, the owner flag) needs an owner, an organization admin or a platform admin, so a co-organizer cannot remove or out-rank the creator.
+    - Nobody can raise their own role or make themselves an owner. Stepping down is allowed.
+    - The last organizer and the last owner cannot be demoted (409).
+
+getVolunteerAccess:
+  replaceDescription: true
+  description: Shows, per volunteer role, whether a PIN is set, and the tournament's join code. The join code is created on first read. PINs are never returned in any form.
+
+getCurrentVolunteerSession:
+  replaceDescription: true
+  description: Describes the caller's volunteer session (tournament, role and expiry). The token is never echoed back.
+
+endVolunteerSession:
+  replaceDescription: true
+  description: Signs the device out of its volunteer session. The token stops working at once.
+
+refreshVolunteerSession:
+  replaceDescription: true
+  description: Exchanges a valid volunteer session token for a fresh two-hour token for the same session, up to 12 hours after the session was first issued (`refreshableUntil`). A changed PIN or a sign-out already makes the current token fail with 401.
+
+searchPlayers:
+  replaceDescription: true
+  description: Searches the global player directory by name with `q`, or finds one player by exact `email`. Returns names and identity flags only, never contact details. For organization staff.
+
+findOrCreatePlayer:
+  replaceDescription: true
+  description: |-
+    Returns the global player with this email, or creates one (201). Organization staff can do this for anyone. Any other signed-in user can do it only for their own verified email, and the player is then linked to their account.
+
+    The response never includes contact details. An email belongs to at most one player.
+
+getPlayer:
+  replaceDescription: true
+  description: Returns a global player's public profile and statistics. Never includes contact details.
+
+updatePlayer:
+  replaceDescription: true
+  description: Updates a global player. Only the linked user or a platform admin can. A linked user can only change the email to their own verified email (403 EMAIL_MISMATCH); a platform admin can set any address. An email another player already has returns 409.
+
+getPlayerContact:
+  replaceDescription: true
+  description: Returns a global player's email and phone. Only the linked user or a platform admin can read it, and every read is audited.
+
+claimPlayerIdentity:
+  replaceDescription: true
+  description: Links the signed-in user to a global player whose email equals the user's verified email. If the emails differ, file a merge request instead. A player can be linked to one user only.
+
+getPlayerStats:
+  replaceDescription: true
+  description: Returns a player's statistics totalled over all completed tournaments.
+
+getPlayerHistory:
+  replaceDescription: true
+  description: Returns a player's match history, grouped by tournament and category.
+
+listMergeRequests:
+  replaceDescription: true
+  description: Lists player merge requests, newest first. Platform admins see every request and can filter by status; everyone else sees the requests they filed.
+
+createMergeRequest:
+  replaceDescription: true
+  description: Asks for two player identities to be merged into one, for example when a player has two profiles. A player can only ask for an identity linked to them. The source identity is marked `pending_merge`, so it can have only one open request at a time.
+
+getMergeRequest:
+  replaceDescription: true
+  description: Returns one merge request. Platform admins and the person who filed it can read it.
+
+approveMergeRequest:
+  replaceDescription: true
+  description: Approves a pending merge request. A platform admin who did not file it must approve it. When the two identities are linked to different users, set `conflictOverrideConfirmed`. Run the merge with executeMerge.
+
+rejectMergeRequest:
+  replaceDescription: true
+  description: Rejects a pending merge request. A platform admin who did not file it must reject it. The source player goes back to active.
+
+executeMerge:
+  replaceDescription: true
+  description: Runs an approved merge. Returns 202 with an Operation; poll it with getPlatformOperation. Steps are safe to retry, and a merge left unfinished can be taken over by a later call. The merge is audited.
+
+selfRegister:
+  replaceDescription: true
+  description: |-
+    Registers the signed-in user for a category, as their own global player (linked, or created from their verified email). The status is set by the category's approval setting, not by the caller.
+
+    A player can register for a category only once, even with simultaneous requests. After the registration is withdrawn, rejected or deleted, they can register again.
+
+previewPoolCut:
+  replaceDescription: true
+  description: Shows the pool standings and who would advance to the elimination stage under a cut mode. Read only; nothing changes.
+
+getOperation:
+  replaceDescription: true
+  description: Returns the progress of a long-running operation of this tournament. Poll it until `status` is `succeeded` or `failed`. An operation of another tournament returns 404.
+
+getPlatformOperation:
+  replaceDescription: true
+  description: Returns the progress of a long-running operation that is not tied to a tournament, such as a player merge. Platform admins and the operation's creator can read it; anyone else gets 404.
+
+listMatchEvents:
+  replaceDescription: true
+  description: Returns the match's timeline (court assigned, announced, started, delayed, finished, walkover), oldest first. Single points are not listed; the score is on the match.
+
+checkMatchConsistency:
+  replaceDescription: true
+  description: Compares each match with its bracket position and court, and reports any mismatch. With `repair=true` it also fixes what it found.
+
+getTournamentSummary:
+  replaceDescription: true
+  description: Returns the tournament report. It covers registration, check-in and match counts, average match length, court use, and progress per category with the champion of each finished elimination category.
+
+listActivities:
+  replaceDescription: true
+  description: Lists the tournament's activity feed, newest first. CourtMastr writes the entries itself, such as results and announcements.
+
+listAuditLogs:
+  replaceDescription: true
+  description: Lists the tournament's audit log, newest first. Filter by `action`, `entityType`, `entityId` or `actorId`, and by a time window on `createdAt`. Organizer level.
+
+listAlerts:
+  replaceDescription: true
+  description: Lists the tournament's live alerts, newest first. Filter by severity, category or status.
+
+createAlert:
+  replaceDescription: true
+  description: Raises a live alert for the tournament staff, such as a court problem. New alerts are always `active`.
+
+updateAlert:
+  replaceDescription: true
+  description: Acknowledges or resolves an alert. Allowed moves are active to acknowledged to resolved, or active straight to resolved. Repeating a move changes nothing.
+
+listAnnouncements:
+  replaceDescription: true
+  description: Lists the tournament's announcements, active and inactive, in display order.
+
+createAnnouncement:
+  replaceDescription: true
+  description: Adds an announcement at the end of the list. An active announcement also appears in the activity feed.
+
+deleteAnnouncement:
+  replaceDescription: true
+  description: Deletes an announcement. To hide it but keep it, set `isActive` to false instead.
+
+updateAnnouncement:
+  replaceDescription: true
+  description: Edits an announcement's text, or turns it on or off with `isActive`.
+
+reorderAnnouncements:
+  replaceDescription: true
+  description: Sets the display order of announcements. `announcementIds` must list every announcement exactly once.
+
+listReviews:
+  replaceDescription: true
+  description: Lists reviews for moderation, newest first. Filter by status, tournament and featured flag.
+
+submitReview:
+  replaceDescription: true
+  description: Submits a review as the signed-in user. It stays `pending` until a platform admin approves it.
+
+moderateReview:
+  replaceDescription: true
+  description: Approves or rejects a review, sets its featured flag, or adds a note. Only an approved review can be featured. Every change is audited.
+
+listBugReports:
+  replaceDescription: true
+  description: Lists bug reports, newest first. Screenshots are linked only on the detail.
+
+getBugReport:
+  replaceDescription: true
+  description: Returns one bug report, with a link to its screenshot that works for five minutes.
+
+createUpload:
+  replaceDescription: true
+  description: |-
+    Starts a file upload. The response holds a URL to PUT the file to directly. The content type and size you declare are part of the signature, so the PUT must match them.
+
+    `purpose` sets what the file may be used for (for example `tournament_logo`). Use the upload's ID in the operation that needs the file.
+
+getUpload:
+  replaceDescription: true
+  description: Returns an upload's status. Only its owner or a platform admin can read it.
+
+getPlatformOverview:
+  replaceDescription: true
+  description: Returns platform-wide counts for the admin dashboard (organizations, users, tournaments by status). The counts always equal the totals of the matching admin lists.
+
+healthCheck:
+  replaceDescription: true
+  description: Tells you the API is up, with its version and server time. Needs no authentication and reads no data.
+
+getPublicTournament:
+  replaceDescription: true
+  description: Returns the public tournament page header (name, dates, venue, branding) and its categories. Send `If-None-Match` with the last ETag to get 304 when nothing changed.
+
+getPublicSchedule:
+  replaceDescription: true
+  description: Returns the published schedule. Draft times are never included.
+
+getPublicBracket:
+  replaceDescription: true
+  description: Returns a category's pools and bracket, or one level's with `levelId`.
+
+getPublicStandings:
+  replaceDescription: true
+  description: Returns a category's standings, or one level's with `levelId`.
+
+getPublicLiveMatches:
+  replaceDescription: true
+  description: Returns the matches in progress, with live scores, and the matches on deck.
+
+getPublicMatch:
+  replaceDescription: true
+  description: Returns one match with its live score. Built for score overlays and the public scoring view.
+
+getPublicCourtBoard:
+  replaceDescription: true
+  description: Returns every court with its current and next match. Built for TV boards and stream overlays.
+
+listPublicParticipants:
+  replaceDescription: true
+  description: Lists participant names with their registration IDs, for the public "find my matches" lookup. No contact details.
+
+getPublicParticipantSchedule:
+  replaceDescription: true
+  description: Returns one participant's matches, past and upcoming, by registration ID.
+
+getPublicChampions:
+  replaceDescription: true
+  description: Returns the champion and runner-up of each finished category.
+
+listPublicAnnouncements:
+  replaceDescription: true
+  description: Returns the tournament's active announcements, in display order.
+
+getPublicOrganization:
+  replaceDescription: true
+  description: Returns an organization's public home page (name, branding, sponsors).
+
+listPublicOrgTournaments:
+  replaceDescription: true
+  description: Lists an organization's public tournaments. `when` picks `upcoming`, `past` or `all`.
+
+getPublicPlayer:
+  replaceDescription: true
+  description: Returns a player's public profile, statistics and recent tournaments. No contact details.
+
+listPublicReviews:
+  replaceDescription: true
+  description: Lists approved reviews, optionally only featured ones or one tournament's. The reviewer's identity is never shown.
+
+getPublicSnapshot:
+  replaceDescription: true
+  description: Returns the whole published tournament in one document (header and every category with its matches), for public pages that render everything at once. It is rebuilt on every public change. Send `If-None-Match` with the last ETag to get 304 when nothing changed.

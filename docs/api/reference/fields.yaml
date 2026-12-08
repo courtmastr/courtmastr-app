@@ -537,6 +537,23 @@ byName:
   pendingResults: { description: "Fixtures without a result." }
 
 bySchema:
+  ScheduleGenerationRequest.courtIds: { replace: true, description: "Required, but ignored: every court the tournament may use is planned." }
+  ScheduleGenerationRequest.respectLockedTimes: { replace: true, description: "Ignored. Locked times always stay where they are." }
+  ScheduleGenerationRequest.includePublished: { replace: true, description: "Ignored. Published times always stay where they are." }
+  ScheduleGenerationRequest.startTime: { replace: true, description: "Start of the planning window. Its venue day is the day planned." }
+  ScheduleGenerationRequest.endTime: { replace: true, description: "End of the planning window. Must fall on the same venue day as `startTime`." }
+  DailyCheckIn.version: { replace: true, description: "Version of this day's check-in record. Send it as If-Match to the check-in operations; they return the new one as ETag." }
+  TournamentStateTransition.status: { replace: true, description: "Older simple status. Filled in from `to` when you leave it out." }
+  BracketParticipant.id: { replace: true, description: "Numeric position of the participant inside this bracket." }
+  Match.id: { replace: true, description: "Match ID. Unique across CourtMastr, so a match is addressed by tournament and match ID alone, without its category." }
+  Match.bracketMatchId: { replace: true, description: "Numeric position of the match inside its bracket. Informational only; address matches by `id`." }
+  Match.fixtureKey: { replace: true, description: "League fixture key in the form `<sessionId>-G<group>-R<round>`." }
+  MatchScoreResult.advancedMatchIds: { replace: true, description: "Later matches that were updated in the same request because the winner advanced into them." }
+  SchedulePublishRequest.scheduleVersion: { replace: true, description: "Accepted for compatibility and not checked. Returned unchanged in the result." }
+  Tournament.timezone: { replace: true, description: "IANA timezone of the venue, such as America/Chicago. It sets where each check-in day starts and ends. When null, the organization's timezone applies, then America/Chicago." }
+  TournamentCreate.timezone: { replace: true, description: "IANA timezone of the venue, such as America/Chicago. An unknown name returns 422 INVALID_TIMEZONE." }
+  TournamentUpdate.timezone: { replace: true, description: "IANA timezone of the venue, such as America/Chicago. An unknown name returns 422 INVALID_TIMEZONE; null falls back to the organization's timezone." }
+  TournamentSettings.bibsEnabled: { replace: true, description: "Turns the bib workflow on or off. Leagues start with bibs off." }
   Tournament.status: { description: "Simple status: `draft`, `registration` (open for entries), `active` (being played), `completed` or `cancelled`." }
   Tournament.state: { description: "Detailed lifecycle state. Move it with `transitionTournamentState`: DRAFT, REG_OPEN, REG_CLOSED, SEEDING, BRACKET_GENERATED, BRACKET_LOCKED, LIVE, COMPLETED." }
   Match.status: { description: "`scheduled` (waiting for players or time), `ready` (both sides known, can go on court), `in_progress`, `completed`, `walkover` or `cancelled`." }
@@ -552,3 +569,19 @@ bySchema:
   Health.status: { description: "`ok`, or `degraded` when a dependency is slow or failing." }
   PlayerBib.created: { description: "True when this call assigned a new bib." }
   TournamentHistoryEntry.matches: { description: "Matches played in this tournament." }
+
+# Schema-level text for the published reference. Replaces the spec's maintainer notes.
+schemas:
+  Id: "Opaque string ID: letters, digits, `_` and `-`, up to 64 characters. Treat it as a string; never parse it."
+  BracketGenerationRequest: "Options for drawing a bracket. The tournament, category and (for level brackets) level come from the path."
+  CategoryStanding: "One player's or pair's standing row, with the registration it belongs to."
+  CourtAssignmentRequest: "Puts a match on a court. Two assignments can never take the same court; the second gets 409 COURT_BUSY."
+  Match: "A match: its place in the bracket, its players, its court and time, and its live score. `status` tells you where it is in its life."
+  Operation: "Long-running work, such as a large import or a bracket rebuild, that runs in steps. Poll it until `status` is `succeeded` or `failed`. Steps are safe to retry."
+  Registration: "An entry of a player or pair into one category. The registration ID never changes, and matches name their sides by it."
+  Standings: "Current standings of a pool or league, computed by CourtMastr from completed matches. Updated a few seconds after each result."
+  Tournament: "A tournament as staff see it. Volunteer PINs are never included. Manage organizers and staff through the tournament members operations."
+  TournamentCreate: "New tournament. The caller becomes its owner. `orgId` is required. If you leave out `slug`, CourtMastr makes one from the name; slugs are unique and form the public page address."
+  TournamentStateTransition: "Moves the tournament one step through its lifecycle. Completing a tournament updates player statistics once."
+  ScoreEvent: "One scoring action a device queued while offline, replayed later with submitScoreEvents. Never put the session token in an event."
+  PointRequest: "One rally point. CourtMastr applies the category's scoring rules (points to win, win by, maximum points) and tells you whether the game can now be completed. Complete games with completeGame."

@@ -201,7 +201,13 @@ export const enrich = (spec, { fields = {}, operations: opDocs = {} }, fullSpec 
   for (const key of Object.keys(byName)) if (!allNames.has(key)) problems.push(`fields.yaml: byName.${key} matches no property`);
   // A stray key means a YAML slip (an unquoted comma in a flow mapping splits the text): fail instead of dropping it.
   for (const [group, entries] of [['byName', byName], ['bySchema', bySchema]]) {
-    for (const [key, doc] of Object.entries(entries)) for (const k of Object.keys(doc ?? {})) if (!['description', 'example'].includes(k)) problems.push(`fields.yaml: ${group}.${key} has unknown key "${k}"`);
+    for (const [key, doc] of Object.entries(entries)) for (const k of Object.keys(doc ?? {})) if (!['description', 'example', 'replace'].includes(k)) problems.push(`fields.yaml: ${group}.${key} has unknown key "${k}"`);
+  }
+  // Schema-level text for the published reference. It replaces the spec's own text, which is written for maintainers.
+  const schemaDocs = fields.schemas ?? {};
+  for (const [name, text] of Object.entries(schemaDocs)) {
+    if (!fullSpec.components?.schemas?.[name]) problems.push(`fields.yaml: schemas.${name} is not a schema in the spec`);
+    else if (spec.components?.schemas?.[name]) spec.components.schemas[name].description = String(text).trim();
   }
   for (const [id, doc] of Object.entries(opDocs)) {
     for (const k of Object.keys(doc ?? {})) if (!['description', 'replaceDescription', 'request', 'requestSummary', 'response'].includes(k)) problems.push(`operations.yaml: ${id} has unknown key "${k}"`);
@@ -212,7 +218,7 @@ export const enrich = (spec, { fields = {}, operations: opDocs = {} }, fullSpec 
   const validator = exampleValidator(fullSpec);
   forEachProperty(spec, (where, name, prop) => {
     const doc = { ...(byName[name] ?? {}), ...(bySchema[`${where}.${name}`] ?? {}) };
-    if (!prop.description && doc.description) prop.description = doc.description.trim();
+    if (doc.description && (!prop.description || doc.replace)) prop.description = doc.description.trim();
     if (!hasExample(prop) && doc.example !== undefined) {
       const error = validator(prop, doc.example);
       if (error) {
@@ -287,6 +293,18 @@ export const cleanText = (text) =>
     .replace(/\s*\((?:[^()]*\b(?:RamC|ADR-\d+|DDB section|section \d)[^()]*)\)/g, '')
     .replace(/\s*\((?:[A-Z]{1,6}-\d+[a-z]?(?:\/\d+)?(?:\s*(?:,|and|\/)\s*(?:[A-Z]{1,6}-)?\d+[a-z]?)*)(?:[;,]\s*[^()]*)?\)/g, '')
     .replace(/\s*\(slice \d+[a-z]?\)/g, '')
+    .replace(/\s*\((?:spec \d+[^()]*|O\d+)\)/g, '')
+    .replace(/\s*Flat and closed rather than an allOf[^.]*\./g, '')
+    .replace(/Served directly from S3 through CloudFront \(no Lambda\)\./g, 'Served from the CDN.')
+    .replace(/\s*Replaces public-snapshots\/[^\s]+\./g, '')
+    .replace(/venue-day ledger/g, 'venue-day schedule')
+    .replace(/ledger version/g, 'venue-day version')
+    .replace(/one ledger command/g, 'one change')
+    .replace(/ledger commands/g, 'schedule changes')
+    .replace(/(?:the )?public read models/g, 'the public pages')
+    .replace(/the read models/g, 'the public pages')
+    .replace(/server-owned membership items/g, 'memberships')
+    .replace(/,\s*[A-Z]{2,6}-\d+[a-z]?\)/g, ')')
     .replace(/\b(?:SEC|INT|ARCH|PD|QA|TO|API|CP)-\d+[a-z]?(?:\/\d+)?:\s*/g, '')
     .replace(/the x-courtmastr-authz requirement/g, "the operation's access rule")
     .replace(/\bx-courtmastr-[\w-]+/g, 'the access rules')
@@ -438,6 +456,8 @@ export const publishSpec = (sources, variant) => {
     if (who.length > 0) notes.push(`**Who can call:** ${who.join(', ')}.`);
     const rate = rateText(op['x-courtmastr-rate-limit']);
     if (rate) notes.push(`**Rate limit:** ${rate}, on top of the account limits.`);
+    const cache = op['x-courtmastr-cache'];
+    if (cache?.maxAgeSeconds !== undefined) notes.push(`**Caching:** served from the CDN and cached for up to ${cache.maxAgeSeconds} seconds${cache.staleWhileRevalidateSeconds ? `; a copy up to ${cache.staleWhileRevalidateSeconds} seconds older may be served while it refreshes` : ''}.`);
     if (variant === 'public') {
       const known = new Set(Object.keys(spec.components.securitySchemes ?? {}));
       op.security = (op.security ?? spec.security ?? []).filter((req) => Object.keys(req).every((k) => known.has(k)));
@@ -482,7 +502,26 @@ export const coverage = (spec) => {
   });
   const thinOps = ops.filter(({ op }) => (op.description ?? '').split('**Who can call:**')[0].trim().length < 40).map(({ op }) => op.operationId);
   const noRequestExample = ops.filter(({ op }) => op.requestBody?.content?.['application/json'] && !op.requestBody.content['application/json'].examples).map(({ op }) => op.operationId);
-  return { operations: ops.length, fields, undocumented, thinOps, noRequestExample };
+  return { operations: ops.length, fields, undocumented, thinOps, noRequestExample, internalTerms: internalTerms(spec) };
+};
+
+/** Words that only make sense inside the codebase. The public reference must not contain them. */
+export const INTERNAL_TERMS = /brackets-manager|DynamoDB|Firestore|Lambda|read model|key paths?|membership items?|\bspec \d+|\(O\d+\)|\b(?:SEC|INT|ARCH|COR|CP|QA|PD)-\d+|adapter over|ledger|allOf|owner decision|migrat/;
+
+export const internalTerms = (spec) => {
+  const found = [];
+  const walk = (node, path) => {
+    if (Array.isArray(node)) return node.forEach((v, i) => walk(v, `${path}[${i}]`));
+    if (!node || typeof node !== 'object') return;
+    for (const [key, value] of Object.entries(node)) {
+      if ((key === 'description' || key === 'summary') && typeof value === 'string') {
+        const hit = value.match(INTERNAL_TERMS);
+        if (hit) found.push(`${path} ("${hit[0]}")`);
+      } else if (path !== '' || key !== 'info') walk(value, path ? `${path}.${key}` : key);
+    }
+  };
+  walk(spec, '');
+  return found;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -568,6 +607,7 @@ export const build = async ({ variant = 'public', outDir, check = false, preview
     if (cov.undocumented.length) problems.push(`undocumented fields (${cov.undocumented.length}): ${cov.undocumented.slice(0, 20).join(', ')}`);
     if (cov.thinOps.length) problems.push(`operations without a description (${cov.thinOps.length}): ${cov.thinOps.join(', ')}`);
     if (cov.noRequestExample.length) problems.push(`requests without an example (${cov.noRequestExample.length}): ${cov.noRequestExample.join(', ')}`);
+    if (cov.internalTerms.length) problems.push(`internal wording in published text (${cov.internalTerms.length}): ${cov.internalTerms.slice(0, 20).join(', ')}`);
   }
   const text = JSON.stringify(spec);
   if (/x-courtmastr/.test(text)) problems.push('an x-courtmastr extension survived publishing');
