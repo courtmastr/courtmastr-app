@@ -379,7 +379,7 @@ resetMatch:
 updateMatchSchedule:
   replaceDescription: true
   description: |-
-    Deprecated: kept working for existing integrations. Plans a match at a start time on a court, on the venue day of `plannedStartAt` (seconds round up to the minute). A match planned on another day moves there.
+    Deprecated: kept for the web app until it moves to the venue-day operations. Plans a match at a start time on a court, on the venue day of `plannedStartAt` (seconds round up to the minute). A match planned on another day moves there.
 
     A time needs a court (422 COURT_REQUIRED) and an unplanned match needs a time (422 TIME_REQUIRED); CourtMastr never picks the court for you. Send `plannedStartAt` null, or `plannedCourtId` null with no time, to unschedule. Moving a published match puts it back to draft.
 
@@ -411,16 +411,16 @@ listCourtBlocks: {}
 
 unscheduleMatch:
   replaceDescription: true
-  description: Deprecated, kept working for existing integrations. Removes the match's planned time and court, even when locked or published. A match with no plan comes back unchanged.
+  description: Deprecated, kept for the web app until it moves to the venue-day operations. Removes the match's planned time and court, even when locked or published. A match with no plan comes back unchanged.
 
 clearSchedule:
   replaceDescription: true
-  description: Deprecated, kept working for existing integrations. Removes the planned times of every match that is not on court or finished, on every day. Only drafts, unless `includePublished` is true.
+  description: Deprecated, kept for the web app until it moves to the venue-day operations. Removes the planned times of every match that is not on court or finished, on every day. Only drafts, unless `includePublished` is true.
 
 generateSchedule:
   replaceDescription: true
   description: |-
-    Deprecated: kept working for existing integrations. Plans one venue day per request, the day of `startTime`, on every court the tournament may use. `endTime` on a later day returns 422 MULTI_DAY_NOT_SUPPORTED; call once per day.
+    Deprecated: kept for the web app until it moves to the venue-day operations. Plans one venue day per request, the day of `startTime`, on every court the tournament may use. `endTime` on a later day returns 422 MULTI_DAY_NOT_SUPPORTED; call once per day.
 
     `courtIds` is still required by the schema but, like `respectLockedTimes` and `includePublished`, it is ignored: locked and published slots always stay where they are. The result's `scheduleVersion` is the venue day's version.
   request:
@@ -432,7 +432,7 @@ generateSchedule:
 publishSchedule:
   replaceDescription: true
   description: |-
-    Deprecated: kept working for existing integrations. Publishes the draft times of the listed categories (or of every category with drafts), day by day in date order. It stops at the first day that fails and returns that error; calling again skips what is already published. 409 NO_DRAFT_SCHEDULE when there is nothing to publish.
+    Deprecated: kept for the web app until it moves to the venue-day operations. Publishes the draft times of the listed categories (or of every category with drafts), day by day in date order. It stops at the first day that fails and returns that error; calling again skips what is already published. 409 NO_DRAFT_SCHEDULE when there is nothing to publish.
   request: { scheduleVersion: 4 }
 
 createTbdScheduleEntry:
@@ -440,6 +440,28 @@ createTbdScheduleEntry:
 
 updateTbdScheduleEntry:
   request: { startTime: '14:30', endTime: '16:00' }
+
+# --- Venue-day scheduling (partner keys with manage scope) --------------------------------------------------------
+
+placeScheduleSlot:
+  request: { courtId: 01JD7QA3M4N5P6Q7R8S9T0V1W2, startAt: '2026-10-17T10:30:00Z', endAt: '2026-10-17T11:00:00Z' }
+
+setScheduleLocks:
+  request: { matchIds: [01JD7QC7X8Y9Z0A1B2C3D4E5F6, 01JD7QC7X8Y9Z0A1B2C3D4E5F7], locked: true }
+
+publishCategorySchedule:
+  request: { categoryId: 01JD7Q9A1B2C3D4E5F6G7H8J9K }
+
+unpublishCategorySchedule:
+  request: { categoryId: 01JD7Q9A1B2C3D4E5F6G7H8J9K }
+
+previewVenueDaySchedule:
+  requestSummary: Plan one category on every court from 9 AM
+  request: { categoryIds: [01JD7Q9A1B2C3D4E5F6G7H8J9K], mode: sequential, startAt: '2026-10-17T09:00:00Z', endAt: '2026-10-17T18:00:00Z', matchDurationMinutes: 30, minRestMinutes: 20 }
+
+generateVenueDaySchedule:
+  requestSummary: Plan one category on every court from 9 AM
+  request: { categoryIds: [01JD7Q9A1B2C3D4E5F6G7H8J9K], mode: sequential, startAt: '2026-10-17T09:00:00Z', endAt: '2026-10-17T18:00:00Z', matchDurationMinutes: 30, minRestMinutes: 20 }
 
 # ---------------------------------------------------------------------------------------------------------------
 # Internal reference only (not partner operations).

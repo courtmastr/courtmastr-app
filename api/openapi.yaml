@@ -4374,6 +4374,7 @@ paths:
       description: 'The venue-day ledger as this tournament sees it (spec 03): its own slots with people, every other holder''s slots as busy blocks (court, time, holder name only), court windows, its unscheduled matches and plan conflicts. The version is the ledger version that ledger commands take in If-Match.'
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
@@ -4381,6 +4382,7 @@ paths:
         - tournament:organizer
         - tournament:scorekeeper
         - tournament:checkin
+        - partner:read
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4523,11 +4525,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4579,11 +4583,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4630,11 +4636,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4686,11 +4694,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4742,11 +4752,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4798,11 +4810,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -4848,11 +4862,13 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
+      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
+        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -9378,13 +9394,11 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
-      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:manage
         resource: tournament:{tournamentId}
       x-courtmastr-rate-limit:
         key: credential
@@ -9441,13 +9455,11 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
-      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:manage
         resource: tournament:{tournamentId}
       parameters:
       - $ref: '#/components/parameters/TournamentId'
@@ -9807,13 +9819,11 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
-      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -9860,13 +9870,11 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
-      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:
@@ -9910,13 +9918,11 @@ paths:
       - Scheduling
       security:
       - cognitoJwt: []
-      - partnerKey: []
       x-courtmastr-authz:
         anyOf:
         - platform:admin
         - org:admin
         - tournament:organizer
-        - partner:manage
         resource: tournament:{tournamentId}
         audit: true
       parameters:

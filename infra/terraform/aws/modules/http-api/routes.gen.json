@@ -288,7 +288,7 @@
     "DELETE /tournaments/{tournamentId}/matches/{matchId}/schedule": {
       "operationId": "unscheduleMatch",
       "function": "scheduling",
-      "authorizer": "lambda",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "DELETE /tournaments/{tournamentId}/members/{userId}": {
@@ -330,7 +330,7 @@
     "DELETE /tournaments/{tournamentId}/schedule": {
       "operationId": "clearSchedule",
       "function": "scheduling",
-      "authorizer": "lambda",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "DELETE /tournaments/{tournamentId}/sponsors/{sponsorId}": {
@@ -348,7 +348,7 @@
     "DELETE /tournaments/{tournamentId}/venue-days/{day}/schedule/slots/{matchId}": {
       "operationId": "removeScheduleSlot",
       "function": "scheduling",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "DELETE /tournaments/{tournamentId}/venue-days/{day}/windows/{windowId}": {
@@ -840,7 +840,7 @@
     "GET /tournaments/{tournamentId}/venue-days/{day}": {
       "operationId": "getTournamentVenueDay",
       "function": "scheduling",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "GET /tournaments/{tournamentId}/volunteer-access": {
@@ -960,7 +960,7 @@
     "PATCH /tournaments/{tournamentId}/matches/{matchId}/schedule": {
       "operationId": "updateMatchSchedule",
       "function": "scheduling",
-      "authorizer": "lambda",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "PATCH /tournaments/{tournamentId}/members/{userId}": {
@@ -1428,13 +1428,13 @@
     "POST /tournaments/{tournamentId}/schedule": {
       "operationId": "generateSchedule",
       "function": "scheduling",
-      "authorizer": "lambda",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/schedule/publish": {
       "operationId": "publishSchedule",
       "function": "scheduling",
-      "authorizer": "lambda",
+      "authorizer": "jwt",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/score-events": {
@@ -1476,31 +1476,31 @@
     "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/generate": {
       "operationId": "generateVenueDaySchedule",
       "function": "scheduling",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/locks": {
       "operationId": "setScheduleLocks",
       "function": "scheduling",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/preview": {
       "operationId": "previewVenueDaySchedule",
       "function": "scheduling",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/publish": {
       "operationId": "publishCategorySchedule",
       "function": "scheduling",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/venue-days/{day}/schedule/unpublish": {
       "operationId": "unpublishCategorySchedule",
       "function": "scheduling",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "POST /tournaments/{tournamentId}/venue-days/{day}/windows": {
@@ -1680,7 +1680,7 @@
     "PUT /tournaments/{tournamentId}/venue-days/{day}/schedule/slots/{matchId}": {
       "operationId": "placeScheduleSlot",
       "function": "scheduling",
-      "authorizer": "jwt",
+      "authorizer": "lambda",
       "publicWrite": false
     },
     "PUT /tournaments/{tournamentId}/volunteer-access/{role}": {

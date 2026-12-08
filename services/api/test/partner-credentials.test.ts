@@ -286,6 +286,21 @@ describe('partner authorization (allow-list, default deny)', () => {
     expect((await h.call('DELETE', `/v1/tournaments/${t}`, { token: sync.token, headers: { 'if-match': '"1"' } })).status).toBe(403);
   });
 
+  it('schedules through the venue-day routes only (RamC, 2026-12-08)', async () => {
+    const t = w.tournamentA;
+    const day = `/v1/tournaments/${t}/venue-days/2026-12-10`;
+    const slot = { courtId: 'no-such-court', startAt: '2026-12-10T09:00:00.000Z', endAt: '2026-12-10T09:30:00.000Z' };
+    const denied = (status: number): boolean => status === 401 || status === 403;
+    // Any key reads a venue day; only manage writes it.
+    expect(denied((await h.call('GET', day, { token: w.readA.token })).status)).toBe(false);
+    const sync = await issue(w.adminA, w.orgA, 'sync', 'Sync for scheduling');
+    expect((await h.call('PUT', `${day}/schedule/slots/no-such-match`, { token: sync.token, body: slot, headers: { 'if-match': '"0"', 'idempotency-key': uuid() } })).status).toBe(403);
+    expect(denied((await h.call('PUT', `${day}/schedule/slots/no-such-match`, { token: w.writeA.token, body: slot, headers: { 'if-match': '"0"', 'idempotency-key': uuid() } })).status)).toBe(false);
+    // The deprecated schedule routes no longer take partner keys at all: like any user-only route, 401.
+    expect((await h.call('PATCH', `/v1/tournaments/${t}/matches/no-such-match/schedule`, { token: w.writeA.token, body: { lockedTime: true } })).status).toBe(401);
+    expect((await h.call('POST', `/v1/tournaments/${t}/schedule/publish`, { token: w.writeA.token, body: {}, headers: { 'idempotency-key': uuid() } })).status).toBe(401);
+  });
+
   it('reads a credential stored with the pre-ARCH-02 scope write as manage', () => {
     expect([storedScope('write'), storedScope('read'), storedScope('sync'), storedScope('manage'), storedScope('admin')]).toEqual(['manage', 'read', 'sync', 'manage', null]);
   });
@@ -443,6 +458,8 @@ describe('the partner allow-list in the contract', () => {
     'listOrgEvents', 'listCourtBlocks',
     // Competition core, slice 2a
     'getCourtBoard',
+    // Venue-day scheduling (RamC, 2026-12-08)
+    'getTournamentVenueDay',
   ];
   // ARCH-02: what a facility sync needs. Everything else a partner may write is `manage` (opt-in, organizer-equivalent).
   const SYNC: OperationId[] = [
@@ -454,15 +471,18 @@ describe('the partner allow-list in the contract', () => {
   ];
   const MANAGE: OperationId[] = [
     // announceMatch stays as a deprecated alias of callCourtMatch for partners (slice 2a, R7).
-    'announceMatch', 'assignMatchCourt', 'checkInRegistration', 'clearSchedule', 'completeGame', 'completeMatch', 'correctMatchResult', 'createTbdScheduleEntry',
+    'announceMatch', 'assignMatchCourt', 'checkInRegistration', 'completeGame', 'completeMatch', 'correctMatchResult', 'createTbdScheduleEntry',
     'delayMatch', 'deleteBracket', 'deleteCategory', 'deleteCourt', 'deleteEliminationStage', 'deleteLevelBracket', 'deleteRegistration', 'deleteTbdScheduleEntry',
-    'deleteTournament', 'deleteTournamentPlayer', 'generateBracket', 'generateEliminationFromPool', 'generateLevelBracket', 'generateLevels', 'generateSchedule',
-    'markMatchReady', 'markNoShow', 'overrideLevelAssignment', 'publishSchedule', 'recordWalkover', 'regeneratePools', 'releaseCourt', 'reorderQueue',
+    'deleteTournament', 'deleteTournamentPlayer', 'generateBracket', 'generateEliminationFromPool', 'generateLevelBracket', 'generateLevels',
+    'markMatchReady', 'markNoShow', 'overrideLevelAssignment', 'recordWalkover', 'regeneratePools', 'releaseCourt', 'reorderQueue',
     'replaceMatchScores', 'resetMatch', 'resetQueue', 'scorePoint', 'setCategoryCheckInWindow', 'setCategorySeeds', 'startMatch', 'submitScoreEvents',
-    'transitionTournamentState', 'unassignMatchCourt', 'undoCheckIn', 'undoNoShow', 'unscheduleMatch', 'updateMatchSchedule', 'updateTbdScheduleEntry',
+    'transitionTournamentState', 'unassignMatchCourt', 'undoCheckIn', 'undoNoShow', 'updateTbdScheduleEntry',
     'updateTournamentSettings',
     // Competition core, slice 2a
     'callCourtMatch', 'changePlayerBib', 'claimPlayerBib', 'recordPlayerAttendance', 'releasePlayerBib', 'replaceCourtCall', 'undoCourtCall',
+    // Venue-day scheduling replaces the deprecated schedule routes for partners (RamC, 2026-12-08).
+    'generateVenueDaySchedule', 'placeScheduleSlot', 'previewVenueDaySchedule', 'publishCategorySchedule', 'removeScheduleSlot', 'setScheduleLocks',
+    'unpublishCategorySchedule',
   ];
   const WRITE: OperationId[] = [...SYNC, ...MANAGE];
 

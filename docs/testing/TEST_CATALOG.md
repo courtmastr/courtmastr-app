@@ -1,6 +1,6 @@
 # CourtMastr Automated Test Catalog
 
-Generated: 2026-12-08T15:23:57.319Z
+Generated: 2026-12-08T19:10:50.310Z
 
 ## Summary
 
@@ -14,9 +14,9 @@ Generated: 2026-12-08T15:23:57.319Z
 ## Discovered Automated Library
 
 - Discovered test files: 281
-- Discovered test titles: 1641
+- Discovered test titles: 1644
 - Discovered E2E files/tests: 49/227
-- Discovered unit files/tests: 230/1406
+- Discovered unit files/tests: 230/1409
 - Discovered integration files/tests: 2/8
 
 ## Workflow Coverage
@@ -272,7 +272,7 @@ Generated: 2026-12-08T15:23:57.319Z
 | unit | [tests/unit/participantNames.test.ts](/Users/ramc/Documents/Code/courtmaster-v2/tests/unit/participantNames.test.ts) | 8 | `uses the team name first`<br>`names both players of a doubles entry without a team name when asked`<br>`falls back for a missing registration or player`<br>`formats a player as first and last name`<br>`names a doubles team by its team name, and both players when the team has none (QA-07)`<br>`answers TBD for a missing registration and Unknown for a missing player`<br>`registrationName`<br>`useParticipantResolver uses the shared rule` |
 | unit | [tests/unit/ParticipantsView.test.ts](/Users/ramc/Documents/Code/courtmaster-v2/tests/unit/ParticipantsView.test.ts) | 2 | `counts total and checked-in stats as unique participants, not registrations`<br>`ParticipantsView` |
 | unit | [tests/unit/partnerCredentials.store.test.ts](/Users/ramc/Documents/Code/courtmaster-v2/tests/unit/partnerCredentials.store.test.ts) | 6 | `lists keys newest first and reads the last day with requests for active keys only`<br>`shows the load error without a toast`<br>`creates and rotates a key, returning the token without keeping it in state`<br>`marks a revoked key as revoked`<br>`helpers: no usage gives null; the prefix never contains the secret`<br>`usePartnerCredentialsStore` |
-| unit | [tests/unit/PartnerKeysPanel.test.ts](/Users/ramc/Documents/Code/courtmaster-v2/tests/unit/PartnerKeysPanel.test.ts) | 6 | `loads the keys of the org on mount`<br>`asks for a name, then shows the key once until the admin ticks that it is saved`<br>`copies the key with a toast`<br>`rotates after the confirm and shows the new key`<br>`describes when a key was last used`<br>`PartnerKeysPanel` |
+| unit | [tests/unit/PartnerKeysPanel.test.ts](/Users/ramc/Documents/Code/courtmaster-v2/tests/unit/PartnerKeysPanel.test.ts) | 9 | `loads the keys of the org on mount`<br>`asks for a name, then shows the key once until the admin ticks that it is saved`<br>`copies the key with a toast`<br>`rotates after the confirm and shows the new key`<br>`hides create and shows why when the org has no paid plan with the partner API`<br>`says the keys are off while the org is suspended, even on a paid plan`<br>`shows no notice on a paid plan`<br>`describes when a key was last used`<br>`PartnerKeysPanel` |
 | unit | [tests/unit/plannerRequest.test.ts](/Users/ramc/Documents/Code/courtmaster-v2/tests/unit/plannerRequest.test.ts) | 8 | `builds the request in priority order, leaving out an empty end and empty courts`<br>`sends the end and the courts when given`<br>`moves a category within the order and stops at the ends`<br>`words planner reasons and never shows a raw code`<br>`folds suggestions into one line per category, naming each match once`<br>`opens on the first day when it is ahead, else today`<br>`plannerRequest`<br>`planner helpers` |
 | unit | [tests/unit/PlannerView.test.ts](/Users/ramc/Documents/Code/courtmaster-v2/tests/unit/PlannerView.test.ts) | 14 | `opens on the tournament start day, follows the channel, and stops following on leave`<br>`previews every category in order and lists what could not be planned, with the reason`<br>`sends the exact request value for each court-use state (two choices plus Borrow idle courts)`<br>`plans only the category named in ?category= (from the Categories page)`<br>`applies the plan and says so`<br>`drops the run result once the day changes after it (a move, take off the plan, or court time)`<br>`shows the re-check banner from the store and no second toast when a raced apply is refused`<br>`draws the day from the ledger, puts preview ghosts on the grid, and toggles a lock`<br>`publishes and unpublishes per category, with the count of draft changes`<br>`opens the move dialog on the match the grid asks to move`<br>`edits the court time of the day it shows`<br>`exports the day as it stands in the ledger, not the preview`<br>`opens on today when the tournament started in the past`<br>`PlannerView` |
 | unit | [tests/unit/playerIdentityService.test.ts](/Users/ramc/Documents/Code/courtmaster-v2/tests/unit/playerIdentityService.test.ts) | 8 | `returns empty array when no players provided`<br>`matches by userId first (highest priority)`<br>`matches name+phone when both present`<br>`matches name+email when phone absent`<br>`skips tombstoned (merged) players`<br>`skips inactive players`<br>`email-only match has lower score than name match`<br>`rankCandidates` |
