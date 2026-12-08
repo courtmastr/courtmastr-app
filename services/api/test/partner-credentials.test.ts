@@ -535,7 +535,6 @@ describe('plan gate, suspension (A-06) and key mode', () => {
     const refused = await h.call<{ code: string }>('GET', tournamentsOf(orgId), { token: key.token });
     expect(refused.status).toBe(403);
     expect(refused.body.code).toBe('PARTNER_API_NOT_IN_PLAN');
-    expect((await decideAccess({ routeKey: 'GET /orgs/{orgId}/tournaments', authorization: `Bearer ${key.token}`, pathParameters: { orgId } }, h.runtime.deps)).isAuthorized).toBe(false);
     // Kept, not revoked; it cannot be rotated without the plan, but it can still be revoked.
     const list = await h.call<{ items: { id: string; status: string }[] }>('GET', `/v1/orgs/${orgId}/partner-credentials`, { token: admin.token });
     expect(list.body.items.find((c) => c.id === key.id)?.status).toBe('active');
@@ -568,18 +567,36 @@ describe('plan gate, suspension (A-06) and key mode', () => {
     const refused = await h.call<{ code: string }>('GET', tournamentsOf(orgId), { token: key.token });
     expect(refused.status).toBe(403);
     expect(refused.body.code).toBe('ORG_SUSPENDED');
-    expect((await decideAccess({ routeKey: 'GET /orgs/{orgId}/tournaments', authorization: `Bearer ${key.token}`, pathParameters: { orgId } }, h.runtime.deps)).isAuthorized).toBe(false);
     expect((await h.call('DELETE', `/v1/orgs/${orgId}/suspension`, { token: w.platformAdmin.token })).status).toBe(200);
     expect((await h.call('GET', tournamentsOf(orgId), { token: key.token })).status).toBe(200);
   });
 
-  it('refuses a live key in a test environment before any lookup, and keeps keys issued before the mode prefix working', async () => {
-    const parsed = parsePartnerKey(w.readA.token);
+  it('refuses a live key in a test environment and a prefixed key without its prefix; keys issued before the prefix keep working', async () => {
+    const admin = await h.user('modeAdmin');
+    const orgId = await h.org(admin);
+    const key = await issue(admin, orgId, 'read', 'Mode');
+    const parsed = parsePartnerKey(key.token);
     if (!parsed) throw new Error('not a partner key');
-    const live = await h.call('GET', tournamentsOf(w.orgA), { token: `cmk_live_${parsed.credentialId}.${parsed.secret}` });
-    expect(live.status).toBe(401);
-    expect((await h.call('GET', tournamentsOf(w.orgA), { token: `cmk_${parsed.credentialId}.${parsed.secret}` })).status).toBe(200);
-    expect(parsePartnerKey(`cmk_${parsed.credentialId}.${parsed.secret}`)?.mode).toBeNull();
+    const bare = `cmk_${parsed.credentialId}.${parsed.secret}`;
+    expect((await h.call('GET', tournamentsOf(orgId), { token: `cmk_live_${parsed.credentialId}.${parsed.secret}` })).status).toBe(401);
+    expect(parsePartnerKey(bare)?.mode).toBeNull();
+    expect((await h.call('GET', tournamentsOf(orgId), { token: bare })).status).toBe(401);
+    // A secret item written before the prefix existed (no `prefixed` flag) accepts the bare form.
+    await h.runtime.deps.table.update({ Key: keys.partnerSecret(parsed.credentialId), UpdateExpression: 'REMOVE prefixed' });
+    expect((await h.call('GET', tournamentsOf(orgId), { token: bare })).status).toBe(200);
+    expect((await h.call('GET', tournamentsOf(orgId), { token: key.token })).status).toBe(200);
+  });
+
+  it('lets a blocked key through the gateway authorizer so the API function names the refusal', async () => {
+    const admin = await h.user('gatewayBlockedAdmin');
+    const orgId = await h.org(admin);
+    const key = await issue(admin, orgId, 'read', 'Gateway');
+    await h.setPartnerApi(orgId, false);
+    const decision = await decideAccess({ routeKey: 'GET /orgs/{orgId}/tournaments', authorization: `Bearer ${key.token}`, pathParameters: { orgId } }, h.runtime.deps);
+    expect(decision).toEqual({ isAuthorized: true, context: { principal: 'partner', blocked: 'PARTNER_API_NOT_IN_PLAN' } });
+    expect((await h.call('GET', tournamentsOf(orgId), { token: key.token })).status).toBe(403);
+    // An unknown key is still denied at the gateway.
+    expect((await decideAccess({ routeKey: 'GET /orgs/{orgId}/tournaments', authorization: `Bearer cmk_test_NOSUCH.${'A'.repeat(43)}` }, h.runtime.deps)).isAuthorized).toBe(false);
   });
 
   it('derives the key mode from the deployment: prod is live, everything else test', () => {

@@ -12571,10 +12571,11 @@ components:
         `cmk_test_<credentialId>.<secret>` only in staging, so testing never touches production data. Keys issued before the mode prefix
         (`cmk_<credentialId>.<secret>`) keep working in the environment that issued them. A key works only while its organization has the
         partner API in its plan and is not suspended; after a downgrade or a suspension the keys are kept but refused (403
-        PARTNER_API_NOT_IN_PLAN or ORG_SUSPENDED from the API function) until the plan or status is restored. Only a SHA-256 hash of the
-        secret is stored. Validated by the cached Lambda authorizer and again by the API function on every request, so a revoked,
-        rotated-out, downgraded or suspended key is refused immediately (401 or 403 from the API function, or a bare 403 when the gateway
-        authorizer refuses it first, as an HTTP API simple-response deny is always 403).
+        PARTNER_API_NOT_IN_PLAN or ORG_SUSPENDED) until the plan or status is restored, and work again on the next request after that. A
+        key issued with the mode prefix must be sent with it. Only a SHA-256 hash of the secret is stored. Validated by the cached Lambda
+        authorizer and again by the API function on every request, so a revoked, rotated-out, downgraded or suspended key is refused
+        immediately (401 or a named 403 from the API function; an unknown, malformed or wrong-scope key may instead get a bare 403 from
+        the gateway authorizer, as an HTTP API simple-response deny is always 403).
   parameters:
     LeagueSessionId:
       name: sessionId

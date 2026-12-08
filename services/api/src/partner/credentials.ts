@@ -182,6 +182,8 @@ export class PartnerCredentials implements PartnerKeyVerifier {
     const matches = secretMatches(parsed.secret, storedHash ?? NO_SUCH_HASH);
     if (!item || !storedHash) throw new InvalidPartnerKey('unknown or revoked credential');
     if (!matches) throw new InvalidPartnerKey('wrong secret');
+    // A key issued with the mode prefix must be presented with it; only keys issued before the prefix may omit it.
+    if (item.prefixed === true && parsed.mode === null) throw new InvalidPartnerKey('mode prefix missing');
     const { orgId } = item;
     const scope = storedScope(item.scope);
     if (typeof orgId !== 'string' || !ID_PATTERN.test(orgId) || scope === null) throw new InvalidPartnerKey('corrupt credential');
@@ -293,6 +295,8 @@ export class PartnerCredentials implements PartnerKeyVerifier {
       orgId: credential.orgId,
       scope: credential.scope,
       secretHash: hashPartnerSecret(secret),
+      // Issued as cmk_<mode>_...: the bare legacy form is refused for this secret.
+      prefixed: true,
       updatedAt: now,
     };
   }
